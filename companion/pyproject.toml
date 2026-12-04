@@ -1,0 +1,39 @@
+[project]
+name = "synapse-companion"
+version = "0.1.0"
+description = "Synapse Companion: any-source video, local speech-to-text for Thai lectures with English terms, PDFs and publishing for Synapse Local."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = [
+    "av>=12",
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+# Speech-to-text backends. whisper.cpp builds for AMD come from scripts/setup_whisper_cpp.py instead.
+asr = ["faster-whisper>=1.1", "huggingface_hub>=0.24"]
+# NVIDIA GPUs: CTranslate2 bundles cuDNN on Windows but needs cuBLAS.
+nvidia = ["nvidia-cublas-cu12"]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+synapse-companion = "synapse_companion.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/synapse_companion"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint]
+# Ruff defaults (pyflakes + core pycodestyle). Ported modules keep the detector's style; tighten in a later PR.
+select = ["E4", "E7", "E9", "F"]
