@@ -1,0 +1,135 @@
+# The Good Doctor conditions kept after reading each candidate sentence (episode<TAB>term as it appears in that episode's plot summary).
+# Dropped: differentials the team ruled out, risks that never happened, family history, and recurring storylines after their first episode.
+1x2	ear infection
+1x3	liver failure
+1x3	liver transplant
+1x4	fibroid tumor
+1x4	heart attack
+1x5	osteosarcoma
+1x6	subdural hematoma
+1x7	patient with autism
+1x7	septic shock
+1x8	multi-organ failure
+1x8	respiratory failure
+1x9	congenital heart anomalies
+1x10	compartment syndrome
+1x11	kidney transplant
+1x11	conjoined twins
+1x14	testicular cancer
+1x14	osteopenia
+1x15	heart condition
+1x15	liver transplant
+1x16	spinal tumor
+1x16	arachnoid meningioma
+1x16	neurogenic shock
+1x17	Moebius syndrome
+1x17	post-op infection
+1x17	Multiple Organs Dysfunctional Syndrome
+1x18	glioma
+2x1	aneurysm
+2x1	brain tumor
+2x2	pancreatic cancer
+2x4	Fragile X syndrome
+2x5	anorexia
+2x5	eating disorder
+2x5	fistula
+2x5	bowel obstruction
+2x6	pneumonia
+2x7	vein thrombosis
+2x8	staph infection
+2x10	heart attack
+2x10	bowel obstruction
+2x10	hypoglycaemic shock
+2x11	bone marrow transplant
+2x11	preeclampsia
+2x11	cardiac arrest
+2x11	meningitis
+2x12	bipolar disorder
+2x13	arteriovenous malformation
+2x15	notochord cell tumor
+2x15	chordoma
+2x16	meningioma
+2x17	neurofibroma
+2x17	subarachnoid bleed
+2x18	aneurysm
+2x18	syphilis
+3x3	pulmonary embolism
+3x7	immune deficiency
+3x7	sepsis
+3x8	heart attack
+3x8	rheumatoid arthritis
+3x9	blunt abdominal injuries
+3x9	stroke
+3x9	seizure
+3x11	compartment syndrome
+3x12	brain tumor
+3x13	seizure
+3x14	stroke
+3x14	heart attack
+3x15	pneumonia
+3x16	split personality disorder
+3x16	polycystic kidney disease
+3x17	fistula
+3x17	renal failure
+3x19	ectopic pregnancy
+4x1	COVID-19
+4x1	diverticulitis
+4x2	COVID-19
+4x4	preeclampsia
+4x4	melanoma
+4x4	anaphylactic shock
+4x5	ruptured cyst
+4x5	stroke
+4x5	aneurysm
+4x6	PTSD
+4x6	heart attack
+4x7	Hirschsprung's disease
+4x10	end-stage liver disease
+4x10	Down syndrome
+4x10	fungal infection
+4x13	stroke
+4x14	hematoma
+4x16	pulmonary embolism
+4x17	heart failure
+4x18	fungal lesion
+5x1	cervical cancer
+5x1	Raynaud's syndrome
+5x2	melanoma
+5x3	seizures
+5x4	lung transplant
+5x4	visceral myopathy
+5x6	respiratory failure
+5x7	dementia
+5x10	liver transplant
+5x10	liver cancer
+5x11	heart failure
+5x12	lung cancer
+5x14	asthma
+5x17	seizure
+5x18	pneumonia
+5x18	stroke
+6x1	heart failure
+6x2	heart transplant
+6x3	hydrocephalus
+6x6	spinal injury
+6x9	strangulated hernia
+6x9	esophageal rupture
+6x10	Gardner's syndrome
+6x10	bowel transplant
+6x13	brain infection
+6x13	cystic fibrosis
+6x13	lung transplant
+6x14	stroke
+6x18	COVID
+6x18	heart malformation
+7x1	heart transplant
+7x1	aortic stenosis
+7x2	brain tumor
+7x2	skull fracture
+7x2	silicosis
+7x2	lung transplant
+7x5	fatty liver
+7x5	ovarian cancer
+7x5	hip fracture
+7x7	kidney transplant
+7x8	hydrocephalus

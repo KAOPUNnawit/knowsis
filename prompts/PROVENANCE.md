@@ -1,0 +1,25 @@
+# Where the prompts came from
+
+Each folder holds a source prompt copied unchanged on 4 Dec 2026 from Punnawit Wasinrat's repositories, with that repository's README. Pipelines and the Skill Pack build on these files; when a source repo changes, copy the new version here in its own PR and update this table.
+
+| Folder | Source repository | Commit | Committed | Visibility at copy |
+| --- | --- | --- | --- | --- |
+| `handout` | KAOPUNnawit/lecture-handout-prompt | c880ba46791c27c464c28ac0659be18bd4c79e81 | 2026-12-04 | private |
+| `peer-tutoring` | KAOPUNnawit/peer-tutoring-prompt | db75cc4b3bc17840faf50ee3f1ddc8e4bc373e52 | 2026-12-03 | private |
+| `anatomy-spot-trainer` | KAOPUNnawit/anatomy-spot-trainer-prompt | 6d3ce673f4d3304f2c3f915be35e09c1a4175451 | 2026-11-27 | private |
+| `spot-qa` | KAOPUNnawit/demo-spot-qa-prompt | 1364775c22ac1700737b74d5645edcd263275928 | 2026-12-02 | private |
+| `case-presentation` | KAOPUNnawit/Interactive-Case-Presentation-Prompt | 32f5d98deb963fa965e345f6283004dffc4c7eb2 | 2026-11-27 | public |
+| `anki` | KAOPUNnawit/Anki-AI-Prompt-Med-School | 600133a42d90cea6377cebaa9a0d82b20c070a89 | 2026-11-03 | public |
+| `lecture-review` | KAOPUNnawit/video-transcription-misconcept-detector (`lecture_notes/analyze.py`: SYSTEM and SCHEMA) | c98ff473bb6e866e919231f28a020802eb092ecd | 2026-12-02 | public |
+
+Also copied:
+
+- `handout/study/`: the reveal layer (study.css, study.js) of the published handouts.
+- `../data/dramas/`: the drama list and the tools that rebuild it, from lecture-handout-prompt at the commit above.
+- `../companion/src/synapse_companion/`: audio, speech-to-text, model presets, hardware detection, transcript formats and YouTube description rules from KAOPUNnawit/video-transcription-misconcept-detector at c98ff473bb6e866e919231f28a020802eb092ecd (2026-12-02).
+
+Deliberately not copied:
+
+- `past-papers/index.tsv` from lecture-handout-prompt: it maps the AC exam-recall drive. In Synapse, people upload their own past papers; the index stays private.
+- The Demo Spot I question PDF and its item explanations: the exam pictures belong to the Demo Spot organisers.
+- pft-labyrinth-escape and the deck and case engines: they arrive with the Playground and engine tickets.

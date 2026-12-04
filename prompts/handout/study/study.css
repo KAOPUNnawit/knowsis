@@ -1,0 +1,44 @@
+/* Study layer for the published handouts: the A4 pages stay as they print; tape targets, flowchart boxes and answers start hidden. */
+:root { --sz: 1 }
+html.study { scroll-padding-top: 76px }
+.study .page { zoom: var(--sz) }
+.study .key { transform: none }
+
+.sbar { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px max(14px, env(safe-area-inset-left, 0px)); background: #fff; border-bottom: 1px solid #d4dae4; font: 15px/1.35 "Helvetica Neue", Helvetica, Arial, Thonburi, "Leelawadee UI", "Noto Sans Thai", sans-serif; color: #19202e }
+.sbar .st { font-weight: 600; flex: 1 1 14em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sbar .sprog { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; color: #4f5a6e; font-size: .9em }
+.sbar .strack { width: 110px; height: 6px; border-radius: 3px; background: #edf0f5; overflow: hidden }
+.sbar .strack i { display: block; height: 100%; width: 0; background: var(--accent, #2f3e52); transition: width .2s }
+.sbar .shint { flex-basis: 100%; margin: 0; font-size: .8em; color: #4f5a6e }
+.sbtn { border: 1px solid #d4dae4; background: #fff; color: inherit; border-radius: 10px; padding: 8px 13px; font: inherit; font-size: .92em; font-weight: 500; cursor: pointer; white-space: nowrap }
+.sbtn:hover:not(:disabled) { border-color: var(--accent, #2f3e52) }
+.sbtn.primary { background: var(--accent, #2f3e52); border-color: var(--accent, #2f3e52); color: #fff; min-width: 9em }
+.sbtn:disabled { opacity: .45; cursor: default }
+@media (max-width: 560px) { .sbar { gap: 6px 8px; padding-block: 8px } .sbar .shint { display: none } .sbar .strack { width: 56px } .sbtn { padding: 6px 9px; font-size: .84em } .sbtn.primary { min-width: 0 } }
+
+.cz { cursor: pointer; border-radius: 3px; transition: color .15s, background-color .15s }
+.cz:not(.on) { color: transparent !important; background: #edf0f5; box-shadow: inset 0 -1.5px 0 var(--accent, #2f3e52) }
+.cz:not(.on) * { color: transparent !important }
+.cz:not(.on):hover { background: var(--accent-soft, #e6e9ee) }
+.cz.on { background: var(--accent-soft, #eef1f5) }
+.key p .cz { padding: 0 .2em }
+.key .qn { margin-right: .3em }
+g.cz:not(.on) text, g.cz:not(.on) tspan { fill: transparent !important }
+g.cz:not(.on) rect, g.cz:not(.on) polygon, g.cz:not(.on) path { fill: #edf0f5 !important }
+.cz.ping { outline: 2px solid var(--accent, #2f3e52); outline-offset: 1px }
+.opts span { cursor: pointer; border-radius: 3px }
+.study .spot img { cursor: zoom-in }
+.study .spot.big img { height: auto; max-width: 92mm; cursor: zoom-out }
+.opts span.right { background: #dff2e7; color: #13744a }
+.opts span.wrong { background: #fbe6df; color: #b02f19; text-decoration: line-through }
+html.showall .cz:not(.on), html.showall .cz:not(.on) * { color: inherit !important; background: none; box-shadow: none }
+html.showall g.cz:not(.on) text, html.showall g.cz:not(.on) tspan { fill: #18202c !important }
+html.showall g.cz:not(.on) rect, html.showall g.cz:not(.on) polygon, html.showall g.cz:not(.on) path { fill: #fff !important }
+
+@media print {
+  .sbar { display: none }
+  .study .page { zoom: 1 }
+  .cz:not(.on), .cz:not(.on) * { color: inherit !important; background: none !important; box-shadow: none !important }
+  g.cz:not(.on) text, g.cz:not(.on) tspan { fill: #18202c !important }
+  g.cz:not(.on) rect, g.cz:not(.on) polygon, g.cz:not(.on) path { fill: #fff !important }
+}

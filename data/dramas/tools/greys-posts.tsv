@@ -1,0 +1,80 @@
+# Grey's Anatomy rows from ABC's Medical Case File posts: post id<TAB>season<TAB>episode<TAB>title<TAB>topic<TAB>case
+# Episode = the one the post names, or the one aired on the post date, confirmed against its Wikipedia summary or the Grey's Anatomy wiki.
+62d37d49-e193-450a-8666-a5be5c796393	9	24	Perfect Storm	face presentation	Meredith needs a C-section because her baby is in a face presentation
+5d4091ea-4275-4faa-9479-a621a300760a	9	22-23	Do You Believe in Magic? / Readiness is All	encephalocele	Baby Tyler Sims is born with a facial cleft and an encephalocele, a neural tube defect
+aa5c244a-335f-4679-84c8-9a34aa2fe5c2	9	22	Do You Believe in Magic?	Moyamoya disease	Iris has narrowing internal carotid arteries and a high stroke risk
+e9f79ce3-155d-49a3-9bf1-f82e8b4e529d	9	21	Sleeping Monster	MRSA	The CDC finds that Bailey's post-op patients died of MRSA USA600
+f08787a8-8831-4920-a8cc-2e004866f06f	9	19	Can't Fight This Feeling	therapeutic hypothermia	Paul has an aortic transection after the tanker explosion, then a myocardial infarction, and Cristina induces therapeutic hypothermia
+6368ab6c-3ebf-4b7f-97a0-7277b15903cf	9	19	Can't Fight This Feeling	Kawasaki disease	Parker's illness mimics adenovirus, scarlet fever and strep throat before the Kawasaki diagnosis
+57123153-1436-422f-b3d7-27a0b202e873	9	18	Idle Hands	gallbladder cancer	Madeline is diagnosed with late stage gallbladder cancer
+f8fe5d6c-fa02-4e20-9ffb-fb78295e6ebc	9	17	Transplant Wasteland	donation after cardiac death	Bradley Parker is withdrawn from the ventilator and donates his organs after cardiac death
+2cbc1035-51dc-41e5-b65f-51e7658f1343	9	16	This Is Why We Fight	adhesions	Andy's abdominal adhesions cause intestinal obstruction
+2225c95d-e2f4-4c3a-b9ac-7e3269595e0a	9	15	Hard Bargain	genome sequencing	Bailey and Arizona's young cancer patient needs whole-genome mapping
+7aafe1c7-8b71-4afa-adac-ccebf05af47d	9	14	The Face of Change	transgender	Brian, a transgender teen, has surgery after his social transition
+6b001f63-7bdd-4c3c-9ae2-259768c047b9	9	13	Bad Blood	Jehovah's Witness	Rich Campion, a Jehovah's Witness, refuses blood products
+16bd4090-06b9-4349-84d2-6ef32446e2ec	9	12	Walking on a Dream	phantom limb pain	Arizona has phantom limb pain after her amputation
+209fba5f-926b-4923-90a4-25bfb94fdf87	9	11	The End Is the Beginning Is the End	trichotillomania	Taylor Lanz has a bezoar of swallowed hair from trichotillomania
+4fc44ef6-32cb-4c0e-8ee8-aaaceb673805	9	10	Things We Said Today	aortoenteric fistula	Adele vomits blood because her abdominal aortic aneurysm eroded into the duodenum
+4dd05aaa-f1b6-420b-b9bd-03b1c62db6d2	9	8	Love Turns You Upside Down	nerve	Derek's injured hand needs a nerve graft after earlier surgery fails to bridge the gap
+b7d44eb5-4a08-423e-a482-3b6cc18c2fd5	9	8	Love Turns You Upside Down	pacemaker	Mrs. Crossely faints because a coughing fit dislodged a pacemaker lead
+5a2a3e57-fa9e-411a-be1a-2471e2322f60	9	1	Going, Going, Gone	above-the-knee	Arizona's open femur fracture becomes septic after the plane crash, and Alex amputates above the knee
+6d48ecad-fb60-49b0-951d-8809385f9f6e	9	6	Second Opinion	cyclic vomiting syndrome	A patient dubbed Santa Claus keeps vomiting and turns out to be misdiagnosed
+5ffba197-63fb-484f-9d42-5c53749179df	9	5	Beautiful Doom	vascular ring	Cristina's patient Katy has a double aortic arch
+fdb09d2a-97c7-476d-b001-314c1748f47a	6	1-2	Good Mourning / Goodbye	tethered spinal cord	Fifteen-year-old Andy Michaelson has excruciating pain everywhere and is diagnosed with a tethered spinal cord
+953ef2d7-ada5-4f10-a3f9-66652b8d525f	6	3	I Always Feel Like Somebody's Watchin' Me	schizophrenia	Tom Crowley, a paranoid schizophrenic, will not trust the doctors treating his mother after a car accident
+a8fa614e-d48a-4dd4-8eac-12ca27f098ed	6	4	Tainted Obligation	liver transplant	Thatcher's liver fails after years of alcohol abuse, and Meredith donates part of hers
+5dcf850c-548c-4965-937f-939d485f8931	6	5	Invasion	end stage renal disease	Sarah Fremont, 27, has run out of dialysis access sites and needs a kidney transplant
+d426ddb0-5bb4-4b0c-b533-3f56f195c47c	6	7	Give Peace a Chance	hemangioblastoma	Lab tech Isaac has a tumor growing inside his spinal cord, and Derek takes it on
+3861a0ed-c43e-41b0-9434-c6f8eb686f92	6	8	Invest in Love	kangaroo hold	Alex holds a failing preemie skin to skin, and her vitals improve
+0d73ca1f-0fbc-491a-9465-12ad487f46f2	6	9	New History	normal pressure hydrocephalus	Izzie brings an old teacher from her hometown, Chehalis, for Derek to treat
+5fba71ff-68f6-4f09-8052-b8eacac221c5	6	10	Holidaze	heart transplant	Kelsey wakes up without her transplanted heart, kept alive by a machine the size of a photocopier
+c6fec4f3-d306-4cde-bef9-e036c90054e9	6	11	Blink	multiple concussions	Seattle quarterback Tom Kates arrives with a concussion, a knee injury and a ruptured spleen
+e13ecc44-a986-4b19-bb11-89e1d69321e1	6	12	I Like You So Much Better When You're Naked	intraperitoneal hyperthermic chemotherapy	Bailey washes hot chemotherapy through a patient's abdomen, and Teddy then uses it on her own patient
+ca8107bd-007e-45f2-8e34-0885b4b214e3	6	13	State of Love and Trust	anesthesia awareness	Leslie Wilson wakes up during her surgery, unable to move or speak
+2ea85cf0-9abe-46df-89ec-7e7eec7d9e78	6	15	The Time Warp	polio	In a flashback, Callie treats Sunder Atluri, who has had a club foot since childhood polio
+1347c272-1011-4b6b-a5ab-2e38a253a2f9	6	18	Suicide is Painless	physician-assisted suicide	Kim Allan, with stage IV large cell lung cancer, asks Teddy and Owen to help her die
+d6c0cb41-94d9-45e7-a295-bb03d87cec6f	6	19	Sympathy for the Parents	hernia	Alex's brother Aaron has a large mass bulging from his abdomen
+b927d76b-5b58-4c82-92f9-536f64b95a9b	6	20	Hook, Line and Sinner	Klebsiella pneumonia	Walter and his son Doug, hurt in a crab boat accident, develop bloody coughs and rising fevers
+eaef77f0-d084-4b46-b606-23b735d02eaa	6	21	How Insensitive	morbid obesity	Bobby Corso, nearly 700 lb, has not walked in over a year
+f12bd91f-b224-4906-a204-5df7ad907d6d	6	22	Shiny Happy People	superior canal dehiscence syndrome	Hayley May, 16, misdiagnosed as paranoid schizophrenic, tries to claw her eyes out
+b8f43c0d-e6d3-4db3-b311-10ddc5d8e9fb	6	23-24	Sanctuary / Death And All His Friends	gunshot wound	In the hospital shooting, Alex and Derek are shot in the chest
+ef6d51b3-af5d-4ee0-bbf3-67bb75cd41f5	7	1	With You I'm Born Again	chordoma	Greg Bevell, 19, has a huge skull-base chordoma that Derek removes by splitting the face (Le Fort osteotomy)
+e7496640-4807-4731-bd4b-f0c11bc54c4b	7	2	Shock to the System	lightning injuries	A flag football team is struck by lightning
+48481a2c-2c79-44cc-ab4c-df6f59e480c8	7	3	Superfreak	human papillomavirus	Jerry Adams has tree man disease, with tree-like growths on his hands
+aa5aeb52-3502-47fe-a923-4d0e1ea1e111	7	4	Can't Fight Biology	worms and allergies	A patient eats worms to ease allergies and asthma
+cae6c628-ecf9-4098-9bc8-e936fa1821a9	7	5	Almost Grown	gynecomastia	Teenager Seth wants a breast reduction for gynecomastia
+cacbcbac-3274-46e0-8c74-2b7ecc1aca89	7	6	These Arms of Mine	trachea	Lily Price's benign windpipe tumor keeps recurring, so her new trachea is grown in her stomach
+de1d4c61-90ec-423e-ad13-d61c50c53dd2	7	7	That's Me Trying	disaster medicine	Owen runs a trauma certification drill with thirty dummies to prepare for a mass casualty event
+40c35df9-1058-4cac-96b4-68254f913ec9	7	8	Something's Gotta Give	biliary atresia	Four-month-old Lisa needs a liver transplant for biliary atresia
+504b7496-83e1-460e-a241-3b49a07ba9c2	7	10	Adrift and at Peace	pancreatic fistula	Bailey's residents compete with protocols to prevent post-operative pancreatic fistulas
+008ce610-7e09-4ab5-8ff8-0a0dba0f9b65	7	11	Disarm	decompressive craniectomy	John Sturgeon falls four stories in a college shooting and arrives with an open skull fracture and high intracranial pressure
+fffa39c2-d6d3-48f6-86ee-797c81a2c85a	7	12	Start Me Up	Treacher Collins syndrome	Sarah Cassidy, 15, has no cheekbones and gets cadaver bone implants
+5ea4f0cf-cccd-4164-aef7-6a2e9ab19b09	7	13	Don't Deceive Me (Please Don't Go)	Alzheimer's disease	Derek starts his Alzheimer's clinical trial with Meredith as his assistant
+ad74ef81-4165-4233-ae7f-dc78f4878b1a	7	14	P.Y.T. (Pretty Young Thing)	kidney stone	Thatcher's severe abdominal pain is a kidney stone, not rejection of his new liver
+f543fadf-680f-4eca-930a-14f46b5c0f38	7	15	Golden Hour	aortic dissection	Oliver Richter dies of an aortic dissection within the hour
+4a10b036-897b-4436-b20f-ecdf8892d0a7	7	16	Not Responsible	cystic fibrosis	Two cystic fibrosis patients, Julia among them, must stay apart because of cross-infection
+525df399-b2c7-4aaa-86b7-cdc10451776d	7	17	This Is How We Do It	islet cell transplantation	The Chief's trial uses islet cell transplants for type I diabetes
+fb06faf4-6c34-45da-9a51-3dc70d2920a8	7	18	Song Beneath the Song	trauma and pregnancy	Pregnant Callie goes through the windshield in a car crash
+a29072b1-bed3-4113-b734-8636c5c60a54	7	19	It's a Long Way Back	preemies	Baby Sofia, born early after the crash, gets ready to leave the hospital
+b1ae99ce-20a4-449b-8a24-8ed8f19b9368	7	20	White Wedding	spina bifida	Derek treats baby Zola's hydrocephalus and wants to adopt her
+b7781c54-b5a5-442b-b045-aa57e5351712	7	21	I Will Survive	abdominal pregnancy	Lebo's pregnancy grows in her abdomen, outside the uterus
+54059102-b80b-4406-8c78-e22778e2c23e	7	22	Unaccompanied Minor	mass casualty	A plane crash leaves one survivor, unaccompanied minor Sarah Gordon
+0e73c252-a66b-42a9-b646-70f6e6882132	8	1-2	Free Falling / She's Gone	amputation	Trapped in a sinkhole, Danny tries to amputate Susannah's leg so rescuers can free her
+a01f72f9-08ce-4542-b492-5866de640e5f	8	3	Take the Lead	mesenteric ischemia	Alex's patient has mesenteric ischemia, poor blood flow to the intestines
+ff6b0908-f258-4469-b303-3bd8e63948c1	8	4	What Is It About Men	ear replantation	Keith loses an ear and fractures his spine in a comic convention stampede
+b7770064-ba82-43cc-804e-2c26efb83c9f	8	5	Loss, Love and Legacy	penile cancer	Ryan, who lost his penis to penile cancer, receives a penis transplant led by urologist Catherine Avery
+5e763122-fd0f-4f32-83e3-9479c344259f	8	6	Poker Face	astrocytoma	Lexie persuades Derek to take on a butterfly tumor
+2e5fa30f-18fd-4f41-922f-e1ee2b9da22e	8	7	Put Me In, Coach	hypothalamic hamartoma	Charissa Bayer, 14, has seizures preceded by fits of rage
+00a681c1-4b85-4fc1-80c1-9bb60708e624	8	8	Heart-Shaped Box	Heart-in-a-box	A donor heart is kept warm and beating outside the body on its way to transplant
+1b2aa9c8-4bb5-4a1f-9f81-59dea0f45af8	8	9	Dark Was the Night	tracheoesophageal fistula	Meredith and Alex rush a baby with a tracheoesophageal fistula to Seattle Grace by ambulance
+2208bf6c-155c-47ba-84e6-38d8b67b7a9e	8	10	Suddenly	malignant hyperthermia	Michael develops malignant hyperthermia during surgery for a liver injury
+f3d8c58b-bfae-40ef-aa1d-0610df504e93	8	11	This Magic Moment	conjoined twins	Arizona and Richard lead the separation of conjoined babies
+857ccbe7-de35-4999-b1b6-7469a3672961	8	12	Hope for the Hopeless	neuroblastoma	Derek and Lexie operate on Wes's neuroblastoma, which eight other neurosurgeons called inoperable
+c5c07265-9095-485d-a497-59923c3daf29	8	13	If/Then	cocaine	In an alternate universe, Lexie overdoses on cocaine
+f97c9a78-46fc-47bb-94c8-955522050ddd	8	14	All You Need Is Love	ovarian teratoma	Janell has headaches, absence seizures and psychiatric symptoms, and anti-NMDA receptor antibodies point to a teratoma
+ef505b07-f599-446d-a4c0-11887b321203	8	15	Have You Seen Me Lately?	lymphedema	Carrie, after years of cancer treatment including a mastectomy, has painful lymphedema of her arms
+e54fa2fe-8aeb-4881-91f1-f2c677ed4016	8	16	If Only You Were Lonely	necrotizing enterocolitis	Baby Tommy, born at 24 weeks and under one pound, develops necrotizing enterocolitis
+86f49770-2f09-4c73-bbc8-0e9b680af3f3	9	1	Going, Going, Gone	crush injury	Derek's left hand is crushed in the plane crash, with fractures and median nerve damage
+fb80f6cc-bc8a-4c69-aa3b-818a4fb2e14e	9	2	Remember the Time	brief reactive psychosis	Cristina is catatonic and throws a vase after the plane crash
+54df9838-ec1b-4765-a815-8454209f9ce5	9	3	Love the One You're With	ventricular reduction	Dr. Thomas performs a ventricular reduction (Batista procedure) for end-stage heart disease
+cdc44759-3857-43f6-aafc-8e9cba42483c	9	4	I Saw Her Standing There	scrotal lymphedema	Bryan has scrotal lymphedema before his high school reunion
