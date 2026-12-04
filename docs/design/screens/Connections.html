@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Synapse · AI connections</title>
+<link rel="stylesheet" href="../../../apps/web/src/styles/synapse.css">
+</head>
+<body>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600&amp;family=IBM+Plex+Mono:wght@500;600&amp;family=IBM+Plex+Sans+Thai:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+<div class="app">
+  <aside class="side" aria-label="Synapse">
+    <div class="brand"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1.5 11h4"></path><path d="M5.5 6.5a4.5 4.5 0 0 1 0 9"></path><path d="M16.5 6.5a4.5 4.5 0 0 0 0 9"></path><path d="M16.5 11h4"></path><circle cx="11" cy="11" r="0.9" fill="currentColor" stroke="none"></circle></svg>Synapse</div>
+    <a class="btn btn-primary" href="Handout.html">New material</a>
+    <nav class="nav" aria-label="Main">
+      <a href="Main.html" aria-current="false">Library</a>
+      <a href="Lecture.html" aria-current="false">Lecture</a>
+      <a href="#tutoring" aria-current="false">Peer Tutoring Studio</a>
+      <a href="Handout.html" aria-current="false">Handout Pro Max</a>
+      <a href="#playground" aria-current="false">Playground</a>
+      <a href="Review.html" aria-current="false">Review <span class="count">11</span></a>
+    </nav>
+    <div class="nav-label">Courses</div>
+    <nav class="nav" aria-label="Courses">
+      <a href="#cvs" data-subject="cvs"><span class="course"><span class="sw"></span>CVS I</span></a>
+      <a href="#rs" data-subject="resp"><span class="course"><span class="sw"></span>RS I</span></a>
+      <a href="#ns" data-subject="ns"><span class="course"><span class="sw"></span>NS I</span></a>
+      <a href="#gi" data-subject="gi"><span class="course"><span class="sw"></span>GI I</span></a>
+    </nav>
+    <div class="model">
+      <span class="eyebrow">Preset · Best quality</span>
+      <span>Claude Opus 5.5 writes</span>
+      <span>Gemini 4 checks</span>
+      <a href="Connections.html" aria-current="page">AI connections</a>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="wrap">
+      <header class="head">
+        <div>
+          <p class="crumbs"><span>Settings</span><span>/</span><span>sample data</span></p>
+          <h1>AI connections</h1>
+          <p class="lede">Synapse asks for a role, never a specific model. Choose who fills each role; your keys stay on this device and go only to the provider.</p>
+        </div>
+      </header>
+
+      <section class="section" aria-labelledby="preset-h">
+        <div class="section-h"><h2 id="preset-h">Preset</h2><span class="muted">Sets every role at once; change any role below</span></div>
+        <div class="seg" role="group" aria-label="Preset">
+          <button type="button" aria-pressed="true">Best quality</button>
+          <button type="button" aria-pressed="false">Balanced</button>
+          <button type="button" aria-pressed="false">Budget</button>
+          <button type="button" aria-pressed="false">ChatGPT plan</button>
+          <button type="button" aria-pressed="false">Fully local</button>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="roles-h">
+        <div class="section-h"><h2 id="roles-h">Roles</h2><span class="muted">The verifier comes from a different model family than the writer</span></div>
+        <div class="sheet scroll">
+          <table class="table">
+            <thead><tr><th scope="col">Role</th><th scope="col">Model</th><th scope="col">What it does</th></tr></thead>
+            <tbody>
+              <tr><td><b>Planner</b></td><td><select class="select" aria-label="Planner model"><option>Claude Opus 5.5 · high effort</option><option>Gemini 4</option></select></td><td class="muted">Reads the whole deck and plans the topics</td></tr>
+              <tr><td><b>Writer</b></td><td><select class="select" aria-label="Writer model"><option>Claude Opus 5.5 · high effort</option><option>Claude Sonnet 5.5</option></select></td><td class="muted">Writes the cited content</td></tr>
+              <tr><td><b>Verifier</b></td><td><span style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><select class="select" aria-label="Verifier model"><option>Gemini 4</option><option>GPT through OpenAI</option></select><span class="v v-ok">Other family</span></span></td><td class="muted">Checks every claim blind, against its cited slide</td></tr>
+              <tr><td><b>Transcriber</b></td><td><select class="select" aria-label="Transcriber model"><option>Gemini Flash · audio</option><option>Whisper large-v3 · local</option></select></td><td class="muted">Thai speech with English terms</td></tr>
+              <tr><td><b>Vision</b></td><td><select class="select" aria-label="Vision model"><option>Gemini 4</option><option>Claude Opus 5.5</option></select></td><td class="muted">Reads printed slide numbers and crops figures</td></tr>
+              <tr><td><b>Coder</b></td><td><select class="select" aria-label="Coder model"><option>Claude Sonnet 5.5</option><option>Claude Opus 5.5</option></select></td><td class="muted">Builds Playground apps</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="cols">
+        <section class="col-wide" aria-labelledby="prov-h">
+          <h2 id="prov-h">Providers</h2>
+          <div class="sheet rows">
+            <div class="row"><div class="what"><b>Anthropic</b><span class="meta"><span class="mono">····a3F2</span> · $1.92 used today</span></div><span class="v v-ok">Connected</span><button class="btn" type="button">Remove key</button></div>
+            <div class="row"><div class="what"><b>Google Gemini</b><span class="meta"><span class="mono">····9kQ1</span> · reads public YouTube links directly</span></div><span class="v v-ok">Connected</span><button class="btn" type="button">Remove key</button></div>
+            <div class="row"><div class="what"><b>OpenAI</b><span class="meta">Pay as you go with your own key</span></div><span class="tag">Not connected</span><button class="btn" type="button">Add key</button></div>
+            <div class="row"><div class="what"><b>OpenRouter</b><span class="meta">One key for many models, some free</span></div><span class="tag">Not connected</span><button class="btn" type="button">Add key</button></div>
+            <div class="row"><div class="what"><b>ChatGPT Plus or Pro</b><span class="meta">Official Sign in with ChatGPT; works in Synapse Local</span></div><span class="tag">Local only</span><button class="btn" type="button" aria-disabled="true">Sign in with ChatGPT</button></div>
+            <div class="row"><div class="what"><b>Models on your computer</b><span class="meta">Ollama or LM Studio through Synapse Local; not running on this device</span></div><span class="tag">Off</span><button class="btn" type="button">Get Synapse Local</button></div>
+          </div>
+        </section>
+
+        <aside class="col-narrow" aria-label="Notes" style="display: flex; flex-direction: column; gap: 16px">
+          <section class="inset" aria-labelledby="pack-h" style="display: flex; flex-direction: column; gap: 10px">
+            <h3 id="pack-h">Have Claude Pro or Google AI Pro?</h3>
+            <p>Those plans can't be used inside other apps. Run the same pipelines with the Synapse Skill Pack inside Claude Code, claude.ai, Antigravity or Gemini CLI.</p>
+            <a class="btn" href="#skill-pack">Get the Skill Pack</a>
+          </section>
+          <section class="sheet pad" aria-labelledby="cost-h" style="display: flex; flex-direction: column; gap: 8px">
+            <h3 id="cost-h">With this preset</h3>
+            <p class="num">A 100-slide handout: about $4–8</p>
+            <p class="num">A 1.5-hour lecture: about $0.60–1</p>
+            <p class="muted" style="font-size: 13.5px">Estimates from list prices; each job shows its real cost when it finishes.</p>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

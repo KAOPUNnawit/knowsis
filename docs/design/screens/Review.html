@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Synapse · Review flags</title>
+<link rel="stylesheet" href="../../../apps/web/src/styles/synapse.css">
+</head>
+<body>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600&amp;family=IBM+Plex+Mono:wght@500;600&amp;family=IBM+Plex+Sans+Thai:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+<div class="app">
+  <aside class="side" aria-label="Synapse">
+    <div class="brand"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1.5 11h4"></path><path d="M5.5 6.5a4.5 4.5 0 0 1 0 9"></path><path d="M16.5 6.5a4.5 4.5 0 0 0 0 9"></path><path d="M16.5 11h4"></path><circle cx="11" cy="11" r="0.9" fill="currentColor" stroke="none"></circle></svg>Synapse</div>
+    <a class="btn btn-primary" href="Handout.html">New material</a>
+    <nav class="nav" aria-label="Main">
+      <a href="Main.html" aria-current="false">Library</a>
+      <a href="Lecture.html" aria-current="false">Lecture</a>
+      <a href="#tutoring" aria-current="false">Peer Tutoring Studio</a>
+      <a href="Handout.html" aria-current="false">Handout Pro Max</a>
+      <a href="#playground" aria-current="false">Playground</a>
+      <a href="Review.html" aria-current="page">Review <span class="count">11</span></a>
+    </nav>
+    <div class="nav-label">Courses</div>
+    <nav class="nav" aria-label="Courses">
+      <a href="#cvs" data-subject="cvs"><span class="course"><span class="sw"></span>CVS I</span></a>
+      <a href="#rs" data-subject="resp"><span class="course"><span class="sw"></span>RS I</span></a>
+      <a href="#ns" data-subject="ns"><span class="course"><span class="sw"></span>NS I</span></a>
+      <a href="#gi" data-subject="gi"><span class="course"><span class="sw"></span>GI I</span></a>
+    </nav>
+    <div class="model">
+      <span class="eyebrow">Preset · Best quality</span>
+      <span>Claude Opus 5.5 writes</span>
+      <span>Gemini 4 checks</span>
+      <a href="Connections.html">AI connections</a>
+    </div>
+  </aside>
+  <main class="main" data-subject="cvs">
+    <div class="wrap">
+      <header class="head">
+        <div>
+          <p class="crumbs"><a href="Review.html">Review</a><span>/</span><span>CVS I</span><span>/</span><span>sample data</span></p>
+          <h1>Heme metabolism</h1>
+          <p class="lede">4 flags. Publishing stays locked until the high-severity flag is approved, edited or rejected.</p>
+        </div>
+        <div class="actions">
+          <button class="btn" type="button">Export draft PDF</button>
+          <button class="btn btn-primary" type="button" aria-disabled="true">Publish</button>
+        </div>
+      </header>
+
+      <div class="cols">
+        <section class="col-narrow" aria-labelledby="flags-h" style="display: flex; flex-direction: column; gap: 10px">
+          <h2 id="flags-h">Flags</h2>
+          <div class="flags">
+            <button class="flag" type="button" aria-pressed="true">
+              <span class="top"><span class="sev" style="color: var(--bad)">High</span><span class="v v-bad">Contradicted</span></span>
+              <span>PCT is caused by ALA dehydratase deficiency</span>
+              <span class="mono muted" style="font-size: 12.5px">Page 7 · cites s33</span>
+            </button>
+            <button class="flag" type="button" aria-pressed="false">
+              <span class="top"><span class="sev" style="color: var(--warn)">Medium</span><span class="v v-warn">Unsupported</span></span>
+              <span>Barbiturates induce ALA synthase 2 in the liver</span>
+              <span class="mono muted" style="font-size: 12.5px">Page 4 · cites s16 · the slides name no isoform</span>
+            </button>
+            <button class="flag" type="button" aria-pressed="false">
+              <span class="top"><span class="sev" style="color: var(--warn)">Medium</span><span class="v v-warn">Answer uncertain</span></span>
+              <span>AC74 Q9: the recalled key marks B, slide 34 supports C</span>
+              <span class="mono muted" style="font-size: 12.5px">Page 7 · past-paper item</span>
+            </button>
+            <button class="flag" type="button" aria-pressed="false">
+              <span class="top"><span class="sev muted">Low</span><span class="tag">Layout</span></span>
+              <span>Two diagram labels overlap</span>
+              <span class="mono muted" style="font-size: 12.5px">Page 5 · Mermaid</span>
+            </button>
+          </div>
+        </section>
+
+        <div class="col-wide">
+          <section class="sheet pad" aria-labelledby="claim-h" style="display: flex; flex-direction: column; gap: 10px">
+            <div class="section-h"><h2 id="claim-h">Claim on page 7</h2><span class="tags"><span class="sev" style="color: var(--bad)">High</span><span class="v v-bad">Contradicted</span></span></div>
+            <p style="font-size: 17px"><span class="k">Porphyria cutanea tarda</span>: deficiency of <span class="enz">⟨ALA dehydratase⟩</span> → photosensitive blistering</p>
+            <p class="mono muted" style="font-size: 12.5px">Bullet 2 · cites s33 · written by Claude Opus 5.5</p>
+          </section>
+
+          <div class="cols">
+            <figure class="col-wide" style="margin: 0; gap: 8px">
+              <figcaption class="label">Cited source · slide 33</figcaption>
+              <div class="slide">
+                <p class="st">Porphyria cutanea tarda (PCT)</p>
+                <ul>
+                  <li>The most common porphyria</li>
+                  <li>Deficient enzyme: <span class="hl">uroporphyrinogen decarboxylase (UROD)</span></li>
+                  <li>Photosensitivity; blisters on sun-exposed skin</li>
+                  <li>Triggers: alcohol, estrogens, hepatitis C, iron overload</li>
+                </ul>
+                <span class="pg">33</span>
+              </div>
+            </figure>
+            <section class="col-narrow inset" aria-labelledby="ver-h" style="display: flex; flex-direction: column; gap: 10px">
+              <h3 id="ver-h" class="label">Verifier · Gemini 4</h3>
+              <p>Slide 33 names <b>uroporphyrinogen decarboxylase</b>. ALA dehydratase deficiency is a different, rare acute porphyria.</p>
+              <p class="muted" style="font-size: 13.5px">Checked blind: the verifier saw only this claim and slide 33, not the writer's reasoning.</p>
+            </section>
+          </div>
+
+          <section class="sheet pad" aria-labelledby="fix-h" style="display: flex; flex-direction: column; gap: 14px">
+            <h2 id="fix-h">Suggested fix</h2>
+            <p style="font-size: 17px"><span class="k">Porphyria cutanea tarda</span>: deficiency of <span class="enz">⟨uroporphyrinogen decarboxylase⟩</span> → photosensitive blistering</p>
+            <div class="actions">
+              <button class="btn btn-primary" type="button">Approve fix</button>
+              <button class="btn" type="button">Edit</button>
+              <button class="btn" type="button">Reject flag</button>
+            </div>
+            <p class="muted" style="font-size: 13.5px">Keys: <kbd>A</kbd> approve · <kbd>E</kbd> edit · <kbd>R</kbd> reject · <kbd>J</kbd> next flag. Every decision is logged with the handout.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Synapse · Library</title>
+<link rel="stylesheet" href="../../../apps/web/src/styles/synapse.css">
+</head>
+<body>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600&amp;family=IBM+Plex+Mono:wght@500;600&amp;family=IBM+Plex+Sans+Thai:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+<div class="app">
+  <aside class="side" aria-label="Synapse">
+    <div class="brand"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1.5 11h4"></path><path d="M5.5 6.5a4.5 4.5 0 0 1 0 9"></path><path d="M16.5 6.5a4.5 4.5 0 0 0 0 9"></path><path d="M16.5 11h4"></path><circle cx="11" cy="11" r="0.9" fill="currentColor" stroke="none"></circle></svg>Synapse</div>
+    <a class="btn btn-primary" href="Handout.html">New material</a>
+    <nav class="nav" aria-label="Main">
+      <a href="Main.html" aria-current="page">Library</a>
+      <a href="Lecture.html" aria-current="false">Lecture</a>
+      <a href="#tutoring" aria-current="false">Peer Tutoring Studio</a>
+      <a href="Handout.html" aria-current="false">Handout Pro Max</a>
+      <a href="#playground" aria-current="false">Playground</a>
+      <a href="Review.html" aria-current="false">Review <span class="count">11</span></a>
+    </nav>
+    <div class="nav-label">Courses</div>
+    <nav class="nav" aria-label="Courses">
+      <a href="#cvs" data-subject="cvs"><span class="course"><span class="sw"></span>CVS I</span></a>
+      <a href="#rs" data-subject="resp"><span class="course"><span class="sw"></span>RS I</span></a>
+      <a href="#ns" data-subject="ns"><span class="course"><span class="sw"></span>NS I</span></a>
+      <a href="#gi" data-subject="gi"><span class="course"><span class="sw"></span>GI I</span></a>
+    </nav>
+    <div class="model">
+      <span class="eyebrow">Preset · Best quality</span>
+      <span>Claude Opus 5.5 writes</span>
+      <span>Gemini 4 checks</span>
+      <a href="Connections.html">AI connections</a>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="wrap">
+      <header class="head">
+        <div>
+          <p class="eyebrow">Library · sample data</p>
+          <h1>Library</h1>
+          <p class="lede">Every handout, deck, lecture and game built for your courses, and what still needs a person's review before classmates see it.</p>
+        </div>
+        <div class="actions">
+          <button class="btn" type="button">Import files</button>
+          <button class="btn" type="button">Paste a lecture link</button>
+        </div>
+      </header>
+
+      <section class="section" aria-labelledby="rev-h">
+        <div class="section-h"><h2 id="rev-h">Needs your review</h2><a href="Review.html">Open the review queue</a></div>
+        <div class="sheet rows">
+          <div class="row" data-subject="cvs">
+            <span class="sw"></span>
+            <div class="what"><b>Heme metabolism</b><span class="meta">CVS I · Handout Pro Max · 40 slides · written by Claude Opus 5.5, checked by Gemini 4</span></div>
+            <div class="tags"><span class="v v-bad">1 contradicted</span><span class="v v-warn">3 to check</span></div>
+            <a class="btn" href="Review.html">Review</a>
+          </div>
+          <div class="row" data-subject="cvs">
+            <span class="sw"></span>
+            <div class="what"><b>CVS EP.1 Physiology</b><span class="meta">CVS I · tutoring video · 1:38:12 · Academic MDCU82</span></div>
+            <div class="tags"><span class="v v-warn">7 corrections to approve</span></div>
+            <a class="btn" href="Lecture.html">Review</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="courses-h">
+        <div class="section-h"><h2 id="courses-h">Courses</h2><span class="muted">Year 1 · MDCU</span></div>
+        <div class="leaves">
+          <a class="leaf" href="#cvs" data-subject="cvs"><div class="body"><span class="code">CVS I</span><h3>Cardiovascular System I</h3><ul><li>Peer tutoring deck: 54 concept cards, 223 questions</li><li>Tutoring video CVS EP.1</li><li>Handout: Heme metabolism (draft)</li></ul></div><span class="margin" aria-hidden="true"></span></a>
+          <a class="leaf" href="#rs" data-subject="resp"><div class="body"><span class="code">RS I</span><h3>Respiratory System I</h3><ul><li>Peer tutoring deck</li><li>Case: idiopathic pulmonary fibrosis</li><li>Game: PFT Labyrinth Escape, 11 stages</li></ul></div><span class="margin" aria-hidden="true"></span></a>
+          <a class="leaf" href="#ns" data-subject="ns"><div class="body"><span class="code">NS I</span><h3>Nervous System I</h3><ul><li>Peer tutoring deck</li><li>Spot trainer: 96 structures in 7 labs</li><li>Recap flashcards</li></ul></div><span class="margin" aria-hidden="true"></span></a>
+          <a class="leaf" href="#gi" data-subject="gi"><div class="body"><span class="code">GI I</span><h3>Alimentary System I</h3><ul><li>19 follow-along handouts</li><li>Interactive study pages</li><li>PDFs in Google Drive</li></ul></div><span class="margin" aria-hidden="true"></span></a>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="recent-h">
+        <div class="section-h"><h2 id="recent-h">Recent</h2></div>
+        <div class="sheet scroll">
+          <table class="table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Course</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead>
+            <tbody>
+              <tr><td><b>Heme metabolism</b></td><td>CVS I</td><td>Handout</td><td><span class="v v-warn">In review</span></td><td class="num">4 Dec</td></tr>
+              <tr><td><b>CVS EP.1 Physiology</b></td><td>CVS I</td><td>Tutoring video</td><td><span class="v v-warn">In review</span></td><td class="num">4 Dec</td></tr>
+              <tr><td><b>GI hormones</b></td><td>GI I</td><td>Handout</td><td><span class="v v-ok">Published</span></td><td class="num">3 Dec</td></tr>
+              <tr><td><b>NS I peer tutoring</b></td><td>NS I</td><td>Deck</td><td><span class="v v-ok">Published</span></td><td class="num">29 Nov</td></tr>
+              <tr><td><b>PFT Labyrinth Escape</b></td><td>RS I</td><td>Game</td><td><span class="v v-ok">Published</span></td><td class="num">27 Nov</td></tr>
+              <tr><td><b>Idiopathic pulmonary fibrosis</b></td><td>RS I</td><td>Case</td><td><span class="v v-ok">Published</span></td><td class="num">27 Nov</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</body>
+</html>

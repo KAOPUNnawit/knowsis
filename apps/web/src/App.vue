@@ -1,0 +1,43 @@
+<script setup lang="ts">
+import { RouterLink, RouterView } from 'vue-router';
+
+const main = [
+  { to: '/', label: 'Library' },
+  { to: '/lecture', label: 'Lecture' },
+  { to: '/tutoring', label: 'Peer Tutoring Studio' },
+  { to: '/handout', label: 'Handout Pro Max' },
+  { to: '/playground', label: 'Playground' },
+  { to: '/review', label: 'Review' },
+];
+</script>
+
+<template>
+  <div class="app">
+    <aside class="side" aria-label="Synapse">
+      <div class="brand">
+        <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M1.5 11h4" />
+          <path d="M5.5 6.5a4.5 4.5 0 0 1 0 9" />
+          <path d="M16.5 6.5a4.5 4.5 0 0 0 0 9" />
+          <path d="M16.5 11h4" />
+          <circle cx="11" cy="11" r="0.9" fill="currentColor" stroke="none" />
+        </svg>
+        Synapse
+      </div>
+      <RouterLink class="btn btn-primary" to="/handout">New material</RouterLink>
+      <nav class="nav" aria-label="Main">
+        <RouterLink v-for="item in main" :key="item.to" :to="item.to">{{ item.label }}</RouterLink>
+      </nav>
+      <div class="model">
+        <span class="eyebrow">No AI connected yet</span>
+        <span>Add a key or a local model to start.</span>
+        <RouterLink to="/connections">AI connections</RouterLink>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="wrap">
+        <RouterView />
+      </div>
+    </main>
+  </div>
+</template>
