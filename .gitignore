@@ -1,0 +1,36 @@
+# Dependencies and builds
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+companion/tools/
+companion/outputs/
+
+# Secrets and local state
+.env
+.env.*
+!.env.example
+.audit/
+
+# Media and model files never go in git
+*.mp4
+*.mov
+*.m4a
+*.wav
+*.gguf
+*.bin
+*.safetensors
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
