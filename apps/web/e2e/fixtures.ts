@@ -1,0 +1,48 @@
+import type { Browser, Page } from '@playwright/test';
+
+/** A landscape lecture deck: a title page with no number, then slides 2–4 and 6–9 (slide 5 was hidden before export). */
+export const DECK = [
+  { printed: null, title: 'Heme metabolism', body: 'Hematology · Year 2' },
+  { printed: '2', title: 'Heme structure', body: 'Iron in a protoporphyrin ring' },
+  { printed: '3', title: 'Roles of heme', body: 'Hemoglobin, myoglobin, cytochromes' },
+  { printed: '4', title: 'ALA synthase', body: 'Rate-limiting step; needs vitamin B6' },
+  { printed: '6', title: 'ALA dehydratase', body: 'Inhibited by lead' },
+  { printed: '7', title: 'Porphyrias', body: 'Acute intermittent porphyria · porphyria cutanea tarda' },
+  { printed: '8', title: 'Lead poisoning', body: 'Basophilic stippling' },
+  { printed: '9', title: 'References', body: 'Textbook chapters' },
+];
+
+export async function deckPdf(browser: Browser): Promise<Buffer> {
+  const page = await browser.newPage();
+  const slides = DECK.map(
+    (s) => `<section><h1>${s.title}</h1><p>${s.body}</p>${s.printed ? `<span class="n">${s.printed}</span>` : ''}</section>`,
+  ).join('');
+  await page.setContent(`<style>@page{size:254mm 143mm;margin:0}body{margin:0;font-family:Arial}
+section{position:relative;width:254mm;height:143mm;padding:18mm;box-sizing:border-box;break-after:page}
+h1{font-size:30pt;margin:0 0 8mm}p{font-size:18pt}.n{position:absolute;right:10mm;bottom:8mm;font-size:16pt}</style>${slides}`);
+  const pdf = await page.pdf({ width: '254mm', height: '143mm', printBackground: true });
+  await page.close();
+  return pdf;
+}
+
+export async function connect(page: Page) {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('synapse.connections')) {
+      localStorage.setItem('synapse.connections', JSON.stringify({ anthropic: { apiKey: 'sk-ant-e2e' }, google: { apiKey: 'AIza-e2e' } }));
+    }
+  });
+}
+
+export const geminiJson = (data: unknown) => ({
+  candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(data) }] }, finishReason: 'STOP' }],
+  usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 },
+  modelVersion: 'gemini-4-neon',
+});
+
+export const claudeJson = (data: unknown, model = 'claude-opus-5-5') => ({
+  id: 'msg_e2e', type: 'message', role: 'assistant', model,
+  content: [{ type: 'text', text: JSON.stringify(data) }],
+  stop_reason: 'end_turn', stop_details: null, usage: { input_tokens: 1000, output_tokens: 200 },
+});
+
+export const CORS = { 'access-control-allow-origin': '*' };

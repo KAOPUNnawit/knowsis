@@ -1,0 +1,44 @@
+import { HandoutJob } from '@synapse/pipelines';
+import { createStore, get, set, del, keys } from 'idb-keyval';
+
+// Jobs, lecture PDFs and page images live in this browser's IndexedDB, never on a server.
+const jobs = createStore('synapse-jobs', 'jobs');
+const files = createStore('synapse-files', 'files');
+
+export async function saveJob(job: HandoutJob): Promise<void> {
+  await set(job.id, JSON.parse(JSON.stringify(job)), jobs);
+}
+
+export async function loadJob(id: string): Promise<HandoutJob | undefined> {
+  const raw = await get(id, jobs);
+  const parsed = HandoutJob.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export async function listJobs(): Promise<HandoutJob[]> {
+  const ids = (await keys(jobs)) as string[];
+  const all = await Promise.all(ids.map(loadJob));
+  return all.filter((j): j is HandoutJob => Boolean(j)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function deleteJob(job: HandoutJob): Promise<void> {
+  await del(job.id, jobs);
+  await del(`pdf:${job.id}`, files);
+  for (const p of job.source.pages) {
+    await del(`full:${job.id}:${p.page}`, files);
+    await del(`view:${job.id}:${p.page}`, files);
+  }
+}
+
+export const putFile = (key: string, blob: Blob) => set(key, blob, files);
+
+export async function fileBytes(key: string): Promise<Uint8Array> {
+  const blob = (await get(key, files)) as Blob | undefined;
+  if (!blob) throw new Error(`This Job's file ${key} is missing from this browser. Start the handout again.`);
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+export async function fileUrl(key: string): Promise<string | undefined> {
+  const blob = (await get(key, files)) as Blob | undefined;
+  return blob ? URL.createObjectURL(blob) : undefined;
+}

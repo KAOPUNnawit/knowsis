@@ -17,11 +17,7 @@ export const router = createRouter({
       component: PlaceholderView,
       props: { title: 'Peer Tutoring Studio', note: 'Tutoring-video fact-check and the deck builder arrive in Phase 2.' },
     },
-    {
-      path: '/handout',
-      component: PlaceholderView,
-      props: { title: 'Handout Pro Max', screen: 'Handout', note: 'Lecture PDF and past papers in; a checked GoodNotes handout out.' },
-    },
+    { path: '/handout', name: 'handout', component: () => import('./views/HandoutView.vue') },
     {
       path: '/playground',
       component: PlaceholderView,
