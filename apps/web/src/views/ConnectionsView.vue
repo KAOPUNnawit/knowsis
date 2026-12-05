@@ -358,5 +358,4 @@ function status(provider: TestableProvider) {
 .notes { display: flex; flex-direction: column; gap: 16px; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .small { font-size: 13.5px; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>

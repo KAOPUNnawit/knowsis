@@ -1,4 +1,4 @@
-import { DeckJob, HandoutJob, LectureJob } from '@synapse/pipelines';
+import { DeckJob, HandoutJob, LectureJob, Workspace } from '@synapse/pipelines';
 import { createStore, get, set, del, keys } from 'idb-keyval';
 
 // Jobs, lecture PDFs and page images live in this browser's IndexedDB, never on a server.
@@ -64,5 +64,17 @@ export async function saveDeck(job: DeckJob): Promise<void> {
 export async function listDecks(): Promise<DeckJob[]> {
   const ids = (await keys(decks)) as string[];
   const all = await Promise.all(ids.map(async (id) => DeckJob.safeParse(await get(id, decks))));
+  return all.flatMap((r) => (r.success ? [r.data] : [])).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+const playground = createStore('synapse-playground', 'workspaces');
+
+export async function saveWorkspace(ws: Workspace): Promise<void> {
+  await set(ws.id, JSON.parse(JSON.stringify(ws)), playground);
+}
+
+export async function listWorkspaces(): Promise<Workspace[]> {
+  const ids = (await keys(playground)) as string[];
+  const all = await Promise.all(ids.map(async (id) => Workspace.safeParse(await get(id, playground))));
   return all.flatMap((r) => (r.success ? [r.data] : [])).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
