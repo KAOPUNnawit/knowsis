@@ -78,7 +78,7 @@ function stageNote(stage: Stage): string {
   }
   if (j?.done.includes('papers') && stage === 'papers' && j.paperReport) {
     if (!j.papers.length) return 'No past papers given; every topic gets Check items';
-    return `${j.pool.length} items kept, ${j.paperReport.merged} merged across years`;
+    return `${j.pool.length} item${j.pool.length === 1 ? '' : 's'} kept, ${j.paperReport.merged} merged across years`;
   }
   if (j?.done.includes('pages') && stage === 'pages') {
     return `${j.pages.filter(Boolean).length} topic pages, ${j.summaries.length} summary, ${j.hooks.length} hooks`;
@@ -350,7 +350,7 @@ const numberingLine = computed(() => {
               <span class="tag">Skipped</span>
             </div>
           </div>
-          <p v-if="job.paperReport.dropped.length" class="muted small">
+          <p v-if="job.paperReport.dropped.length" class="muted small dropped">
             Left out: <template v-for="(d, i) in job.paperReport.dropped" :key="i">{{ d.file }} item {{ d.number }} ({{ d.reason }})<template v-if="i < job.paperReport.dropped.length - 1">; </template></template>
           </p>
         </section>
@@ -430,7 +430,7 @@ const numberingLine = computed(() => {
 .now { display: flex; flex-direction: column; gap: 12px; }
 .err { color: var(--bad); }
 .small { font-size: 13.5px; }
+.dropped { overflow-wrap: anywhere; }
 .preview { width: 100%; height: 80vh; border: 1px solid var(--rule); border-radius: 10px; background: #ddd; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 label.btn { position: relative; }
 </style>

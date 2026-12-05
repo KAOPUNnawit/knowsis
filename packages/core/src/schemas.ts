@@ -175,6 +175,8 @@ export const LectureFormat = z.object({
   quiz: z.array(
     z.object({ item: Item, anchor: z.object({ start: z.number().nonnegative(), end: z.number().nonnegative() }) }),
   ),
+  /** Terms the lecturer explains, each with the time of the explanation. Optional: v1 files written without it stay valid. */
+  glossary: z.array(z.object({ term: z.string().min(1), definition: z.string().min(1), start: z.number().nonnegative() })).optional(),
   flags: z.array(Flag),
   provenance: z.object({
     models: z.partialRecord(Role, z.string().min(1)),
