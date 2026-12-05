@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { LINK, SCRIPT, attr, local } from './rules.ts';
 import { LIBRARIES, libraryPath } from './workspace.ts';
 
-/** What the preview may load: its own inline code and data: images. Nothing comes from the network, and nothing leaves. */
+/**
+ * What the preview may load: its own inline code and data: images, nothing from the network. No directive stops the frame
+ * navigating itself to a remote page (a link, location, meta refresh), so the site's own files and what the person types into it
+ * can leave that way. The app's keys and storage stay out of reach because the frame's sandbox allows scripts only.
+ */
 export const PREVIEW_CSP = [
   "default-src 'none'",
   "script-src 'unsafe-inline' data:",
@@ -46,13 +50,13 @@ export function previewDoc(files: Record<string, string>): string {
   let doc = (files['index.html'] ?? '')
     .replace(LINK, (tag, attrs: string) => {
       const css = /stylesheet/i.test(attr(attrs, 'rel') ?? '') ? files[local(attr(attrs, 'href') ?? '')] : undefined;
-      return css === undefined ? tag : `<style>${css.replaceAll('</style', '<\\/style')}</style>`;
+      return css === undefined ? tag : `<style>${css.replace(/<\/(style)/gi, '<\\/$1')}</style>`;
     })
     .replace(SCRIPT, (tag, attrs: string) => {
       const src = attr(attrs, 'src');
       const js = src === undefined ? undefined : files[local(src)];
       if (js === undefined) return tag;
-      return `<script${attrs.replace(/(?:^|\s)src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')}>${js.replaceAll('</script', '<\\/script')}</script>`;
+      return `<script${attrs.replace(/(?:^|\s)src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')}>${js.replace(/<\/(script)/gi, '<\\/$1')}</script>`;
     });
   for (const [path, svg] of Object.entries(files)) {
     if (!path.endsWith('.svg')) continue;
@@ -61,7 +65,6 @@ export function previewDoc(files: Record<string, string>): string {
   }
   const imports = Object.fromEntries(LIBRARIES.filter((name) => libraryPath(name) in files).map((name) => [name, dataUrl('text/javascript', files[libraryPath(name)]!)]));
   const head = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"><script>${BRIDGE}</script><script type="importmap">${JSON.stringify({ imports })}</script>`;
-  if (/<head\b[^>]*>/i.test(doc)) return doc.replace(/<head\b[^>]*>/i, (tag) => tag + head);
-  if (/<html\b[^>]*>/i.test(doc)) return doc.replace(/<html\b[^>]*>/i, (tag) => `${tag}<head>${head}</head>`);
+  // Before all of the site's markup, so nothing it writes can run first or swallow the policy. The parser folds the site's own head into this one.
   return `<!doctype html><head>${head}</head>${doc}`;
 }
