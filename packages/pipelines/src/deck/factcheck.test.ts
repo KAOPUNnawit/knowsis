@@ -177,4 +177,26 @@ describe('deck fact-check', () => {
     for (const { claim } of deckClaims(job)) expect(writeDeckClaim(job, claim.id, deckRawText(job, claim.id)!)).toEqual(job);
   });
 
+  it('cites the slide of the card a question follows, and a section note its first card’s slide, never the title slide', () => {
+    const base = layered();
+    const efferent = { id: 'R-C2', title: 'The efferent limb', lines: ['> vagus → {{SA node}} → HR ↓'], figures: [{ page: 3, caption: 'Efferent limb' }] };
+    const job: DeckJob = {
+      ...base,
+      sources: [{ ...reg, pageCount: 3, pages: [...reg.pages, { page: 3, text: 'Efferent limb: vagus → SA node', landscape: true }] }],
+      plan: { sections: [{ ...base.plan!.sections[0]!, to: 3 }] },
+      cards: [[card, efferent]],
+      // ac-1 now tests the second card, so it is R2; the unsettled ac-2 on the first card is R1.
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, topic: 2 } : item)),
+      layers: [{ ...base.layers[0]!, questions: [{ id: 'R1', bullets: [], say: null }, { id: 'R2', bullets: ['carotid sinus nerve มาจาก CN IX'], say: 'Which nerve is it?' }] }],
+    };
+    const claims = deckClaims(job);
+    const first = (id: string) => claims.find((c) => c.claim.id === id)?.claim.citations[0]?.locator;
+    expect(Object.fromEntries(['R2.a', 'R2.b1', 'R.big', 'R.t1'].map((id) => [id, first(id)]))).toEqual({
+      'R2.a': { kind: 'page', sourceId: 'reg', page: 3 },
+      'R2.b1': { kind: 'page', sourceId: 'reg', page: 3 },
+      'R.big': { kind: 'page', sourceId: 'reg', page: 2 },
+      'R.t1': { kind: 'page', sourceId: 'reg', page: 2 },
+    });
+  });
+
 });

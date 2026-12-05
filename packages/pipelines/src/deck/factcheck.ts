@@ -26,8 +26,13 @@ const LETTERS = 'ABCDEFGH';
 const letters = (options: string[]) => options.map((o, i) => `${LETTERS[i]}. ${o}`).join('; ');
 // Claims carry their card, question or section in a closing parenthesis; a fix that repeats it is trimmed back.
 const CONTEXT = /\s*\((?:card “|question [^:]*: “|section “)[\s\S]*$/;
+const pagesOf = (cards: Array<{ figures: Array<{ page: number }> }>) => cards.flatMap((c) => c.figures.map((f) => f.page));
 
-/** Every checkable statement of the deck. Tutor notes and textbook answers are outside knowledge; the rest cite the section's slides. */
+/**
+ * Every checkable statement of the deck. Tutor notes and textbook answers are outside knowledge; the rest cite the
+ * section's slides, the figures of their own card first (a question's card is the one it follows), so a Flag never
+ * points at the section's title slide when a slide with the content exists.
+ */
 export function deckClaims(job: DeckJob): DeckClaim[] {
   const out: DeckClaim[] = [];
   (job.plan?.sections ?? []).forEach((section, i) => {
@@ -36,9 +41,10 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
     const add = (id: string, text: string, label: string, outside: boolean, citations = cite(), tableRow = false) =>
       out.push({ claim: { id, text, citations: outside ? [] : citations, outsideKnowledge: outside }, label, section: i, ...(tableRow ? { tableRow } : {}) });
     const layers = job.layers[i];
-    for (const card of job.cards[i] ?? []) {
+    const cards = job.cards[i] ?? [];
+    for (const card of cards) {
       const at = `Section ${section.id}, card ${card.id} “${card.title}”`;
-      const onCard = cite(card.figures.map((f) => f.page));
+      const onCard = cite(pagesOf([card]));
       let heading = '';
       card.lines.forEach((line, k) => {
         if (PLACEMENT.test(line.trim())) return;
@@ -64,13 +70,15 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
       const ask = `${q.item.stem}${q.item.options ? ` Options: ${letters(q.item.options)}.` : ''}`;
       const settled = q.answer && q.answer.basis !== 'uncertain';
       const outside = !settled || q.answer!.basis === 'textbook';
-      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside);
-      layers?.questions.find((x) => x.id === q.id)?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)} (question ${q.id}: “${ask}”)`, `${at}, Thai answer bullet ${n + 1}`, outside));
+      const onCard = cite(pagesOf(cards.filter((c) => c.id === q.card)));
+      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard);
+      layers?.questions.find((x) => x.id === q.id)?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)} (question ${q.id}: “${ask}”)`, `${at}, Thai answer bullet ${n + 1}`, outside, onCard));
     }
     if (layers) {
       const at = `Section ${section.id} “${section.short}”`;
-      add(`${section.id}.big`, `${plain(layers.big)} (section “${section.title}”)`, `${at}, Thai big picture`, false);
-      layers.traps.forEach((t, n) => add(`${section.id}.t${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, exam trap ${n + 1}`, false));
+      const onCards = cite(pagesOf(cards));
+      add(`${section.id}.big`, `${plain(layers.big)} (section “${section.title}”)`, `${at}, Thai big picture`, false, onCards);
+      layers.traps.forEach((t, n) => add(`${section.id}.t${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, exam trap ${n + 1}`, false, onCards));
     }
   });
   return out;
