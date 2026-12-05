@@ -22,6 +22,7 @@ Synapse turns lectures, handouts and past papers into checked study material. Be
 | `prompts` | Source prompts with provenance (`prompts/PROVENANCE.md`) |
 | `skills` | Skill Pack sources; `pnpm build:skills` assembles `dist/skills/` |
 | `data/dramas` | The drama list (CC BY-SA 4.0) |
+| `evals` | Live evals run by hand: eval sets, scoring and scorecards (`evals/README.md`) |
 | `docs` | Plan, ADRs, design, agent docs, handoff notes |
 
 ## Commands
@@ -36,6 +37,7 @@ cd companion && uv sync --extra dev && uv run pytest && uv run ruff check
 uv run synapse-companion doctor          # GPU and backend report
 uv run synapse-companion transcribe <file> --backend auto
 uv run synapse-companion serve           # Synapse Local API on 127.0.0.1:8780
+SET=cvs-ep1 PRESET=balanced pnpm --filter @synapse/evals eval   # live and paid; see evals/README.md
 ```
 
 ## Two machines

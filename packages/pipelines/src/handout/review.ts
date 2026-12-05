@@ -32,13 +32,14 @@ export function applyReview(job: HandoutJob, review: Review): HandoutJob {
   const reviews = [...job.reviews.filter((r) => r.flagId !== review.flagId), review];
   const text = reviewedText(flag, review);
   let next: HandoutJob = { ...job, reviews };
-  if (text && flag.claimId) next = writeAt(next, flag.claimId, text);
+  if (text && flag.claimId) next = writeClaim(next, flag.claimId, text);
   const gate = checkPublishGate(next.flags, next.reviews);
   const done = gate.ok ? [...new Set([...next.done, 'review' as const])] : next.done.filter((s) => s !== 'review' && s !== 'export');
   return { ...next, done };
 }
 
-function writeAt(job: HandoutJob, claimId: string, text: string): HandoutJob {
+/** Writes new text where a Claim id points, as an approved fix does; evals use it to plant seeded errors. */
+export function writeClaim(job: HandoutJob, claimId: string, text: string): HandoutJob {
   const topic = /^t(\d+)\.(.+)$/.exec(claimId);
   if (topic) {
     const index = Number(topic[1]) - 1;

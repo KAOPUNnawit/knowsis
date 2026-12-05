@@ -38,3 +38,7 @@ Thumbs.db
 # Playwright
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Evals: Job files hold a lecture's pages; .runs/ holds resumable live runs
+evals/jobs/
+evals/.runs/
