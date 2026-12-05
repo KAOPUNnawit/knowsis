@@ -1,0 +1,148 @@
+import type { Answer, Gateway } from '@synapse/ai';
+import type { Flag, Item, LectureFormat } from '@synapse/core';
+import { z } from 'zod';
+import prompt from '../../../../prompts/lecture-review/PROMPT.md?raw';
+import type { Segment } from './transcribe.ts';
+import { seconds, stamp } from './youtube.ts';
+
+const ISSUE_TYPES = ['factual_error', 'misspoken', 'unclear', 'oversimplified', 'inconsistent', 'possible_asr_error'] as const;
+const Time = z.string().regex(/^\d{1,2}:\d{2}(:\d{2})?$/);
+
+/** The lecture-review prompt's schema, plus the quiz and summary bullets the Lecture screen needs. */
+export const LectureAnalysis = z.object({
+  title: z.string().min(1),
+  overview: z.string().min(1),
+  topics: z.array(
+    z.object({ start: Time, end: Time, title: z.string().min(1), summary: z.string(), subtopics: z.array(z.object({ time: Time, title: z.string().min(1) })) }),
+  ),
+  youtube: z.object({ intro: z.string(), chapters: z.array(z.object({ time: Time, title: z.string().min(1) })), hashtags: z.array(z.string()) }),
+  issues: z.array(
+    z.object({
+      time: Time,
+      type: z.enum(ISSUE_TYPES),
+      severity: z.enum(['high', 'medium', 'low']),
+      quote: z.string().min(1),
+      problem: z.string().min(1),
+      correction: z.string().min(1),
+    }),
+  ),
+  summary: z.array(z.object({ text: z.string().min(1), time: Time })),
+  quiz: z.array(
+    z.object({
+      question: z.string().min(1),
+      options: z.array(z.string().min(1)).min(2).max(5),
+      answer: z.string().regex(/^[A-E]$/),
+      explanation: z.string().min(1),
+      start: Time,
+      end: Time,
+    }),
+  ),
+});
+export type LectureAnalysis = z.infer<typeof LectureAnalysis>;
+
+// The source prompt's own instructions, word for word, so the pipeline and the Skill Pack review the same way.
+const INSTRUCTIONS = prompt.slice(prompt.indexOf('## Instructions') + '## Instructions'.length, prompt.indexOf('## Output schema')).trim();
+
+const SYSTEM = `${INSTRUCTIONS}
+
+Also produce, for the Lecture screen:
+4. summary: 5-10 bullets, in Thai with English terms, each a key point of the lecture with the time it is taught.
+5. quiz: 6-12 multiple-choice questions that test the lecture's key points, each with 4 options, the answer letter, an explanation of at most 30 words, and the start and end time of the stretch that teaches it. Ask only what the lecture itself teaches; the times must come from the transcript.`;
+
+export const transcriptText = (segments: Segment[]) => segments.map((s) => `[${stamp(s.start)}] ${s.text}`).join('\n');
+
+export async function analyzeLecture(
+  gateway: Gateway,
+  input: { title: string; segments: Segment[]; context?: string },
+): Promise<{ analysis: LectureAnalysis; answer: Answer<LectureAnalysis> }> {
+  const duration = input.segments.at(-1)?.end ?? 0;
+  const answer = await gateway.generate({
+    role: 'writer',
+    task: 'lecture.analyze',
+    schema: LectureAnalysis,
+    system: SYSTEM,
+    content: [
+      {
+        type: 'text',
+        text: `File: ${input.title}\nDuration: ${stamp(duration)}\n${input.context ? `Context from the lecturer: ${input.context}\n` : ''}\n<transcript>\n${transcriptText(input.segments)}\n</transcript>`,
+      },
+    ],
+  });
+  return { analysis: answer.data, answer };
+}
+
+/** Moves a time the model wrote to the start of the transcript line nearest it; undefined when none is near. */
+export function snap(time: string, segments: Segment[], slack = 30): number | undefined {
+  const at = seconds(time);
+  if (at === undefined || segments.length === 0) return undefined;
+  let best = segments[0]!;
+  for (const s of segments) if (Math.abs(s.start - at) < Math.abs(best.start - at)) best = s;
+  return Math.abs(best.start - at) <= slack ? best.start : undefined;
+}
+
+export interface LectureMeta {
+  id: string;
+  title: string;
+  url: string;
+  durationSec: number;
+  models: Partial<Record<'transcriber' | 'writer', string>>;
+  createdAt: string;
+}
+
+/**
+ * Turns the transcript and the analysis into one Lecture Format file. Every time is snapped to a real transcript
+ * line; a quiz item or issue whose time matches no line is left out rather than pointed at the wrong moment.
+ */
+export function toLectureFormat(meta: LectureMeta, segments: Segment[], analysis: LectureAnalysis): LectureFormat {
+  const locator = (start: number, end: number) => ({ kind: 'time' as const, sourceId: meta.id, start, end: Math.max(end, start) });
+  const chapters = analysis.youtube.chapters
+    .map((c) => ({ start: snap(c.time, segments), title: c.title }))
+    .filter((c): c is { start: number; title: string } => c.start !== undefined)
+    .sort((a, b) => a.start - b.start);
+  const quiz = analysis.quiz.flatMap((q, i) => {
+    const start = snap(q.start, segments);
+    if (start === undefined) return [];
+    const end = Math.max(seconds(q.end) ?? start, start);
+    const item: Item = {
+      id: `q${i + 1}`,
+      origin: 'check',
+      stem: q.question,
+      options: q.options,
+      answer: q.answer,
+      explanation: q.explanation,
+      citations: [{ locator: locator(start, end) }],
+    };
+    return [{ item, anchor: { start, end } }];
+  });
+  const flags: Flag[] = analysis.issues.flatMap((issue, i) => {
+    const start = snap(issue.time, segments);
+    if (start === undefined) return [];
+    return [
+      {
+        id: `issue-${i + 1}`,
+        origin: 'lecture-check' as const,
+        severity: issue.severity,
+        kind: issue.type,
+        message: `“${issue.quote}” · ${issue.problem}`,
+        locator: locator(start, start),
+        suggestion: issue.correction,
+      },
+    ];
+  });
+  return {
+    version: 1,
+    source: { title: analysis.title || meta.title, url: meta.url, durationSec: meta.durationSec, language: 'th' },
+    segments,
+    chapters: chapters.length ? chapters : [{ start: 0, title: analysis.title || meta.title }],
+    summary: {
+      overview: analysis.overview,
+      bullets: analysis.summary.map((b) => {
+        const start = snap(b.time, segments);
+        return start === undefined ? { text: b.text } : { text: b.text, start };
+      }),
+    },
+    quiz,
+    flags,
+    provenance: { models: meta.models, createdAt: meta.createdAt },
+  };
+}
