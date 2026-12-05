@@ -2,11 +2,11 @@ import { GatewayError, type GenerateRequest, recordedGateway } from '@synapse/ai
 import { LectureFormat } from '@synapse/core';
 import { describe, expect, it } from 'vitest';
 import type { TopicPage } from '../handout/pages.ts';
-import { LectureAnalysis } from './analyze.ts';
+import { LectureAnalysis, toLectureFormat } from './analyze.ts';
 import { MAX_HINTS, handoutTerms } from './hints.ts';
 import { LectureJob, fileLectureJob, lectureDescription, newLectureJob, pinnedCorrections, reviewLectureFlag, runLecture, toVtt } from './job.ts';
 import { checkLectureLink, youtubeId } from './link.ts';
-import { transcribeWindow, windows } from './transcribe.ts';
+import { type Segment, transcribeWindow, windows } from './transcribe.ts';
 
 const URL_ = 'https://www.youtube.com/watch?v=QYNaUkXtS-E';
 const analysis: LectureAnalysis = {
@@ -32,7 +32,7 @@ const analysis: LectureAnalysis = {
     { term: 'electrolyte', definition: 'ไอออนในเลือดที่ผู้สอนจะไล่ทีละตัว', time: '00:10:00' },
     { term: 'tetany', definition: 'ผู้สอนไม่เคยพูดคำนี้', time: '00:15:05' },
     { term: 'hyperkalemia', definition: 'เวลานี้เกินความยาวของ lecture', time: '01:30:00' },
-    { term: 'HYPERCALCEMIA', definition: 'ซ้ำกับคำแรก', time: '00:20:00' },
+    { term: 'HYPERCALCEMIA', definition: 'ซ้ำกับคำแรก', time: '00:15:10' },
   ],
 };
 const transcriptFor = (req: GenerateRequest<unknown>) => {
@@ -160,6 +160,11 @@ describe('handout key terms as spelling hints', () => {
     expect(terms).toHaveLength(MAX_HINTS);
     expect([terms[0], terms.at(-1)]).toEqual(['term0', `term${MAX_HINTS - 1}`]);
   });
+
+  it('skips a mark that still holds math or a bracket once the markup is gone', () => {
+    const terms = handoutTerms({ pages: [topicPage([{ text: '[[\\(\\ce{HCO3^-}\\)]], [[IL-1[β]]] and [[PFK-1]]' }])], summaries: [] });
+    expect(terms).toEqual(['PFK-1']);
+  });
 });
 
 describe('Lecture Job with a linked handout', () => {
@@ -221,5 +226,44 @@ describe('Lecture glossary', () => {
     const stored = JSON.parse(JSON.stringify(done));
     delete stored.analysis.glossary;
     expect(LectureJob.parse(stored).analysis?.glossary).toEqual([]);
+  });
+
+  const kept = (segments: Segment[], glossary: Array<{ term: string; time: string }>) =>
+    toLectureFormat({ ...base, models: {}, createdAt: '2026-12-05T10:00:00.000Z' }, segments, {
+      ...analysis,
+      glossary: glossary.map((g) => ({ ...g, definition: 'ตามที่ผู้สอนอธิบาย' })),
+    }).glossary?.map((g) => `${g.term} ${g.start}`) ?? [];
+
+  it('keeps a term only where the lecturer says it as a word, not where its letters sit inside other words', () => {
+    // The transcript the e2e test plays, and one line whose words hide ARB and ACE.
+    const lines: Segment[] = [
+      { start: 0, end: 5, text: 'สวัสดีครับ วันนี้ติว CVS' },
+      { start: 600, end: 610, text: 'ต่อไปดู electrolyte แต่ละตัว' },
+      { start: 905, end: 912, text: 'hypercalcemia ก็จะ block excitability เหมือน hyperkalemia' },
+      { start: 1200, end: 1205, text: 'hypocalcemia ทำให้ QT ยาวขึ้น' },
+      { start: 1300, end: 1310, text: 'ทบทวน beta blockers กับcarbohydrateทุก place' },
+    ];
+    const glossary = [
+      { term: 'MI', time: '00:15:05' },
+      { term: 'K', time: '00:15:05' },
+      { term: 'ARB', time: '00:21:40' },
+      { term: 'ACE', time: '00:21:40' },
+      { term: 'Hypercalcemia', time: '00:15:05' },
+      { term: 'electrolyte', time: '00:10:00' },
+      { term: 'QT', time: '00:20:00' },
+      { term: 'beta blocker', time: '00:21:40' },
+      { term: 'carbohydrate', time: '00:21:40' },
+    ];
+    expect(kept(lines, glossary)).toEqual(['electrolyte 600', 'Hypercalcemia 905', 'QT 1200', 'beta blocker 1300', 'carbohydrate 1300']);
+  });
+
+  it('drops a term pinned to a moment more than a minute from where the lecturer says it', () => {
+    const lines: Segment[] = [
+      { start: 120, end: 130, text: 'วันนี้พูดถึง hypertension' },
+      { start: 160, end: 170, text: 'ต่อด้วยนิยาม' },
+      { start: 2400, end: 2410, text: 'สรุปท้ายคาบ' },
+    ];
+    expect(kept(lines, [{ term: 'hypertension', time: '00:40:00' }])).toEqual([]);
+    expect(kept(lines, [{ term: 'hypertension', time: '00:02:40' }])).toEqual(['hypertension 160']);
   });
 });

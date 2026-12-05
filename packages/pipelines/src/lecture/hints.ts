@@ -19,8 +19,8 @@ export function handoutTerms(job: Pick<HandoutJob, 'pages' | 'summaries'>): stri
   for (const b of bullets) {
     for (const mark of `${b.text} ${b.contrast ?? ''}`.matchAll(MARK)) {
       const term = mark[1]!.replace(/[⟨⟩{}]/g, '').replace(/\s+/g, ' ').trim();
-      // A mark with no letter in it ("↑", "5") has no spelling to teach the transcriber.
-      if (/\p{L}/u.test(term) && !terms.has(term.toLowerCase())) terms.set(term.toLowerCase(), term);
+      // A mark with no letter in it ("↑", "5"), or with math or a bracket left in it, has no plain spelling to teach the transcriber.
+      if (/\p{L}/u.test(term) && !/[\\[\]]/.test(term) && !terms.has(term.toLowerCase())) terms.set(term.toLowerCase(), term);
     }
   }
   return [...terms.values()].slice(0, MAX_HINTS);

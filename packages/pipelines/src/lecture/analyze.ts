@@ -75,6 +75,11 @@ export async function analyzeLecture(
 }
 
 const fold = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Whether folded text says a folded term as a whole word, maybe plural. Only a Latin letter or digit ends a word, so a term written against Thai counts. */
+const says = (text: string, term: string) => new RegExp(`(?<![a-z0-9])${escapeRe(term)}(?:e?s)?(?![a-z0-9])`, 'u').test(text);
+// A lecturer names a term and explains it over about a minute, so a glossary entry needs the term said this close to its time.
+const NEAR = 60;
 
 /** Moves a time the model wrote to the start of the transcript line nearest it; undefined when none is near. */
 export function snap(time: string, segments: Segment[], slack = 30): number | undefined {
@@ -98,7 +103,7 @@ export interface LectureMeta {
 /**
  * Turns the transcript and the analysis into one Lecture Format file. Every time is snapped to a real transcript
  * line; a quiz item, issue or glossary entry whose time matches no line is left out rather than pointed at the wrong moment,
- * and a glossary term the transcript never says is left out too.
+ * and so is a glossary term the lecturer does not say within a minute of its time.
  */
 export function toLectureFormat(meta: LectureMeta, segments: Segment[], analysis: LectureAnalysis): LectureFormat {
   const locator = (start: number, end: number) => ({ kind: 'time' as const, sourceId: meta.id, start, end: Math.max(end, start) });
@@ -121,14 +126,15 @@ export function toLectureFormat(meta: LectureMeta, segments: Segment[], analysis
     };
     return [{ item, anchor: { start, end } }];
   });
-  // The model's glossary is kept only where the lecture backs it: the time is on the transcript and the term is said.
-  const said = fold(segments.map((s) => s.text).join(' '));
+  // The model's glossary is kept only where the lecture backs it: the time is on the transcript and the term is said there.
   const seen = new Set<string>();
   const glossary = analysis.glossary
     .flatMap((g) => {
       const start = snap(g.time, segments);
       const key = fold(g.term);
-      if (start === undefined || !key || seen.has(key) || !said.includes(key)) return [];
+      if (start === undefined || !key || seen.has(key)) return [];
+      const near = fold(segments.filter((s) => Math.abs(s.start - start) <= NEAR).map((s) => s.text).join(' '));
+      if (!says(near, key)) return [];
       seen.add(key);
       return [{ term: g.term.trim(), definition: g.definition, start }];
     })

@@ -59,6 +59,12 @@ describe('lecture notes', () => {
     expect(notesMarkdown(LectureFormat.parse(without))).not.toContain('## Glossary');
   });
 
+  it('keeps a blank line in the overview from starting a heading of its own', () => {
+    const md = notesMarkdown(lecture({ summary: { overview: 'ติว excitability\n\n## Hyperkalemia', bullets: [] } }));
+    expect(md.match(/^## .*$/gm)).toEqual(['## Overview', '## Chapters', '## Glossary', '## Quiz']);
+    expect(md).toContain('## Overview\n\nติว excitability ## Hyperkalemia\n\n## Chapters');
+  });
+
   it('prints the same moments, each linking to the video, and shows model text without running it', () => {
     const html = notesHtml(
       lecture({ glossary: [{ term: '<script>alert(1)</script>', definition: '<img src=x onerror=alert(2)> & "quoted"', start: 905 }] }),

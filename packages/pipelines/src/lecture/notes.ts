@@ -64,7 +64,7 @@ export function notesMarkdown(lecture: LectureFormat): string {
   const stamp = (s: Stamp) => (s.href ? `[[${s.label}]](${s.href})` : `[${s.label}]`);
   const line = (l: Line) =>
     [`- ${[l.at && stamp(l.at), l.lead && `**${oneLine(l.lead)}**`, oneLine(l.text)].filter(Boolean).join(' ')}`, ...(l.sub ?? []).map((s) => `  - ${oneLine(s)}`)].join('\n');
-  const body = sections.map((s) => [`## ${s.heading}`, s.paragraph?.trim(), s.lines.map(line).join('\n')].filter(Boolean).join('\n\n'));
+  const body = sections.map((s) => [`## ${s.heading}`, s.paragraph && oneLine(s.paragraph), s.lines.map(line).join('\n')].filter(Boolean).join('\n\n'));
   return `${[`# ${oneLine(title)}`, ...body].join('\n\n')}\n`;
 }
 
