@@ -57,6 +57,17 @@ test('reviews flags by keyboard, re-renders the page and unlocks publishing', as
   expect(md).toMatch(/\| high \| contradicted \| Topic 2, “Part 2” \| .* \| Edited \| Tutor Ploy \|/);
   expect(md).toMatch(/\| medium \| unsupported \| Topic 3, “Part 3” \| .* \| Rejected the flag \| Tutor Ploy \|/);
 
+  // The Job file holds the Job and the page images its fact-check reads, for the evals harness.
+  const jobDownload = page.waitForEvent('download', (d) => d.suggestedFilename() === 'heme-metabolism.job.json');
+  await page.getByRole('button', { name: 'Job file' }).click();
+  const jobPath = test.info().outputPath('heme-metabolism.job.json');
+  await (await jobDownload).saveAs(jobPath);
+  const saved = JSON.parse(readFileSync(jobPath, 'utf8'));
+  expect(saved.version).toBe(1);
+  expect(saved.job.reviews.map((r: { decision: string }) => r.decision)).toEqual(['edit', 'reject']);
+  expect(Object.keys(saved.images)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+  expect(Object.values(saved.images).every((b) => String(b).startsWith('/9j/'))).toBe(true);
+
   const studyPage = page.waitForEvent('download', (d) => d.suggestedFilename().endsWith('-handout.html'));
   await page.getByRole('button', { name: 'Publish' }).click();
   const html = readFileSync((await (await studyPage).path())!, 'utf8');

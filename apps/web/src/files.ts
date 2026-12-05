@@ -1,4 +1,4 @@
-import { type HandoutJob, handoutHtml } from '@synapse/pipelines';
+import { type HandoutJob, type JobFile, handoutHtml } from '@synapse/pipelines';
 import studyCss from '../../../prompts/handout/study/study.css?raw';
 import studyJs from '../../../prompts/handout/study/study.js?raw';
 import { fileUrl } from './jobs.ts';
@@ -28,19 +28,31 @@ async function dataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/** The Job's stored page images as data URLs, by PDF page: 'full' for printing, 'view' as models read them. */
+async function pageImages(job: HandoutJob, size: 'full' | 'view'): Promise<Map<number, string>> {
+  const urls = new Map<number, string>();
+  for (const p of job.source.pages) {
+    const url = await fileUrl(`${size}:${job.id}:${p.page}`);
+    if (!url) continue;
+    urls.set(p.page, await dataUrl(await (await fetch(url)).blob()));
+    URL.revokeObjectURL(url);
+  }
+  return urls;
+}
+
 /**
  * The interactive study page: the same A4 pages with the study layer from the handout prompt (tape targets,
  * flowchart boxes and answers hidden until tapped), as one self-contained HTML file.
  */
 export async function studyPage(job: HandoutJob): Promise<string> {
-  const urls = new Map<number, string>();
-  for (const p of job.source.pages) {
-    const url = await fileUrl(`full:${job.id}:${p.page}`);
-    if (!url) continue;
-    urls.set(p.page, await dataUrl(await (await fetch(url)).blob()));
-    URL.revokeObjectURL(url);
-  }
+  const urls = await pageImages(job, 'full');
   return handoutHtml(job, (page) => urls.get(page), { css: studyCss, js: studyJs });
+}
+
+/** The Job and the page images its fact-check reads, as one file for the evals harness (evals/README.md). */
+export async function jobFile(job: HandoutJob): Promise<string> {
+  const images = Object.fromEntries([...(await pageImages(job, 'view'))].map(([page, url]) => [String(page), url.slice(url.indexOf(',') + 1)]));
+  return JSON.stringify({ version: 1, job, images } satisfies JobFile);
 }
 
 /** Prints the handout from a hidden frame once the template has fitted every page to A4. */

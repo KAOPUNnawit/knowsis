@@ -14,7 +14,7 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { roles } from '../ai.ts';
-import { download, fileStem, fitPreview, printHandout, studyPage } from '../files.ts';
+import { download, fileStem, fitPreview, jobFile, printHandout, studyPage } from '../files.ts';
 import { fileUrl, listJobs, loadJob, saveJob } from '../jobs.ts';
 
 const route = useRoute();
@@ -164,6 +164,11 @@ function downloadReport() {
   download(`${fileStem(job.value)}-fact-check.md`, reviewReport(job.value, models()), 'text/markdown');
 }
 
+async function downloadJobFile() {
+  if (!job.value) return;
+  download(`${fileStem(job.value)}.job.json`, await jobFile(job.value), 'application/json');
+}
+
 async function exportPdf() {
   if (!job.value || !gate.value.ok || !preview.value) return;
   await printHandout(preview.value);
@@ -197,6 +202,7 @@ async function publish() {
         </p>
       </div>
       <div class="actions">
+        <button class="btn btn-quiet" type="button" title="This handout's data and page images in one file, for the evals harness" @click="downloadJobFile">Job file</button>
         <button class="btn" type="button" @click="downloadReport">Download report</button>
         <button class="btn" type="button" :disabled="!gate.ok" :title="lockReason" @click="exportPdf">Print to PDF</button>
         <button class="btn btn-primary" type="button" :disabled="!gate.ok || Boolean(busy)" :title="lockReason" @click="publish">{{ busy ?? 'Publish' }}</button>
