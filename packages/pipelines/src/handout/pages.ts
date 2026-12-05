@@ -61,11 +61,11 @@ const targets = (text: string) => [...text.matchAll(/\[\[(.+?)\]\]/g)].map((m) =
 const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 const plain = (text: string) => text.replace(/\[\[|\]\]/g, '').toLowerCase();
 
-/** The concept-layer rules of the handout prompt that code can check. Each problem is a sentence the writer can act on. */
-export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'from' | 'to'>, items: PoolItem[] = []): string[] {
+/** The order-of-authority rules for AC key lines, shared by the handout's pages and the deck's questions. */
+export function checkAcKeys(keys: AcKey[], items: PoolItem[]): string[] {
   const problems: string[] = [];
   for (const item of items) {
-    const key = page.acKey.filter((k) => k.id === item.id);
+    const key = keys.filter((k) => k.id === item.id);
     if (key.length !== 1) {
       problems.push(`AC item ${item.id} ("${item.stem.slice(0, 60)}") needs exactly one key line.`);
       continue;
@@ -83,6 +83,12 @@ export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'fr
     }
     if (words(line.explanation) > 30) problems.push(`The explanation for AC item ${item.id} is longer than 25 words.`);
   }
+  return problems;
+}
+
+/** The concept-layer rules of the handout prompt that code can check. Each problem is a sentence the writer can act on. */
+export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'from' | 'to'>, items: PoolItem[] = []): string[] {
+  const problems = checkAcKeys(page.acKey, items);
   if (items.length && page.checks.length) problems.push('This topic has AC items, so it takes no Check items.');
   const inRange = (p: number) => p >= topic.from && p <= topic.to;
   const title = plain(topic.title);

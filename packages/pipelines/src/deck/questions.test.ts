@@ -1,0 +1,73 @@
+import { recordedGateway } from '@synapse/ai';
+import { renderDeck } from '@synapse/engines';
+import { describe, expect, it } from 'vitest';
+import type { PaperFile } from '../handout/papers.ts';
+import type { LectureSource } from '../handout/source.ts';
+import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { checkAnswers } from './questions.ts';
+
+const reg: LectureSource = {
+  id: 'reg', name: 'Regulation of BP.pdf', pageCount: 3,
+  pages: ['Regulation of blood pressure', 'Baroreceptor reflex: carotid sinus (CN IX) → NTS', 'Chemoreceptors: carotid body'].map((text, i) => ({ page: i + 1, text, landscape: true })),
+};
+const plan = { sections: [{ id: 'R', short: 'Regulation', title: 'Regulation of blood pressure', kind: 'Lecture', blurb: 'Reflexes.', source: 'reg', from: 1, to: 3 }] };
+const cards = { cards: [
+  { title: 'The pressure reflex arc', lines: ['> BP ↑ → stretch → carotid sinus ({{CN IX}}) → {{NTS}}', '! the sinus is a {{baroreceptor}}'], figures: [{ page: 2, caption: 'The arc' }] },
+  { title: 'Sensing oxygen', lines: ['> PO2 ↓ → carotid {{body}} fires → {{ventilation}} ↑', '- sits at the {{bifurcation}}'], figures: [{ page: 3, caption: 'The sensor' }] },
+] };
+const STEM = 'Which nerve carries the carotid sinus afferents?';
+const OPTS = ['Vagus nerve', 'Glossopharyngeal nerve', 'Facial nerve'];
+const paper = (year: string, name: string): PaperFile => ({
+  id: name, name, path: '', year, kind: 'paper',
+  pages: [{ page: 1, text: `1. ${STEM} A. ${OPTS[0]} B. ${OPTS[1]} C. ${OPTS[2]}\n2. What does the carotid body sense?` }],
+});
+const deps = (gateway: ReturnType<typeof recordedGateway>) => ({
+  gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {},
+});
+
+describe('deck questions', () => {
+  it('puts each past-paper item after the card it tests, merged across years, answered with the key rules', async () => {
+    const extracted = (extra: object[] = []) => ({ items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: null, gloss: null }, ...extra] });
+    const gateway = recordedGateway({
+      'deck.plan': [plan],
+      'deck.cards': [cards],
+      // AC70 also returns an item whose stem is not in the file: dropped after one retry.
+      'deck.papers': [extracted([{ number: '9', stem: 'An invented stem', options: null, topic: 2, answer: null, gloss: null }]), { items: [] }, extracted()],
+      'deck.answers': [
+        { answers: [{ id: 'ac-1', answer: 'B', explanation: 'The carotid sinus nerve is a branch of CN IX.', basis: 'handout', recallNote: null, core: false }] },
+        { answers: [{ id: 'ac-1', answer: 'B', explanation: 'The carotid sinus nerve is a branch of CN IX.', basis: 'handout', recallNote: null, core: true }] },
+      ],
+    });
+    const job = newDeckJob('q1', [reg], { course: 'CVS I', brand: 'Peer support 82', papers: [paper('AC70', 'AC70 CVS.pdf'), paper('AC72', 'AC72 CVS.pdf')] });
+    const done = await runDeck(job, deps(gateway));
+    expect(done.pool).toHaveLength(1);
+    expect(done.pool[0]).toMatchObject({ topic: 1, years: ['AC70', 'AC72'] });
+    expect(done.paperReport!.dropped).toEqual([{ file: 'AC70 CVS.pdf', number: '9', reason: 'the stem is not word for word in the file' }]);
+    expect(done.issues).toEqual([]);
+    expect(JSON.stringify(gateway.calls.filter((c) => c.task === 'deck.answers')[1]!.content)).toContain('Mark about half');
+
+    const items = deckDoc(done, (s, p) => `img/${s}-${p}.jpg`).sections[0]!.items.map((it) => `${it.t}:${it.id}`);
+    expect(items).toEqual(['c:R-C1', 'q:R1', 'c:R-C2']);
+    const html = renderDeck(deckDoc(done, (s, p) => `img/${s}-${p}.jpg`), 'student');
+    expect(html).toContain('"t":"q","id":"R1","src":"AC70 · AC72","core":true,"keep":true');
+    expect(html).toContain('"a":1,"ex":"The carotid sinus nerve is a branch of CN IX."');
+  });
+
+  it('keeps an official key and shows an uncertain answer as uncertain, never as a guessed letter', () => {
+    const item = { id: 'ac-1', topic: 1, stem: STEM, options: OPTS, gloss: null, years: ['AC70'], keyAnswer: 'A', sources: [{ file: 'k', number: '1' }] };
+    expect(checkAnswers([{ id: 'ac-1', answer: 'B', explanation: 'CN IX.', basis: 'handout', recallNote: null, core: true }], [item])).toEqual([
+      'AC item ac-1 has an official key (A); keep that answer with basis "key", and add a recall note if the lecture disagrees.',
+    ]);
+    const job: DeckJob = {
+      ...newDeckJob('q2', [reg], { course: 'CVS I', brand: 'b' }),
+      done: ['plan', 'cards', 'papers', 'answers'],
+      plan: plan as never,
+      cards: [cards.cards.map((c, i) => ({ ...c, id: `R-C${i + 1}` }))],
+      pool: [{ ...item, keyAnswer: null }],
+      answers: [[{ id: 'ac-1', answer: 'answer uncertain', explanation: 'The recall is garbled.', basis: 'uncertain', recallNote: 'Two options were lost in the recall.', core: true }]],
+    };
+    const shown = deckDoc(job, (s, p) => `img/${s}-${p}.jpg`).sections[0]!.items[1]!;
+    expect(shown).toMatchObject({ t: 'open', id: 'R1', ans: 'Answer uncertain. Two options were lost in the recall.' });
+    expect((shown as { q: string }).q).toContain('A. Vagus nerve · B. Glossopharyngeal nerve');
+  });
+});

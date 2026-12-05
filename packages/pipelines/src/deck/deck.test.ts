@@ -81,7 +81,8 @@ describe('deck Job', () => {
     const gateway = recordedGateway({ 'deck.plan': [goodPlan], 'deck.cards': [broken, goodR, goodL] });
     const saves: DeckJob[] = [];
     const job = await runDeck(newDeckJob('job1', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway, saves));
-    expect(job.done).toEqual(['plan', 'cards']);
+    // With no past papers, the pool and answer Stages finish without a model call.
+    expect(job.done).toEqual(['plan', 'cards', 'papers', 'answers']);
     expect(job.cards.map((c) => c?.map((x) => x.id))).toEqual([['R-C1'], ['L-C1']]);
     expect(job.issues).toEqual([]);
     expect(gateway.calls.map((c) => c.task)).toEqual(['deck.plan', 'deck.cards', 'deck.cards', 'deck.cards']);

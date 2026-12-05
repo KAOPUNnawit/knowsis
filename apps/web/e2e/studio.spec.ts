@@ -34,7 +34,7 @@ test('builds a deck from two files: section plan, concept cards, then the decks 
   await expect(rows).toHaveCount(2, { timeout: 60_000 });
   await expect(rows.nth(0)).toContainText('Heme metabolism.pdf, p. 2–7');
   await expect(rows.nth(1)).toContainText('Lab');
-  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(4, { timeout: 60_000 });
   await expect(page.locator('.step.done').nth(1)).toContainText('2 cards');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 

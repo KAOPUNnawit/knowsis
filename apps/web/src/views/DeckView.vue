@@ -9,6 +9,8 @@ import { renderPdf } from '../pdf.ts';
 const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   plan: ['Section plan', 'One section per lecture and per lab'],
   cards: ['Concept cards', 'Short cards with whole slides and 3–8 blanks'],
+  papers: ['Past papers', 'Items placed after the card they test'],
+  answers: ['Answers', 'Key, handout, textbook, else uncertain'],
 };
 
 const job = ref<DeckJob>();
@@ -36,7 +38,10 @@ function stageClass(stage: DeckStage) {
 function stageNote(stage: DeckStage): string {
   const current = job.value;
   if (current?.done.includes(stage)) {
-    return stage === 'plan' ? `${current.plan?.sections.length ?? 0} sections` : `${cardCount.value} cards`;
+    if (stage === 'plan') return `${current.plan?.sections.length ?? 0} sections`;
+    if (stage === 'cards') return `${cardCount.value} cards`;
+    if (stage === 'papers') return current.papers.length ? `${current.pool.length} items from ${current.paperReport?.read.length ?? 0} files` : 'No past papers given';
+    return `${current.answers.reduce((n, a) => n + (a?.length ?? 0), 0)} answered`;
   }
   return running.value && next.value === stage && busy.value ? busy.value : STAGE_TEXT[stage][1];
 }

@@ -73,7 +73,8 @@ const SYSTEM = `You read one past-paper (AC) file for a lecture handout and pick
 - answer: only when this file itself marks the answer (an answer-key file: a highlighted, circled or written answer). Give the letter, or the short answer for an open question. Otherwise null. Never answer from your own knowledge here.
 - Return no items when the file has none on this lecture.`;
 
-function outline(topics: Topic[], source: LectureSource): string {
+/** The numbered outline a past paper is read against: each handout topic with the start of its pages' text. */
+export function topicOutline(topics: Topic[], source: LectureSource): string {
   return topics
     .map((t, i) => {
       const words = source.pages
@@ -99,10 +100,18 @@ export function checkExtracted(item: Extracted, file: PaperFile, topicCount: num
 /** Reads one file: the model picks the items, code keeps only those whose wording matches the file. */
 export async function readPaper(
   gateway: Gateway,
-  input: { file: PaperFile; topics: Topic[]; source: LectureSource; image: (page: number) => Promise<Uint8Array> },
+  input: {
+    file: PaperFile;
+    /** The numbered list items are placed on: handout topics, or a deck's concept cards. */
+    outline: string;
+    topicCount: number;
+    image: (page: number) => Promise<Uint8Array>;
+    task?: string;
+  },
 ): Promise<{ kept: Extracted[]; dropped: Array<{ number: string; reason: string }>; answers: Answer<z.infer<typeof ExtractedItems>>[] }> {
   const { file } = input;
-  const content: Part[] = [{ type: 'text', text: `Lecture topics:\n${outline(input.topics, input.source)}` }];
+  const task = input.task ?? 'handout.papers';
+  const content: Part[] = [{ type: 'text', text: `Lecture topics:\n${input.outline}` }];
   for (const page of file.pages) {
     content.push({ type: 'text', text: `--- ${file.name}, page ${page.page} ---\n${page.text || '(no text layer)'}` });
     // Keys mark answers by highlighting, and scanned papers have no text: both need the page image.
@@ -110,19 +119,19 @@ export async function readPaper(
   }
   content.push({ type: 'text', text: `File: ${file.name} (${file.kind === 'key' ? 'answer key' : 'past paper'}). Return the items on this lecture.` });
   const answers = [];
-  const first = await gateway.generate({ role: 'planner', task: 'handout.papers', schema: ExtractedItems, system: SYSTEM, content });
+  const first = await gateway.generate({ role: 'planner', task, schema: ExtractedItems, system: SYSTEM, content });
   answers.push(first);
   const kept: Extracted[] = [];
   let wrong: Array<{ item: Extracted; reason: string }> = [];
   for (const item of first.data.items) {
-    const reason = checkExtracted(item, file, input.topics.length);
+    const reason = checkExtracted(item, file, input.topicCount);
     if (reason) wrong.push({ item, reason });
     else kept.push(item);
   }
   if (wrong.length) {
     const retry = await gateway.generate({
       role: 'planner',
-      task: 'handout.papers',
+      task,
       schema: ExtractedItems,
       system: SYSTEM,
       content: [
@@ -134,7 +143,7 @@ export async function readPaper(
       ],
     });
     answers.push(retry);
-    const again = retry.data.items.filter((item) => !checkExtracted(item, file, input.topics.length) && !kept.some((k) => k.number === item.number));
+    const again = retry.data.items.filter((item) => !checkExtracted(item, file, input.topicCount) && !kept.some((k) => k.number === item.number));
     kept.push(...again);
     wrong = wrong.filter((w) => !again.some((a) => a.number === w.item.number));
   }
