@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { type GenerateRequest, recordedGateway } from '@synapse/ai';
 import { describe, expect, it } from 'vitest';
 import { hookCandidates, parseDramas, pickHooks } from './hooks.ts';
+import { type HandoutJob, handoutHtml, newHandoutJob, runHandout } from './job.ts';
 import { decideNumbering } from './numbering.ts';
 import { type TopicPage, checkTopicPage, writeTopicPage } from './pages.ts';
 import type { TopicPlan } from './plan.ts';
@@ -106,5 +107,88 @@ describe('Netflix-based learning hooks', () => {
     const { hooks } = await pickHooks(gateway, { titles: ['Porphyrias', 'More porphyrias'], candidates: [[row], [row]] });
     expect(hooks).toHaveLength(1);
     expect(hooks[0]).toMatchObject({ topic: 1, row: { title: 'Honeymoon' } });
+  });
+});
+
+describe('pages and build Stages', () => {
+  const source: LectureSource = {
+    id: 'src', name: 'heme_metabolism_2026.pdf', pageCount: 6,
+    pages: ['Heme metabolism', 'Heme synthesis', 'ALA synthase', 'Acute intermittent porphyria', 'Porphobilinogen deaminase', 'References']
+      .map((text, i) => ({ page: i + 1, text, landscape: true })),
+  };
+  const plan: TopicPlan = {
+    lecture: { title: 'Heme metabolism', course: 'Hematology', lecturer: null, date: null },
+    topics: [{ title: 'Heme synthesis', from: 2, to: 3 }, { title: 'The porphyrias', from: 4, to: 5 }],
+    skipped: [{ page: 1, reason: 'Title page' }, { page: 6, reason: 'References' }],
+  };
+  const synthesis: TopicPage = { ...page, lookalike: null, checks: [], sections: [{ heading: 'Rate-limiting step', bullets: [{ text: '[[⟨ALA synthase⟩]] needs [[vitamin B6]].', contrast: null, pages: [3] }] }] };
+  const porphyrias: TopicPage = { ...page, checks: [], sections: [{ heading: 'AIP', bullets: [{ text: 'Deficiency of [[⟨PBG deaminase⟩]] → [[port-wine]] urine.', contrast: null, pages: [4, 5] }] }] };
+  const summary = { pages: [{ title: 'Summary', sections: [{ heading: 'Heme', bullets: [{ text: '[[⟨ALA synthase⟩]] is rate limiting.', contrast: null, pages: [3] }] }], quiz: [
+    { stem: 'Quiz: Which vitamin does ALA synthase need?', options: null, answer: 'Vitamin B6', explanation: 'It is the cofactor.', pages: [3] },
+    { stem: 'Think: Why does fasting trigger an attack?', options: null, answer: 'Less glucose, more ALA synthase', explanation: 'Glucose suppresses it.', pages: [4] },
+  ] }] };
+  const hook = { hooks: [{ topic: 2, episode: 'House M.D. S1E22', summary: 'House treats Mark, whose stomach pain and normal tests hide a failing brain.' }] };
+  const planned = (): HandoutJob => ({
+    ...newHandoutJob('job', source, { subject: 'cvs' }),
+    done: ['inventory', 'plan'],
+    numbering: decideNumbering(6, new Map([[1, null], [2, '2'], [3, '3'], [4, '5'], [5, '6'], [6, '7']])),
+    plan,
+    pages: [null, null],
+  });
+  const fits = async () => ({ overflow: [], diagramErrors: [] });
+  const deps = (replies: Parameters<typeof recordedGateway>[0], extra: object = {}) => {
+    const saved: HandoutJob[] = [];
+    const gateway = recordedGateway(replies);
+    return { gateway, saved, deps: { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async (j: HandoutJob) => void saved.push(structuredClone(j)), dramas, measure: fits, ...extra } };
+  };
+
+  it('writes each topic, saving after each one, then the summaries and a hook from the drama list', async () => {
+    const run = deps({ 'handout.page': [synthesis, porphyrias], 'handout.summary': [summary], 'handout.hooks': [hook] });
+    const job = await runHandout(planned(), run.deps, 'pages');
+    expect(run.saved.slice(0, 2).map((j) => j.pages.map(Boolean))).toEqual([[true, false], [true, true]]);
+    expect(job.summaries).toHaveLength(1);
+    expect(job.hooks.map((h) => h.row.id)).toEqual(['House M.D. S1E22']);
+    const html = handoutHtml(job);
+    expect(html).toContain('<b>Netflix-based learning</b> · House M.D. S1E22 “Honeymoon” (Acute intermittent porphyria)');
+    expect(html).toContain('<b>Slides 5–6</b> · p. 3');
+    expect(html.match(/<section class="page/g)).toHaveLength(4);
+  });
+
+  it('resumes the pages Stage at the first topic still unwritten', async () => {
+    const half = { ...planned(), pages: [synthesis, null] };
+    const run = deps({ 'handout.page': [porphyrias], 'handout.summary': [summary], 'handout.hooks': [hook] });
+    await runHandout(half, run.deps, 'pages');
+    const writes = run.gateway.calls.filter((c) => c.task === 'handout.page');
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.content.at(-1)).toMatchObject({ text: expect.stringContaining('topic 2, "The porphyrias"') });
+  });
+
+  it('shortens a page that overflows A4, then checks the layout again', async () => {
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
+    const shorter: TopicPage = { ...porphyrias, lookalike: null };
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const run = deps({ 'handout.shorten': [shorter] }, { measure: async () => layouts.shift()! });
+    const job = await runHandout(written, run.deps, 'build');
+    expect(job.pages[1]).toEqual(shorter);
+    expect(job.issues).toEqual([]);
+    expect(job.log.find((e) => e.kind === 'note')?.message).toBe('Topic 2 ran long; the writer shortened it.');
+  });
+
+  it('keeps a page that stays too long as an issue after two shortenings', async () => {
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
+    const run = deps({ 'handout.shorten': (req: GenerateRequest<unknown>) => JSON.parse(String((req.content[0] as { text: string }).text.split('\n\n').at(-1))) }, { measure: async () => ({ overflow: [2], diagramErrors: [] }) });
+    const job = await runHandout(written, run.deps, 'build');
+    expect(job.issues).toEqual([{ stage: 'build', topic: 2, message: 'Topic 2 is still too long for one A4 page.' }]);
+    expect(run.gateway.calls.filter((c) => c.task === 'handout.shorten')).toHaveLength(2);
+  });
+
+  it('leaves out a diagram that does not render', async () => {
+    const withDiagram = { ...porphyrias, diagram: { title: 'Blocks', mermaid: 'flowchart LR\n  A --> B' } };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'pages'], pages: [synthesis, withDiagram], summaries: summary.pages };
+    const layouts = [{ overflow: [], diagramErrors: [2] }, { overflow: [], diagramErrors: [] }];
+    const run = deps({}, { measure: async () => layouts.shift()! });
+    const job = await runHandout(written, run.deps, 'build');
+    expect(job.pages[1]!.diagram).toBeNull();
+    expect(job.log.some((e) => e.message === 'Topic 2: the diagram did not render, so it was left out.')).toBe(true);
   });
 });

@@ -1,8 +1,12 @@
 import type { Answer, Gateway } from '@synapse/ai';
 import { describeChoice } from '@synapse/ai/catalog';
 import { Flag, JobEvent, Review } from '@synapse/core';
+import { renderHandout } from '@synapse/engines';
 import { z } from 'zod';
+import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
+import { type DramaRow, PlacedHook, hookCandidates, pickHooks } from './hooks.ts';
 import { readNumbering } from './numbering.ts';
+import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummaries, writeTopicPage } from './pages.ts';
 import { TopicPlan, planTopics } from './plan.ts';
 import { LectureSource, Numbering } from './source.ts';
 
@@ -15,6 +19,10 @@ export const SUBJECTS = ['cvs', 'gi', 'resp', 'ns', 'renal', 'endo', 'msk', 'rep
 export const Subject = z.enum(SUBJECTS);
 export type Subject = z.infer<typeof Subject>;
 
+/** A rule check that still fails after the model's repairs. Each becomes a Flag for the person to review (#6). */
+export const Issue = z.object({ stage: z.enum(STAGES), topic: z.number().int().optional(), message: z.string().min(1) });
+export type Issue = z.infer<typeof Issue>;
+
 export const HandoutJob = z.object({
   id: z.string().min(1),
   kind: z.literal('handout'),
@@ -25,8 +33,12 @@ export const HandoutJob = z.object({
   done: z.array(z.enum(STAGES)),
   numbering: Numbering.optional(),
   plan: TopicPlan.optional(),
-  /** Rule checks that still fail after the model's repairs; shown to the person and kept as Flags later. */
-  problems: z.array(z.string()).default([]),
+  /** One entry per plan topic; null until that topic's page is written, so a reload resumes mid-Stage. */
+  pages: z.array(TopicPage.nullable()).default([]),
+  // The writer must return one or two summary pages; a Job holds none until the pages Stage writes them.
+  summaries: z.array(SummaryPages.shape.pages.element).default([]),
+  hooks: z.array(PlacedHook).default([]),
+  issues: z.array(Issue).default([]),
   log: z.array(JobEvent).default([]),
   flags: z.array(Flag).default([]),
   reviews: z.array(Review).default([]),
@@ -36,8 +48,13 @@ export type HandoutJob = z.infer<typeof HandoutJob>;
 export interface HandoutDeps {
   gateway: Gateway;
   pdf: () => Promise<Uint8Array>;
-  image: (page: number) => Promise<Uint8Array>;
+  /** A lecture page as JPEG: 'view' (1024 px) for reading numbers and planning, 'full' (1600 px) for writing. */
+  image: (page: number, size?: 'view' | 'full') => Promise<Uint8Array>;
   save: (job: HandoutJob) => Promise<void>;
+  dramas?: DramaRow[];
+  /** Lays the rendered handout out in a real browser and reports overflow and render errors. */
+  measure?: (html: string) => Promise<Measure>;
+  imageUrl?: (page: number) => string | undefined;
   now?: () => Date;
 }
 
@@ -72,22 +89,133 @@ export function logAnswers(stage: Stage, answers: Answer<unknown>[], now: Date):
   });
 }
 
+const withIssues = (job: HandoutJob, stage: Stage, issues: Issue[]): HandoutJob => ({
+  ...job,
+  issues: [...job.issues.filter((i) => i.stage !== stage), ...issues],
+});
+
+const docInput = (job: HandoutJob) => ({
+  title: job.title,
+  subject: job.subject,
+  source: job.source,
+  numbering: job.numbering!,
+  plan: job.plan!,
+  pages: job.pages,
+  summaries: job.summaries,
+  hooks: job.hooks,
+});
+
+/** The rendered handout of a Job whose pages are written. */
+export function handoutHtml(job: HandoutJob, image?: (page: number) => string | undefined, study?: { css: string; js: string }): string {
+  return renderHandout(toHandoutDoc(docInput(job)), { ...(image ? { image } : {}), ...(study ? { study } : {}) });
+}
+
 type Runner = (job: HandoutJob, deps: HandoutDeps) => Promise<HandoutJob>;
+const clock = (deps: HandoutDeps) => deps.now?.() ?? new Date();
 
 const RUNNERS: Partial<Record<Stage, Runner>> = {
   async inventory(job, deps) {
-    const { numbering, answers } = await readNumbering(deps.gateway, job.source, deps.image);
-    return { ...job, numbering, log: [...job.log, ...logAnswers('inventory', answers, deps.now?.() ?? new Date())] };
+    const { numbering, answers } = await readNumbering(deps.gateway, job.source, (p) => deps.image(p, 'view'));
+    return { ...job, numbering, log: [...job.log, ...logAnswers('inventory', answers, clock(deps))] };
   },
+
   async plan(job, deps) {
     if (!job.numbering) throw new Error('The topic plan needs the numbering from Stage 0.');
     const { plan, problems, answers } = await planTopics(deps.gateway, {
       source: job.source,
       numbering: job.numbering,
       pdf: await deps.pdf(),
-      image: deps.image,
+      image: (p) => deps.image(p, 'view'),
     });
-    return { ...job, plan, problems, log: [...job.log, ...logAnswers('plan', answers, deps.now?.() ?? new Date())] };
+    const next = { ...job, plan, pages: plan.topics.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps))] };
+    return withIssues(next, 'plan', problems.map((message) => ({ stage: 'plan' as const, message })));
+  },
+
+  async pages(job, deps) {
+    const { plan, numbering } = job;
+    if (!plan || !numbering) throw new Error('Pages need the topic plan from Stage 1.');
+    let current = job;
+    for (let index = 0; index < plan.topics.length; index++) {
+      if (current.pages[index]) continue;
+      const { page, problems, answers } = await writeTopicPage(deps.gateway, {
+        source: job.source,
+        numbering,
+        topics: plan.topics,
+        index,
+        image: (p) => deps.image(p, 'full'),
+      });
+      const pages = [...current.pages];
+      pages[index] = page;
+      current = {
+        ...current,
+        pages,
+        issues: [
+          ...current.issues.filter((i) => !(i.stage === 'pages' && i.topic === index + 1)),
+          ...problems.map((message) => ({ stage: 'pages' as const, topic: index + 1, message })),
+        ],
+        log: [...current.log, ...logAnswers('pages', answers, clock(deps))],
+      };
+      await deps.save(current);
+    }
+    const written = current.pages.flatMap((p) => (p ? [p] : []));
+    if (current.summaries.length === 0) {
+      const { summaries, answers } = await writeSummaries(deps.gateway, { topics: plan.topics, pages: written });
+      current = { ...current, summaries, log: [...current.log, ...logAnswers('pages', answers, clock(deps))] };
+      await deps.save(current);
+    }
+    if (deps.dramas?.length && current.hooks.length === 0) {
+      const texts = plan.topics.map((t, i) => {
+        const slides = job.source.pages.filter((p) => p.page >= t.from && p.page <= t.to).map((p) => p.text);
+        const bullets = current.pages[i]?.sections.flatMap((s) => [s.heading, ...s.bullets.map((b) => b.text)]) ?? [];
+        return [t.title, ...slides, ...bullets].join(' ').replace(/\[\[|\]\]|[⟨⟩{}]/g, '');
+      });
+      const candidates = hookCandidates(deps.dramas, texts);
+      const { hooks, answers } = await pickHooks(deps.gateway, { titles: plan.topics.map((t) => t.title), candidates });
+      current = { ...current, hooks, log: [...current.log, ...logAnswers('pages', answers, clock(deps))] };
+    }
+    return current;
+  },
+
+  async build(job, deps) {
+    if (!deps.measure) throw new Error('Build and check needs a browser to lay the pages out.');
+    let current = job;
+    const notes: string[] = [];
+    for (let round = 0; ; round++) {
+      const measure = await deps.measure(handoutHtml(current, deps.imageUrl));
+      const pages = [...current.pages];
+      for (const index of measure.diagramErrors) {
+        const topic = topicAtPage(current, index);
+        if (topic !== undefined && pages[topic]?.diagram) {
+          pages[topic] = { ...pages[topic]!, diagram: null };
+          notes.push(`Topic ${topic + 1}: the diagram did not render, so it was left out.`);
+        }
+      }
+      const long = measure.overflow.map((index) => ({ index, topic: topicAtPage(current, index) }));
+      const fixable = long.filter((l): l is { index: number; topic: number } => l.topic !== undefined && Boolean(pages[l.topic]));
+      if ((fixable.length === 0 && pages.every((p, i) => p === current.pages[i])) || round === 2) {
+        const issues: Issue[] = long.map(({ index, topic }) => ({
+          stage: 'build' as const,
+          ...(topic !== undefined ? { topic: topic + 1 } : {}),
+          message: topic !== undefined ? `Topic ${topic + 1} is still too long for one A4 page.` : `Handout page ${index + 1} is too long for one A4 page.`,
+        }));
+        if (measure.mathError) issues.push({ stage: 'build', message: `An equation did not render: ${measure.mathError}` });
+        const at = clock(deps).toISOString();
+        const log = [...current.log, ...notes.map((message): JobEvent => ({ at, stage: 'build', kind: 'note', message }))];
+        return withIssues({ ...current, pages, log }, 'build', issues);
+      }
+      const answers = [];
+      for (const { topic } of fixable) {
+        const answer = await shortenTopicPage(deps.gateway, pages[topic]!, current.plan!.topics[topic]!);
+        answers.push(answer);
+        // A shortened page that breaks a citation rule is worse than a long one: keep the long one.
+        if (checkTopicPage(answer.data, current.plan!.topics[topic]!).every((p) => !p.includes('cites PDF page'))) {
+          pages[topic] = answer.data;
+          notes.push(`Topic ${topic + 1} ran long; the writer shortened it.`);
+        }
+      }
+      current = { ...current, pages, log: [...current.log, ...logAnswers('build', answers, clock(deps))] };
+      await deps.save(current);
+    }
   },
 };
 
