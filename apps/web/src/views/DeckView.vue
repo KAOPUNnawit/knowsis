@@ -57,7 +57,10 @@ function stageNote(stage: DeckStage): string {
       const unsure = lines.filter((a) => a.basis === 'uncertain').length;
       return `${lines.length - unsure} answered${unsure ? `, ${unsure} uncertain` : ''}`;
     }
-    if (stage === 'layers') return `${current.videoPlan?.videos.length ?? 0} videos planned`;
+    if (stage === 'layers') {
+      const videos = current.videoPlan?.videos.length ?? 0;
+      return `${videos} video${videos === 1 ? '' : 's'} planned`;
+    }
     const high = current.flags.filter((f) => f.severity === 'high').length;
     return `${current.flags.length} flag${current.flags.length === 1 ? '' : 's'}, ${high} high`;
   }

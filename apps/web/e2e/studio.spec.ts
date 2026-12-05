@@ -30,16 +30,16 @@ function layerReply(raw: string): unknown {
     return { videos: [{ label: 'Video 1', sections, covers: 'The whole deck.', minutes: '20 min' }] };
   }
   const cards = [...raw.matchAll(/- card ([A-Z]-C\d+) /g)].map((m) => m[1]!);
-  const questions = [...raw.matchAll(/- question ([A-Z]\d+)( \(core\))?:/g)].map((m) => ({ id: m[1]!, core: Boolean(m[2]) }));
+  const questions = [...raw.matchAll(/- question ([A-Z]\d+)( \(core\))?( \(answer uncertain\))?:/g)].map((m) => ({ id: m[1]!, core: Boolean(m[2]), uncertain: Boolean(m[3]) }));
   return {
     big: 'ภาพรวมของ section นี้', traps: ['จุดหลอกที่ 1', 'จุดหลอกที่ 2', 'จุดหลอกที่ 3'], open: 'Let us start.',
     summary: ['One.', 'Two.', 'Three.', 'Four.', 'Five.'],
     cards: cards.map((id) => ({
       id, keyPoints: ['ประเด็นสำคัญ'], explain: ['<b>A</b> ขั้นแรก', '<b>B</b> ขั้นสอง', '<b>C</b> ขั้นสาม'],
       notes: [{ text: 'โน้ตที่ 1', settled: true }, { text: 'โน้ตที่ 2', settled: true }, { text: 'อาจเป็นเพราะ เหตุผลนี้', settled: false }],
-      diagram: null, say: `Say ${id}.`,
+      diagram: `${id} -> step\n  |\n  v\nproduct`, say: `Say ${id}.`,
     })),
-    questions: questions.map((q) => ({ id: q.id, bullets: ['เหตุผลของคำตอบ'], say: q.core ? `Ask ${q.id}.` : null })),
+    questions: questions.map((q) => ({ id: q.id, bullets: q.uncertain ? [] : ['เหตุผลของคำตอบ'], say: q.core ? `Ask ${q.id}.` : null })),
   };
 }
 
@@ -68,7 +68,7 @@ test('builds a deck from two files: section plan, concept cards, then the decks 
   await expect(rows.nth(1)).toContainText('Lab');
   await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
   await expect(page.locator('.step.done').nth(1)).toContainText('2 cards');
-  await expect(page.locator('.step.done').nth(4)).toContainText('1 videos planned');
+  await expect(page.locator('.step.done').nth(4)).toContainText('1 video planned');
   await expect(page.locator('.step.done').nth(5)).toContainText(/\d+ flags?, 0 high/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
@@ -82,6 +82,17 @@ test('builds a deck from two files: section plan, concept cards, then the decks 
   await expect(deck.locator('#stage .cz')).toHaveCount(3);
   await expect(deck.locator('#stage figure.scan img')).toHaveAttribute('src', /^blob:/);
   await expect(deck.locator('#stage figure.scan figcaption')).toContainText('Heme metabolism.pdf, p.4');
+
+  // The tutor deck opens on the card the student deck shows, with its notes and diagram, and Browse lists both cards.
+  const notes = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Preview tutor deck' }).click();
+  const tutor = await notes;
+  await expect(tutor.locator('#pos')).toContainText('H-C1');
+  await expect(tutor.locator('#stage pre.tdiag')).toHaveText('H-C1 -> step\n  |\n  v\nproduct');
+  await expect(tutor.locator('#stage')).toContainText('โน้ตที่ 1');
+  await tutor.locator('#vBrowse').click();
+  await expect(tutor.locator('#blist')).toContainText('The first step');
+  await expect(tutor.locator('#blist')).toContainText('Reading the sheet');
 });
 
 test('reads a past paper into the deck: the item sits after the card it tests, with its year and answer', async ({ page, browser }) => {
