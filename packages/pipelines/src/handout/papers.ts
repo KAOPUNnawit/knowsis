@@ -153,10 +153,11 @@ export async function readPaper(
 const yearOrder = (y: string) => Number(y.slice(2, 4));
 
 /**
- * Only case, runs of spaces, spaces beside Thai (which has none between words), curly quotes and closing punctuation
- * may differ: "Vagus nerve." is "vagus nerve", but "↑ HR" is not "↓ HR" and "a typical" is not "atypical".
+ * Only case, curly quotes, closing punctuation and spacing may differ, where a space between two letters or digits
+ * outside Thai (which has none between words) still counts: "Vagus nerve ." is "vagus nerve", but "↑ HR" is not
+ * "↓ HR" and "a typical" is not "atypical".
  */
-const plain = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim().replace(/ (?=[\u0E00-\u0E7F])|(?<=[\u0E00-\u0E7F]) /g, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase().replace(/[.?:;,]+$/, '');
+const plain = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim().replace(/ (?=[^\p{L}\p{N}]|[\u0E00-\u0E7F])|(?<=[^\p{L}\p{N}]|[\u0E00-\u0E7F]) /gu, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase().replace(/[.?:;,]+$/, '');
 const same = (a: string, b: string) => plain(a) === plain(b);
 
 /** Which option a key's text names: the one equal to it, else the only one that is the `same`, else none (-1). "aa" names "aa", not "AA". */
@@ -207,7 +208,7 @@ export function buildPool(
   const pool: PoolItem[] = [];
   const keyed = new Map<string, string[] | string>();
   const optionsByYear = new Map<string, Map<string, string[]>>();
-  const joined = new Map<string, PoolItem>();
+  const joined = new Map<string, PoolItem | null>();
   let merged = 0;
   // Papers first, so a key's copy of an item lands on the paper's copy.
   const ordered = [...read].sort((a, b) => Number(a.file.kind === 'key') - Number(b.file.kind === 'key'));
@@ -228,7 +229,8 @@ export function buildPool(
       if ((item.options?.length ?? 0) > (entry.options?.length ?? 0)) entry.options = item.options;
       if (item.options && !optionsByYear.get(entry.id)!.has(year)) optionsByYear.get(entry.id)!.set(year, item.options);
       entry.sources.push({ file: file.name, number: item.number });
-      if (file.kind === 'paper') joined.set(paperItem, entry);
+      // Two paper items with one year#number (a midterm and a final, or restarted numbering): a key cannot tell them apart.
+      if (file.kind === 'paper') joined.set(paperItem, joined.has(paperItem) && joined.get(paperItem) !== entry ? null : entry);
       const answer = file.kind === 'key' ? item.answer?.trim() : undefined;
       if (!answer || keyed.has(entry.id)) continue;
       // A key that lists no options marks letters of its own year's paper; with no such paper the letters cannot be placed.

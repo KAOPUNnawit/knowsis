@@ -175,6 +175,38 @@ describe('pool', () => {
     expect(pool).toMatchObject([{ keyAnswer: 'A' }]);
   });
 
+  it.each([
+    ['a space before the closing "?"', 'Which drug is first line for absence seizures ?', 'Which drug is first line for absence seizures?'],
+    ['spaces inside brackets and before a comma', 'A girl ( staring spells ) , 3 Hz spike-wave. Drug of choice?', 'A girl (staring spells), 3 Hz spike-wave. Drug of choice?'],
+  ])('merges a repeat across years that differs only by %s, and places its key', (_, spaced, tight) => {
+    const options = ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'];
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [extracted({ stem: spaced, options })] },
+      { file: file({ year: 'AC72' }), items: [extracted({ number: '8', stem: tight, options })] },
+      { file: file({ kind: 'key', year: 'AC70' }), items: [extracted({ stem: tight, options, answer: 'A' })] },
+    ]);
+    expect(pool).toMatchObject([{ years: ['AC70', 'AC72'], keyAnswer: 'A' }]);
+  });
+
+  it('puts no key on another card when two files of one year ask the same stem under the same number', () => {
+    const stem = 'Which of the following is the drug of choice for this patient?';
+    const midterm = extracted({ number: '5', stem, options: ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'], topic: 1 });
+    const final = extracted({ number: '5', stem, options: ['Valproate', 'Ethosuximide', 'Lamotrigine', 'Topiramate'], topic: 2 });
+    const { pool } = buildPool(
+      [
+        { file: file({ id: 'm', name: 'AC70 midterm.pdf', year: 'AC70' }), items: [midterm] },
+        { file: file({ id: 'f', name: 'AC70 final.pdf', year: 'AC70' }), items: [final] },
+        { file: file({ id: 'mk', name: 'AC70 midterm key.pdf', kind: 'key', year: 'AC70' }), items: [{ ...midterm, topic: 3, answer: 'A' }] },
+        { file: file({ id: 'fk', name: 'AC70 final key.pdf', kind: 'key', year: 'AC70' }), items: [{ ...final, topic: 3, answer: 'A' }] },
+      ],
+      () => true,
+    );
+    expect(pool.filter((p) => p.topic !== 3)).toMatchObject([
+      { topic: 1, keyAnswer: null },
+      { topic: 2, keyAnswer: null },
+    ]);
+  });
+
   it('keeps a key for an "atypical antipsychotic" item off "a typical antipsychotic"', () => {
     const typical = extracted({ stem: 'Which of the following is a typical antipsychotic?', options: ['Haloperidol', 'Clozapine', 'Risperidone', 'Olanzapine'] });
     const atypical = extracted({ number: '6', stem: 'Which of the following is atypical antipsychotic?', options: ['Clozapine', 'Haloperidol', 'Chlorpromazine', 'Fluphenazine'] });
