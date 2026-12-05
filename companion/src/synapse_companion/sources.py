@@ -117,7 +117,8 @@ def fetch(source: Source, browser: str | None, folder: Path, progress: Callable[
     def hook(d: dict) -> None:
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
         if d["status"] == "downloading" and total:
-            progress(d["downloaded_bytes"] / total, f"Downloading from {LABELS[source.kind]}: {d['downloaded_bytes'] * 100 // total}%")
+            fraction = d["downloaded_bytes"] / total
+            progress(fraction, f"Downloading from {LABELS[source.kind]}: {int(fraction * 100)}%")
 
     options = {
         "outtmpl": str(folder / "%(id)s.%(ext)s"),
