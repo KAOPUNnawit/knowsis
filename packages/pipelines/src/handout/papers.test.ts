@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { type HandoutJob, handoutHtml, newHandoutJob, runHandout } from './job.ts';
 import { decideNumbering } from './numbering.ts';
 import type { TopicPage } from './pages.ts';
-import { type PaperFile, type PoolItem, appearsIn, buildPool, capPerTopic, paperKind, paperYear, readPaper } from './papers.ts';
+import { appearsIn, buildPool, capPerTopic, type PaperFile, paperKind, paperYear, type PoolItem, readPaper, topicOutline } from './papers.ts';
 import type { TopicPlan } from './plan.ts';
 import type { LectureSource } from './source.ts';
 
@@ -61,7 +61,7 @@ describe('word for word', () => {
         { items: [extracted({ number: '4', stem: 'Which hormone raises acid most?' })] },
       ],
     });
-    const { kept, dropped } = await readPaper(gateway, { file: file(), topics: plan.topics, source, image: async () => new Uint8Array() });
+    const { kept, dropped } = await readPaper(gateway, { file: file(), outline: topicOutline(plan.topics, source), topicCount: plan.topics.length, image: async () => new Uint8Array() });
     expect(kept.map((i) => i.number)).toEqual(['3']);
     expect(dropped).toEqual([{ number: '4', reason: 'the stem is not word for word in the file' }]);
     expect(gateway.calls).toHaveLength(2);
@@ -69,7 +69,7 @@ describe('word for word', () => {
 
   it('shows the model a key’s pages as images, because keys mark answers by highlighting', async () => {
     const gateway = recordedGateway({ 'handout.papers': [{ items: [extracted({ answer: 'A' })] }] });
-    await readPaper(gateway, { file: file({ kind: 'key', name: 'AC GI MCQs mdcu72 key.pdf' }), topics: plan.topics, source, image: async () => new Uint8Array([9]) });
+    await readPaper(gateway, { file: file({ kind: 'key', name: 'AC GI MCQs mdcu72 key.pdf' }), outline: topicOutline(plan.topics, source), topicCount: plan.topics.length, image: async () => new Uint8Array([9]) });
     expect(gateway.calls[0]!.content.some((p) => p.type === 'image')).toBe(true);
   });
 });

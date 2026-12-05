@@ -1,14 +1,16 @@
 import type { Gateway } from '@synapse/ai';
 import { JobEvent } from '@synapse/core';
-import type { DeckDoc, DeckFigure } from '@synapse/engines';
+import type { DeckDoc, DeckFigure, DeckItem } from '@synapse/engines';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
+import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../handout/papers.ts';
 import { LectureSource } from '../handout/source.ts';
-import { ConceptCards, writeCards } from './cards.ts';
+import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
 import { SectionPlan, planSections } from './plan.ts';
+import { DeckAnswer, answerQuestions } from './questions.ts';
 
-/** The deck builder's Stages so far, in order: the section plan, then each section's concept cards. */
-export const DECK_STAGES = ['plan', 'cards'] as const;
+/** The deck builder's Stages so far, in order: section plan, concept cards, the past-paper pool, then its answers. */
+export const DECK_STAGES = ['plan', 'cards', 'papers', 'answers'] as const;
 export type DeckStage = (typeof DECK_STAGES)[number];
 
 const Card = ConceptCards.shape.cards.element.extend({ id: z.string().min(1) });
@@ -26,6 +28,12 @@ export const DeckJob = z.object({
   plan: SectionPlan.optional(),
   /** One entry per planned section; null until its cards are written, so a reload resumes mid-Stage. */
   cards: z.array(z.array(Card).nullable()).default([]),
+  /** Past papers and keys the tutor uploaded; the pool's items name the card they test by its number in deck order. */
+  papers: z.array(PaperFile).default([]),
+  pool: z.array(PoolItem).default([]),
+  paperReport: PaperReport.optional(),
+  /** One entry per section: the answer line of each of its items, null until answered. */
+  answers: z.array(z.array(DeckAnswer).nullable()).default([]),
   issues: z.array(DeckIssue).default([]),
   log: z.array(JobEvent).default([]),
 });
@@ -37,13 +45,19 @@ export interface DeckDeps {
   /** A page as JPEG: 'view' (1024 px) for planning, 'full' (1600 px) for writing cards. */
   image: (sourceId: string, page: number, size?: 'view' | 'full') => Promise<Uint8Array>;
   save: (job: DeckJob) => Promise<void>;
+  /** A page of an uploaded past paper or key as JPEG, for keys and scans. */
+  paperImage?: (fileId: string, page: number) => Promise<Uint8Array>;
   progress?: (text: string, fraction: number) => void;
   now?: () => Date;
 }
 
-export function newDeckJob(id: string, sources: LectureSource[], input: { course: string; brand: string; now?: Date }): DeckJob {
-  return DeckJob.parse({ id, kind: 'deck', createdAt: (input.now ?? new Date()).toISOString(), course: input.course, brand: input.brand, sources, done: [] });
+export function newDeckJob(id: string, sources: LectureSource[], input: { course: string; brand: string; papers?: PaperFile[]; now?: Date }): DeckJob {
+  return DeckJob.parse({ id, kind: 'deck', createdAt: (input.now ?? new Date()).toISOString(), course: input.course, brand: input.brand, sources, papers: input.papers ?? [], done: [] });
 }
+
+/** Every concept card in deck order with its section's index: item.topic in the pool is a card's place in this list, from 1. */
+const allCards = (job: DeckJob) => job.cards.flatMap((cards, section) => (cards ?? []).map((card) => ({ card, section })));
+const cardText = (card: ConceptCard) => `${card.title}: ${card.lines.join(' ')}`.replace(/\{\{|\}\}/g, '').slice(0, 400);
 
 type Runner = (job: DeckJob, deps: DeckDeps) => Promise<DeckJob>;
 const clock = (deps: DeckDeps) => deps.now?.() ?? new Date();
@@ -78,7 +92,75 @@ const RUNNERS: Record<DeckStage, Runner> = {
     }
     return current;
   },
+  async papers(job, deps) {
+    const cards = allCards(job);
+    const outline = cards.map(({ card }, i) => `${i + 1}. ${card.id} ${cardText(card)}`).join('\n');
+    const report: PaperReport = { read: [], skipped: [], dropped: [], merged: 0 };
+    const read: Array<{ file: PaperFile; items: Awaited<ReturnType<typeof readPaper>>['kept'] }> = [];
+    let log = job.log;
+    for (const file of job.papers) {
+      if (!file.year) {
+        report.skipped.push({ file: file.name, reason: 'No class year in its name or folder (the AC drive uses MDCU72 or AC72).' });
+        continue;
+      }
+      if (!file.pages.some((p) => p.text.trim()) && !deps.paperImage) {
+        report.skipped.push({ file: file.name, reason: 'No text layer and no page images to read.' });
+        continue;
+      }
+      deps.progress?.(`Reading ${file.name}`, read.length / job.papers.length);
+      const { kept, dropped, answers } = await readPaper(deps.gateway, {
+        file,
+        outline,
+        topicCount: cards.length,
+        task: 'deck.papers',
+        image: (page) => (deps.paperImage ? deps.paperImage(file.id, page) : Promise.resolve(new Uint8Array())),
+      });
+      read.push({ file, items: kept });
+      report.read.push({ file: file.name, year: file.year, kind: file.kind, kept: kept.length });
+      report.dropped.push(...dropped.map((d) => ({ file: file.name, number: d.number, reason: d.reason })));
+      log = [...log, ...logAnswers('papers', answers, clock(deps)).map((e) => ({ ...e, stage: 'papers' }))];
+    }
+    const { pool, merged } = buildPool(read);
+    return { ...job, pool, paperReport: { ...report, merged }, answers: (job.plan?.sections ?? []).map(() => null), log };
+  },
+  async answers(job, deps) {
+    if (!job.plan) throw new Error('Answers need the section plan.');
+    const cards = allCards(job);
+    let current = job;
+    for (const [i, section] of job.plan.sections.entries()) {
+      if (current.answers[i]) continue;
+      const items = job.pool.filter((item) => cards[item.topic - 1]?.section === i);
+      let answers: DeckAnswer[] = [];
+      let problems: string[] = [];
+      if (items.length) {
+        deps.progress?.(`Answering the past papers of section ${section.id}`, i / job.plan.sections.length);
+        const source = job.sources.find((s) => s.id === section.source)!;
+        const result = await answerQuestions(deps.gateway, { section, source, items, cardOf: (item) => cards[item.topic - 1]?.card, image: (p) => deps.image(source.id, p, 'full') });
+        ({ answers, problems } = result);
+        current = { ...current, log: [...current.log, ...logAnswers('pages', result.replies, clock(deps)).map((e) => ({ ...e, stage: 'answers' }))] };
+      }
+      const all = [...current.answers];
+      all[i] = answers;
+      current = { ...current, answers: all, issues: issuesFor(current, 'answers', section.id, problems) };
+      await deps.save(current);
+    }
+    return current;
+  },
 };
+
+/** A past-paper item as the deck shows it: a multiple-choice question with its key, or an open question; never a guess. */
+function question(item: PoolItem, answer: DeckAnswer | undefined, id: string): DeckItem {
+  const src = item.years.join(' · ');
+  const q = item.gloss ? `${item.stem} (${item.gloss})` : item.stem;
+  const core = answer?.core ?? false;
+  const at = item.options && answer ? 'ABCDEFGH'.indexOf(answer.answer.trim()) : -1;
+  if (item.options && answer && answer.basis !== 'uncertain' && at >= 0 && at < item.options.length) {
+    return { t: 'q', id, src, core, q, o: item.options, a: at, ex: answer.explanation, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
+  }
+  const options = item.options ? ` ${item.options.map((o, i) => `${'ABCDEFGH'[i]}. ${o}`).join(' · ')}` : '';
+  const ans = !answer || answer.basis === 'uncertain' ? `Answer uncertain.${answer?.recallNote ? ` ${answer.recallNote}` : ''}` : `${answer.answer}. ${answer.explanation}`;
+  return { t: 'open', id, src, core, q: `${q}${options}`, ans };
+}
 
 export const nextDeckStage = (job: DeckJob) => DECK_STAGES.find((s) => !job.done.includes(s));
 
@@ -100,9 +182,11 @@ export async function runDeck(job: DeckJob, deps: DeckDeps, until?: DeckStage): 
  */
 export function deckDoc(job: DeckJob, image: (sourceId: string, page: number) => string): DeckDoc {
   const plan = job.plan;
+  const ordered = allCards(job);
   const sections = (plan?.sections ?? []).flatMap((section, i) => {
     const cards = job.cards[i];
     if (!cards) return [];
+    let asks = 0;
     const source = job.sources.find((s) => s.id === section.source)!;
     const figure = (f: { page: number; caption: string }): DeckFigure => {
       const landscape = source.pages[f.page - 1]?.landscape ?? true;
@@ -114,7 +198,14 @@ export function deckDoc(job: DeckJob, image: (sourceId: string, page: number) =>
       title: section.title,
       kind: section.kind,
       blurb: section.blurb,
-      items: cards.map((c) => ({ t: 'c' as const, id: c.id, title: c.title, src: source.name, figures: c.figures.map(figure), lines: c.lines })),
+      items: cards.flatMap((c): DeckItem[] => {
+        const number = ordered.findIndex((x) => x.card.id === c.id) + 1;
+        const asked = job.pool.filter((item) => item.topic === number);
+        return [
+          { t: 'c', id: c.id, title: c.title, src: source.name, figures: c.figures.map(figure), lines: c.lines },
+          ...asked.map((item) => question(item, job.answers[i]?.find((a) => a.id === item.id), `${section.id}${++asks}`)),
+        ];
+      }),
     }];
   });
   return {

@@ -9,7 +9,7 @@ import { handoutClaims, issueFlag } from './claims.ts';
 import { type DramaRow, PlacedHook, hookCandidates, pickHooks } from './hooks.ts';
 import { readNumbering } from './numbering.ts';
 import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummaries, writeTopicPage } from './pages.ts';
-import { PaperFile, PaperReport, PoolItem, buildPool, capPerTopic, readPaper } from './papers.ts';
+import { PaperFile, PaperReport, PoolItem, buildPool, capPerTopic, readPaper, topicOutline } from './papers.ts';
 import { TopicPlan, planTopics } from './plan.ts';
 import { LectureSource, Numbering } from './source.ts';
 
@@ -184,8 +184,8 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       }
       const { kept, dropped, answers } = await readPaper(deps.gateway, {
         file,
-        topics: plan.topics,
-        source: job.source,
+        outline: topicOutline(plan.topics, job.source),
+        topicCount: plan.topics.length,
         image: (page) => (deps.paperImage ? deps.paperImage(file.id, page) : Promise.resolve(new Uint8Array())),
       });
       read.push({ file, items: kept });

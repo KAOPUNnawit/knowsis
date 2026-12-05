@@ -16,3 +16,4 @@ export * from './lecture/youtube.ts';
 export * from './deck/cards.ts';
 export * from './deck/job.ts';
 export * from './deck/plan.ts';
+export * from './deck/questions.ts';
