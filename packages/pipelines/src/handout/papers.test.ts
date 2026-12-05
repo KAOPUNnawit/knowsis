@@ -86,6 +86,37 @@ describe('pool', () => {
     expect(merged).toBe(1);
   });
 
+  it('places a key by the option it marks, whatever order another year gives the options', () => {
+    const o70 = ['Vagus nerve', 'Glossopharyngeal nerve', 'Facial nerve'];
+    const o72 = ['Glossopharyngeal nerve', 'Vagus nerve', 'Facial nerve'];
+    const item = (options: string[] | null, answer: string | null = null) => extracted({ stem: 'Which nerve carries the carotid sinus afferents?', options, answer });
+    const shuffled = buildPool([
+      { file: file({ year: 'AC70' }), items: [item(o70)] },
+      { file: file({ kind: 'key', year: 'AC72' }), items: [item(o72, 'A')] },
+    ]).pool;
+    expect(shuffled).toMatchObject([{ options: o70, years: ['AC70', 'AC72'], keyAnswer: 'B' }]);
+    const longer = buildPool([
+      { file: file({ year: 'AC70' }), items: [item(o70)] },
+      { file: file({ year: 'AC72' }), items: [item(['Hypoglossal nerve', ...o72])] },
+      { file: file({ kind: 'key', year: 'AC70' }), items: [item(null, 'B')] },
+    ]).pool;
+    expect(longer).toMatchObject([{ options: ['Hypoglossal nerve', ...o72], keyAnswer: 'B' }]);
+    const unplaced = buildPool([
+      { file: file({ year: 'AC70' }), items: [item(o70)] },
+      { file: file({ kind: 'key', year: 'AC72' }), items: [item(null, 'A')] },
+    ]).pool;
+    expect(unplaced[0]!.keyAnswer).toBeNull();
+  });
+
+  it('keeps apart items that share only a generic stem', () => {
+    const generic = (options: string[]) => extracted({ stem: 'Which of the following statements is true?', options });
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [generic(['Gastrin raises acid', 'Secretin raises acid', 'CCK raises acid'])] },
+      { file: file({ year: 'AC72' }), items: [generic(['Bile emulsifies fat', 'Lipase needs bile', 'Bile salts are recycled'])] },
+    ]);
+    expect(pool).toHaveLength(2);
+  });
+
   it('keeps four items a topic: those asked in more years, then the newest', () => {
     const item = (id: string, years: string[]): PoolItem => ({ id, topic: 1, stem: id, options: null, gloss: null, years, keyAnswer: null, sources: [{ file: 'f', number: id }] });
     const { kept, excluded } = capPerTopic([

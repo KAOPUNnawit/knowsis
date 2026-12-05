@@ -26,6 +26,25 @@ const deps = (gateway: ReturnType<typeof recordedGateway>) => ({
 });
 
 describe('deck questions', () => {
+  it('merges a paper and its key that place one item on neighbouring cards, and skips a file that is not a PDF or a photo', async () => {
+    const gateway = recordedGateway({
+      'deck.plan': [plan],
+      'deck.cards': [cards],
+      'deck.papers': [
+        { items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: null, gloss: null }] },
+        { items: [{ number: '1', stem: STEM, options: OPTS, topic: 2, answer: 'B', gloss: null }] },
+      ],
+      'deck.answers': [{ answers: [{ id: 'ac-1', answer: 'B', explanation: 'The official key.', basis: 'key', recallNote: null, core: true }] }],
+    });
+    const notes: PaperFile = { id: 'n', name: 'notes.docx', path: 'CVS/MDCU70', year: 'AC70', kind: 'paper', pages: [] };
+    const key: PaperFile = { ...paper('AC70', 'AC70 key.pdf'), kind: 'key' };
+    const job = newDeckJob('m', [reg], { course: 'CVS I', brand: 'Peer support 82', papers: [paper('AC70', 'AC70 CVS.pdf'), key, notes] });
+    const done = await runDeck(job, { ...deps(gateway), paperImage: async () => new Uint8Array([3]) }, 'answers');
+    expect(done.pool).toMatchObject([{ topic: 1, keyAnswer: 'B', sources: [{ file: 'AC70 CVS.pdf' }, { file: 'AC70 key.pdf' }] }]);
+    expect(done.paperReport!.skipped).toEqual([{ file: 'notes.docx', reason: 'Not a PDF or a photo.' }]);
+    expect(gateway.calls.filter((c) => c.task === 'deck.papers')).toHaveLength(2);
+  });
+
   it('puts each past-paper item after the card it tests, merged across years, answered with the key rules', async () => {
     const extracted = (extra: object[] = []) => ({ items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: null, gloss: null }, ...extra] });
     const gateway = recordedGateway({

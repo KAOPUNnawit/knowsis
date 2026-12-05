@@ -160,40 +160,72 @@ const similar = (a: string, b: string) => {
 
 const yearOrder = (y: string) => Number(y.slice(2, 4));
 
+const same = (a: string, b: string) => squash(a).toLowerCase() === squash(b).toLowerCase();
+
+/** Twins share a stem and, when both list options, most of their options: "Which of the following is true?" alone is no match. */
+const twins = (a: { stem: string; options: string[] | null }, b: { stem: string; options: string[] | null }) => {
+  if (similar(a.stem, b.stem) < 0.85) return false;
+  if (!a.options || !b.options) return true;
+  const shared = a.options.filter((o) => b.options!.some((x) => same(o, x))).length;
+  return shared * 2 >= Math.min(a.options.length, b.options.length);
+};
+
+/** The option texts a key's answer marks in its own option order: a letter, letters such as "A, C", or an option written out. */
+function marked(answer: string, options: string[] | null): string[] | null {
+  if (!options) return null;
+  const bare = answer.replace(/[().]/g, '').trim();
+  const letters = /^[A-H](\s*[,/&]?\s*[A-H])*$/.test(bare) ? bare.match(/[A-H]/g)! : /^[a-h]$/.test(bare) ? [bare.toUpperCase()] : [];
+  const texts = letters.map((l) => options['ABCDEFGH'.indexOf(l)]);
+  if (letters.length) return texts.every((t) => t !== undefined) ? (texts as string[]) : null;
+  const written = options.find((o) => same(o, answer));
+  return written ? [written] : null;
+}
+
 /**
- * Builds the pool: a key's answers attach to the same item from its year's paper, and identical or near-identical
- * items from different years merge into one that lists every year.
+ * Builds the pool: identical or near-identical items from different years merge into one that lists every year, and a
+ * key's answer attaches as the option text it marks, so a year that orders the options differently cannot shift it.
+ * Items are twins only within the same topic, or within what `sameTopic` counts as one.
  */
-export function buildPool(read: Array<{ file: PaperFile; items: Extracted[] }>): { pool: PoolItem[]; merged: number } {
+export function buildPool(
+  read: Array<{ file: PaperFile; items: Extracted[] }>,
+  sameTopic: (a: number, b: number) => boolean = (a, b) => a === b,
+): { pool: PoolItem[]; merged: number } {
   const pool: PoolItem[] = [];
+  const keyed = new Map<string, string[] | string>();
+  const optionsByYear = new Map<string, Map<string, string[]>>();
   let merged = 0;
   // Papers first, so a key's copy of an item lands on the paper's copy.
   const ordered = [...read].sort((a, b) => Number(a.file.kind === 'key') - Number(b.file.kind === 'key'));
   for (const { file, items } of ordered) {
+    const year = file.year!;
     for (const item of items) {
-      const twin = pool.find((p) => p.topic === item.topic && similar(p.stem, item.stem) >= 0.85);
-      const answer = file.kind === 'key' ? item.answer?.trim() || null : null;
-      if (!twin) {
-        pool.push({
-          id: `ac-${pool.length + 1}`,
-          topic: item.topic,
-          stem: item.stem,
-          options: item.options,
-          gloss: item.gloss,
-          years: [file.year!],
-          keyAnswer: answer,
-          sources: [{ file: file.name, number: item.number }],
-        });
-        continue;
-      }
-      if (!twin.years.includes(file.year!)) {
-        twin.years = [...twin.years, file.year!].sort((a, b) => yearOrder(a) - yearOrder(b));
+      let entry = pool.find((p) => sameTopic(p.topic, item.topic) && twins(p, item));
+      if (!entry) {
+        entry = { id: `ac-${pool.length + 1}`, topic: item.topic, stem: item.stem, options: item.options, gloss: item.gloss, years: [year], keyAnswer: null, sources: [] };
+        pool.push(entry);
+        optionsByYear.set(entry.id, new Map());
+      } else if (!entry.years.includes(year)) {
+        entry.years = [...entry.years, year].sort((a, b) => yearOrder(a) - yearOrder(b));
         merged++;
       }
       // Keep the most complete options.
-      if ((item.options?.length ?? 0) > (twin.options?.length ?? 0)) twin.options = item.options;
-      twin.keyAnswer = twin.keyAnswer ?? answer;
-      twin.sources.push({ file: file.name, number: item.number });
+      if ((item.options?.length ?? 0) > (entry.options?.length ?? 0)) entry.options = item.options;
+      if (item.options && !optionsByYear.get(entry.id)!.has(year)) optionsByYear.get(entry.id)!.set(year, item.options);
+      entry.sources.push({ file: file.name, number: item.number });
+      const answer = file.kind === 'key' ? item.answer?.trim() : undefined;
+      if (!answer || keyed.has(entry.id)) continue;
+      // A key that lists no options marks letters of its own year's paper; with no such paper the letters cannot be placed.
+      const texts = marked(answer, item.options ?? optionsByYear.get(entry.id)!.get(year) ?? null);
+      if (texts) keyed.set(entry.id, texts);
+      else if (!entry.options) keyed.set(entry.id, answer);
+    }
+  }
+  for (const entry of pool) {
+    const key = keyed.get(entry.id);
+    if (typeof key === 'string' || !key) entry.keyAnswer = key ?? null;
+    else {
+      const at = key.map((t) => entry.options?.findIndex((o) => same(o, t)) ?? -1);
+      entry.keyAnswer = at.every((i) => i >= 0) ? at.map((i) => 'ABCDEFGH'[i]).join('') : null;
     }
   }
   return { pool, merged };

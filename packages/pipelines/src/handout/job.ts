@@ -174,6 +174,10 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     const read: Array<{ file: PaperFile; items: Awaited<ReturnType<typeof readPaper>>['kept'] }> = [];
     let log = job.log;
     for (const file of job.papers) {
+      if (!file.pages.length) {
+        report.skipped.push({ file: file.name, reason: 'Not a PDF or a photo.' });
+        continue;
+      }
       if (!file.year) {
         report.skipped.push({ file: file.name, reason: 'No class year in its name or folder (the AC drive uses MDCU72 or AC72).' });
         continue;
