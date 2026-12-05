@@ -46,13 +46,13 @@ export function previewDoc(files: Record<string, string>): string {
   let doc = (files['index.html'] ?? '')
     .replace(LINK, (tag, attrs: string) => {
       const css = /stylesheet/i.test(attr(attrs, 'rel') ?? '') ? files[local(attr(attrs, 'href') ?? '')] : undefined;
-      return css === undefined ? tag : `<style>${css.replaceAll('</style', '<\\/style')}</style>`;
+      return css === undefined ? tag : `<style>${css.replace(/<\/(style)/gi, '<\\/$1')}</style>`;
     })
     .replace(SCRIPT, (tag, attrs: string) => {
       const src = attr(attrs, 'src');
       const js = src === undefined ? undefined : files[local(src)];
       if (js === undefined) return tag;
-      return `<script${attrs.replace(/(?:^|\s)src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')}>${js.replaceAll('</script', '<\\/script')}</script>`;
+      return `<script${attrs.replace(/(?:^|\s)src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')}>${js.replace(/<\/(script)/gi, '<\\/$1')}</script>`;
     });
   for (const [path, svg] of Object.entries(files)) {
     if (!path.endsWith('.svg')) continue;

@@ -169,6 +169,15 @@ describe('the preview document', () => {
     expect(head).toContain("synapse: 'preview-error'");
     expect(doc.slice(head.length)).toBe(`</head>${page}`);
   });
+
+  it('escapes a closing script or style tag in any case, so the browser reads each inlined file whole', () => {
+    const doc = previewDoc({ ...files, 'game.js': 'const end = "</SCRIPT>"; document.title = "ready";', 'style.css': 'h1::after { content: "</Style>" } h1 { color: red }' });
+    // The browser ends a script or style element at the first closing tag, whatever its case.
+    const element = (start: string, tag: string) => doc.slice(doc.indexOf(start)).split(new RegExp(`</${tag}`, 'i'))[0]!;
+    expect(element('<script>const end', 'script')).toContain('document.title = "ready";');
+    expect(new Function('document', `${element('<script>const end', 'script').slice('<script>'.length)}; return end;`)({})).toBe('</SCRIPT>');
+    expect(element('<style>h1::after', 'style')).toContain('h1 { color: red }');
+  });
 });
 
 describe('what the preview reports', () => {
