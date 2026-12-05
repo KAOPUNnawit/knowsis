@@ -81,8 +81,8 @@ async function printFrame(html: string, ready: (doc: Document) => boolean): Prom
   setTimeout(() => frame.remove(), 60_000);
 }
 
-/** Prints the handout once the template has fitted every page to A4. */
-export const printHandout = (html: string) => printFrame(html, (doc) => [...doc.querySelectorAll('.page')].every((p) => p.hasAttribute('data-fit')));
+/** Prints a document once its template (the handout's) has fitted every `.page` to A4. */
+export const printDocument = (html: string) => printFrame(html, (doc) => [...doc.querySelectorAll('.page')].every((p) => p.hasAttribute('data-fit')));
 
 /** Prints a deck's PDF once its page has laid out every A4 page and settled the page numbers. */
 export const printDeckPdf = (html: string) => printFrame(html, (doc) => doc.documentElement.hasAttribute('data-fitted'));

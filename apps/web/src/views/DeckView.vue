@@ -257,7 +257,7 @@ async function preview(view: 'student' | 'tutor') {
       </section>
 
       <section v-if="job.paperReport && job.papers.length" class="section" aria-labelledby="deck-papers-h">
-        <div class="section-h"><h2 id="deck-papers-h">Past papers</h2><span class="muted">{{ job.pool.length }} items, {{ job.paperReport.merged }} repeats merged</span></div>
+        <div class="section-h"><h2 id="deck-papers-h">Past papers</h2><span class="muted">{{ job.pool.length }} item{{ job.pool.length === 1 ? '' : 's' }}, {{ job.paperReport.merged }} repeat{{ job.paperReport.merged === 1 ? '' : 's' }} merged</span></div>
         <div class="sheet rows">
           <div v-for="r in job.paperReport.read" :key="r.file" class="row">
             <div class="what"><b>{{ r.file }}</b><span class="meta">{{ r.year }} · {{ r.kind === 'key' ? 'answer key' : 'paper' }} · {{ r.kept }} item{{ r.kept === 1 ? '' : 's' }} kept</span></div>
@@ -286,6 +286,5 @@ async function preview(view: 'student' | 'tutor') {
 .field { display: flex; flex-direction: column; gap: 6px; }
 .small { font-size: 13px; }
 .issues { margin: 0; padding-left: 36px; display: flex; flex-direction: column; gap: 6px; }
-.dropped { margin: 8px 0 0; padding-left: 20px; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dropped { margin: 8px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
 </style>
