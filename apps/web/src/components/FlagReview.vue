@@ -18,7 +18,7 @@ const props = defineProps<{
   rawText: (claimId: string) => string | undefined;
   where: (flag: Flag) => string;
   cited: (flag: Flag, claim: ReviewedClaim | undefined) => CitedPage | undefined;
-  /** Records the decision; the next open Flag is selected once it resolves. */
+  /** Records the decision; the next open Flag is selected once it resolves. When it throws, the Flag stays open with the error shown. */
   decide: (review: Review) => Promise<void>;
   /** What the edit box keeps, as in "wrap a tape target in [[ ]]". */
   editHint: string;
@@ -27,6 +27,8 @@ const props = defineProps<{
 const selected = defineModel<string | undefined>('selected');
 
 const editing = ref(false);
+const refused = ref('');
+watch(selected, () => (refused.value = ''));
 const draft = ref('');
 const reviewer = ref(localStorage.getItem('synapse.reviewer') ?? '');
 watch(reviewer, (name) => localStorage.setItem('synapse.reviewer', name));
@@ -59,7 +61,12 @@ watch(() => page.value?.key, async (key) => {
 }, { immediate: true });
 
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const markup = (text: string) => escapeHtml(text).replace(/\[\[(.+?)\]\]/g, '<span class="k">$1</span>').replace(/⟨[^⟩]+⟩/g, '<span class="enz">$&</span>');
+/** A handout's [[tape targets]] and a deck's {{blanks}} show as targets; a deck's <b>, <i>, <sub> and <sup> marks stay marks. */
+const markup = (text: string) =>
+  escapeHtml(text)
+    .replace(/\[\[(.+?)\]\]|\{\{(.+?)\}\}/g, (_, tape, blank) => `<span class="k">${tape ?? blank}</span>`)
+    .replace(/⟨[^⟩]+⟩/g, '<span class="enz">$&</span>')
+    .replace(/&lt;(\/?)(b|i|sub|sup)&gt;/g, '<$1$2>');
 
 /** The cited page's text layer with the verifier's quote highlighted. */
 const evidenceHtml = computed(() => {
@@ -79,8 +86,14 @@ async function decide(decision: 'approve' | 'reject' | 'edit') {
   const at = new Date().toISOString();
   const review: Review =
     decision === 'edit' ? { flagId: f.id, decision, editedText: draft.value.trim(), reviewer: name, at } : { flagId: f.id, decision, reviewer: name, at };
+  try {
+    await props.decide(review);
+  } catch (e) {
+    refused.value = e instanceof Error ? e.message : String(e);
+    return;
+  }
+  refused.value = '';
   editing.value = false;
-  await props.decide(review);
   goNext();
 }
 
@@ -176,6 +189,7 @@ function onKey(event: KeyboardEvent) {
           <button class="btn" type="button" @click="startEdit">Edit</button>
           <button class="btn" type="button" @click="decide('reject')">Reject flag</button>
         </div>
+        <p v-if="refused" class="inset err" role="alert">{{ refused }}</p>
         <p class="muted small">Keys: <kbd>A</kbd> approve · <kbd>E</kbd> edit · <kbd>R</kbd> reject · <kbd>J</kbd> next flag. Every decision is logged with the {{ noun }}.</p>
       </section>
 
@@ -195,4 +209,5 @@ function onKey(event: KeyboardEvent) {
 .edit { width: 100%; min-height: 88px; padding: 10px; font: inherit; line-height: 1.5; }
 .field { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .sev { text-transform: uppercase; }
+.err { color: var(--bad); }
 </style>

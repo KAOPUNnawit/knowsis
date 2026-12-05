@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { renderDeck } from '@synapse/engines';
-import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, deckDoc, newDeckJob, nextDeckStage, runDeck } from '@synapse/pipelines';
+import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, runDeck } from '@synapse/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { gateway } from '../ai.ts';
-import { fileBytes, fileUrl, listDecks, putFile, saveDeck } from '../jobs.ts';
+import { deckUrl } from '../decks.ts';
+import { fileBytes, listDecks, putFile, saveDeck } from '../jobs.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 
@@ -28,6 +28,7 @@ const error = ref<string>();
 const running = computed(() => Boolean(busy.value));
 const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
 const cardCount = computed(() => (job.value?.cards ?? []).reduce((n, c) => n + (c?.length ?? 0), 0));
+const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
 /** How many past-paper items sit after a card of each section; the pool numbers cards in deck order. */
 const questionsPerSection = computed(() => {
   const current = job.value;
@@ -137,19 +138,8 @@ async function run() {
   }
 }
 
-/** Opens a deck in a new tab; its slides are this browser's stored page images. */
 async function preview(view: 'student' | 'tutor') {
-  const current = job.value;
-  if (!current) return;
-  const urls = new Map<string, string>();
-  for (const [i, section] of (current.plan?.sections ?? []).entries()) {
-    for (const figure of (current.cards[i] ?? []).flatMap((c) => c.figures)) {
-      const url = await fileUrl(`full:${current.id}:${section.source}:${figure.page}`);
-      if (url) urls.set(`${section.source}:${figure.page}`, url);
-    }
-  }
-  const html = renderDeck(deckDoc(current, (s, p) => urls.get(`${s}:${p}`) ?? `img/${s}-${p}.jpg`), view);
-  window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank');
+  if (job.value) window.open(await deckUrl(job.value, view), '_blank');
 }
 </script>
 
@@ -163,6 +153,9 @@ async function preview(view: 'student' | 'tutor') {
     <div class="actions">
       <button v-if="job?.done.includes('cards')" class="btn btn-primary" type="button" @click="preview('student')">Preview student deck</button>
       <button v-if="job?.done.includes('cards')" class="btn" type="button" @click="preview('tutor')">Preview tutor deck</button>
+      <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/tutoring/review', query: { deck: job.id } }">
+        {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
+      </RouterLink>
       <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
       <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New deck</button>
     </div>
