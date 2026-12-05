@@ -8,11 +8,7 @@ export const router = createRouter({
   routes: [
     { path: '/', name: 'library', component: LibraryView },
     { path: '/lecture', name: 'lecture', component: () => import('./views/LectureView.vue') },
-    {
-      path: '/tutoring',
-      component: PlaceholderView,
-      props: { title: 'Peer Tutoring Studio', note: 'Tutoring-video fact-check and the deck builder arrive in Phase 2.' },
-    },
+    { path: '/tutoring', name: 'tutoring', component: () => import('./views/DeckView.vue') },
     { path: '/handout', name: 'handout', component: () => import('./views/HandoutView.vue') },
     {
       path: '/playground',

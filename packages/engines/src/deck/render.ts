@@ -17,7 +17,7 @@ import { escapeHtml } from '../handout/render.ts';
 // them fails here instead of shipping a deck with another course's name on it.
 
 export interface DeckFigure {
-  /** An http(s) address, a data:image URL or a plain relative path such as img/heme-031.jpg. */
+  /** An http(s) address, a data:image URL, a blob: URL of the page that renders it, or a relative path such as img/heme-031.jpg. */
   src: string;
   width: number;
   height: number;
@@ -79,8 +79,8 @@ function line(text: string): string {
 }
 
 function url(src: string): string {
-  // A web address, an image as data, or a plain relative path (no scheme, so never javascript:).
-  if (!/^(https?:\/\/|data:image\/|[\w.-][\w./-]*$)/i.test(src.trim())) throw new Error(`A deck figure or link must be a web address, an image or a relative path, not ${src.slice(0, 40)}`);
+  // A web address, an image as data, a page's own object URL, or a plain relative path (no scheme, so never javascript:).
+  if (!/^(https?:\/\/|data:image\/|blob:https?:\/\/|[\w.-][\w./-]*$)/i.test(src.trim())) throw new Error(`A deck figure or link must be a web address, an image or a relative path, not ${src.slice(0, 40)}`);
   return escapeHtml(src.trim());
 }
 

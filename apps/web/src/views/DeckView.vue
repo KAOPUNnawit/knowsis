@@ -1,0 +1,224 @@
+<script setup lang="ts">
+import { renderDeck } from '@synapse/engines';
+import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, deckDoc, newDeckJob, nextDeckStage, runDeck } from '@synapse/pipelines';
+import { computed, onMounted, ref } from 'vue';
+import { gateway } from '../ai.ts';
+import { fileBytes, fileUrl, listDecks, putFile, saveDeck } from '../jobs.ts';
+import { renderPdf } from '../pdf.ts';
+
+const STAGE_TEXT: Record<DeckStage, [string, string]> = {
+  plan: ['Section plan', 'One section per lecture and per lab'],
+  cards: ['Concept cards', 'Short cards with whole slides and 3–8 blanks'],
+};
+
+const job = ref<DeckJob>();
+const starting = ref(false);
+const files = ref<File[]>([]);
+const course = ref('');
+const brand = ref('Peer support');
+const busy = ref<string>();
+const progress = ref(0);
+const error = ref<string>();
+const running = computed(() => Boolean(busy.value));
+const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
+const cardCount = computed(() => (job.value?.cards ?? []).reduce((n, c) => n + (c?.length ?? 0), 0));
+
+onMounted(async () => {
+  job.value = (await listDecks())[0];
+});
+
+function stageClass(stage: DeckStage) {
+  if (job.value?.done.includes(stage)) return 'step done';
+  if (running.value && next.value === stage) return 'step now';
+  return 'step';
+}
+
+function stageNote(stage: DeckStage): string {
+  const current = job.value;
+  if (current?.done.includes(stage)) {
+    return stage === 'plan' ? `${current.plan?.sections.length ?? 0} sections` : `${cardCount.value} cards`;
+  }
+  return running.value && next.value === stage && busy.value ? busy.value : STAGE_TEXT[stage][1];
+}
+
+const pick = (event: Event) => {
+  files.value = [...((event.target as HTMLInputElement).files ?? [])].filter((f) => f.type === 'application/pdf');
+};
+
+async function start() {
+  if (!files.value.length || !course.value.trim()) return;
+  error.value = undefined;
+  const id = `d-${Date.now().toString(36)}`;
+  try {
+    const sources: LectureSource[] = [];
+    for (const [n, file] of files.value.entries()) {
+      const sourceId = `f${n + 1}`;
+      busy.value = `Reading ${file.name}`;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const pages = await renderPdf(bytes, (done, total) => {
+        busy.value = `Rendering ${file.name}: page ${done} of ${total}`;
+        progress.value = done / total;
+      });
+      await putFile(`pdf:${id}:${sourceId}`, new Blob([bytes], { type: 'application/pdf' }));
+      for (const p of pages) {
+        await putFile(`full:${id}:${sourceId}:${p.info.page}`, p.full);
+        await putFile(`view:${id}:${sourceId}:${p.info.page}`, p.view);
+      }
+      sources.push({ id: sourceId, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) });
+    }
+    job.value = newDeckJob(id, sources, { course: course.value.trim(), brand: brand.value.trim() || 'Peer support' });
+    starting.value = false;
+    files.value = [];
+    await saveDeck(job.value);
+    await run();
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+    busy.value = undefined;
+  }
+}
+
+async function run() {
+  const current = job.value;
+  if (!current) return;
+  error.value = undefined;
+  const id = current.id;
+  try {
+    busy.value = 'Starting…';
+    job.value = await runDeck(current, {
+      gateway: await gateway(),
+      pdf: (s) => fileBytes(`pdf:${id}:${s}`),
+      image: (s, p, size = 'view') => fileBytes(`${size}:${id}:${s}:${p}`),
+      save: async (j) => {
+        job.value = j;
+        await saveDeck(j);
+      },
+      progress: (text, fraction) => {
+        busy.value = text;
+        progress.value = fraction;
+      },
+    });
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busy.value = undefined;
+  }
+}
+
+/** Opens a deck in a new tab; its slides are this browser's stored page images. */
+async function preview(view: 'student' | 'tutor') {
+  const current = job.value;
+  if (!current) return;
+  const urls = new Map<string, string>();
+  for (const [i, section] of (current.plan?.sections ?? []).entries()) {
+    for (const figure of (current.cards[i] ?? []).flatMap((c) => c.figures)) {
+      const url = await fileUrl(`full:${current.id}:${section.source}:${figure.page}`);
+      if (url) urls.set(`${section.source}:${figure.page}`, url);
+    }
+  }
+  const html = renderDeck(deckDoc(current, (s, p) => urls.get(`${s}:${p}`) ?? `img/${s}-${p}.jpg`), view);
+  window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank');
+}
+</script>
+
+<template>
+  <header class="head">
+    <div>
+      <p class="crumbs"><span>Peer Tutoring Studio</span></p>
+      <h1>Deck builder</h1>
+      <p class="lede">Lecture handouts and lab manuals become a question-first deck: short concept cards built on whole slides, with cloze blanks on the ideas the exam tests.</p>
+    </div>
+    <div class="actions">
+      <button v-if="job?.done.includes('cards')" class="btn btn-primary" type="button" @click="preview('student')">Preview student deck</button>
+      <button v-if="job?.done.includes('cards')" class="btn" type="button" @click="preview('tutor')">Preview tutor deck</button>
+      <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
+      <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New deck</button>
+    </div>
+  </header>
+
+  <section v-if="!job || starting" class="sheet pad start" aria-labelledby="deck-start-h">
+    <h2 id="deck-start-h">Start from your course files</h2>
+    <p class="muted">Each PDF is drawn in this browser. The files and their pages stay on this device; only the models in your Preset see them.</p>
+    <label class="field">
+      <span>Course or block</span>
+      <input v-model="course" class="select" placeholder="CVS I · Regulation and labs" :disabled="running" />
+    </label>
+    <label class="field">
+      <span>Branding line</span>
+      <input v-model="brand" class="select" :disabled="running" />
+    </label>
+    <label class="field">
+      <span>Lecture handouts and lab manuals (PDF)</span>
+      <input type="file" multiple accept="application/pdf" :disabled="running" @change="pick" />
+    </label>
+    <span v-if="files.length" class="meta">{{ files.length }} file{{ files.length === 1 ? '' : 's' }} chosen</span>
+    <div class="actions">
+      <button class="btn btn-primary" type="button" :disabled="!files.length || !course.trim() || running" @click="start">Build the deck</button>
+      <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
+    </div>
+  </section>
+
+  <p v-if="error" class="inset err" role="alert">{{ error }}</p>
+
+  <div v-if="job" class="cols">
+    <section class="col-narrow sheet" aria-labelledby="deck-stages-h">
+      <h2 id="deck-stages-h" class="pad stages-h">Stages</h2>
+      <ol class="steps">
+        <li v-for="(stage, i) in DECK_STAGES" :key="stage" :class="stageClass(stage)">
+          <span class="dot">{{ i + 1 }}</span><span class="t">{{ STAGE_TEXT[stage][0] }}</span><span class="d">{{ stageNote(stage) }}</span>
+        </li>
+      </ol>
+    </section>
+
+    <div class="col-wide">
+      <section v-if="busy" class="sheet pad now" aria-live="polite">
+        <h2>{{ busy }}</h2>
+        <div class="bar" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100">
+          <i :style="{ width: `${Math.round(progress * 100)}%` }"></i>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="deck-files-h">
+        <div class="section-h"><h2 id="deck-files-h">Files</h2><span class="muted">{{ job.course }}</span></div>
+        <div class="sheet rows">
+          <div v-for="source in job.sources" :key="source.id" class="row">
+            <div class="what"><b>{{ source.name }}</b><span class="meta">{{ source.pageCount }} pages</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="job.plan" class="section" aria-labelledby="deck-plan-h">
+        <div class="section-h"><h2 id="deck-plan-h">Section plan</h2><span class="muted">One per lecture and per lab</span></div>
+        <div class="sheet scroll">
+          <table class="table">
+            <thead>
+              <tr><th scope="col">ID</th><th scope="col">Section</th><th scope="col">Kind</th><th scope="col">File and pages</th><th scope="col">Cards</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="(section, i) in job.plan.sections" :key="section.id">
+                <td class="mono num">{{ section.id }}</td>
+                <td><b>{{ section.short }}</b><br /><span class="muted small">{{ section.title }}</span></td>
+                <td>{{ section.kind }}</td>
+                <td class="small">{{ job.sources.find((s) => s.id === section.source)?.name }}, p. {{ section.from }}–{{ section.to }}</td>
+                <td class="mono num">{{ job.cards[i]?.length ?? '–' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section v-if="job.issues.length" class="section" aria-labelledby="deck-issues-h">
+        <div class="section-h"><h2 id="deck-issues-h">Checks still failing</h2><span class="muted">After two repair rounds</span></div>
+        <ul class="sheet pad issues">
+          <li v-for="(issue, i) in job.issues" :key="i">{{ issue.section ? `Section ${issue.section}: ` : '' }}{{ issue.message }}</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.start { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.small { font-size: 13px; }
+.issues { margin: 0; padding-left: 36px; display: flex; flex-direction: column; gap: 6px; }
+</style>
