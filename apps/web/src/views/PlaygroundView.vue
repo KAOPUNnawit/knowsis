@@ -16,7 +16,9 @@ const loads = ref(0);
 // A site that hangs freezes the app with it, so a saved site waits for a click; it runs on its own only after a coder turn.
 const running = ref(false);
 const files = computed(() => ws.value?.files ?? {});
-const preview = computed(() => previewDoc(files.value));
+// Only the document built here knows this key, so a page the preview navigates to cannot report errors.
+const key = crypto.randomUUID();
+const preview = computed(() => previewDoc(files.value, key));
 const kb = (text: string) => `${Math.max(1, Math.round(text.length / 1024))} KB`;
 
 onMounted(async () => {
@@ -28,10 +30,12 @@ onBeforeUnmount(() => window.removeEventListener('message', onPreviewMessage));
 
 // Only this preview frame may report errors; anything else posting to the app is ignored.
 function onPreviewMessage(event: MessageEvent) {
-  const text = previewError(event.data);
+  const text = previewError(event.data, key);
   if (text === undefined || !ws.value || event.source !== frame.value?.contentWindow) return;
-  ws.value = recordError(ws.value, text);
-  void saveWorkspace(ws.value);
+  const next = recordError(ws.value, text);
+  if (next === ws.value) return;
+  ws.value = next;
+  void saveWorkspace(next);
 }
 
 async function library(name: Library): Promise<string> {
