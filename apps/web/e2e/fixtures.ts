@@ -46,3 +46,24 @@ export const claudeJson = (data: unknown, model = 'claude-opus-5-5') => ({
 });
 
 export const CORS = { 'access-control-allow-origin': '*' };
+
+/** A 40-slide lecture: title, 38 content slides (some with Thai notes), references. Every slide prints its number. */
+export const LONG_DECK = Array.from({ length: 40 }, (_, i) => {
+  const n = i + 1;
+  if (n === 1) return { printed: null, title: 'Physiology of GI secretion', body: 'GI I · Year 2' };
+  if (n === 40) return { printed: '40', title: 'References', body: 'Guyton and Hall, chapter 65' };
+  return { printed: String(n), title: `Secretion topic ${Math.ceil((n - 1) / 2)}, part ${n % 2 ? 2 : 1}`, body: n % 3 ? 'Gastrin from G cells raises acid' : 'การหลั่งกรดในกระเพาะอาหาร (gastric acid secretion)' };
+});
+
+export async function longDeckPdf(browser: Browser): Promise<Buffer> {
+  const page = await browser.newPage();
+  const slides = LONG_DECK.map(
+    (s) => `<section><h1>${s.title}</h1><p>${s.body}</p>${s.printed ? `<span class="n">${s.printed}</span>` : ''}</section>`,
+  ).join('');
+  await page.setContent(`<style>@page{size:254mm 143mm;margin:0}body{margin:0;font-family:Arial,Thonburi,"Noto Sans Thai",sans-serif}
+section{position:relative;width:254mm;height:143mm;padding:18mm;box-sizing:border-box;break-after:page}
+h1{font-size:28pt;margin:0 0 8mm}p{font-size:18pt}.n{position:absolute;right:10mm;bottom:8mm;font-size:16pt}</style>${slides}`);
+  const pdf = await page.pdf({ width: '254mm', height: '143mm', printBackground: true });
+  await page.close();
+  return pdf;
+}

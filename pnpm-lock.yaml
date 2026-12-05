@@ -26,6 +26,9 @@ importers:
       '@synapse/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@synapse/engines':
+        specifier: workspace:*
+        version: link:../../packages/engines
       '@synapse/pipelines':
         specifier: workspace:*
         version: link:../../packages/pipelines

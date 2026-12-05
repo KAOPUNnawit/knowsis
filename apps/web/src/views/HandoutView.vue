@@ -6,6 +6,7 @@ import {
   type Stage,
   type Subject,
   SUBJECTS,
+  handoutHtml,
   newHandoutJob,
   nextStage,
   rangeLabel,
@@ -13,7 +14,9 @@ import {
 } from '@synapse/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { gateway, preset } from '../ai.ts';
-import { fileBytes, listJobs, putFile, saveJob } from '../jobs.ts';
+import { DRAMAS } from '../dramas.ts';
+import { fileBytes, fileUrl, listJobs, putFile, saveJob } from '../jobs.ts';
+import { measureHandout } from '../measure.ts';
 import { renderPdf } from '../pdf.ts';
 
 const SUBJECT_NAMES: Record<Subject, string> = {
@@ -66,6 +69,13 @@ function stageNote(stage: Stage): string {
   if (j?.done.includes('plan') && stage === 'plan' && j.plan) {
     return `${j.plan.topics.length} topics; ${j.plan.skipped.length} pages skipped`;
   }
+  if (j?.done.includes('pages') && stage === 'pages') {
+    return `${j.pages.filter(Boolean).length} topic pages, ${j.summaries.length} summary, ${j.hooks.length} hooks`;
+  }
+  if (j?.done.includes('build') && stage === 'build') {
+    const long = issuesFor('build').length;
+    return long ? `${long} problems left to review` : 'Every page fits A4';
+  }
   return STAGE_TEXT[stage][1];
 }
 
@@ -104,10 +114,14 @@ async function run() {
   error.value = undefined;
   try {
     const id = current.id;
+    const urls = await pageUrls(current);
     const deps = {
       gateway: await gateway(),
       pdf: () => fileBytes(`pdf:${id}`),
-      image: (page: number) => fileBytes(`view:${id}:${page}`),
+      image: (page: number, size: 'view' | 'full' = 'view') => fileBytes(`${size}:${id}:${page}`),
+      dramas: DRAMAS,
+      measure: (html: string) => measureHandout(html),
+      imageUrl: (page: number) => urls.get(page),
       save: async (j: HandoutJob) => {
         job.value = j;
         await saveJob(j);
@@ -124,10 +138,45 @@ async function run() {
 }
 
 function announce() {
-  const stage = job.value ? nextStage(job.value) : undefined;
+  const j = job.value;
+  const stage = j ? nextStage(j) : undefined;
+  if (j && stage === 'pages' && j.plan) {
+    const written = j.pages.filter(Boolean).length;
+    const total = j.plan.topics.length;
+    busy.value = written < total ? `Writing topic ${written + 1} of ${total}: ${j.plan.topics[written]!.title}` : 'Writing the summary pages and hooks…';
+    progress.value = written / total;
+    return;
+  }
   busy.value = stage ? `${STAGE_TEXT[stage][0]}…` : undefined;
-  progress.value = job.value ? job.value.done.length / STAGES.length : 0;
+  progress.value = j ? j.done.length / STAGES.length : 0;
 }
+
+/** Blob URLs for the 1600 px page images, made once per run so the preview and the fit check share them. */
+const urlCache = new Map<string, Map<number, string>>();
+async function pageUrls(j: HandoutJob): Promise<Map<number, string>> {
+  const cached = urlCache.get(j.id);
+  if (cached) return cached;
+  const urls = new Map<number, string>();
+  for (const p of j.source.pages) {
+    const url = await fileUrl(`full:${j.id}:${p.page}`);
+    if (url) urls.set(p.page, url);
+  }
+  urlCache.set(j.id, urls);
+  return urls;
+}
+
+const preview = ref<string>();
+const frame = ref<HTMLIFrameElement>();
+async function showPreview() {
+  if (!job.value) return;
+  const urls = await pageUrls(job.value);
+  preview.value = handoutHtml(job.value, (page) => urls.get(page));
+}
+function printHandout() {
+  frame.value?.contentWindow?.print();
+}
+const built = computed(() => job.value?.done.includes('build') ?? false);
+const issuesFor = (stage: Stage) => job.value?.issues.filter((i) => i.stage === stage) ?? [];
 
 const numberingLine = computed(() => {
   const n = job.value?.numbering;
@@ -153,6 +202,8 @@ const numberingLine = computed(() => {
         <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">
           Continue: {{ STAGE_TEXT[next][0] }}
         </button>
+        <button v-if="built && !preview" class="btn" type="button" @click="showPreview">Preview pages</button>
+        <button v-if="preview" class="btn" type="button" @click="printHandout">Print to PDF</button>
         <label class="btn" :class="{ 'btn-primary': !job }">
           New handout
           <input class="sr" type="file" accept="application/pdf" :disabled="running" @change="start" />
@@ -214,14 +265,19 @@ const numberingLine = computed(() => {
           <div class="sheet scroll">
             <table class="table">
               <thead>
-                <tr><th scope="col">#</th><th scope="col">Topic</th><th scope="col">{{ job.numbering.source === 'slides' ? 'Slides' : 'Pages' }}</th><th scope="col">Lecture pages</th></tr>
+                <tr><th scope="col">#</th><th scope="col">Topic</th><th scope="col">{{ job.numbering.source === 'slides' ? 'Slides' : 'Pages' }}</th><th scope="col">Diagram</th><th scope="col">Page</th></tr>
               </thead>
               <tbody>
-                <tr v-for="(topic, i) in job.plan.topics" :key="i">
+                <tr v-for="(topic, i) in job.plan.topics" :key="i" :class="{ now: running && next === 'pages' && !job.pages[i] && job.pages.findIndex((p) => !p) === i }">
                   <td class="mono num">{{ i + 1 }}</td>
                   <td>{{ topic.title }}</td>
                   <td class="mono num">{{ rangeLabel(job.numbering, topic.from, topic.to) }}</td>
-                  <td class="num">{{ topic.to - topic.from + 1 }}</td>
+                  <td :class="{ muted: !job.pages[i]?.diagram }">{{ job.pages[i]?.diagram ? 'Mermaid' : 'None' }}</td>
+                  <td>
+                    <span v-if="job.pages[i] && issuesFor('pages').some((x) => x.topic === i + 1)" class="v v-warn">Check</span>
+                    <span v-else-if="job.pages[i]" class="v v-ok">Written</span>
+                    <span v-else class="tag">Waiting</span>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -246,17 +302,46 @@ const numberingLine = computed(() => {
               </div>
             </div>
             <div v-if="job.plan" class="row">
-              <span :class="job.problems.length ? 'v v-bad' : 'v v-ok'">{{ job.problems.length ? 'Fail' : 'Pass' }}</span>
+              <span :class="issuesFor('plan').length ? 'v v-bad' : 'v v-ok'">{{ issuesFor('plan').length ? 'Fail' : 'Pass' }}</span>
               <div class="what">
                 <b>Topic plan</b>
-                <span v-if="!job.problems.length" class="meta">Every page sits in exactly one topic or the skip list, in the lecture’s order</span>
-                <span v-for="p in job.problems" :key="p" class="meta">{{ p }}</span>
+                <span v-if="!issuesFor('plan').length" class="meta">Every page sits in exactly one topic or the skip list, in the lecture’s order</span>
+                <span v-for="p in issuesFor('plan')" :key="p.message" class="meta">{{ p.message }}</span>
+              </div>
+            </div>
+            <div v-if="job.done.includes('pages')" class="row">
+              <span :class="issuesFor('pages').length ? 'v v-warn' : 'v v-ok'">{{ issuesFor('pages').length ? 'Check' : 'Pass' }}</span>
+              <div class="what">
+                <b>Bullets and citations</b>
+                <span v-if="!issuesFor('pages').length" class="meta">Every bullet cites a page inside its topic; tape targets, markup and doses follow the handout rules</span>
+                <span v-for="p in issuesFor('pages')" :key="p.message" class="meta">Topic {{ p.topic }}: {{ p.message }}</span>
+              </div>
+            </div>
+            <div v-if="job.done.includes('pages')" class="row">
+              <span :class="job.hooks.length ? 'v v-ok' : 'tag'">{{ job.hooks.length ? 'Pass' : 'None' }}</span>
+              <div class="what">
+                <b>Hooks</b>
+                <span class="meta">{{ job.hooks.length ? job.hooks.map((h) => `${h.row.id} on topic ${h.topic}`).join('; ') + ', each a row of the drama list' : 'No drama list episode matches a topic of this lecture' }}</span>
+              </div>
+            </div>
+            <div v-if="built" class="row">
+              <span :class="issuesFor('build').length ? 'v v-warn' : 'v v-ok'">{{ issuesFor('build').length ? 'Check' : 'Pass' }}</span>
+              <div class="what">
+                <b>Page fit</b>
+                <span v-if="!issuesFor('build').length" class="meta">Every page fits A4; diagrams and equations rendered</span>
+                <span v-for="p in issuesFor('build')" :key="p.message" class="meta">{{ p.message }}</span>
+                <span v-for="e in job.log.filter((x) => x.stage === 'build' && x.kind === 'note')" :key="e.message" class="meta">{{ e.message }}</span>
               </div>
             </div>
           </div>
         </section>
       </div>
     </div>
+
+    <section v-if="preview" class="section" aria-labelledby="preview-h">
+      <div class="section-h"><h2 id="preview-h">Pages</h2><span class="muted">The A4 handout as it prints; use Print to PDF for GoodNotes</span></div>
+      <iframe ref="frame" class="preview" title="Handout preview" :srcdoc="preview"></iframe>
+    </section>
   </div>
 </template>
 
@@ -269,6 +354,7 @@ const numberingLine = computed(() => {
 .now { display: flex; flex-direction: column; gap: 12px; }
 .err { color: var(--bad); }
 .small { font-size: 13.5px; }
+.preview { width: 100%; height: 80vh; border: 1px solid var(--rule); border-radius: 10px; background: #ddd; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 label.btn { position: relative; }
 </style>

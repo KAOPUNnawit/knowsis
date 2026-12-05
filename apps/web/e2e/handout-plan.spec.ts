@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { CORS, DECK, claudeJson, connect, deckPdf, geminiJson } from './fixtures.ts';
 
 const PLAN = {
+  lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
   topics: [
     { title: 'Heme structure and roles', from: 2, to: 3 },
     { title: 'Synthesis and its rate-limiting step', from: 4, to: 5 },
@@ -37,7 +38,11 @@ test('plans topics from a lecture PDF, keeps hidden-slide gaps and resumes after
   expect(visionCalls).toBe(1);
 
   await page.unroute('https://api.anthropic.com/**');
-  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(PLAN), headers: CORS }));
+  await page.route('https://api.anthropic.com/**', (route) =>
+    (route.request().postData() ?? '').includes('planning a follow-along lecture handout')
+      ? route.fulfill({ json: claudeJson(PLAN), headers: CORS })
+      : route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }, headers: CORS }),
+  );
   await page.reload();
   await page.getByRole('button', { name: 'Continue: Topic plan' }).click();
 
@@ -50,5 +55,6 @@ test('plans topics from a lecture PDF, keeps hidden-slide gaps and resumes after
   await expect(page.getByText('Skipped:')).toContainText('s1 (Title page); s9 (References)');
   await expect(page.locator('.step.done')).toHaveCount(2);
   await expect(page.getByText('Every page sits in exactly one topic or the skip list')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
   expect(visionCalls).toBe(1);
 });
