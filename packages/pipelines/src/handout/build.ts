@@ -1,6 +1,7 @@
 import type { HandoutDoc, ItemView, Section, TopicView } from '@synapse/engines';
 import type { PlacedHook } from './hooks.ts';
 import type { CheckItem, SummaryPage, TopicPage, WrittenSection } from './pages.ts';
+import type { PoolItem } from './papers.ts';
 import type { TopicPlan } from './plan.ts';
 import type { LectureSource, Numbering } from './source.ts';
 
@@ -31,8 +32,21 @@ export interface DocInput {
   pages: Array<TopicPage | null>;
   summaries: SummaryPage[];
   hooks: PlacedHook[];
-  /** AC Items per topic, already turned into views (#5). */
-  items?: ItemView[][];
+  pool?: PoolItem[];
+}
+
+/** An AC Item with its key line from the writer, as the Engine prints it. */
+export function acView(item: PoolItem, page: TopicPage): ItemView {
+  const key = page.acKey.find((k) => k.id === item.id);
+  return {
+    stem: item.stem,
+    gloss: item.gloss,
+    options: item.options,
+    source: item.years.join(' · '),
+    answer: key?.answer ?? item.keyAnswer ?? 'answer uncertain',
+    explanation: key?.explanation ?? '',
+    recallNote: key?.recallNote ?? null,
+  };
 }
 
 /** Maps the Job's page data onto the Engine's document. Topics without a written page are left out. */
@@ -42,7 +56,7 @@ export function toHandoutDoc(input: DocInput): HandoutDoc {
     const page = input.pages[i];
     if (!page) return;
     const hook = input.hooks.find((h) => h.topic === i + 1);
-    const ac = input.items?.[i] ?? [];
+    const ac = (input.pool ?? []).filter((item) => item.topic === i + 1).map((item) => acView(item, page));
     topics.push({
       title: topic.title,
       from: topic.from,

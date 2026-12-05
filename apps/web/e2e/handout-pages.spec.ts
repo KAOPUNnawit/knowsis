@@ -23,6 +23,7 @@ const pageFor = (n: number) => {
     ],
     mnemonic: null, lookalike: null, usmle: null, diagram: null,
     checks: [{ stem: `Which cells release gastrin? (${n})`, options: ['G cells', 'I cells', 'S cells', 'D cells'], answer: 'A', explanation: 'Antral G cells release gastrin.', pages: [from] }],
+    acKey: [],
   };
 };
 const SUMMARY = { pages: [{ title: 'Summary', sections: [{ heading: 'Acid', bullets: [{ text: '[[Gastrin]], [[histamine]] and ACh raise acid.', contrast: null, pages: [2, 39] }] }], quiz: [

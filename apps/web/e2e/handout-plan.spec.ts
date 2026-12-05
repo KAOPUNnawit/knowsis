@@ -53,7 +53,8 @@ test('plans topics from a lecture PDF, keeps hidden-slide gaps and resumes after
   await expect(rows.nth(1)).toContainText('s4–6');
   await expect(rows.nth(2)).toContainText('s7–8');
   await expect(page.getByText('Skipped:')).toContainText('s1 (Title page); s9 (References)');
-  await expect(page.locator('.step.done')).toHaveCount(2);
+  // Plan done, then the past-paper Stage (no papers given), then the writer stops on the credit error.
+  await expect(page.locator('.step.done')).toHaveCount(3);
   await expect(page.getByText('Every page sits in exactly one topic or the skip list')).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
   expect(visionCalls).toBe(1);

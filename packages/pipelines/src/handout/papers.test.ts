@@ -1,0 +1,167 @@
+import { recordedGateway } from '@synapse/ai';
+import { Item } from '@synapse/core';
+import { describe, expect, it } from 'vitest';
+import { type HandoutJob, handoutHtml, newHandoutJob, runHandout } from './job.ts';
+import { decideNumbering } from './numbering.ts';
+import type { TopicPage } from './pages.ts';
+import { type PaperFile, type PoolItem, appearsIn, buildPool, capPerTopic, paperKind, paperYear, readPaper } from './papers.ts';
+import type { TopicPlan } from './plan.ts';
+import type { LectureSource } from './source.ts';
+
+const source: LectureSource = {
+  id: 'src', name: '13 GI Secretion.pdf', pageCount: 5,
+  pages: ['GI secretion', 'Gastrin from G cells', 'Parietal cell receptors', 'Pancreatic secretion', 'References'].map((text, i) => ({ page: i + 1, text, landscape: true })),
+};
+const plan: TopicPlan = {
+  lecture: null,
+  topics: [{ title: 'Gastric acid', from: 2, to: 3 }, { title: 'Pancreatic juice', from: 4, to: 4 }],
+  skipped: [{ page: 1, reason: 'Title page' }, { page: 5, reason: 'References' }],
+};
+const STEM = 'Which of the following receptors, when stimulated, will result in an increase in gastric acid production?';
+const OPTIONS = ['H2 receptor', '5-HT receptor', 'H1 receptor', 'Somatostatin receptor', 'CCK2 receptor'];
+const paperText = `AC GI MCQs final Y.2 term1 MDCU72\n3. Which of the following receptors, when stimulated, will result in an\nincrease in gastric acid production?\nA. H2 receptor\nB. 5-HT receptor\nC. H1 receptor\nD. Somatostatin receptor\nE. CCK2 receptor`;
+const file = (over: Partial<PaperFile> = {}): PaperFile => ({
+  id: 'f1', name: 'AC GI MCQs mdcu72.pdf', path: 'Y1_2/3000268 ALIMENTARY SYS I/MDCU72', year: 'AC72', kind: 'paper',
+  pages: [{ page: 1, text: paperText }], ...over,
+});
+const extracted = (over = {}) => ({ number: '3', stem: STEM, options: OPTIONS, topic: 1, answer: null, gloss: null, ...over });
+
+describe('AC drive file names', () => {
+  it.each([
+    ['AC GI MCQs mdcu72.pdf', 'Y1_2/3000268 ALIMENTARY SYS I/MDCU72', 'AC72'],
+    ['AC Spot test GI -md70.pdf', '', 'AC70'],
+    ['GI [TEST].pdf', 'Y1_2/3000268 ALIMENTARY SYS I/MDCU68', 'AC68'],
+    ['AC73-79 GI compiled by chapter.pdf', '', 'AC73–79'],
+    ['lecture notes.pdf', 'Downloads', null],
+  ])('reads the year of %s', (name, path, year) => {
+    expect(paperYear(name, path)).toBe(year);
+  });
+
+  it.each([
+    ['GI [KEY].pdf', 'key'],
+    ['AC GI MCQs mdcu72 key.pdf', 'key'],
+    ['เฉลย GI 75.pdf', 'key'],
+    ['GI-MCQ.pdf', 'paper'],
+  ])('tells a key from a paper: %s', (name, kind) => {
+    expect(paperKind(name)).toBe(kind);
+  });
+});
+
+describe('word for word', () => {
+  it('ignores only whitespace', () => {
+    expect(appearsIn(STEM, paperText)).toBe(true);
+    expect(appearsIn(STEM.replace('increase', 'rise'), paperText)).toBe(false);
+    expect(appearsIn('Cell ใดมี histamine และ gastrin receptor', 'Cell ใดมี  histamine\nและ gastrin receptor')).toBe(true);
+  });
+
+  it('asks again for items that do not match the file, and drops what still does not', async () => {
+    const gateway = recordedGateway({
+      'handout.papers': [
+        { items: [extracted(), extracted({ number: '4', stem: 'Which hormone raises acid most?' })] },
+        { items: [extracted({ number: '4', stem: 'Which hormone raises acid most?' })] },
+      ],
+    });
+    const { kept, dropped } = await readPaper(gateway, { file: file(), topics: plan.topics, source, image: async () => new Uint8Array() });
+    expect(kept.map((i) => i.number)).toEqual(['3']);
+    expect(dropped).toEqual([{ number: '4', reason: 'the stem is not word for word in the file' }]);
+    expect(gateway.calls).toHaveLength(2);
+  });
+
+  it('shows the model a key’s pages as images, because keys mark answers by highlighting', async () => {
+    const gateway = recordedGateway({ 'handout.papers': [{ items: [extracted({ answer: 'A' })] }] });
+    await readPaper(gateway, { file: file({ kind: 'key', name: 'AC GI MCQs mdcu72 key.pdf' }), topics: plan.topics, source, image: async () => new Uint8Array([9]) });
+    expect(gateway.calls[0]!.content.some((p) => p.type === 'image')).toBe(true);
+  });
+});
+
+describe('pool', () => {
+  it('attaches a key’s answer and merges repeats across years', () => {
+    const { pool, merged } = buildPool([
+      { file: file({ kind: 'key', name: 'mdcu72 key.pdf' }), items: [extracted({ answer: 'A' })] },
+      { file: file(), items: [extracted()] },
+      { file: file({ id: 'f2', name: 'GI-MCQ.pdf', year: 'AC70' }), items: [extracted({ number: '12', options: OPTIONS.slice(0, 4) })] },
+    ]);
+    expect(pool).toHaveLength(1);
+    expect(pool[0]).toMatchObject({ years: ['AC70', 'AC72'], keyAnswer: 'A', options: OPTIONS });
+    expect(merged).toBe(1);
+  });
+
+  it('keeps four items a topic: those asked in more years, then the newest', () => {
+    const item = (id: string, years: string[]): PoolItem => ({ id, topic: 1, stem: id, options: null, gloss: null, years, keyAnswer: null, sources: [{ file: 'f', number: id }] });
+    const { kept, excluded } = capPerTopic([
+      item('a', ['AC70']), item('b', ['AC70', 'AC74', 'AC81']), item('c', ['AC79']), item('d', ['AC72', 'AC75']), item('e', ['AC81']), item('f', ['AC68']),
+    ]);
+    expect(kept.map((i) => i.id)).toEqual(['b', 'd', 'e', 'c']);
+    expect(excluded.map((i) => i.id).sort()).toEqual(['a', 'f']);
+  });
+
+  it('never lets a Check Item carry AC years', () => {
+    const check = { id: 'c1', origin: 'check', stem: 'Quiz', answer: 'A', explanation: 'Because.', citations: [], years: ['AC72'] };
+    expect(Item.safeParse(check).success).toBe(false);
+    expect(Item.safeParse({ ...check, years: undefined }).success).toBe(true);
+  });
+});
+
+describe('past-paper Stage in the Job', () => {
+  const sections = [{ heading: 'Parietal cell', bullets: [{ text: 'Histamine acts on [[H2 receptors]] → ↑ [[proton pump]] activity.', contrast: null, pages: [3] }] }];
+  const base: TopicPage = { sections, mnemonic: null, lookalike: null, usmle: null, diagram: null, checks: [], acKey: [] };
+  const job = (): HandoutJob => ({
+    ...newHandoutJob('job', source, {
+      papers: [file(), file({ id: 'f2', name: 'GI-MCQ.pdf', path: 'MDCU70', year: 'AC70' }), file({ id: 'f3', name: 'notes.pdf', path: '', year: null })],
+    }),
+    done: ['inventory', 'plan'],
+    numbering: decideNumbering(5, new Map([[1, null], [2, '2'], [3, '3'], [4, '4'], [5, '5']])),
+    plan,
+    pages: [null, null],
+  });
+  const pancreas: TopicPage = { ...base, sections: [{ heading: 'Pancreas', bullets: [{ text: 'Secretin raises [[bicarbonate]].', contrast: null, pages: [4] }] }], checks: [
+    { stem: 'Which hormone raises bicarbonate?', options: null, answer: 'Secretin', explanation: 'From S cells.', pages: [4] },
+  ] };
+  const summary = { pages: [{ title: 'Summary', sections, quiz: [
+    { stem: 'Quiz: Which receptor?', options: null, answer: 'H2', explanation: 'Histamine.', pages: [3] },
+    { stem: 'Think: Why?', options: null, answer: 'Acid', explanation: 'Parietal.', pages: [3] },
+  ] }] };
+
+  it('reports files read and skipped, then puts each AC Item on its page with every year', async () => {
+    const gateway = recordedGateway({
+      'handout.papers': [{ items: [extracted()] }, { items: [extracted({ number: '12' })] }],
+      'handout.page': [
+        { ...base, acKey: [{ id: 'ac-1', answer: 'B', explanation: 'Histamine acts on H2.', basis: 'key', recallNote: null }] },
+        { ...base, acKey: [{ id: 'ac-1', answer: 'A', explanation: 'Histamine acts on parietal H2 receptors; H1 is not on parietal cells.', basis: 'handout', recallNote: null }] },
+        pancreas,
+      ],
+      'handout.summary': [summary],
+    });
+    const deps = { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, paperImage: async () => new Uint8Array([2]) };
+    const done = await runHandout(job(), deps, 'pages');
+    expect(done.paperReport).toMatchObject({
+      read: [{ file: 'AC GI MCQs mdcu72.pdf', year: 'AC72', kept: 1 }, { file: 'GI-MCQ.pdf', year: 'AC70', kept: 1 }],
+      skipped: [{ file: 'notes.pdf', reason: expect.stringContaining('No class year') }],
+      merged: 1,
+    });
+    expect(done.pool).toHaveLength(1);
+    expect(done.pool[0]!.years).toEqual(['AC70', 'AC72']);
+    // The first key line claimed an official key that does not exist, so it went back to the writer.
+    const writes = gateway.calls.filter((c) => c.task === 'handout.page');
+    expect(writes).toHaveLength(3);
+    expect(JSON.stringify(writes[1]!.content)).toContain('has no official key');
+    const html = handoutHtml(done);
+    expect(html).toContain('<span class="src">AC70 · AC72</span>');
+    expect(html).toContain('<p><b>1. A</b> Histamine acts on parietal H2 receptors');
+    expect(html).toContain('<span class="src">Check</span>');
+  });
+
+  it('turns an answer it could not settle into a Flag', async () => {
+    const gateway = recordedGateway({
+      'handout.papers': [{ items: [extracted()] }, { items: [] }],
+      'handout.page': [
+        { ...base, acKey: [{ id: 'ac-1', answer: 'answer uncertain', explanation: 'The recall is broken and the lecture does not settle it.', basis: 'uncertain', recallNote: 'Options appear garbled.' }] },
+        pancreas,
+      ],
+      'handout.summary': [summary],
+    });
+    const deps = { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, paperImage: async () => new Uint8Array([2]) };
+    const done = await runHandout(job(), deps, 'pages');
+    expect(done.flags).toEqual([expect.objectContaining({ kind: 'answer-uncertain', severity: 'medium', claimId: 'ac-1' })]);
+  });
+});

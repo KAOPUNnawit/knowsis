@@ -1,5 +1,6 @@
 import type { Answer, Gateway, Part } from '@synapse/ai';
 import { z } from 'zod';
+import type { PoolItem } from './papers.ts';
 import type { Topic } from './plan.ts';
 import { type LectureSource, type Numbering, labelOf } from './source.ts';
 
@@ -21,6 +22,16 @@ export const CheckItem = z.object({
 });
 export type CheckItem = z.infer<typeof CheckItem>;
 
+/** The writer's key line for one AC Item on the page, answered in the handout prompt's order of authority. */
+export const AcKey = z.object({
+  id: z.string().min(1),
+  answer: z.string().min(1),
+  explanation: z.string().min(1),
+  basis: z.enum(['key', 'handout', 'textbook', 'uncertain']),
+  recallNote: z.string().nullable(),
+});
+export type AcKey = z.infer<typeof AcKey>;
+
 export const TopicPage = z.object({
   sections: z.array(WrittenSection).min(1).max(4),
   mnemonic: z.string().nullable(),
@@ -28,6 +39,7 @@ export const TopicPage = z.object({
   usmle: z.string().nullable(),
   diagram: z.object({ title: z.string().min(1), mermaid: z.string().min(1) }).nullable(),
   checks: z.array(CheckItem).max(2),
+  acKey: z.array(AcKey),
 });
 export type TopicPage = z.infer<typeof TopicPage>;
 
@@ -50,8 +62,28 @@ const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 const plain = (text: string) => text.replace(/\[\[|\]\]/g, '').toLowerCase();
 
 /** The concept-layer rules of the handout prompt that code can check. Each problem is a sentence the writer can act on. */
-export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'from' | 'to'>): string[] {
+export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'from' | 'to'>, items: PoolItem[] = []): string[] {
   const problems: string[] = [];
+  for (const item of items) {
+    const key = page.acKey.filter((k) => k.id === item.id);
+    if (key.length !== 1) {
+      problems.push(`AC item ${item.id} ("${item.stem.slice(0, 60)}") needs exactly one key line.`);
+      continue;
+    }
+    const line = key[0]!;
+    if (item.keyAnswer && (line.basis !== 'key' || line.answer.trim() !== item.keyAnswer)) {
+      problems.push(`AC item ${item.id} has an official key (${item.keyAnswer}); keep that answer with basis "key", and add a recall note if the lecture disagrees.`);
+    }
+    if (!item.keyAnswer && line.basis === 'key') problems.push(`AC item ${item.id} has no official key, so its basis cannot be "key".`);
+    if (line.basis === 'textbook' && !/\(not in the handout\)\s*\.?$/.test(line.explanation.trim())) {
+      problems.push(`AC item ${item.id} is answered from textbook knowledge; end its explanation with "(not in the handout)".`);
+    }
+    if (item.options && line.basis !== 'uncertain' && !new RegExp(`^[A-${'ABCDEFGH'[item.options.length - 1]}]$`).test(line.answer.trim())) {
+      problems.push(`AC item ${item.id} has ${item.options.length} options, so its answer must be one letter from A to ${'ABCDEFGH'[item.options.length - 1]}.`);
+    }
+    if (words(line.explanation) > 30) problems.push(`The explanation for AC item ${item.id} is longer than 25 words.`);
+  }
+  if (items.length && page.checks.length) problems.push('This topic has AC items, so it takes no Check items.');
   const inRange = (p: number) => p >= topic.from && p <= topic.to;
   const title = plain(topic.title);
   for (const section of page.sections) {
@@ -140,7 +172,13 @@ Diagram (optional, most pages carry none): only for a decision tree, a step-by-s
 - Mermaid "flowchart TD" (short trees, up to 4 or 5 levels) or "flowchart LR" (wide linear pathways). 4 to 10 nodes, labels of 2 to 5 words, short edge labels.
 - Every node, arrow, enzyme and label comes strictly from this topic's slides. Mark outcome or disease boxes with "class A,B dx". Never use raw < or >; write "under 2", "over 1000", ≤ or ≥. Use <br/> for a second line in a node.
 
-Check items: when told the topic has no past-paper items, write one or two short questions from this page's bullets, with the answer (one letter when there are options) and an explanation of at most 25 words saying why it is right. "pages" lists the PDF pages that hold the answer.`;
+Check items: when told the topic has no past-paper items, write one or two short questions from this page's bullets, with the answer (one letter when there are options) and an explanation of at most 25 words saying why it is right. "pages" lists the PDF pages that hold the answer.
+
+AC items: when past-paper items are listed, give one acKey line per item, by its id, and no Check items.
+- The explanation has at most 25 words: why the answer is right and, for a multiple-choice item, why the most tempting wrong option is wrong, tied to the bullet it rests on.
+- Answers follow this order of authority: (1) the official key when one is given: basis "key", and keep the key's answer even when you disagree, adding a recall note such as "the recalled key says B, but the lecture supports C"; (2) the lecture pages: basis "handout"; (3) settled textbook knowledge: basis "textbook", ending the explanation with "(not in the handout)"; (4) otherwise answer "answer uncertain" with basis "uncertain".
+- If the recalled wording is broken, teach the correct point in the explanation and add a recall note.
+- Every item must be answerable from the page's bullets: if the bullets lack a fact an item needs, add that fact from the lecture pages.`;
 
 export interface PageInput {
   source: LectureSource;
@@ -148,9 +186,17 @@ export interface PageInput {
   topics: Topic[];
   index: number;
   image: (page: number) => Promise<Uint8Array>;
-  /** Past-paper items already placed on this topic, so the writer covers what they test (#5). */
-  itemNotes?: string[];
+  /** AC Items the past-paper Stage placed on this topic. */
+  items?: PoolItem[];
 }
+
+const LETTERS = 'ABCDEFGH';
+const describeItem = (item: PoolItem) =>
+  [
+    `id ${item.id} (${item.years.join(' · ')}): ${item.stem}${item.gloss ? ` (${item.gloss})` : ''}`,
+    ...(item.options ?? []).map((o, i) => `   ${LETTERS[i]}. ${o}`),
+    `   official key: ${item.keyAnswer ?? 'none'}`,
+  ].join('\n');
 
 export async function writeTopicPage(gateway: Gateway, input: PageInput): Promise<{ page: TopicPage; problems: string[]; answers: Answer<TopicPage>[] }> {
   const topic = input.topics[input.index]!;
@@ -162,8 +208,8 @@ export async function writeTopicPage(gateway: Gateway, input: PageInput): Promis
     content.push({ type: 'image', data: await input.image(page), mediaType: 'image/jpeg' });
   }
   const outline = input.topics.map((t, i) => `${i + 1}. ${t.title} (PDF pages ${t.from}–${t.to})`).join('\n');
-  const items = input.itemNotes?.length
-    ? `Past-paper items on this topic (make sure the bullets answer them):\n- ${input.itemNotes.join('\n- ')}\nWrite no Check items.`
+  const items = input.items?.length
+    ? `Past-paper items on this topic (give each an acKey line; the bullets must answer them):\n${input.items.map(describeItem).join('\n')}\nWrite no Check items.`
     : 'This topic has no past-paper items: write one or two Check items.';
   content.push({
     type: 'text',
@@ -177,7 +223,7 @@ export async function writeTopicPage(gateway: Gateway, input: PageInput): Promis
     const answer = await gateway.generate({ role: 'writer', task: 'handout.page', schema: TopicPage, system: WRITER_RULES, content: [...content, ...repair] });
     answers.push(answer);
     page = answer.data;
-    problems = checkTopicPage(page, topic);
+    problems = checkTopicPage(page, topic, input.items);
     if (problems.length === 0) break;
   }
   return { page: page!, problems, answers };
