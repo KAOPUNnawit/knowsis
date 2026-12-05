@@ -37,5 +37,8 @@ export async function checkLectureLink(link: string, fetch: typeof globalThis.fe
   }
 }
 
+/** What the Check button says in Synapse Local for a link Gemini cannot read: the Companion can, so point at its button. */
+export const FETCH_ON_THIS_COMPUTER = 'Gemini reads only public YouTube links. To fetch this link, press “Start: fetch and transcribe on this computer”.';
+
 export const NOT_PUBLIC =
   'Gemini reads only public YouTube videos. For an unlisted or private video, upload the file instead, or use Synapse Local’s Companion.';

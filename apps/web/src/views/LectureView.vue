@@ -2,7 +2,9 @@
 import { describeChoice } from '@synapse/ai/catalog';
 import type { Flag } from '@synapse/core';
 import {
+  FETCH_ON_THIS_COMPUTER,
   type LectureJob,
+  type Segment,
   checkLectureLink,
   fileLectureJob,
   handoutTerms,
@@ -14,11 +16,12 @@ import {
   runLecture,
   stamp,
   toVtt,
+  youtubeId,
 } from '@synapse/pipelines';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
-import { detectCompanion, local, transcribeFile } from '../companion.ts';
+import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
 import { listJobs, listLectures, saveLecture } from '../jobs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
@@ -34,6 +37,7 @@ const quizAt = ref(0);
 const picked = ref<Record<string, string>>({});
 const playerEl = ref<HTMLElement>();
 const localFile = ref<File>();
+const browser = ref('');
 const handouts = ref<Array<{ id: string; title: string; terms: string[] }>>([]);
 const handoutId = ref('');
 let player: VideoPlayer | undefined;
@@ -45,6 +49,8 @@ const flagAt = (start: number) => flags.value.find((f) => f.locator?.kind === 't
 const description = computed(() => (job.value ? lectureDescription(job.value) : ''));
 const question = computed(() => lecture.value?.quiz[quizAt.value]);
 const t = (sec: number) => stamp(Math.floor(sec));
+const canFetch = computed(() => !!local.capabilities?.cookieBrowsers);
+const browserName = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
 onMounted(async () => {
   void detectCompanion();
@@ -82,14 +88,36 @@ async function startFile() {
       progress.value = fraction * 0.8;
     });
     const durationSec = player?.duration() || Math.max(1, ...segments.map((s) => s.end));
-    job.value = fileLectureJob({ id: `l-${Date.now().toString(36)}`, name: file.name, durationSec, segments, backend: local.capabilities?.auto ?? 'local Whisper' });
     localFile.value = undefined;
-    await saveLecture(job.value);
-    await run();
+    await analyseHere({ name: file.name }, durationSec, segments);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
     busy.value = undefined;
   }
+}
+
+/** Synapse Local: the Companion fetches the link (Drive, MDCU E-Learning, HLS, a file, a YouTube video you can watch signed in) and transcribes it. */
+async function startLink() {
+  error.value = undefined;
+  checked.value = undefined;
+  try {
+    busy.value = 'Asking the Companion to fetch the link…';
+    const got = await transcribeLink(link.value.trim(), browser.value || undefined, (fraction, message) => {
+      busy.value = message;
+      progress.value = fraction * 0.8;
+    });
+    const title = got.title ?? 'Lecture';
+    await analyseHere({ name: title, title }, got.durationSec ?? Math.max(1, ...got.segments.map((s) => s.end)), got.segments);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+    busy.value = undefined;
+  }
+}
+
+async function analyseHere(named: { name: string; title?: string }, durationSec: number, segments: Segment[]) {
+  job.value = fileLectureJob({ id: `l-${Date.now().toString(36)}`, ...named, durationSec, segments, backend: local.capabilities?.auto ?? 'local Whisper' });
+  await saveLecture(job.value);
+  await run();
 }
 onBeforeUnmount(() => player?.destroy());
 
@@ -110,6 +138,10 @@ function seek(sec: number) {
 async function check() {
   error.value = undefined;
   checked.value = undefined;
+  if (canFetch.value && !youtubeId(link.value)) {
+    error.value = FETCH_ON_THIS_COMPUTER;
+    return;
+  }
   const result = await checkLectureLink(link.value);
   if (!result.ok) {
     error.value = result.message;
@@ -199,7 +231,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
 <template>
   <header class="head">
     <div>
-      <p class="crumbs"><span>Lecture</span><template v-if="job"><span>/</span><span>{{ job.channel ?? 'YouTube' }}</span></template></p>
+      <p class="crumbs"><span>Lecture</span><template v-if="job"><span>/</span><span>{{ job.channel ?? (job.source === 'file' ? 'Companion' : 'YouTube') }}</span></template></p>
       <h1>{{ lecture?.source.title ?? job?.title ?? 'Lecture' }}</h1>
       <p class="lede">
         <template v-if="job">
@@ -224,7 +256,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
 
   <form v-if="!job || checked || localFile" class="sheet pad start" @submit.prevent="check">
     <label class="field">
-      <span>YouTube link</span>
+      <span>{{ canFetch ? 'YouTube link, or any lecture link' : 'YouTube link' }}</span>
       <input v-model="link" class="select" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" required />
     </label>
     <label v-if="handouts.length" class="field">
@@ -233,13 +265,26 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         <option value="">None</option>
         <option v-for="h in handouts" :key="h.id" :value="h.id">{{ h.title }} · {{ h.terms.length }} key terms</option>
       </select>
-      <span class="muted small">For a YouTube lecture, its key terms go to the transcriber, so English terms are spelled as the handout spells them. A file the Companion transcribes does not use them.</span>
+      <span class="muted small">For a YouTube lecture, its key terms go to the transcriber, so English terms are spelled as the handout spells them. A lecture the Companion transcribes does not use them.</span>
     </label>
     <div class="actions">
       <button class="btn" type="submit">Check link</button>
       <button v-if="checked" class="btn btn-primary" type="button" @click="start">Start: transcribe and analyse</button>
     </div>
     <p v-if="checked" class="muted small">{{ checked.title }}{{ checked.channel ? ` · ${checked.channel}` : '' }}</p>
+    <div v-if="canFetch" class="field local">
+      <span>Or let the Companion fetch the link above on this computer (Synapse Local)</span>
+      <span class="muted small">It reads Google Drive, MDCU E-Learning, an HLS stream, a video file link, or a YouTube video you can watch while signed in.</span>
+      <label class="field">
+        <span>Sign-in to use</span>
+        <select v-model="browser" class="select">
+          <option value="">None: the link is public</option>
+          <option v-for="b in local.capabilities?.cookieBrowsers" :key="b" :value="b">Use my {{ browserName(b) }} sign-in</option>
+        </select>
+        <span class="muted small">For a video that plays only while you are signed in. The Companion reads that browser’s sign-in on this computer and never sends it anywhere else.</span>
+      </label>
+      <button class="btn btn-primary" type="button" :disabled="!link.trim() || !!busy" @click="startLink">Start: fetch and transcribe on this computer</button>
+    </div>
     <div v-if="local.version" class="field local">
       <span>Or a lecture file, transcribed on this computer (Synapse Local)</span>
       <input type="file" accept="video/*,audio/*" aria-label="Lecture file" @change="pickFile" />
