@@ -1,8 +1,10 @@
 import { GatewayError, type GenerateRequest, recordedGateway } from '@synapse/ai';
 import { LectureFormat } from '@synapse/core';
 import { describe, expect, it } from 'vitest';
-import type { LectureAnalysis } from './analyze.ts';
-import { type LectureJob, fileLectureJob, lectureDescription, newLectureJob, pinnedCorrections, reviewLectureFlag, runLecture, toVtt } from './job.ts';
+import type { TopicPage } from '../handout/pages.ts';
+import { LectureAnalysis } from './analyze.ts';
+import { MAX_HINTS, handoutTerms } from './hints.ts';
+import { LectureJob, fileLectureJob, lectureDescription, newLectureJob, pinnedCorrections, reviewLectureFlag, runLecture, toVtt } from './job.ts';
 import { checkLectureLink, youtubeId } from './link.ts';
 import { transcribeWindow, windows } from './transcribe.ts';
 
@@ -24,6 +26,13 @@ const analysis: LectureAnalysis = {
   quiz: [
     { question: 'Which change raises the threshold potential?', options: ['Hyperkalemia', 'Hypercalcemia', 'Hypokalemia', 'Hyponatremia'], answer: 'B', explanation: 'Calcium raises the threshold.', start: '00:15:05', end: '00:16:00' },
     { question: 'Nowhere?', options: ['A', 'B'], answer: 'A', explanation: 'No.', start: '02:00:00', end: '02:01:00' },
+  ],
+  glossary: [
+    { term: 'Hypercalcemia', definition: 'Ca²⁺ ในเลือดสูง ทำให้ excitability ลดลง', time: '00:15:05' },
+    { term: 'electrolyte', definition: 'ไอออนในเลือดที่ผู้สอนจะไล่ทีละตัว', time: '00:10:00' },
+    { term: 'tetany', definition: 'ผู้สอนไม่เคยพูดคำนี้', time: '00:15:05' },
+    { term: 'hyperkalemia', definition: 'เวลานี้เกินความยาวของ lecture', time: '01:30:00' },
+    { term: 'HYPERCALCEMIA', definition: 'ซ้ำกับคำแรก', time: '00:20:00' },
   ],
 };
 const transcriptFor = (req: GenerateRequest<unknown>) => {
@@ -120,5 +129,97 @@ describe('Lecture Job', () => {
 
   it('writes captions as WebVTT', () => {
     expect(toVtt([{ start: 905, end: 912, text: 'hypercalcemia' }])).toBe('WEBVTT\n\n00:15:05.000 --> 00:15:12.000\nhypercalcemia\n');
+  });
+});
+
+const topicPage = (bullets: Array<{ text: string; contrast?: string }>): TopicPage => ({
+  sections: [{ heading: 'Part', bullets: bullets.map((b) => ({ text: b.text, contrast: b.contrast ?? null, pages: [2] })) }],
+  mnemonic: null,
+  lookalike: null,
+  usmle: null,
+  diagram: null,
+  checks: [],
+  acKey: [],
+});
+
+describe('handout key terms as spelling hints', () => {
+  it('takes the tape-target marks in page order, once each, without the enzyme and process markup', () => {
+    const terms = handoutTerms({
+      pages: [
+        topicPage([{ text: 'Lead inhibits [[⟨ALA dehydratase⟩]]; [[ALAS2]] is erythroid.', contrast: 'whereas [[{heme synthesis}]] goes on.' }, { text: 'Up ↑ [[↑]] by [[5]]' }]),
+        null,
+        topicPage([{ text: '[[alas2]] again, and [[Port-wine]] urine.' }]),
+      ],
+      summaries: [{ title: 'Summary', sections: topicPage([{ text: '[[ALA dehydratase]] and [[vitamin B6]].' }]).sections, quiz: [] }],
+    });
+    expect(terms).toEqual(['ALA dehydratase', 'ALAS2', 'heme synthesis', 'Port-wine', 'vitamin B6']);
+  });
+
+  it('keeps the earliest terms when a handout has more than the cap', () => {
+    const terms = handoutTerms({ pages: [topicPage(Array.from({ length: MAX_HINTS + 50 }, (_, i) => ({ text: `[[term${i}]]` })))], summaries: [] });
+    expect(terms).toHaveLength(MAX_HINTS);
+    expect([terms[0], terms.at(-1)]).toEqual(['term0', `term${MAX_HINTS - 1}`]);
+  });
+});
+
+describe('Lecture Job with a linked handout', () => {
+  const handout = { id: 'h1', title: 'Heme metabolism', terms: ['ALA synthase', 'ALAS2', 'port-wine'] };
+  const base = { id: 'l1', url: URL_, videoId: 'QYNaUkXtS-E', title: 'CVS EP.1', durationSec: 1500 };
+  const asked = (gateway: { calls: GenerateRequest<unknown>[] }) =>
+    gateway.calls.filter((c) => c.task === 'lecture.transcribe').map((c) => (c.content.find((p) => p.type === 'text') as { text: string }).text);
+
+  it('sends the terms with every transcribe window, also when a dropped window is resumed from storage', async () => {
+    const saved: LectureJob[] = [];
+    let dropped = false;
+    const flaky = recordedGateway({
+      'lecture.transcribe': (req) => {
+        if ((req.content.find((p) => p.type === 'video') as { start: number }).start === 900 && !dropped) {
+          dropped = true;
+          throw new Error('connection dropped');
+        }
+        return transcriptFor(req);
+      },
+    });
+    await expect(runLecture(newLectureJob({ ...base, handout }), { gateway: flaky, save: async (j) => void saved.push(j) })).rejects.toThrow('connection dropped');
+
+    // A reload brings the Job back from IndexedDB as plain JSON.
+    const reloaded = LectureJob.parse(JSON.parse(JSON.stringify(saved.at(-1))));
+    expect(reloaded.windowsDone).toBe(1);
+    const gateway = recordedGateway({ 'lecture.transcribe': transcriptFor, 'lecture.analyze': [analysis] });
+    await runLecture(reloaded, { gateway, save: async () => {} });
+
+    const sent = [...asked(flaky), ...asked(gateway)];
+    expect(sent).toHaveLength(3);
+    for (const text of sent) expect(text).toContain('Terms that may come up, for spelling only (write one only where it is said): ALA synthase, ALAS2, port-wine.');
+  });
+
+  it('sends no hint text when no handout is linked', async () => {
+    const gateway = recordedGateway({ 'lecture.transcribe': transcriptFor, 'lecture.analyze': [analysis] });
+    await runLecture(newLectureJob(base), { gateway, save: async () => {} });
+    expect(asked(gateway)).toHaveLength(2);
+    for (const text of asked(gateway)) expect(text).not.toContain('Terms that may come up');
+  });
+});
+
+describe('Lecture glossary', () => {
+  const base = { id: 'l1', url: URL_, videoId: 'QYNaUkXtS-E', title: 'CVS EP.1', durationSec: 1500 };
+
+  it('keeps the entries the lecture backs and drops a time past the lecture, a term never said and a repeat', async () => {
+    const gateway = recordedGateway({ 'lecture.transcribe': transcriptFor, 'lecture.analyze': [analysis] });
+    const done = await runLecture(newLectureJob(base), { gateway, save: async () => {} });
+    expect(LectureFormat.parse(done.lecture).glossary).toEqual([
+      { term: 'electrolyte', definition: 'ไอออนในเลือดที่ผู้สอนจะไล่ทีละตัว', start: 600 },
+      { term: 'Hypercalcemia', definition: 'Ca²⁺ ในเลือดสูง ทำให้ excitability ลดลง', start: 905 },
+    ]);
+  });
+
+  it('leaves glossary out of a lecture that has none, and still reads Jobs saved before it existed', async () => {
+    const gateway = recordedGateway({ 'lecture.transcribe': transcriptFor, 'lecture.analyze': [{ ...analysis, glossary: [] }] });
+    const done = await runLecture(newLectureJob(base), { gateway, save: async () => {} });
+    expect(LectureFormat.parse(done.lecture)).not.toHaveProperty('glossary');
+
+    const stored = JSON.parse(JSON.stringify(done));
+    delete stored.analysis.glossary;
+    expect(LectureJob.parse(stored).analysis?.glossary).toEqual([]);
   });
 });

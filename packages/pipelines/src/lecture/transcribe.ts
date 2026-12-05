@@ -40,7 +40,7 @@ export async function transcribeWindow(
     system: SYSTEM,
     content: [
       { type: 'video', url: input.url, start, end, audioOnly: true },
-      { type: 'text', text: `This part runs ${Math.round(end - start)} seconds.${input.hints ? ` Terms that may come up: ${input.hints}` : ''} Transcribe it.` },
+      { type: 'text', text: `This part runs ${Math.round(end - start)} seconds.${input.hints ? ` Terms that may come up, for spelling only (write one only where it is said): ${input.hints}.` : ''} Transcribe it.` },
     ],
   });
   const length = end - start;
