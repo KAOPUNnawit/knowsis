@@ -83,7 +83,7 @@ test('turns a YouTube lecture into a transcript, chapters, quiz and flags that s
   await page.getByRole('button', { name: 'Download captions' }).click();
   expect(readFileSync((await (await captions).path())!, 'utf8')).toContain('00:15:05.000 --> 00:15:12.000\nhypercalcemia');
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
