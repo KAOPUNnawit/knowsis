@@ -1,0 +1,230 @@
+import { COVER_ABOUT_TH, COVER_GUIDE, TEMPLATE_CSS, TEMPLATE_SCRIPT } from './template.generated.ts';
+
+// The handout Engine (ADR 0003): models return page data, and this module alone writes the HTML, using the
+// template from prompts/handout/PROMPT.md unchanged. Text from models is always escaped; the only markup it may
+// carry is [[tape target]], which becomes <span class="k">.
+
+export interface Bullet { text: string; contrast?: string | null; pages: number[] }
+export interface Section { heading: string; bullets: Bullet[] }
+export interface ItemView {
+  stem: string;
+  gloss?: string | null;
+  options?: string[] | null;
+  /** The source tag: "AC70 · AC74 · AC81", "AC73–79" or "Check". */
+  source: string;
+  /** A letter for a multiple-choice item, or the answer itself for an open question. */
+  answer: string;
+  explanation: string;
+  recallNote?: string | null;
+}
+export interface HookView { show: string; season: number; episode: number; title: string; topic: string; summary: string }
+export interface TopicView {
+  title: string;
+  from: number;
+  to: number;
+  /** PDF pages shown whole in the slide grid, in order. */
+  slides: number[];
+  sections: Section[];
+  mnemonic?: string | null;
+  lookalike?: string | null;
+  usmle?: string | null;
+  diagram?: { title: string; mermaid: string } | null;
+  items: ItemView[];
+  hook?: HookView | null;
+}
+export interface SummaryView { title: string; from: number; to: number; sections: Section[]; items: ItemView[] }
+export interface HandoutDoc {
+  title: string;
+  course?: string | null;
+  lecturer?: string | null;
+  date?: string | null;
+  sourceName: string;
+  pageCount: number;
+  subject?: string | undefined;
+  numbering: { source: 'slides' | 'pages'; labels: Record<string, string> };
+  topics: TopicView[];
+  summaries: SummaryView[];
+}
+export interface RenderOptions {
+  /** URL of a lecture page's image; without one the slide box stays empty for the template's PDF loader. */
+  image?: (page: number) => string | undefined;
+  /** Inline the study layer (study.css and study.js) for the interactive web page. */
+  study?: { css: string; js: string };
+}
+
+const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+export const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ESCAPES[c]!);
+export const inline = (text: string) => escapeHtml(text.trim()).replace(/\[\[(.+?)\]\]/g, '<span class="k">$1</span>');
+
+const LETTERS = 'ABCDEFGH';
+
+function labels(doc: HandoutDoc) {
+  const label = (page: number) => doc.numbering.labels[String(page)] ?? String(page);
+  const range = (from: number, to: number) => (label(from) === label(to) ? label(from) : `${label(from)}–${label(to)}`);
+  const tag = (pages: number[]) => {
+    if (!pages.length) return '';
+    const prefix = doc.numbering.source === 'slides' ? 's' : 'p. ';
+    return prefix + range(Math.min(...pages), Math.max(...pages));
+  };
+  const caption = (page: number) => (doc.numbering.source === 'slides' ? `s${label(page)}` : `p. ${page}`);
+  const word = doc.numbering.source === 'slides' ? 'Slides' : 'Pages';
+  return { range, tag, caption, word };
+}
+
+function sectionsHtml(sections: Section[], tag: (pages: number[]) => string): string {
+  return sections
+    .map((s) => {
+      const pages = s.bullets.flatMap((b) => b.pages);
+      const items = s.bullets
+        .map((b) => `        <li>${inline(b.text)}${b.contrast ? `<br>* ${inline(b.contrast)}` : ''}</li>`)
+        .join('\n');
+      return `      <h2>${inline(s.heading)} <small>${escapeHtml(tag(pages))}</small></h2>\n      <ul>\n${items}\n      </ul>`;
+    })
+    .join('\n');
+}
+
+function itemsHtml(items: ItemView[], heading: string): string {
+  if (!items.length) return '';
+  const lis = items
+    .map((item) => {
+      const gloss = item.gloss ? ` <span class="gloss">(${escapeHtml(item.gloss.replace(/^\(|\)$/g, ''))})</span>` : '';
+      const opts = item.options?.length
+        ? `\n        <div class="opts">${item.options.map((o, i) => `<span>${LETTERS[i]}. ${escapeHtml(o.replace(/^\s*[A-H][.)]\s*/, ''))}</span>`).join('')}</div>`
+        : '';
+      return `      <li>${inline(item.stem)}${gloss} <span class="src">${escapeHtml(item.source)}</span>${opts}</li>`;
+    })
+    .join('\n');
+  return `  <section class="pp">\n    <h3>${heading}</h3>\n    <ol class="qs">\n${lis}\n    </ol>\n  </section>\n`;
+}
+
+function keyHtml(items: ItemView[]): string {
+  if (!items.length) return '';
+  const lines = items
+    .map((item, i) => {
+      const letter = item.options?.length ? ` ${escapeHtml(item.answer)}` : '';
+      const body = item.options?.length ? item.explanation : `${item.answer}${item.explanation ? `. ${item.explanation}` : ''}`;
+      const note = item.recallNote ? ` Recall note: ${item.recallNote}` : '';
+      return `    <p><b>${i + 1}.${letter}</b> ${inline(body.replace(/\.\.$/, '.'))}${escapeHtml(note)}</p>`;
+    })
+    .join('\n');
+  return `  <div class="foot"><div class="key">\n    <h3>Answers</h3>\n${lines}\n  </div></div>\n`;
+}
+
+function topicHtml(doc: HandoutDoc, topic: TopicView, n: number, pageNo: number, options: RenderOptions): string {
+  const { range, tag, caption, word } = labels(doc);
+  const figures = topic.slides
+    .map((page) => {
+      const src = options.image?.(page);
+      return `    <figure class="slide" data-page="${page}">${src ? `<img src="${escapeHtml(src)}" alt="">` : ''}<figcaption>${caption(page)}</figcaption></figure>`;
+    })
+    .join('\n');
+  const diagram = topic.diagram
+    ? `  <figure class="diagram">\n    <figcaption><b>${escapeHtml(topic.diagram.title)}</b><span>AI-generated diagram · check against slides</span></figcaption>\n    <pre class="mermaid">\n${escapeHtml(topic.diagram.mermaid.trim())}\n    </pre>\n  </figure>\n`
+    : '';
+  const aids = [
+    topic.mnemonic && `m.) ${topic.mnemonic.replace(/^m\.\)\s*/, '')}`,
+    topic.lookalike && `x.) ${topic.lookalike.replace(/^x\.\)\s*/, '')}`,
+    topic.usmle && `[USMLE] ${topic.usmle.replace(/^\[USMLE\]\s*/, '')}`,
+  ].filter(Boolean) as string[];
+  const aidHtml = aids.length ? `\n      <div class="aid">\n${aids.map((a) => `        <p>${inline(a)}</p>`).join('\n')}\n      </div>` : '';
+  const hook = topic.hook
+    ? `  <p class="screen"><b>Netflix-based learning</b> · ${escapeHtml(topic.hook.show)} S${topic.hook.season}E${topic.hook.episode} “${escapeHtml(topic.hook.title)}” (${escapeHtml(topic.hook.topic)}): ${escapeHtml(topic.hook.summary)}</p>\n`
+    : '';
+  return `<section class="page">
+  <div class="top"><span>${escapeHtml(doc.title)} · Topic ${n} of ${doc.topics.length}</span><span><b>${word} ${range(topic.from, topic.to)}</b> · p. ${pageNo}</span></div>
+  <h1>${inline(topic.title)}</h1>
+  <div class="slides">
+${figures}
+  </div>
+${diagram}  <div class="body">
+    <div class="concept">
+${sectionsHtml(topic.sections, tag)}${aidHtml}
+    </div>
+    <div class="notes">Notes</div>
+  </div>
+${itemsHtml(topic.items, 'AC-based learning')}${hook}${keyHtml(topic.items)}</section>`;
+}
+
+function summaryHtml(doc: HandoutDoc, summary: SummaryView, pageNo: number): string {
+  const { range, tag, word } = labels(doc);
+  return `<section class="page">
+  <div class="top"><span>${escapeHtml(doc.title)} · Summary</span><span><b>${word} ${range(summary.from, summary.to)}</b> · p. ${pageNo}</span></div>
+  <h1>${inline(summary.title)}</h1>
+  <div class="body">
+    <div class="concept">
+${sectionsHtml(summary.sections, tag)}
+    </div>
+    <div class="notes">Notes</div>
+  </div>
+${itemsHtml(summary.items, 'Quiz and think')}${keyHtml(summary.items)}</section>`;
+}
+
+function coverHtml(doc: HandoutDoc): string {
+  const { range } = labels(doc);
+  const items = doc.topics.flatMap((t) => t.items);
+  const ac = items.filter((i) => i.source.startsWith('AC'));
+  const years = [...new Set(ac.flatMap((i) => i.source.match(/AC\d{2}/g) ?? []))].sort();
+  const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const counts = [
+    count(doc.topics.length, 'topic'),
+    ac.length
+      ? `${count(ac.length, 'past-paper item')} from ${years[0]}${years.length > 1 ? `–${years.at(-1)}` : ''}`
+      : count(items.length, 'Check item'),
+    count(doc.summaries.length, 'summary page'),
+  ].join(' · ');
+  const who = [doc.lecturer, doc.date].filter(Boolean).join(' · ');
+  let page = 1;
+  const rows = [
+    ...doc.topics.map((t, i) => `    <tr><td>${i + 1}</td><td>${inline(t.title)}</td><td>${range(t.from, t.to)}</td><td>${++page}</td></tr>`),
+    ...doc.summaries.map((s) => `    <tr><td></td><td>${inline(s.title)}</td><td>${range(s.from, s.to)}</td><td>${++page}</td></tr>`),
+  ].join('\n');
+  return `<section class="page cover">
+  <div class="top"><span>${escapeHtml(doc.course ?? '')}</span><span>Lecture handout</span></div>
+  <div class="masthead">
+  <div>
+  <h1>${escapeHtml(doc.title)}</h1>
+${who ? `  <p class="meta">${escapeHtml(who)}</p>\n` : ''}  <p class="meta">Source: ${escapeHtml(doc.sourceName)} (${doc.pageCount} pages)</p>
+  <p class="meta">${counts}</p>
+  </div>
+  </div>
+  <p class="about" lang="th">${COVER_ABOUT_TH}</p>
+  <table class="toc">
+    <tr><th>#</th><th>Topic</th><th>${labels(doc).word}</th><th>Page</th></tr>
+${rows}
+  </table>
+  <div class="guide">
+    ${COVER_GUIDE}
+  </div>
+</section>`;
+}
+
+/** The whole handout as one HTML file: the template's CSS and script, a cover, one page per topic, then summaries. */
+export function renderHandout(doc: HandoutDoc, options: RenderOptions = {}): string {
+  let pageNo = 1;
+  const pages = [
+    coverHtml(doc),
+    ...doc.topics.map((t, i) => topicHtml(doc, t, i + 1, ++pageNo, options)),
+    ...doc.summaries.map((s) => summaryHtml(doc, s, ++pageNo)),
+  ];
+  const study = options.study ? `<style>\n${options.study.css}\n</style>\n` : '';
+  const studyScript = options.study ? `<script>\n${options.study.js}\n</script>\n` : '';
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(doc.title)} · lecture handout</title>
+<style>
+${TEMPLATE_CSS}</style>
+${study}</head>
+<body${doc.subject ? ` data-subject="${escapeHtml(doc.subject)}"` : ''}>
+<div class="loader" hidden>Choose the lecture PDF to place its pages: <input type="file" accept="application/pdf"> <span class="status"></span></div>
+
+${pages.join('\n\n')}
+
+<script>
+${TEMPLATE_SCRIPT}</script>
+${studyScript}</body>
+</html>
+`;
+}
