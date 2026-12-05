@@ -29,12 +29,15 @@ export const VideoPlan = z.object({
 });
 export type VideoPlan = z.infer<typeof VideoPlan>;
 
-/** A question as the layers see it: its deck id, the text shown, and whether the video does it. */
-export interface LayerQuestion { id: string; text: string; core: boolean }
+/** A question as the layers see it: its deck id, the text shown, whether the video does it, and whether its answer is settled. */
+export interface LayerQuestion { id: string; text: string; core: boolean; uncertain: boolean }
 
 const THAI = /[฀-๿]/;
 const UNSETTLED = 'อาจเป็นเพราะ';
 const span = (n: number, low: number, high: number) => n >= low && n <= high;
+const plainLength = (lines: string[]) => lines.join('').replace(/<[^>]+>/g, '').length;
+/** A mark the deck keeps (<b>, <i>, <sub>, <sup>) opened more often than closed bolds every line after it. */
+const unclosed = (text: string) => ['b', 'i', 'sub', 'sup'].some((tag) => (text.match(new RegExp(`<${tag}>`, 'g'))?.length ?? 0) !== (text.match(new RegExp(`</${tag}>`, 'g'))?.length ?? 0));
 
 /** The layer rules code can check. Each broken rule is a sentence the writer can act on; empty means the layers hold. */
 export function checkLayers(layers: SectionLayers, cards: ConceptCard[], questions: LayerQuestion[]): string[] {
@@ -49,21 +52,25 @@ export function checkLayers(layers: SectionLayers, cards: ConceptCard[], questio
     const who = `card ${c.id}`;
     if (!span(c.keyPoints.length, 1, 3) || c.keyPoints.some((k) => !THAI.test(k))) problems.push(`${who}: give 1 to 3 Thai key points.`);
     if (!span(c.explain.length, 3, 5) || c.explain.some((l) => !THAI.test(l))) problems.push(`${who}: the Thai explanation has 3 to 5 short lines.`);
-    if (c.explain.join('').length > 700) problems.push(`${who}: the Thai explanation runs past about 400 characters; shorten it.`);
+    if (plainLength(c.explain) > 500) problems.push(`${who}: the Thai explanation runs to ${plainLength(c.explain)} characters, past about 400; shorten it.`);
     if (!span(c.notes.length, 3, 5) || c.notes.some((n) => !THAI.test(n.text))) problems.push(`${who}: the tutor notes are 3 to 5 brief Thai bullets.`);
     if (c.notes.some((n) => !n.settled && !n.text.includes(UNSETTLED))) problems.push(`${who}: a tutor note marked unsettled must say ${UNSETTLED}.`);
     if (c.diagram && THAI.test(c.diagram)) problems.push(`${who}: the diagram is plain English and ASCII; Thai marks break its alignment.`);
   }
   for (const id of cardIds) if (!layers.cards.some((c) => c.id === id)) problems.push(`Card ${id} has no layers.`);
   for (const q of layers.questions) {
-    if (!questionIds.has(q.id)) problems.push(`Layers name question ${q.id}, which is not a question of this section.`);
-    if (!span(q.bullets.length, 1, 3) || q.bullets.some((b) => !THAI.test(b))) problems.push(`question ${q.id}: give 1 to 3 Thai answer bullets.`);
+    const asked = questions.find((x) => x.id === q.id);
+    if (!asked) problems.push(`Layers name question ${q.id}, which is not a question of this section.`);
+    else if (asked.uncertain && q.bullets.length) problems.push(`Question ${q.id} has no settled answer, so it takes no answer bullets; never state an answer for it.`);
+    if (asked && !asked.uncertain && (!span(q.bullets.length, 1, 3) || q.bullets.some((b) => !THAI.test(b)))) problems.push(`question ${q.id}: give 1 to 3 Thai answer bullets.`);
   }
   for (const q of questions) {
     const layer = layers.questions.find((x) => x.id === q.id);
-    if (!layer) problems.push(`Question ${q.id} has no answer bullets.`);
-    else if (q.core && !layer.say) problems.push(`Question ${q.id} is core, so it needs a SAY line.`);
+    if (!layer && !q.uncertain) problems.push(`Question ${q.id} has no answer bullets.`);
+    else if (q.core && !layer?.say) problems.push(`Question ${q.id} is core, so it needs a SAY line.`);
   }
+  const texts = [layers.big, ...layers.traps, layers.open, ...layers.summary, ...layers.cards.flatMap((c) => [...c.keyPoints, ...c.explain, ...c.notes.map((n) => n.text), c.say]), ...layers.questions.flatMap((q) => [...q.bullets, q.say ?? ''])];
+  for (const text of texts.filter(unclosed)) problems.push(`Close every <b>, <i>, <sub> and <sup> you open, in: ${text}`);
   return problems;
 }
 
@@ -85,12 +92,12 @@ Use only the section's pages, cards and questions. Accuracy first: add no new ex
 Thai layers, in the Thai medical-student register: Thai sentences, English medical terms kept in English, arrows for chains, faithful to the card or question.
 - big: one Thai "big picture" sentence for the section. traps: 3 to 5 common exam traps, in Thai.
 - For every card: keyPoints, 1 to 3 Thai bullets; explain, 3 to 5 short lines of about 250 to 400 characters in all, each a bold topic then the cause → effect chain, as in "<b>RAAS</b> angiotensinogen → Ang I → Ang II → หดหลอดเลือด + aldosterone".
-- For every question: bullets, 1 to 3 Thai bullets saying why the right answer is right and why the traps are wrong.
+- For every question: bullets, 1 to 3 Thai bullets saying why the right answer is right and why the traps are wrong. A question marked "answer uncertain" has no settled answer: give it no bullets, and never state or hint an answer for it.
 
 Tutor-only layers:
 - open: the section's opening SAY line, one or two spoken English sentences. summary: "Understand it: the 80%", 5 to 8 English points.
 - For every card: say, one or two spoken English sentences; notes, 3 to 5 brief Thai bullets with knowledge beyond the slide that helps explain it (mechanisms, analogies, mnemonics, clinical links, drug links, common confusions), chains written A → B → C. Textbook-level facts only. When a note gives a candidate explanation that is not settled, set settled false and say อาจเป็นเพราะ in it. diagram: an optional small plain-text diagram in English with ASCII arrows, or null; never Thai, whose marks break the alignment.
-- For every core question: say, one or two spoken English sentences; null for the others.`;
+- For every core question: say, one or two spoken English sentences; null for the others. For a core question whose answer is uncertain, the SAY line invites discussion and states no answer.`;
 
 const PLAN_SYSTEM = `You plan the recorded videos of a peer-tutoring deck: about five videos for a large deck, fewer for a small one. Put every section in exactly one video, keep the deck's order, say in one English sentence what each video covers, and give its target length in minutes, such as "40–50 min".`;
 
@@ -106,7 +113,7 @@ export async function writeLayers(
     base.push({ type: 'image', data: await input.image(page), mediaType: 'image/jpeg' });
   }
   const cards = input.cards.map((c) => `- card ${c.id} "${c.title}": ${c.lines.join(' / ')}`).join('\n');
-  const questions = input.questions.map((q) => `- question ${q.id}${q.core ? ' (core)' : ''}: ${q.text}`).join('\n') || '(none)';
+  const questions = input.questions.map((q) => `- question ${q.id}${q.core ? ' (core)' : ''}${q.uncertain ? ' (answer uncertain)' : ''}: ${q.text}`).join('\n') || '(none)';
   base.push({ type: 'text', text: `Section ${section.id}: ${section.title}.\nCards:\n${cards}\nQuestions:\n${questions}` });
   const replies: Answer<SectionLayers>[] = [];
   let layers: SectionLayers | undefined;
@@ -121,7 +128,12 @@ export async function writeLayers(
     problems = checkLayers(layers, input.cards, input.questions);
     if (problems.length === 0) break;
   }
-  return { layers: layers!, problems, replies };
+  // What the repairs could not fix must not reach the deck: an entry naming another section's card or question would
+  // show on that card, and bullets on an unsettled question would replace "Answer uncertain.". The issue stays listed.
+  const mine = <T extends { id: string }>(list: T[], ids: string[]) => list.filter((x, i) => ids.includes(x.id) && list.findIndex((y) => y.id === x.id) === i);
+  const uncertain = new Set(input.questions.filter((q) => q.uncertain).map((q) => q.id));
+  const kept = mine(layers!.questions, input.questions.map((q) => q.id)).map((q) => (uncertain.has(q.id) ? { ...q, bullets: [] } : q));
+  return { layers: { ...layers!, cards: mine(layers!.cards, input.cards.map((c) => c.id)), questions: kept }, problems, replies };
 }
 
 /** The deck's recording plan, checked so every section sits in exactly one video. */
@@ -133,7 +145,7 @@ export async function planVideos(
   const replies: Answer<VideoPlan>[] = [];
   let plan: VideoPlan | undefined;
   let problems: string[] = [];
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     const repair: Part[] = plan ? [{ type: 'text', text: `Your last plan broke these rules:\n- ${problems.join('\n- ')}\nReturn the corrected plan.` }] : [];
     const reply = await gateway.generate({ role: 'writer', task: 'deck.videos', schema: VideoPlan, system: PLAN_SYSTEM, content: [{ type: 'text', text: `Sections in deck order:\n${list}` }, ...repair] });
     replies.push(reply);

@@ -180,7 +180,7 @@ export function renderDeck(doc: DeckDoc, view: 'student' | 'tutor'): string {
     `window.THAI_EXPLAIN = ${json(map(doc.thai?.explain, (b) => b.map(safe)))};`,
     ...(tutor
       ? [
-          `window.TUTOR_NOTES = ${json(map(doc.tutor?.notes, (n) => ({ b: n.b.map(safe), ...(n.d ? { d: escapeHtml(n.d) } : {}) })))};`,
+          `window.TUTOR_NOTES = ${json(map(doc.tutor?.notes, (n) => ({ b: n.b.map(safe), ...(n.d ? { d: n.d.split('\n') } : {}) })))};`,
           `window.TUTOR_SCRIPT = ${json({
             plan: (doc.tutor?.plan ?? []).map(([label, ids, covers, length]) => [safe(label), ids, safe(covers), safe(length)]),
             sec: map(doc.tutor?.sec, (s) => ({
