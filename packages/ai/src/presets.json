@@ -1,0 +1,94 @@
+[
+  {
+    "id": "best",
+    "name": "Best quality",
+    "use": "Handouts and decks you publish",
+    "roles": {
+      "planner": { "provider": "anthropic", "model": "claude-opus-5-5", "effort": "high" },
+      "writer": { "provider": "anthropic", "model": "claude-opus-5-5", "effort": "high" },
+      "verifier": { "provider": "google", "model": "gemini-4-carbon", "effort": "high" },
+      "transcriber": { "provider": "google", "model": "gemini-4-hydrogen" },
+      "vision": { "provider": "google", "model": "gemini-4-neon" },
+      "coder": { "provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "high" },
+      "fast": { "provider": "anthropic", "model": "claude-haiku-5-5" }
+    },
+    "fallbacks": {
+      "planner": { "provider": "google", "model": "gemini-4-carbon", "effort": "high" },
+      "writer": { "provider": "google", "model": "gemini-4-carbon", "effort": "high" },
+      "coder": { "provider": "google", "model": "gemini-4-neon" },
+      "fast": { "provider": "google", "model": "gemini-3.5-flash-lite" }
+    }
+  },
+  {
+    "id": "balanced",
+    "name": "Balanced",
+    "use": "Everyday study material",
+    "roles": {
+      "planner": { "provider": "anthropic", "model": "claude-sonnet-5-5" },
+      "writer": { "provider": "anthropic", "model": "claude-sonnet-5-5" },
+      "verifier": { "provider": "google", "model": "gemini-4-hydrogen" },
+      "transcriber": { "provider": "google", "model": "gemini-4-hydrogen" },
+      "vision": { "provider": "google", "model": "gemini-4-hydrogen" },
+      "coder": { "provider": "anthropic", "model": "claude-sonnet-5-5" },
+      "fast": { "provider": "anthropic", "model": "claude-haiku-5-5" }
+    },
+    "fallbacks": {
+      "planner": { "provider": "google", "model": "gemini-4-neon" },
+      "writer": { "provider": "google", "model": "gemini-4-neon" },
+      "coder": { "provider": "google", "model": "gemini-4-neon" },
+      "fast": { "provider": "google", "model": "gemini-3.5-flash-lite" }
+    }
+  },
+  {
+    "id": "budget",
+    "name": "Budget",
+    "use": "Drafts and large batches",
+    "roles": {
+      "planner": { "provider": "anthropic", "model": "claude-haiku-5-5" },
+      "writer": { "provider": "anthropic", "model": "claude-haiku-5-5" },
+      "verifier": { "provider": "google", "model": "gemini-3.5-flash-lite" },
+      "transcriber": { "provider": "google", "model": "gemini-3.5-flash-lite" },
+      "vision": { "provider": "google", "model": "gemini-3.5-flash-lite" },
+      "coder": { "provider": "anthropic", "model": "claude-haiku-5-5" },
+      "fast": { "provider": "google", "model": "gemini-3.5-flash-lite" }
+    },
+    "fallbacks": {
+      "planner": { "provider": "google", "model": "gemini-4-hydrogen" },
+      "writer": { "provider": "google", "model": "gemini-4-hydrogen" },
+      "coder": { "provider": "google", "model": "gemini-4-hydrogen" }
+    }
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "use": "People with an OpenAI key",
+    "roles": {
+      "planner": { "provider": "openai", "model": "gpt-6.2-sol", "effort": "high" },
+      "writer": { "provider": "openai", "model": "gpt-6.2-sol", "effort": "high" },
+      "verifier": { "provider": "google", "model": "gemini-4-hydrogen" },
+      "transcriber": { "provider": "google", "model": "gemini-4-hydrogen" },
+      "vision": { "provider": "openai", "model": "gpt-6.2-sol" },
+      "coder": { "provider": "openai", "model": "gpt-6.2-sol" },
+      "fast": { "provider": "openai", "model": "gpt-6-luna" }
+    },
+    "fallbacks": {
+      "planner": { "provider": "google", "model": "gemini-4-neon" },
+      "writer": { "provider": "google", "model": "gemini-4-neon" }
+    }
+  },
+  {
+    "id": "local",
+    "name": "Fully local",
+    "use": "Private or offline work on your own computer",
+    "roles": {
+      "planner": { "provider": "local", "model": "gpt-oss:20b" },
+      "writer": { "provider": "local", "model": "gpt-oss:20b" },
+      "verifier": { "provider": "local", "model": "gemma4:12b" },
+      "transcriber": { "provider": "companion", "model": "whisper-large-v3" },
+      "vision": { "provider": "local", "model": "gemma4:12b" },
+      "coder": { "provider": "local", "model": "qwen3.6:27b" },
+      "fast": { "provider": "local", "model": "gemma4:12b" }
+    },
+    "fallbacks": {}
+  }
+]
