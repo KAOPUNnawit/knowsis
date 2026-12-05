@@ -37,6 +37,15 @@ describe('reviews', () => {
     );
   });
 
+  it('keeps a tape target on the same occurrence of its word when the fix repeats the word', () => {
+    expect(keepTargets('[[ALA synthase]] is the rate-limiting enzyme of heme synthesis.', 'ALA synthase is the rate-limiting enzyme; heme represses ALA synthase.')).toBe(
+      '[[ALA synthase]] is the rate-limiting enzyme; heme represses ALA synthase.',
+    );
+    expect(keepTargets('ALA synthase is rate-limiting; heme represses [[ALA synthase]].', 'ALA synthase is the rate-limiting enzyme; heme represses ALA synthase.')).toBe(
+      'ALA synthase is the rate-limiting enzyme; heme represses [[ALA synthase]].',
+    );
+  });
+
   it('writes an approved fix into the page and re-renders it', () => {
     const next = applyReview(job(), review('flag-t1.s1.b1', 'approve'));
     expect(next.pages[0]!.sections[0]!.bullets[0]!.text).toContain('⟨uroporphyrinogen decarboxylase⟩');
