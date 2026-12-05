@@ -1,7 +1,91 @@
-import { describe, expect, it } from 'vitest';
-import { PRESETS, type Roles, familyOf, familyWarning } from './catalog.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { type Connections, PRESETS, type Roles, familyOf, familyWarning } from './catalog.ts';
+import { GatewayError, createGateway } from './gateway.ts';
+import { testConnection } from './probe.ts';
+import { recordedGateway } from './recorded.ts';
 
+type Seen = { url: string; headers: Record<string, string>; body: unknown };
+type Reply = { status?: number; json: unknown } | 'network-error';
+
+function fakeFetch(reply: (request: Seen) => Reply) {
+  const seen: Seen[] = [];
+  const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    const request = { url, headers, body };
+    seen.push(request);
+    const answer = reply(request);
+    if (answer === 'network-error') throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify(answer.json), {
+      status: answer.status ?? 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  return { fetch: fetch as typeof globalThis.fetch, seen };
+}
+
+const json = (value: unknown) => JSON.stringify(value);
+const claude = (text: string, extra: object = {}) => ({
+  id: 'msg_1',
+  type: 'message',
+  role: 'assistant',
+  model: 'claude-opus-5-5',
+  content: [{ type: 'text', text }],
+  stop_reason: 'end_turn',
+  stop_details: null,
+  usage: { input_tokens: 10, output_tokens: 5 },
+  ...extra,
+});
+const claudeRefusal = {
+  ...claude(''),
+  content: [],
+  stop_reason: 'refusal',
+  stop_details: { type: 'refusal', category: 'bio', explanation: 'Declined.' },
+};
+const gemini = (text: string) => ({
+  candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
+  usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+  modelVersion: 'gemini-4-carbon',
+});
+const openaiResponse = (text: string) => ({
+  id: 'resp_1',
+  object: 'response',
+  created_at: 1,
+  status: 'completed',
+  model: 'gpt-6-luna',
+  output: [{ type: 'message', id: 'm1', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
+  usage: { input_tokens: 5, output_tokens: 1, total_tokens: 6 },
+});
+const chatCompletion = (text: string, model: string) => ({
+  id: 'c1',
+  object: 'chat.completion',
+  created: 1,
+  model,
+  choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+  usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
+});
+
+const KEYS = {
+  anthropic: 'sk-ant-test-AAAA1111',
+  google: 'AIza-test-BBBB2222',
+  openai: 'sk-proj-test-CCCC3333',
+  openrouter: 'sk-or-test-DDDD4444',
+};
+const connections: Connections = {
+  anthropic: { apiKey: KEYS.anthropic },
+  google: { apiKey: KEYS.google },
+  openai: { apiKey: KEYS.openai },
+  openrouter: { apiKey: KEYS.openrouter },
+  local: { baseURL: 'http://localhost:11434/v1' },
+};
 const best = PRESETS.find((p) => p.id === 'best')!;
+const Topic = z.object({ title: z.string(), slides: z.array(z.string()) });
+const request = { role: 'writer' as const, task: 'test', schema: Topic, system: 'Plan the topic.', content: [{ type: 'text' as const, text: 'Slides 1–3' }] };
+const topic = { title: 'Heme synthesis', slides: ['1', '2', '3'] };
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('Presets', () => {
   it('every Preset fills every Role with a catalogued model', () => {
@@ -30,3 +114,160 @@ describe('Presets', () => {
   });
 });
 
+describe('gateway', () => {
+  it('answers with the Role’s model, its effort and server-side fallback switched on', async () => {
+    const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
+    const gateway = createGateway({ connections, roles: best.roles, fetch });
+
+    const answer = await gateway.generate(request);
+
+    expect(answer.data).toEqual(topic);
+    expect(answer.model).toEqual(best.roles.writer);
+    expect(answer.fellBack).toBeUndefined();
+    const body = seen[0]!.body as { model: string; fallbacks: string; output_config: { effort: string } };
+    expect(body.model).toBe('claude-opus-5-5');
+    expect(body.output_config.effort).toBe('high');
+    expect(body.fallbacks).toBe('default');
+    expect(seen[0]!.headers['anthropic-dangerous-direct-browser-access']).toBe('true');
+  });
+
+  it('reports a server-side fallback that answered in the same call', async () => {
+    const usage = {
+      input_tokens: 10,
+      output_tokens: 5,
+      iterations: [
+        { type: 'message', model: 'claude-opus-5-5', input_tokens: 10, output_tokens: 0 },
+        { type: 'fallback_message', model: 'claude-opus-5', input_tokens: 10, output_tokens: 5 },
+      ],
+    };
+    const { fetch } = fakeFetch(() => ({ json: claude(json(topic), { model: 'claude-opus-5', usage }) }));
+    const answer = await createGateway({ connections, roles: best.roles, fetch }).generate(request);
+
+    expect(answer.model).toEqual({ provider: 'anthropic', model: 'claude-opus-5' });
+    expect(answer.fellBack).toEqual({ from: best.roles.writer, by: 'provider' });
+  });
+
+  it('retries a refused request on the Role’s fallback model and says so', async () => {
+    const { fetch, seen } = fakeFetch((req) =>
+      req.url.includes('anthropic') ? { json: claudeRefusal } : { json: gemini(json(topic)) },
+    );
+    const gateway = createGateway({ connections, roles: best.roles, fallbacks: best.fallbacks, fetch });
+
+    const answer = await gateway.generate(request);
+
+    expect(answer.data).toEqual(topic);
+    expect(answer.model).toEqual(best.fallbacks.writer);
+    expect(answer.fellBack).toEqual({ from: best.roles.writer, by: 'synapse' });
+    expect(seen.map((s) => new URL(s.url).host)).toEqual(['api.anthropic.com', 'generativelanguage.googleapis.com']);
+  });
+
+  it('fails with a refused error when the Role has no fallback', async () => {
+    const { fetch } = fakeFetch(() => ({ json: claudeRefusal }));
+    const gateway = createGateway({ connections, roles: best.roles, fetch });
+    await expect(gateway.generate(request)).rejects.toMatchObject({ problem: 'refused' });
+  });
+
+  it('asks for a key when the Role’s provider is not connected', async () => {
+    const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
+    const gateway = createGateway({ connections: {}, roles: best.roles, fetch });
+    const error = await gateway.generate(request).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(GatewayError);
+    expect(error).toMatchObject({ problem: 'missing-key', provider: 'anthropic' });
+    expect(seen).toHaveLength(0);
+  });
+});
+
+describe('connection test', () => {
+  it('reports which model answered', async () => {
+    const { fetch } = fakeFetch(() => ({ json: claude('OK', { model: 'claude-haiku-5-5' }) }));
+    const result = await testConnection('anthropic', connections, { fetch });
+    expect(result).toMatchObject({ ok: true, model: 'claude-haiku-5-5' });
+  });
+
+  it('lists local models and answers with the preferred one', async () => {
+    const { fetch } = fakeFetch((req) =>
+      req.url.endsWith('/models')
+        ? { json: { data: [{ id: 'gemma4:12b' }, { id: 'gpt-oss:20b' }] } }
+        : { json: chatCompletion('OK', 'gpt-oss:20b') },
+    );
+    const result = await testConnection('local', connections, { fetch, prefer: 'gpt-oss:20b' });
+    expect(result).toMatchObject({ ok: true, model: 'gpt-oss:20b', models: ['gemma4:12b', 'gpt-oss:20b'] });
+  });
+
+  it.each([
+    ['anthropic', 401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, 'bad-key'],
+    ['anthropic', 400, { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }, 'no-credit'],
+    ['google', 400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } }, 'bad-key'],
+    ['openai', 429, { error: { message: 'You exceeded your current quota.', type: 'insufficient_quota', code: 'insufficient_quota' } }, 'no-credit'],
+    ['openai', 429, { error: { message: 'Rate limit reached for requests.', type: 'requests', code: 'rate_limit_exceeded' } }, 'rate-limit'],
+    ['openrouter', 402, { error: { code: 402, message: 'Insufficient credits' } }, 'no-credit'],
+    ['anthropic', 529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, 'provider-down'],
+  ] as const)('explains %s HTTP %i in plain language (%s)', async (provider, status, body, problem) => {
+    const { fetch } = fakeFetch(() => ({ status, json: body }));
+    const result = await testConnection(provider, connections, { fetch });
+    expect(result).toMatchObject({ ok: false, problem });
+  });
+
+  it('says the local server is not running when nothing answers', async () => {
+    const { fetch } = fakeFetch(() => 'network-error');
+    const result = await testConnection('local', connections, { fetch });
+    expect(result).toMatchObject({ ok: false, problem: 'not-running' });
+  });
+
+  it('says a running local server has no models', async () => {
+    const { fetch } = fakeFetch(() => ({ json: { data: [] } }));
+    const result = await testConnection('local', connections, { fetch });
+    expect(result).toMatchObject({ ok: false, problem: 'no-model' });
+  });
+});
+
+describe('keys', () => {
+  it('sends each key only to its own provider, in a header, and never prints it', async () => {
+    const printed: string[] = [];
+    for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => void printed.push(args.map(String).join(' ')));
+    }
+    const { fetch, seen } = fakeFetch((req) => {
+      const host = new URL(req.url).host;
+      if (host === 'api.anthropic.com') return { status: 401, json: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } };
+      if (host === 'generativelanguage.googleapis.com') return { json: gemini('OK') };
+      if (host === 'api.openai.com') return { json: openaiResponse('OK') };
+      if (req.url.endsWith('/models')) return { json: { data: [{ id: 'gpt-oss:20b' }] } };
+      return { json: chatCompletion('OK', 'gpt-oss:20b') };
+    });
+
+    const results = [];
+    for (const provider of ['anthropic', 'google', 'openai', 'openrouter', 'local'] as const) {
+      results.push(await testConnection(provider, connections, { fetch }));
+    }
+    await createGateway({ connections, roles: best.roles, fetch }).generate(request).catch(() => undefined);
+
+    const home = { anthropic: 'api.anthropic.com', google: 'generativelanguage.googleapis.com', openai: 'api.openai.com', openrouter: 'openrouter.ai' };
+    for (const [provider, key] of Object.entries(KEYS)) {
+      for (const s of seen) {
+        expect(s.url).not.toContain(key);
+        expect(JSON.stringify(s.body ?? '')).not.toContain(key);
+        const carriesKey = Object.values(s.headers).some((value) => value.includes(key));
+        expect(carriesKey, `${provider} key sent to ${s.url}`).toBe(new URL(s.url).host === home[provider as keyof typeof home]);
+      }
+      expect(printed.join('\n')).not.toContain(key);
+      expect(JSON.stringify(results)).not.toContain(key);
+    }
+    expect(seen.length).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe('recorded gateway', () => {
+  it('replays recorded replies in order and records each request', async () => {
+    const gateway = recordedGateway({ test: [topic, { title: 'Porphyrias', slides: ['4'] }] });
+    expect((await gateway.generate(request)).data).toEqual(topic);
+    expect((await gateway.generate(request)).data.title).toBe('Porphyrias');
+    expect(gateway.calls).toHaveLength(2);
+    await expect(gateway.generate(request)).rejects.toThrow(/No recorded reply/);
+  });
+
+  it('rejects a recording that no longer matches the schema', async () => {
+    const gateway = recordedGateway({ test: [{ title: 'Heme' }] });
+    await expect(gateway.generate(request)).rejects.toThrow();
+  });
+});
