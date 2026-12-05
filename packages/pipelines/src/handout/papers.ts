@@ -196,15 +196,18 @@ function marked(answer: string, own: string[] | null, options: string[] | null):
   if (bare !== bare.normalize('NFKC') && /^[A-H](\s*[,/&]?\s*[A-H])*$/i.test(bare.normalize('NFKC'))) return null;
   // "D. AB" is a letter and its option written out, never the letters D, A and B.
   const [, letter, rest] = /^([A-H])[.)]\s*(.+)$/.exec(answer) ?? [];
-  const letters = letter ? [] : /^[A-H](\s*[,/&]?\s*[A-H])*$/.test(bare) ? bare.match(/[A-H]/g)! : /^[a-h]$/.test(bare) ? [bare.toUpperCase()] : [];
-  // "AB" may be two letters or the option written "AB": leave it off.
-  if (letters.length && (named(options, answer) >= 0 || named(own, answer) >= 0)) return null;
+  const asLetters = /^[A-H](\s*[,/&]?\s*[A-H])*$/.test(bare) ? bare.match(/[A-H]/g)! : /^[a-h]$/.test(bare) ? [bare.toUpperCase()] : [];
+  const letters = letter ? [] : asLetters;
+  const lettered = letter ? own?.['ABCDEFGH'.indexOf(letter)] : undefined;
+  // "AB" may be two letters or the option written "AB", and "A. E" with no list to check A against may be the letters A and E:
+  // leave either off, with an empty list so that no later key places the item against what this one may say.
+  if (letters.length && (named(options, answer) >= 0 || named(own, answer) >= 0)) return [];
+  if (letter && lettered === undefined && asLetters.length) return [];
   if (letters.length) {
     const texts = letters.map((l) => own?.['ABCDEFGH'.indexOf(l)]);
     return texts.every((t) => t !== undefined) ? (texts as string[]) : null;
   }
   // With no list to check the letter against, the written-out option places the key; a letter that names another option leaves it off.
-  const lettered = letter ? own?.['ABCDEFGH'.indexOf(letter)] : undefined;
   const at = named(options, letter && lettered === undefined ? rest! : lettered && same(lettered, rest!) ? lettered : answer);
   return at >= 0 ? [options![at]!] : null;
 }
@@ -288,7 +291,7 @@ export function buildPool(
     if (typeof key === 'string' || !key) entry.keyAnswer = key ?? null;
     else {
       const at = key.map((t) => named(entry.options, t));
-      entry.keyAnswer = at.every((i) => i >= 0) ? at.map((i) => 'ABCDEFGH'[i]).join('') : null;
+      entry.keyAnswer = at.length && at.every((i) => i >= 0) ? at.map((i) => 'ABCDEFGH'[i]).join('') : null;
     }
   }
   return { pool, merged };
