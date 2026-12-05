@@ -2,7 +2,8 @@ import { type RecordedGateway, recordedGateway } from '@synapse/ai';
 import { renderDeck } from '@synapse/engines';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
-import { type DeckJob, deckDoc, newDeckJob, runDeck, sectionQuestions } from './job.ts';
+import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { sectionQuestions } from './order.ts';
 import { checkLayers, checkVideoPlan } from './layers.ts';
 
 const reg: LectureSource = {
@@ -63,7 +64,7 @@ describe('Thai and tutor layers', () => {
   it('writes the layers with a repair round, plans the videos, and the decks show them', async () => {
     const orphan = { ...good, questions: [] };
     const gateway = recordedGateway({ 'deck.layers': [orphan, good], 'deck.videos': [plan] });
-    const job = await runDeck(answered(), deps(gateway));
+    const job = await runDeck(answered(), deps(gateway), 'layers');
     expect(job.done.at(-1)).toBe('layers');
     expect(job.issues).toEqual([]);
     expect(JSON.stringify(gateway.calls[0]!.content)).toContain('- question R1 (core): Which nerve carries the carotid sinus afferents? Options: A. Vagus; B. Glossopharyngeal. Answer: B. The carotid sinus nerve is a branch of CN IX.');
@@ -90,7 +91,7 @@ describe('Thai and tutor layers', () => {
     const job = answered();
     const unsettled = { ...job, answers: [[{ ...job.answers[0]![0]!, answer: 'answer uncertain', basis: 'uncertain' as const, recallNote: 'AC72 recall says B, another says A.' }]] };
     const gateway = recordedGateway({ 'deck.layers': [good, good, good], 'deck.videos': [plan] });
-    const done = await runDeck(unsettled, deps(gateway));
+    const done = await runDeck(unsettled, deps(gateway), 'layers');
     const request = JSON.stringify(gateway.calls[0]!.content);
     expect(request).toContain('- question R1 (core) (answer uncertain): Which nerve carries the carotid sinus afferents? Options: A. Vagus; B. Glossopharyngeal.');
     expect(request).not.toContain('Answer:');
@@ -116,7 +117,7 @@ describe('Thai and tutor layers', () => {
     };
     const stray = { ...good, cards: [{ ...good.cards[0]!, keyPoints: ['จุดสำคัญของ lab'] }], questions: [] };
     const gateway = recordedGateway({ 'deck.layers': [good, stray, stray, stray], 'deck.videos': [{ videos: [{ ...plan.videos[0]!, sections: ['R', 'L'] }] }] });
-    const done = await runDeck(two, deps(gateway));
+    const done = await runDeck(two, deps(gateway), 'layers');
     expect(done.issues.map((i) => `${i.section}: ${i.message}`)).toEqual(['L: Layers name card R-C1, which is not a card of this section.', 'L: Card L-C1 has no layers.']);
     expect(studentDeck(done)).toContain(`window.THAI_CONCEPT = ${JSON.stringify({ 'R-C1': good.cards[0]!.keyPoints })};`);
   });
@@ -133,7 +134,7 @@ describe('Thai and tutor layers', () => {
   it('gives the video plan two repair rounds', async () => {
     const wrong = { videos: [{ ...plan.videos[0]!, sections: ['Q'] }] };
     const gateway = recordedGateway({ 'deck.layers': [good], 'deck.videos': [wrong, wrong, plan] });
-    const done = await runDeck(answered(), deps(gateway));
+    const done = await runDeck(answered(), deps(gateway), 'layers');
     expect(done.issues).toEqual([]);
     expect(done.videoPlan).toEqual(plan);
     expect(gateway.calls.filter((c) => c.task === 'deck.videos')).toHaveLength(3);

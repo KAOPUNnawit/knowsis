@@ -42,6 +42,18 @@ For each line decide whether it states settled textbook fact that any standard s
 - uncertain: contested, too specific to check, a single-study claim, or it gives a drug dose.
 Give a rationale of one or two sentences, quote null, and for a contradicted line a corrected wording (else null).`;
 
+// Rules only a deck needs: its tutor notes, and the one answer-fix form its Review applies, so a fix never moves a key by a guess.
+const ANSWER_FORM = 'When a claim gives its answer as "Answer: <capital letter>. <reason>", write the corrected wording in that form too: the letter, a full stop, a space, then the reason.';
+const RULES = {
+  handout: { evidence: EVIDENCE_RULES, outside: OUTSIDE_RULES },
+  deck: {
+    evidence: `${EVIDENCE_RULES}\n${ANSWER_FORM}`,
+    outside: `${OUTSIDE_RULES}
+Tutor notes from a peer-tutoring deck follow the same rules: an analogy is supported when it states nothing false, and a note hedged with อาจเป็นเพราะ is supported when it is a commonly taught explanation.
+${ANSWER_FORM}`,
+  },
+};
+
 function claimList(claims: Claim[]): string {
   return claims
     .map((c) => {
@@ -53,13 +65,14 @@ function claimList(claims: Claim[]): string {
 
 async function check(
   gateway: Gateway,
+  kind: 'evidence' | 'outside',
   system: string,
   claims: Claim[],
   evidence: Part[],
 ): Promise<{ verdicts: CheckedVerdict[]; answer: Answer<z.infer<typeof Verdicts>> }> {
   const answer = await gateway.generate({
     role: 'verifier',
-    task: system === OUTSIDE_RULES ? 'factcheck.outside' : 'factcheck.evidence',
+    task: `factcheck.${kind}`,
     schema: Verdicts,
     system,
     content: [...evidence, { type: 'text', text: `Claims:\n${claimList(claims)}\n\nReturn one verdict for every claim, by its id.` }],
@@ -74,36 +87,37 @@ async function check(
   return { verdicts, answer };
 }
 
+// More claims than this in one request and verifiers start to skip some.
+const PER_REQUEST = 40;
+const batches = (claims: Claim[]) => Array.from({ length: Math.ceil(claims.length / PER_REQUEST) }, (_, i) => claims.slice(i * PER_REQUEST, (i + 1) * PER_REQUEST));
+
 /**
  * The blind check (ADR 0004): every Claim goes to the verifier Role with only its cited evidence, never the writer's
  * instructions, notes or other output. Outside-knowledge lines are checked as settled textbook fact, without evidence.
+ * A deck's Claims also get the deck's rules for tutor notes and answer fixes.
  */
 export async function verifyClaims(
   gateway: Gateway,
-  input: { groups: ClaimGroup[]; outside: Claim[] },
+  input: { groups: ClaimGroup[]; outside: Claim[]; deck?: boolean },
   onProgress?: (done: number, total: number) => void,
 ): Promise<{ verdicts: CheckedVerdict[]; answers: Answer<unknown>[] }> {
+  const requests = [
+    ...input.groups.flatMap((group) => batches(group.claims).map((claims) => ({ claims, group }))),
+    ...batches(input.outside).map((claims) => ({ claims, group: undefined })),
+  ];
   const verdicts: CheckedVerdict[] = [];
   const answers: Answer<unknown>[] = [];
-  const total = input.groups.length + (input.outside.length ? 1 : 0);
-  let done = 0;
-  for (const group of input.groups) {
-    if (!group.claims.length) continue;
-    const evidence: Part[] = group.pages.flatMap((p): Part[] => [
+  for (const [i, { claims, group }] of requests.entries()) {
+    const evidence: Part[] = (group?.pages ?? []).flatMap((p): Part[] => [
       { type: 'text', text: `Evidence: PDF page ${p.page}. Text layer: ${p.text || '(none)'}` },
       ...(p.image ? [{ type: 'image' as const, data: p.image, mediaType: 'image/jpeg' as const }] : []),
     ]);
-    if (group.text) evidence.push({ type: 'text', text: `Evidence:\n${group.text}` });
-    const result = await check(gateway, EVIDENCE_RULES, group.claims, evidence);
+    if (group?.text) evidence.push({ type: 'text', text: `Evidence:\n${group.text}` });
+    const kind = group ? 'evidence' : 'outside';
+    const result = await check(gateway, kind, RULES[input.deck ? 'deck' : 'handout'][kind], claims, evidence);
     verdicts.push(...result.verdicts);
     answers.push(result.answer);
-    onProgress?.(++done, total);
-  }
-  if (input.outside.length) {
-    const result = await check(gateway, OUTSIDE_RULES, input.outside, []);
-    verdicts.push(...result.verdicts);
-    answers.push(result.answer);
-    onProgress?.(++done, total);
+    onProgress?.(i + 1, requests.length);
   }
   return { verdicts, answers };
 }
@@ -140,7 +154,7 @@ export function doseFlag(claim: Claim, label: string): Flag | undefined {
     origin: 'rule',
     severity: 'high',
     kind: 'uncertain',
-    message: `${label}: gives a drug dose. Outside knowledge in a handout never includes doses.`,
+    message: `${label}: gives a drug dose. Outside knowledge never includes doses.`,
     claimId: claim.id,
   };
 }

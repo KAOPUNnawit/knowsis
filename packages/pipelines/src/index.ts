@@ -20,6 +20,8 @@ export * from './deck/job.ts';
 export * from './deck/plan.ts';
 export * from './deck/questions.ts';
 export * from './deck/layers.ts';
+export * from './deck/order.ts';
+export * from './deck/factcheck.ts';
 export * from './playground/coder.ts';
 export * from './playground/preview.ts';
 export * from './playground/workspace.ts';
