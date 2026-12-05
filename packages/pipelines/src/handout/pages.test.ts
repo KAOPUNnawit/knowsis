@@ -26,6 +26,7 @@ const page: TopicPage = {
   usmle: null,
   diagram: null,
   checks: [{ stem: 'Which enzyme is deficient in AIP?', options: ['ALA synthase', 'PBG deaminase'], answer: 'B', explanation: 'PBG deaminase is deficient.', pages: [31] }],
+  acKey: [],
 };
 const bullet = (text: string, pages = [31]) => ({ ...page, sections: [{ heading: 'Acute intermittent porphyria', bullets: [{ text, contrast: null, pages }] }] });
 
@@ -130,7 +131,7 @@ describe('pages and build Stages', () => {
   const hook = { hooks: [{ topic: 2, episode: 'House M.D. S1E22', summary: 'House treats Mark, whose stomach pain and normal tests hide a failing brain.' }] };
   const planned = (): HandoutJob => ({
     ...newHandoutJob('job', source, { subject: 'cvs' }),
-    done: ['inventory', 'plan'],
+    done: ['inventory', 'plan', 'papers'],
     numbering: decideNumbering(6, new Map([[1, null], [2, '2'], [3, '3'], [4, '5'], [5, '6'], [6, '7']])),
     plan,
     pages: [null, null],
@@ -164,7 +165,7 @@ describe('pages and build Stages', () => {
   });
 
   it('shortens a page that overflows A4, then checks the layout again', async () => {
-    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
     const shorter: TopicPage = { ...porphyrias, lookalike: null };
     const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
     const run = deps({ 'handout.shorten': [shorter] }, { measure: async () => layouts.shift()! });
@@ -175,7 +176,7 @@ describe('pages and build Stages', () => {
   });
 
   it('keeps a page that stays too long as an issue after two shortenings', async () => {
-    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
     const run = deps({ 'handout.shorten': (req: GenerateRequest<unknown>) => JSON.parse(String((req.content[0] as { text: string }).text.split('\n\n').at(-1))) }, { measure: async () => ({ overflow: [2], diagramErrors: [] }) });
     const job = await runHandout(written, run.deps, 'build');
     expect(job.issues).toEqual([{ stage: 'build', topic: 2, message: 'Topic 2 is still too long for one A4 page.' }]);
@@ -184,7 +185,7 @@ describe('pages and build Stages', () => {
 
   it('leaves out a diagram that does not render', async () => {
     const withDiagram = { ...porphyrias, diagram: { title: 'Blocks', mermaid: 'flowchart LR\n  A --> B' } };
-    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'pages'], pages: [synthesis, withDiagram], summaries: summary.pages };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, withDiagram], summaries: summary.pages };
     const layouts = [{ overflow: [], diagramErrors: [2] }, { overflow: [], diagramErrors: [] }];
     const run = deps({}, { measure: async () => layouts.shift()! });
     const job = await runHandout(written, run.deps, 'build');

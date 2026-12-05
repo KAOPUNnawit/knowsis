@@ -7,6 +7,7 @@ import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
 import { type DramaRow, PlacedHook, hookCandidates, pickHooks } from './hooks.ts';
 import { readNumbering } from './numbering.ts';
 import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummaries, writeTopicPage } from './pages.ts';
+import { PaperFile, PaperReport, PoolItem, buildPool, capPerTopic, readPaper } from './papers.ts';
 import { TopicPlan, planTopics } from './plan.ts';
 import { LectureSource, Numbering } from './source.ts';
 
@@ -33,6 +34,10 @@ export const HandoutJob = z.object({
   done: z.array(z.enum(STAGES)),
   numbering: Numbering.optional(),
   plan: TopicPlan.optional(),
+  /** Past papers and answer keys the person uploaded, with their text layers. */
+  papers: z.array(PaperFile).default([]),
+  pool: z.array(PoolItem).default([]),
+  paperReport: PaperReport.optional(),
   /** One entry per plan topic; null until that topic's page is written, so a reload resumes mid-Stage. */
   pages: z.array(TopicPage.nullable()).default([]),
   // The writer must return one or two summary pages; a Job holds none until the pages Stage writes them.
@@ -54,14 +59,20 @@ export interface HandoutDeps {
   dramas?: DramaRow[];
   /** Lays the rendered handout out in a real browser and reports overflow and render errors. */
   measure?: (html: string) => Promise<Measure>;
+  /** A page of an uploaded past-paper file as JPEG, for keys and scanned papers. */
+  paperImage?: (file: string, page: number) => Promise<Uint8Array>;
   imageUrl?: (page: number) => string | undefined;
   now?: () => Date;
 }
 
-export function newHandoutJob(id: string, source: LectureSource, options: { subject?: Subject; now?: Date } = {}): HandoutJob {
+export function newHandoutJob(
+  id: string,
+  source: LectureSource,
+  options: { subject?: Subject; now?: Date; papers?: PaperFile[] } = {},
+): HandoutJob {
   const title = source.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim() || 'Lecture';
   const createdAt = (options.now ?? new Date()).toISOString();
-  return HandoutJob.parse({ id, kind: 'handout', title, createdAt, subject: options.subject, source, done: [] });
+  return HandoutJob.parse({ id, kind: 'handout', title, createdAt, subject: options.subject, source, papers: options.papers ?? [], done: [] });
 }
 
 /** Turns gateway Answers into log lines, so the Job shows every model that answered and every fallback. */
@@ -95,6 +106,7 @@ const withIssues = (job: HandoutJob, stage: Stage, issues: Issue[]): HandoutJob 
 });
 
 const docInput = (job: HandoutJob) => ({
+  pool: job.pool,
   title: job.title,
   subject: job.subject,
   source: job.source,
@@ -131,6 +143,45 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     return withIssues(next, 'plan', problems.map((message) => ({ stage: 'plan' as const, message })));
   },
 
+  async papers(job, deps) {
+    const { plan } = job;
+    if (!plan) throw new Error('The past-paper pool needs the topic plan from Stage 1.');
+    const report: PaperReport = { read: [], skipped: [], dropped: [], merged: 0 };
+    const read: Array<{ file: PaperFile; items: Awaited<ReturnType<typeof readPaper>>['kept'] }> = [];
+    let log = job.log;
+    for (const file of job.papers) {
+      if (!file.year) {
+        report.skipped.push({ file: file.name, reason: 'No class year in its name or folder (the AC drive uses MDCU72 or AC72).' });
+        continue;
+      }
+      if (!file.pages.some((p) => p.text.trim()) && !deps.paperImage) {
+        report.skipped.push({ file: file.name, reason: 'No text layer and no page images to read.' });
+        continue;
+      }
+      const { kept, dropped, answers } = await readPaper(deps.gateway, {
+        file,
+        topics: plan.topics,
+        source: job.source,
+        image: (page) => (deps.paperImage ? deps.paperImage(file.id, page) : Promise.resolve(new Uint8Array())),
+      });
+      read.push({ file, items: kept });
+      report.read.push({ file: file.name, year: file.year, kind: file.kind, kept: kept.length });
+      report.dropped.push(...dropped.map((d) => ({ file: file.name, number: d.number, reason: d.reason })));
+      log = [...log, ...logAnswers('papers', answers, clock(deps))];
+    }
+    const { pool, merged } = buildPool(read);
+    const { kept, excluded } = capPerTopic(pool);
+    report.merged = merged;
+    report.dropped.push(
+      ...excluded.map((item) => ({
+        file: item.sources[0]!.file,
+        number: item.sources[0]!.number,
+        reason: `Topic ${item.topic} already has four items; kept those asked in more years and the newest.`,
+      })),
+    );
+    return { ...job, pool: kept, paperReport: report, log };
+  },
+
   async pages(job, deps) {
     const { plan, numbering } = job;
     if (!plan || !numbering) throw new Error('Pages need the topic plan from Stage 1.');
@@ -143,6 +194,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
         topics: plan.topics,
         index,
         image: (p) => deps.image(p, 'full'),
+        items: job.pool.filter((item) => item.topic === index + 1),
       });
       const pages = [...current.pages];
       pages[index] = page;
@@ -157,6 +209,20 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       };
       await deps.save(current);
     }
+    // An answer the writer could not settle is a Flag for the person, never a silent guess.
+    const uncertain = current.pages.flatMap((page, i) =>
+      (page?.acKey ?? [])
+        .filter((k) => k.basis === 'uncertain')
+        .map((k) => ({
+          id: `flag-answer-${k.id}`,
+          origin: 'rule' as const,
+          severity: 'medium' as const,
+          kind: 'answer-uncertain' as const,
+          message: `Topic ${i + 1}: the answer to AC item ${k.id} could not be settled from a key, the lecture or a textbook.`,
+          claimId: k.id,
+        })),
+    );
+    current = { ...current, flags: [...current.flags.filter((f) => f.kind !== 'answer-uncertain'), ...uncertain] };
     const written = current.pages.flatMap((p) => (p ? [p] : []));
     if (current.summaries.length === 0) {
       const { summaries, answers } = await writeSummaries(deps.gateway, { topics: plan.topics, pages: written });
