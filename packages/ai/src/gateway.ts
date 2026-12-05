@@ -13,7 +13,9 @@ export type PdfPage = { page: number; text: string; image?: Uint8Array };
 export type Part =
   | { type: 'text'; text: string }
   | { type: 'image'; data: Uint8Array; mediaType: 'image/png' | 'image/jpeg' }
-  | { type: 'pdf'; data: Uint8Array; name: string; pages: PdfPage[] };
+  | { type: 'pdf'; data: Uint8Array; name: string; pages: PdfPage[] }
+  /** A public YouTube video (or another video URL the model can fetch), optionally one window of it. */
+  | { type: 'video'; url: string; start?: number; end?: number; audioOnly?: boolean };
 
 export interface GenerateRequest<T> {
   role: Role;
@@ -197,6 +199,25 @@ export function toContent(parts: Part[], choice: ModelChoice): UserContent {
         return [{ type: 'text', text: part.text }];
       case 'image':
         return [{ type: 'file', data: part.data, mediaType: part.mediaType }];
+      case 'video': {
+        if (!canRead(choice, 'youtube')) {
+          throw new GatewayError('unknown', `${describeChoice(choice)} cannot watch YouTube videos. Pick a Gemini model for the transcriber.`, choice.provider);
+        }
+        const window = {
+          ...(part.start !== undefined ? { startOffset: `${Math.floor(part.start)}s` } : {}),
+          ...(part.end !== undefined ? { endOffset: `${Math.ceil(part.end)}s` } : {}),
+        };
+        // Audio alone is enough to transcribe and costs a fraction of the video frames.
+        const videoMetadata = part.audioOnly ? { ...window, contentLayers: ['AUDIO' as const] } : { ...window, fps: 0.5 };
+        return [
+          {
+            type: 'file',
+            data: new URL(part.url),
+            mediaType: 'video/mp4',
+            providerOptions: { google: { videoMetadata, mediaResolution: { level: 'MEDIA_RESOLUTION_LOW' as const } } },
+          },
+        ];
+      }
       case 'pdf': {
         if (canRead(choice, 'pdf')) return [{ type: 'file', data: part.data, mediaType: 'application/pdf', filename: part.name }];
         const sees = canRead(choice, 'image');

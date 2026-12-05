@@ -223,6 +223,22 @@ describe('PDF input', () => {
   });
 });
 
+describe('video input', () => {
+  it('sends a YouTube window to Gemini as audio only, and refuses a model that cannot watch video', async () => {
+    const { fetch, seen } = fakeFetch(() => ({ json: gemini(json(topic)) }));
+    const roles: Roles = { ...best.roles, transcriber: { provider: 'google', model: 'gemini-4-hydrogen' } };
+    const ask = { ...request, role: 'transcriber' as const, content: [{ type: 'video' as const, url: 'https://www.youtube.com/watch?v=QYNaUkXtS-E', start: 900, end: 1800, audioOnly: true }] };
+    await createGateway({ connections, roles, fetch }).generate(ask);
+    const part = (seen[0]!.body as { contents: Array<{ parts: Array<Record<string, unknown>> }> }).contents[0]!.parts[0]!;
+    expect(part).toMatchObject({
+      fileData: { fileUri: 'https://www.youtube.com/watch?v=QYNaUkXtS-E' },
+      videoMetadata: { startOffset: '900s', endOffset: '1800s', contentLayers: ['AUDIO'] },
+    });
+    const claude = createGateway({ connections, roles: { ...roles, transcriber: best.roles.writer }, fetch });
+    await expect(claude.generate(ask)).rejects.toThrow(/cannot watch YouTube videos/);
+  });
+});
+
 describe('connection test', () => {
   it('reports which model answered', async () => {
     const { fetch } = fakeFetch(() => ({ json: claude('OK', { model: 'claude-haiku-5-5' }) }));
