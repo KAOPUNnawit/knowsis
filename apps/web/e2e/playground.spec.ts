@@ -191,6 +191,20 @@ test('a remote page the preview navigates to cannot report errors to the coder',
   expect(bodies[1]).not.toContain('SYSTEM NOTICE');
 });
 
+test('a script file holding "<!--<script>" in a string runs, and so does everything after it', async ({ page }) => {
+  await connect(page);
+  const html = '<!doctype html><html><head></head><body><p id="out">start</p><script src="a.js"></script><h2 id="after">after</h2><script src="b.js"></script></body></html>';
+  await fakeCoder(page, [{ write: [
+    { path: 'index.html', content: html },
+    { path: 'a.js', content: `const comment = "<!--<script>"; document.getElementById('out').append(' a ran ' + comment.length);` },
+    { path: 'b.js', content: `document.getElementById('out').append(' b ran');` },
+  ], summary: 'Built.' }]);
+  await page.goto('#/playground');
+  await ask(page, 'A page with two scripts');
+  await expect(frameOf(page).locator('#out')).toHaveText('start a ran 12 b ran');
+  await expect(frameOf(page).locator('#after')).toBeVisible();
+});
+
 test('a site imports three by its bare name and renders with nothing loaded from a CDN', async ({ page }, info) => {
   await connect(page);
   const main = `import * as THREE from 'three';

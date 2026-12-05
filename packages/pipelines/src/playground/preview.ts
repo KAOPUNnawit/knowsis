@@ -62,7 +62,8 @@ export function previewDoc(files: Record<string, string>, key: string): string {
       const src = attr(attrs, 'src');
       const js = src === undefined ? undefined : files[local(src)];
       if (js === undefined) return tag;
-      return `<script${attrs.replace(/(?:^|\s)src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')}>${js.replace(/<\/(script)/gi, '<\\/$1')}</script>`;
+      // The browser ends the element at a closing tag, and after "<!--" a later "<script" hides the rest of the page. Escaped, both read the same in a JS string.
+      return `<script${attrs.replace(/(?:^|\s)src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')}>${js.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--')}</script>`;
     });
   for (const [path, svg] of Object.entries(files)) {
     if (!path.endsWith('.svg')) continue;
