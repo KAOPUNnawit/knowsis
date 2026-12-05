@@ -170,8 +170,30 @@ describe('deck fact-check', () => {
     await expect(decideAnswer(fix)).rejects.toThrow(/Answer: /);
   });
 
-  it('refuses a tutor edit that adds "Answer: B. …" after the old answer, rather than keeping key A above it', async () => {
-    await expect(decideAnswer(`Answer: B. ${WHY}`, `Answer: A. The vagus carries it. Answer: B. ${WHY}`)).rejects.toThrow(/Answer: /);
+  it.each([
+    ['after a space', `Answer: A. The vagus carries it. Answer: B. ${WHY}`],
+    ['in brackets', `Answer: A. The vagus carries it. (Answer: B. ${WHY})`],
+    ['in quotes', `Answer: A. The vagus carries it. "Answer: B. ${WHY}"`],
+    ['after a dash', `Answer: A. The vagus carries it. -Answer: B. ${WHY}`],
+    ['after a full stop with no space', `Answer: A. The vagus carries it.Answer: B. ${WHY}`],
+    ['in brackets before the old answer', `(Answer: B. ${WHY}) Answer: A. The vagus carries it.`],
+  ])('refuses a tutor edit that adds "Answer: B. …" %s, rather than keeping key A', async (_, edited) => {
+    await expect(decideAnswer(`Answer: B. ${WHY}`, edited)).rejects.toThrow(/Answer: /);
+  });
+
+  it('keeps an open item’s marked answer, recall note and Thai reasons when a fix repeats the answer without its marks', async () => {
+    const base = layered();
+    const open: DeckJob = {
+      ...base,
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, options: null } : item)),
+      answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'CN <b>X</b>' } : a))],
+    };
+    const before = shown(open);
+    const after = shown(await decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', undefined, open));
+    expect((after.item as { ans: string }).ans).toContain('CN <b>X</b>');
+    expect((after.item as { ans: string }).ans).toContain('The recalled stem may have named the aortic arch.');
+    expect(before.thai).toBeDefined();
+    expect(after.thai).toEqual(before.thai);
   });
 
   it('moves the key on a fix in the right form when the old explanation bolds a word spelled like the new letter', async () => {
