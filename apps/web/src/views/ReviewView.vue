@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { describeChoice, findModel } from '@synapse/ai/catalog';
+import { describeChoice } from '@synapse/ai/catalog';
 import { ankiFile } from '@synapse/engines';
 import { type Flag, type Review, checkPublishGate } from '@synapse/core';
 import {
@@ -14,9 +14,10 @@ import {
   rawTextAt,
   reviewReport,
 } from '@synapse/pipelines';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { roles } from '../ai.ts';
+import FlagReview, { type ReviewedClaim } from '../components/FlagReview.vue';
+import { modelLabel, roles } from '../ai.ts';
 import { download, fileStem, fitPreview, jobFile, printDocument, studyPage } from '../files.ts';
 import { sendToAnki } from '../anki.ts';
 import { fileBytes, fileUrl, listJobs, loadJob, saveJob } from '../jobs.ts';
@@ -25,121 +26,44 @@ import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../p
 const route = useRoute();
 const job = ref<HandoutJob>();
 const selected = ref<string>();
-const editing = ref(false);
-const draft = ref('');
 const busy = ref<string>();
-const reviewer = ref(localStorage.getItem('synapse.reviewer') ?? '');
-watch(reviewer, (name) => localStorage.setItem('synapse.reviewer', name));
-
-const SEVERITY = { high: 0, medium: 1, low: 2 } as const;
-const KIND_LABEL: Partial<Record<Flag['kind'], string>> = { 'answer-uncertain': 'Answer uncertain' };
-const kindLabel = (kind: Flag['kind']) => KIND_LABEL[kind] ?? kind[0]!.toUpperCase() + kind.slice(1).replace(/[_-]/g, ' ');
-const verdictClass = (flag: Flag) => (flag.severity === 'high' ? 'v v-bad' : flag.severity === 'medium' ? 'v v-warn' : 'tag');
-const sevStyle = (flag: Flag) => (flag.severity === 'high' ? 'var(--bad)' : flag.severity === 'medium' ? 'var(--warn)' : 'var(--ink-2)');
 
 onMounted(async () => {
   const id = typeof route.query.job === 'string' ? route.query.job : undefined;
   job.value = id ? await loadJob(id) : (await listJobs()).find((j) => j.flags.length > 0);
-  selected.value = flags.value.find((f) => !reviewOf(f))?.id ?? flags.value[0]?.id;
-  addEventListener('keydown', onKey);
 });
-onBeforeUnmount(() => removeEventListener('keydown', onKey));
 
-const flags = computed(() =>
-  [...(job.value?.flags ?? [])].sort((a, b) => Number(Boolean(reviewOf(a))) - Number(Boolean(reviewOf(b))) || SEVERITY[a.severity] - SEVERITY[b.severity]),
-);
-const reviewOf = (flag: Flag) => job.value?.reviews.find((r) => r.flagId === flag.id);
-const flag = computed(() => flags.value.find((f) => f.id === selected.value));
-const claims = computed(() => (job.value ? new Map(jobClaims(job.value).map((c) => [c.claim.id, c])) : new Map()));
-const claim = computed(() => (flag.value?.claimId ? claims.value.get(flag.value.claimId) : undefined));
-const verdict = computed(() => job.value?.verdicts.find((v) => v.claimId === flag.value?.claimId));
+const claims = computed(() => new Map<string, ReviewedClaim>(job.value ? jobClaims(job.value).map((c) => [c.claim.id, c]) : []));
 const gate = computed(() => (job.value ? checkPublishGate(job.value.flags, job.value.reviews) : { ok: false as const, blocking: [] }));
-const open = computed(() => (job.value ? job.value.flags.filter((f) => !reviewOf(f)).length : 0));
+const open = computed(() => (job.value ? job.value.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length : 0));
 const lockReason = computed(() =>
   gate.value.ok ? '' : `Publishing stays locked until ${gate.value.blocking.length === 1 ? 'the high-severity flag is' : `${gate.value.blocking.length} high-severity flags are`} approved, edited or rejected.`,
 );
 
-const citedPage = computed(() => {
-  const loc = flag.value?.locator ?? claim.value?.claim.citations[0]?.locator;
+const pageOf = (f: Flag, c: ReviewedClaim | undefined) => {
+  const loc = f.locator ?? c?.claim.citations[0]?.locator;
   return loc?.kind === 'page' ? loc.page : undefined;
-});
-const pageImage = ref<string>();
-watch(citedPage, async (page) => {
-  pageImage.value = page && job.value ? await fileUrl(`full:${job.value.id}:${page}`) : undefined;
-}, { immediate: true });
-
-const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const markup = (text: string) => escapeHtml(text).replace(/\[\[(.+?)\]\]/g, '<span class="k">$1</span>').replace(/⟨[^⟩]+⟩/g, '<span class="enz">$&</span>');
-
-/** The cited page's text layer with the verifier's quote highlighted. */
-const evidenceHtml = computed(() => {
-  if (!citedPage.value || !job.value) return '';
-  const text = job.value.source.pages[citedPage.value - 1]?.text ?? '';
-  const quote = verdict.value?.quote?.trim();
-  const safe = escapeHtml(text);
-  if (!quote) return safe;
-  const at = text.toLowerCase().indexOf(quote.toLowerCase());
-  return at < 0 ? safe : `${escapeHtml(text.slice(0, at))}<span class="hl">${escapeHtml(text.slice(at, at + quote.length))}</span>${escapeHtml(text.slice(at + quote.length))}`;
-});
-
-const verifierName = computed(() => {
-  const [provider, ...rest] = (verdict.value?.model ?? '').split(':');
-  const model = rest.join(':');
-  return provider && model ? (findModel({ provider: provider as never, model })?.label ?? model) : 'Code checks';
-});
+};
+const cited = (f: Flag, c: ReviewedClaim | undefined) => {
+  const page = pageOf(f, c);
+  if (!page || !job.value) return undefined;
+  const label = job.value.numbering ? rangeLabel(job.value.numbering, page) : `page ${page}`;
+  return { key: `full:${job.value.id}:${page}`, text: job.value.source.pages[page - 1]?.text ?? '', label, alt: `Lecture page ${page}` };
+};
 
 const where = (f: Flag) => {
   const at = pageOfClaim(job.value!, f.claimId);
   const c = f.claimId ? claims.value.get(f.claimId) : undefined;
-  const page = f.locator?.kind === 'page' ? f.locator.page : c?.claim.citations[0]?.locator.kind === 'page' ? (c.claim.citations[0].locator as { page: number }).page : undefined;
+  const page = pageOf(f, c);
   const label = page && job.value?.numbering ? `cites ${rangeLabel(job.value.numbering, page)}` : c ? c.label : 'code check';
   return at !== undefined ? `Page ${at + 1} · ${label}` : label;
 };
 
-async function decide(decision: 'approve' | 'reject' | 'edit') {
-  const current = job.value;
-  const f = flag.value;
-  if (!current || !f) return;
-  const name = reviewer.value.trim() || 'Reviewer';
-  const at = new Date().toISOString();
-  const review: Review =
-    decision === 'edit' ? { flagId: f.id, decision, editedText: draft.value.trim(), reviewer: name, at } : { flagId: f.id, decision, reviewer: name, at };
-  if (decision === 'edit' && !draft.value.trim()) return;
-  job.value = applyReview(current, review);
-  editing.value = false;
+async function decide(review: Review) {
+  if (!job.value) return;
+  job.value = applyReview(job.value, review);
   await saveJob(job.value);
   await renderPreview();
-  goNext();
-}
-
-function startEdit() {
-  if (!flag.value) return;
-  draft.value = flag.value.suggestion ?? (flag.value.claimId && job.value ? rawTextAt(job.value, flag.value.claimId) : '') ?? '';
-  editing.value = true;
-  nextTick(() => document.querySelector<HTMLTextAreaElement>('#edit-text')?.focus());
-}
-
-function goNext() {
-  const list = flags.value;
-  const i = list.findIndex((f) => f.id === selected.value);
-  const after = [...list.slice(i + 1), ...list.slice(0, i)].find((f) => !reviewOf(f));
-  selected.value = (after ?? list[(i + 1) % list.length])?.id;
-}
-
-function onKey(event: KeyboardEvent) {
-  if (dialog.value?.open || ankiDialog.value?.open) return;
-  const target = event.target as HTMLElement;
-  if (target.closest('input, textarea, select') || event.metaKey || event.ctrlKey || event.altKey) {
-    if (editing.value && event.key === 'Escape') editing.value = false;
-    return;
-  }
-  const key = event.key.toLowerCase();
-  if (key === 'a') decide('approve');
-  else if (key === 'e') startEdit();
-  else if (key === 'r') decide('reject');
-  else if (key === 'j') goNext();
-  else return;
-  event.preventDefault();
 }
 
 // The handout re-renders after every decision, scrolled to the page the Flag sits on.
@@ -156,14 +80,14 @@ async function renderPreview() {
 }
 function scrollPreview() {
   fitPreview(frame.value);
-  const at = pageOfClaim(job.value!, flag.value?.claimId);
+  const at = pageOfClaim(job.value!, job.value?.flags.find((f) => f.id === selected.value)?.claimId);
   const page = frame.value?.contentDocument?.querySelectorAll('section.page')[at ?? 0];
   page?.scrollIntoView({ block: 'start' });
 }
 watch(job, (j) => j && !preview.value && renderPreview(), { immediate: true });
 watch(selected, scrollPreview);
 
-const models = () => ({ writer: describeChoice(roles.value.writer), verifier: verifierName.value });
+const models = () => ({ writer: describeChoice(roles.value.writer), verifier: modelLabel(job.value?.verdicts[0]?.model) ?? 'Code checks' });
 
 function downloadReport() {
   if (!job.value) return;
@@ -312,75 +236,26 @@ async function downloadZip() {
     </header>
     <p v-if="!gate.ok" class="inset lock" role="status">{{ lockReason }}</p>
 
-    <div v-if="flags.length" class="cols" :data-subject="job.subject">
-      <section class="col-narrow stack" aria-labelledby="flags-h">
-        <h2 id="flags-h">Flags</h2>
-        <div class="flags">
-          <button v-for="f in flags" :key="f.id" class="flag" type="button" :aria-pressed="f.id === selected" :class="{ done: reviewOf(f) }" @click="selected = f.id">
-            <span class="top">
-              <span class="sev" :style="{ color: sevStyle(f) }">{{ f.severity }}</span>
-              <span v-if="reviewOf(f)" class="v v-ok">{{ reviewOf(f)!.decision === 'approve' ? 'Approved' : reviewOf(f)!.decision === 'edit' ? 'Edited' : 'Rejected' }}</span>
-              <span v-else :class="verdictClass(f)">{{ kindLabel(f.kind) }}</span>
-            </span>
-            <span>{{ f.claimId && claims.get(f.claimId) ? claims.get(f.claimId)!.claim.text : f.message }}</span>
-            <span class="mono muted small">{{ where(f) }}</span>
-          </button>
-        </div>
-        <label class="field">
-          <span class="label">Your name, for the review log</span>
-          <input v-model="reviewer" class="select" type="text" autocomplete="name" placeholder="Reviewer" />
-        </label>
+    <FlagReview
+      v-if="job.flags.length"
+      v-model:selected="selected"
+      :data-subject="job.subject"
+      :flags="job.flags"
+      :reviews="job.reviews"
+      :verdicts="job.verdicts"
+      :claims="claims"
+      :raw-text="(id) => rawTextAt(job!, id)"
+      :where="where"
+      :cited="cited"
+      :decide="decide"
+      edit-hint="wrap a tape target in [[ ]]"
+      noun="handout"
+    >
+      <section v-if="preview" class="section" aria-labelledby="page-h">
+        <div class="section-h"><h2 id="page-h">The page</h2><span class="muted">Re-rendered after every decision</span></div>
+        <iframe ref="frame" class="preview" title="Handout page" :srcdoc="preview" @load="scrollPreview"></iframe>
       </section>
-
-      <div v-if="flag" class="col-wide">
-        <section class="sheet pad stack" aria-labelledby="claim-h">
-          <div class="section-h">
-            <h2 id="claim-h">{{ claim ? `Claim · ${claim.label}` : 'Code check' }}</h2>
-            <span class="tags"><span class="sev" :style="{ color: sevStyle(flag) }">{{ flag.severity }}</span><span :class="verdictClass(flag)">{{ kindLabel(flag.kind) }}</span></span>
-          </div>
-          <p class="claim" v-html="markup(claim ? (rawTextAt(job, claim.claim.id) ?? claim.claim.text) : flag.message)"></p>
-          <p class="mono muted small">{{ where(flag) }}<template v-if="claim?.claim.outsideKnowledge"> · outside knowledge</template></p>
-        </section>
-
-        <div class="cols">
-          <figure v-if="citedPage" class="col-wide evidence">
-            <figcaption class="label">Cited source · {{ job.numbering ? rangeLabel(job.numbering, citedPage) : `page ${citedPage}` }}</figcaption>
-            <img v-if="pageImage" :src="pageImage" :alt="`Lecture page ${citedPage}`" class="page-img" />
-            <p v-if="evidenceHtml" class="small text-layer" v-html="evidenceHtml"></p>
-          </figure>
-          <section class="col-narrow inset stack" aria-labelledby="ver-h">
-            <h3 id="ver-h" class="label">{{ verdict ? `Verifier · ${verifierName}` : 'Code check' }}</h3>
-            <p>{{ verdict?.rationale ?? flag.message }}</p>
-            <p v-if="verdict" class="muted small">Checked blind: the verifier saw only this claim and the pages it cites, not the writer’s instructions or notes.</p>
-          </section>
-        </div>
-
-        <section class="sheet pad stack" aria-labelledby="fix-h">
-          <h2 id="fix-h">{{ flag.suggestion ? 'Suggested fix' : 'Decision' }}</h2>
-          <p v-if="flag.suggestion && !editing" class="claim" v-html="markup(flag.suggestion)"></p>
-          <p v-else-if="!editing" class="muted">No fix suggested. Approve the text as it stands, edit it, or reject the flag.</p>
-          <div v-if="editing" class="stack">
-            <label class="label" for="edit-text">Your wording (wrap a tape target in [[ ]])</label>
-            <textarea id="edit-text" v-model="draft" class="select edit" rows="3" @keydown.enter.meta.prevent="decide('edit')"></textarea>
-            <div class="actions">
-              <button class="btn btn-primary" type="button" :disabled="!draft.trim()" @click="decide('edit')">Save edit</button>
-              <button class="btn" type="button" @click="editing = false">Cancel</button>
-            </div>
-          </div>
-          <div v-else class="actions">
-            <button class="btn btn-primary" type="button" @click="decide('approve')">{{ flag.suggestion ? 'Approve fix' : 'Approve as is' }}</button>
-            <button class="btn" type="button" @click="startEdit">Edit</button>
-            <button class="btn" type="button" @click="decide('reject')">Reject flag</button>
-          </div>
-          <p class="muted small">Keys: <kbd>A</kbd> approve · <kbd>E</kbd> edit · <kbd>R</kbd> reject · <kbd>J</kbd> next flag. Every decision is logged with the handout.</p>
-        </section>
-
-        <section v-if="preview" class="section" aria-labelledby="page-h">
-          <div class="section-h"><h2 id="page-h">The page</h2><span class="muted">Re-rendered after every decision</span></div>
-          <iframe ref="frame" class="preview" title="Handout page" :srcdoc="preview" @load="scrollPreview"></iframe>
-        </section>
-      </div>
-    </div>
+    </FlagReview>
     <p v-else class="sheet pad">This handout has no flags. Its fact-check found nothing to review.</p>
 
     <dialog ref="ankiDialog" class="sheet pad publish" aria-labelledby="exports-h">
@@ -448,18 +323,11 @@ async function downloadZip() {
 <style scoped>
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .small { font-size: 12.5px; }
-.claim { font-size: 17px; }
 .lock { color: var(--warn); }
-.flag.done { opacity: 0.72; }
-.evidence { margin: 0; display: flex; flex-direction: column; gap: 8px; }
-.page-img { width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
-.text-layer { margin: 0; color: var(--ink-2); max-height: 9em; overflow: auto; }
-.edit { width: 100%; min-height: 88px; padding: 10px; font: inherit; line-height: 1.5; }
 .field { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .publish { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--rule); }
 .publish::backdrop { background: rgb(15 20 30 / 0.35); }
 .check { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }
 .check input { margin-top: 4px; }
 .preview { width: 100%; height: 70vh; border: 1px solid var(--rule); border-radius: 10px; background: #ddd; }
-.sev { text-transform: uppercase; }
 </style>
