@@ -1,0 +1,101 @@
+import { Role } from '@synapse/core';
+import { z } from 'zod';
+import modelsJson from './models.json';
+import presetsJson from './presets.json';
+
+export const ProviderId = z.enum(['anthropic', 'google', 'openai', 'openrouter', 'local', 'companion']);
+export type ProviderId = z.infer<typeof ProviderId>;
+
+export const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+export type Effort = z.infer<typeof Effort>;
+
+/** Which model fills a Role: the provider, the provider's own model id and an optional effort. */
+export const ModelChoice = z.object({ provider: ProviderId, model: z.string().min(1), effort: Effort.optional() });
+export type ModelChoice = z.infer<typeof ModelChoice>;
+
+export const ModelInfo = z.object({
+  provider: ProviderId,
+  id: z.string().min(1),
+  label: z.string().min(1),
+  family: z.string().min(1),
+  inputs: z.array(z.enum(['pdf', 'image', 'audio', 'video', 'youtube'])),
+  /** US dollars per million input and output tokens. */
+  price: z.tuple([z.number(), z.number()]).optional(),
+  effort: z.boolean().optional(),
+});
+export type ModelInfo = z.infer<typeof ModelInfo>;
+
+export const Preset = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  use: z.string().min(1),
+  roles: z.record(Role, ModelChoice),
+  fallbacks: z.partialRecord(Role, ModelChoice),
+});
+export type Preset = z.infer<typeof Preset>;
+export type Roles = Preset['roles'];
+
+/** What a person has connected. Kept in browser storage; each key goes only to its own provider. */
+export const Connections = z.object({
+  anthropic: z.object({ apiKey: z.string().min(1) }).optional(),
+  google: z.object({ apiKey: z.string().min(1) }).optional(),
+  openai: z.object({ apiKey: z.string().min(1) }).optional(),
+  openrouter: z.object({ apiKey: z.string().min(1) }).optional(),
+  local: z.object({ baseURL: z.url() }).optional(),
+});
+export type Connections = z.infer<typeof Connections>;
+
+export const MODELS: readonly ModelInfo[] = z.array(ModelInfo).parse(modelsJson);
+export const PRESETS: readonly Preset[] = z.array(Preset).parse(presetsJson);
+
+export const PROVIDERS: Record<ProviderId, string> = {
+  anthropic: 'Anthropic',
+  google: 'Google Gemini',
+  openai: 'OpenAI',
+  openrouter: 'OpenRouter',
+  local: 'Models on your computer',
+  companion: 'Synapse Local',
+};
+
+export function findModel(choice: ModelChoice): ModelInfo | undefined {
+  return MODELS.find((m) => m.provider === choice.provider && m.id === choice.model);
+}
+
+// A model id the catalogue has never seen still gets a family, so a model released tomorrow
+// keeps the cross-family rule working.
+const FAMILY_PATTERNS: Array<[RegExp, string]> = [
+  [/claude/, 'claude'],
+  [/gemma/, 'gemma'],
+  [/gemini/, 'gemini'],
+  [/gpt-oss/, 'gpt-oss'],
+  [/(^|\/)(gpt|o\d)/, 'gpt'],
+  [/qwen/, 'qwen'],
+  [/llama/, 'llama'],
+  [/nemotron/, 'nemotron'],
+  [/mistral|magistral/, 'mistral'],
+  [/deepseek/, 'deepseek'],
+  [/whisper|pathumma|typhoon/, 'whisper'],
+];
+
+export function familyOf(choice: ModelChoice): string {
+  const known = findModel(choice);
+  if (known) return known.family;
+  const id = choice.model.toLowerCase();
+  return FAMILY_PATTERNS.find(([pattern]) => pattern.test(id))?.[1] ?? 'unknown';
+}
+
+/** ADR 0004: the verifier must come from a different family than the writer. */
+export function familyWarning(roles: Roles): string | undefined {
+  const writer = familyOf(roles.writer);
+  if (writer === 'unknown' || writer !== familyOf(roles.verifier)) return undefined;
+  return 'The writer and the verifier come from the same model family, so the check can miss the writer’s own blind spots. Pick a verifier from another family.';
+}
+
+export function describeChoice(choice: ModelChoice): string {
+  const label = findModel(choice)?.label ?? choice.model;
+  return choice.effort ? `${label} · ${choice.effort} effort` : label;
+}
+
+export function canRead(choice: ModelChoice, input: ModelInfo['inputs'][number]): boolean {
+  return findModel(choice)?.inputs.includes(input) ?? false;
+}
