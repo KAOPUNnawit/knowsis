@@ -108,7 +108,7 @@ test('a handout Job exported as a ZIP opens in a fresh browser at the same Stage
   await choose(zipSync({ 'notes.txt': strToU8('hi') }));
   await expect(other.getByRole('alert')).toHaveText('This file is not a ZIP that Synapse exported. Choose a file made by Export ZIP. Nothing was imported.');
   const { [`files/view/${id}/2`]: _gone, ...lacking } = zip;
-  await choose(zipSync(lacking));
+  await choose(zipSync(lacking, { level: 0 }));
   await expect(other.getByRole('alert')).toHaveText(`This ZIP is missing 1 of the 18 files its Job needs, such as files/view/${id}/2. Nothing was imported.`);
   await expect(other.getByText('No Jobs in this browser yet.')).toBeVisible();
 
@@ -164,7 +164,7 @@ test('a deck and a lecture Job make the same trip, files and all', async ({ page
   const rows = page.locator('.row');
   await expect(rows).toHaveCount(2);
   const deckRow = rows.filter({ hasText: 'Heme I' }).locator('.meta');
-  await expect(deckRow).toHaveText('Deck · 1 of 5 Stages done');
+  await expect(deckRow).toHaveText('Deck · 1 of 6 Stages done');
   const { entries: deckZip } = await exportZip(page, 'Heme I');
   const { entries: lectureZip } = await exportZip(page, 'CVS EP.1 Physiology');
   expect(Object.keys(lectureZip)).toEqual(['job.json']);
@@ -176,11 +176,11 @@ test('a deck and a lecture Job make the same trip, files and all', async ({ page
   await other.goto('#/');
   await seedLecture(other, { id: 'l-newer', title: 'Newer lecture', createdAt: '2026-12-06T10:00:00.000Z', pinned: false });
   for (const [name, zip] of [['deck', deckZip], ['lecture', lectureZip]] as const) {
-    await other.getByLabel('Import ZIP').setInputFiles({ name: `${name}.zip`, mimeType: 'application/zip', buffer: Buffer.from(zipSync(zip)) });
+    await other.getByLabel('Import ZIP').setInputFiles({ name: `${name}.zip`, mimeType: 'application/zip', buffer: Buffer.from(zipSync(zip, { level: 0 })) });
     await expect(other.getByRole('status')).toContainText('Imported the');
   }
   await expect(other.locator('.row')).toHaveCount(3);
-  await expect(other.locator('.row', { hasText: 'Heme I' }).locator('.meta')).toHaveText('Deck · 1 of 5 Stages done');
+  await expect(other.locator('.row', { hasText: 'Heme I' }).locator('.meta')).toHaveText('Deck · 1 of 6 Stages done');
   await expect(other.locator('.row', { hasText: 'CVS EP.1' }).locator('.meta')).toHaveText('Lecture · 2 of 2 Stages done');
   sameBytes(deckZip, (await exportZip(other, 'Heme I')).entries);
   sameBytes(lectureZip, (await exportZip(other, 'CVS EP.1 Physiology')).entries);

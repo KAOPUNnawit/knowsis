@@ -2,8 +2,14 @@ import { DeckJob, HandoutJob, LectureJob } from '@synapse/pipelines';
 import { type Zippable, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { z } from 'zod';
 
-/** A Job of any kind a person can save in this browser. */
-export const AnyJob = z.discriminatedUnion('kind', [HandoutJob, DeckJob, LectureJob]);
+/**
+ * A Job of any kind a person can save in this browser. Its id is the one a screen makes, the kind's letter and base-36
+ * time (h-mxaj015c), so two kinds never share an id and no id holds the ':' that file keys join on: one Job's ZIP
+ * cannot name another Job's files.
+ */
+export const AnyJob = z
+  .discriminatedUnion('kind', [HandoutJob, DeckJob, LectureJob])
+  .refine((job) => new RegExp(`^${job.kind[0]}-[a-z0-9]+$`).test(job.id), { path: ['id'] });
 export type AnyJob = z.infer<typeof AnyJob>;
 
 // A Job ZIP holds job.json ({ format, version, job }) and one entry per stored file the Job refers to.
@@ -50,7 +56,7 @@ export function zipName(job: AnyJob): string {
 
 /** The Job and its files as one ZIP. `files` holds the bytes of each key of `fileKeys(job)`; a missing one stops the export. */
 export function packJob(job: AnyJob, files: ReadonlyMap<string, Uint8Array>): Bytes {
-  const entries: Zippable = { 'job.json': strToU8(JSON.stringify({ format: FORMAT, version: VERSION, job })) };
+  const entries: Zippable = { 'job.json': [strToU8(JSON.stringify({ format: FORMAT, version: VERSION, job })), { level: 0 }] };
   for (const key of fileKeys(job)) {
     const bytes = files.get(key);
     if (!bytes) throw new Error(`Part of this Job's files (${key}) is missing from this browser, so it cannot be exported.`);
@@ -59,30 +65,42 @@ export function packJob(job: AnyJob, files: ReadonlyMap<string, Uint8Array>): By
   return zipSync(entries) as Bytes;
 }
 
-/** Inflates only the entries `wanted` names, and refuses before inflating when their declared sizes pass `limit`. */
+/**
+ * Copies only the entries `wanted` names, and refuses before copying any when one is compressed (Export ZIP stores
+ * every entry as is, so nothing is ever inflated) or their sizes pass `limit`. Stored entries that together hold more
+ * bytes than the ZIP itself share their bytes, which only a hand-made ZIP does.
+ */
 function extract(zip: Uint8Array, wanted: (name: string) => boolean, limit: number): Record<string, Uint8Array> {
   let total = 0;
-  let tooBig = false;
+  let refused: string | undefined;
   let entries: Record<string, Uint8Array>;
   try {
     entries = unzipSync(zip, {
       filter: (entry) => {
-        if (!wanted(entry.name)) return false;
-        total += entry.originalSize;
-        tooBig ||= total > limit;
-        return !tooBig;
+        if (refused || !wanted(entry.name)) return false;
+        total += entry.size;
+        if (entry.compression !== 0 || entry.size !== entry.originalSize || total > zip.length) refused = NOT_SYNAPSE;
+        else if (total > limit) refused = TOO_BIG;
+        return !refused;
       },
     });
   } catch {
     throw new Error(NOT_SYNAPSE);
   }
-  if (tooBig) throw new Error(TOO_BIG);
+  if (refused) throw new Error(refused);
   return entries;
 }
 
+/** Far past any text a Job holds (a page's text, a flag, a title); a longer one only freezes the screens that show it. */
+const MAX_TEXT = 64 * 1024;
+const shortText = (_key: string, value: unknown) => {
+  if (typeof value === 'string' && value.length > MAX_TEXT) throw new Error('text too long');
+  return value;
+};
+
 function parseEnvelope(json: Uint8Array | undefined) {
   try {
-    return json ? Envelope.parse(JSON.parse(strFromU8(json))) : undefined;
+    return json ? Envelope.parse(JSON.parse(strFromU8(json), shortText)) : undefined;
   } catch {
     return undefined;
   }
@@ -91,7 +109,7 @@ function parseEnvelope(json: Uint8Array | undefined) {
 /**
  * Reads a Job ZIP into a Job and its files, or throws a sentence for the person. The Job is parsed with its own
  * schema and every entry it needs must be there before the caller stores anything. Entry names are only looked up,
- * never used as paths, and entries the Job does not name are never inflated.
+ * never used as paths, and entries the Job does not name are never read.
  */
 export function unpackJob(zip: Uint8Array): { job: AnyJob; files: Map<string, Bytes> } {
   const envelope = parseEnvelope(extract(zip, (name) => name === 'job.json', MAX_JSON)['job.json']);

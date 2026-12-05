@@ -63,7 +63,7 @@ export const inline = (text: string) => escapeHtml(text.trim()).replace(/\[\[(.+
 const LETTERS = 'ABCDEFGH';
 
 function labels(doc: HandoutDoc) {
-  const label = (page: number) => doc.numbering.labels[String(page)] ?? String(page);
+  const label = (page: number) => escapeHtml(doc.numbering.labels[String(page)] ?? String(page));
   const range = (from: number, to: number) => (label(from) === label(to) ? label(from) : `${label(from)}–${label(to)}`);
   const tag = (pages: number[]) => {
     if (!pages.length) return '';
@@ -82,7 +82,7 @@ function sectionsHtml(sections: Section[], tag: (pages: number[]) => string): st
       const items = s.bullets
         .map((b) => `        <li>${inline(b.text)}${b.contrast ? `<br>* ${inline(b.contrast)}` : ''}</li>`)
         .join('\n');
-      return `      <h2>${inline(s.heading)} <small>${escapeHtml(tag(pages))}</small></h2>\n      <ul>\n${items}\n      </ul>`;
+      return `      <h2>${inline(s.heading)} <small>${tag(pages)}</small></h2>\n      <ul>\n${items}\n      </ul>`;
     })
     .join('\n');
 }

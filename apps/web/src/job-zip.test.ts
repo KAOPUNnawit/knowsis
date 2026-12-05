@@ -1,5 +1,5 @@
 import type { Flag, Review } from '@synapse/core';
-import { type HandoutJob, fileLectureJob, newDeckJob, newHandoutJob } from '@synapse/pipelines';
+import { HandoutJob, fileLectureJob, newDeckJob, newHandoutJob } from '@synapse/pipelines';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { type AnyJob, fileKeys, packJob, unpackJob, zipName } from './job-zip.ts';
@@ -36,13 +36,13 @@ const lecture = (): AnyJob => ({
 /** Distinct bytes per key, so a swapped or truncated file is noticed. */
 const stored = (job: AnyJob) => new Map(fileKeys(job).map((key, i) => [key, strToU8(`${key} #${i}`)]));
 
-/** Sets the size a ZIP's central directory declares for one entry, as a hostile ZIP would. */
-function declareSize(zip: Uint8Array, name: string, size: number): Uint8Array {
+/** Sets the size a ZIP's central directory declares for one entry, as a hostile ZIP would: `at` 24 is the size it inflates to, 20 the bytes it holds. */
+function declareSize(zip: Uint8Array, name: string, size: number, at = 24): Uint8Array {
   const out = zip.slice();
   const view = new DataView(out.buffer);
   for (let i = 0; i < out.length - 46; i++) {
     if (view.getUint32(i, true) !== 0x02014b50 || strFromU8(out.subarray(i + 46, i + 46 + view.getUint16(i + 28, true))) !== name) continue;
-    view.setUint32(i + 24, size, true);
+    view.setUint32(i + at, size, true);
     return out;
   }
   throw new Error(`no entry ${name}`);
@@ -91,13 +91,17 @@ describe('a Job ZIP round trip', () => {
 
 describe('refusing a ZIP', () => {
   const good = () => packJob(handout(), stored(handout()));
-  const withJson = (json: unknown) => zipSync({ 'job.json': strToU8(typeof json === 'string' ? json : JSON.stringify(json)) });
+  const withJson = (json: unknown) => zipSync({ 'job.json': strToU8(typeof json === 'string' ? json : JSON.stringify(json)) }, { level: 0 });
   const envelope = (job: unknown, extra: object = {}) => ({ format: 'synapse-job', version: 1, job, ...extra });
 
   it('says a file that is not a ZIP, a ZIP without job.json and a ZIP of something else are not Synapse ZIPs', () => {
     for (const zip of [strToU8('just some text'), zipSync({ 'notes.txt': strToU8('hi') }), withJson('{not json'), withJson({ hello: 'world' }), withJson(envelope(null, { format: 'other' }))]) {
       expect(refusal(zip)).toBe('This file is not a ZIP that Synapse exported. Choose a file made by Export ZIP. Nothing was imported.');
     }
+  });
+
+  it('refuses a job.json with a text no Job holds, which would freeze every screen that shows it', () => {
+    expect(refusal(withJson(envelope({ ...handout(), title: 'A'.repeat(2 ** 20) })))).toMatch(/not a ZIP that Synapse exported/);
   });
 
   it('refuses a ZIP from a newer Synapse', () => {
@@ -120,23 +124,33 @@ describe('refusing a ZIP', () => {
     const entries = unzipSync(good());
     delete entries['files/view/h-1/2'];
     delete entries['files/paper/h-1/p2/1'];
-    expect(refusal(zipSync(entries))).toBe('This ZIP is missing 2 of the 10 files its Job needs, such as files/view/h-1/2. Nothing was imported.');
+    expect(refusal(zipSync(entries, { level: 0 }))).toBe('This ZIP is missing 2 of the 10 files its Job needs, such as files/view/h-1/2. Nothing was imported.');
   });
 
-  it('refuses a ZIP whose declared sizes are too large before inflating anything', () => {
-    const huge = 2 ** 31;
-    expect(refusal(declareSize(good(), 'files/pdf/h-1', huge))).toMatch(/too large for Synapse/);
-    expect(refusal(declareSize(good(), 'job.json', huge))).toMatch(/too large for Synapse/);
-    // Many entries that each pass, but together do not.
-    let zip: Uint8Array = good();
-    for (const name of ['files/full/h-1/1', 'files/full/h-1/2', 'files/full/h-1/3']) zip = declareSize(zip, name, 400 * 2 ** 20);
-    expect(refusal(zip)).toMatch(/too large for Synapse/);
+  it('refuses a compressed entry, or one whose sizes lie, before reading any', () => {
+    const notSynapse = 'This file is not a ZIP that Synapse exported. Choose a file made by Export ZIP. Nothing was imported.';
+    expect(refusal(zipSync(unzipSync(good())))).toBe(notSynapse);
+    expect(refusal(declareSize(good(), 'files/pdf/h-1', 2 ** 31))).toBe(notSynapse);
+    expect(refusal(declareSize(good(), 'job.json', 1))).toBe(notSynapse);
+    // Entries that say they hold more bytes than the whole ZIP share them, as a ZIP bomb does.
+    const both = (zip: Uint8Array, name: string, size: number) => declareSize(declareSize(zip, name, size), name, size, 20);
+    expect(refusal(both(good(), 'files/full/h-1/1', 2 ** 20))).toBe(notSynapse);
+  });
+
+  it('refuses an id a screen would not make, so one Job cannot name another Job’s files', () => {
+    expect(refusal(withJson(envelope({ ...handout(), id: 'd-1:f1' })))).toMatch(/\(see id\)/);
+    expect(refusal(withJson(envelope({ ...deck(), id: 'h-1' })))).toMatch(/\(see id\)/);
+  });
+
+  it('keeps a saved Job whose Drive link the Publish form took but is not a web link, without that link', () => {
+    const published = { url: 'https://tutor-ploy.github.io/heme-handouts/heme-handout.html', drive: 'https:/drive.google.com/drive/folders/abc', at };
+    expect(HandoutJob.parse({ ...handout(), published }).published).toEqual({ url: published.url, drive: undefined, at });
   });
 
   it('never reads an entry the Job does not name, whatever its name or size', () => {
     const entries = unzipSync(good());
     const hostile = Object.fromEntries(['../evil.txt', '/etc/passwd', 'files/../../x', 'files/full/h-1/9'].map((name) => [name, strToU8('x')]));
-    const zip = declareSize(zipSync({ ...entries, ...hostile }), '../evil.txt', 2 ** 31);
+    const zip = declareSize(zipSync({ ...entries, ...hostile }, { level: 0 }), '../evil.txt', 2 ** 31);
     const { job, files } = unpackJob(zip);
     expect(job).toEqual(handout());
     expect([...files.keys()]).toEqual(fileKeys(handout()));
