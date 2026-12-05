@@ -36,7 +36,7 @@ export interface DeckConcept {
 }
 export interface DeckMcq { t: 'q'; id: string; src: string; core: boolean; q: string; o: string[]; a: number | number[]; ex: string; flag?: string }
 export interface DeckTrueFalse { t: 'tf'; id: string; src: string; core: boolean; q: string; a: boolean; ex: string }
-export interface DeckOpen { t: 'open'; id: string; src: string; core: boolean; q: string; ans: string }
+export interface DeckOpen { t: 'open'; id: string; src: string; core: boolean; q: string; ans: string; flag?: string }
 export type DeckItem = DeckConcept | DeckMcq | DeckTrueFalse | DeckOpen;
 export interface DeckSection { id: string; short: string; title: string; kind: 'Lecture' | 'Lab'; blurb: string; items: DeckItem[] }
 export interface DeckDoc {
@@ -98,12 +98,13 @@ function item(it: DeckItem) {
     case 'tf':
       return { t: 'tf', id: it.id, src: safe(it.src), core: it.core, q: safe(it.q), a: it.a, ex: safe(it.ex) };
     case 'open':
-      return { t: 'open', id: it.id, src: safe(it.src), core: it.core, q: safe(it.q), ans: safe(it.ans) };
+      return { t: 'open', id: it.id, src: safe(it.src), core: it.core, q: safe(it.q), ans: safe(it.ans), ...(it.flag ? { flag: safe(it.flag) } : {}) };
   }
 }
 
-// Inside <script>, only "</script" can end the element; escaping every "</" keeps model text from ever doing so.
-const json = (value: unknown) => JSON.stringify(value).replace(/<\//g, '<\\/');
+// Inside <script>, "</script" ends the element, and "<!--" followed by "<script" stops the real end tag from ending
+// it. Escaping every "</" and "<!--" keeps model text, such as a tutor diagram's raw lines, from doing either.
+const json = (value: unknown) => JSON.stringify(value).replace(/<\//g, '<\\/').replace(/<!--/g, '<\\!--');
 
 type Patch = [find: string | RegExp, replace: string];
 function patch(name: string, source: string, patches: Patch[]): string {

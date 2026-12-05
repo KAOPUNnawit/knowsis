@@ -191,7 +191,7 @@ describe('deck fact-check', () => {
     const before = shown(open);
     const after = shown(await decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', undefined, open));
     expect((after.item as { ans: string }).ans).toContain('CN <b>X</b>');
-    expect((after.item as { ans: string }).ans).toContain('The recalled stem may have named the aortic arch.');
+    expect(after.item).toMatchObject({ flag: 'The recalled stem may have named the aortic arch.' });
     expect(before.thai).toBeDefined();
     expect(after.thai).toEqual(before.thai);
   });

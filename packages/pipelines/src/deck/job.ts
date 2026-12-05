@@ -207,9 +207,9 @@ function question(item: PoolItem, answer: DeckAnswer | undefined, id: string): D
     return { t: 'q', id, src, core, q, o: item.options, a: at, ex: answer.explanation, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
   }
   const options = item.options ? ` ${item.options.map((o, i) => `${'ABCDEFGH'[i]}. ${o}`).join(' · ')}` : '';
-  const note = answer?.recallNote ? ` ${answer.recallNote}` : '';
-  const ans = !answer || answer.basis === 'uncertain' ? `Answer uncertain.${note}` : `${answer.answer}. ${answer.explanation}${note}`;
-  return { t: 'open', id, src, core, q: `${q}${options}`, ans };
+  if (!answer || answer.basis === 'uncertain') return { t: 'open', id, src, core, q: `${q}${options}`, ans: `Answer uncertain.${answer?.recallNote ? ` ${answer.recallNote}` : ''}` };
+  // The recall note rides in the Engine's flag line, which Thai answer bullets do not replace.
+  return { t: 'open', id, src, core, q: `${q}${options}`, ans: `${answer.answer}. ${answer.explanation}`, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
 }
 
 export const nextDeckStage = (job: DeckJob) => DECK_STAGES.find((s) => !job.done.includes(s));
