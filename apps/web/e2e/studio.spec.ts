@@ -248,6 +248,7 @@ test('refuses an answer fix that names no option, then writes the tutor’s edit
   const opened = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Preview student deck' }).click();
   const deck = await opened;
+  await expect(deck.locator('.secard h2')).toHaveText('Heme I');
   for (let i = 0; i < 3; i++) await deck.keyboard.press('ArrowRight');
   await expect(deck.locator('#pos')).toContainText('H1');
   await deck.locator('#stage .opt', { hasText: 'ALA synthase' }).click();
