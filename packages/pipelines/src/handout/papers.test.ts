@@ -207,6 +207,40 @@ describe('pool', () => {
     ]);
   });
 
+  describe('when only the final of a year is uploaded and the midterm asks the same stem as item 5 on another card', () => {
+    const stem = 'Which of the following is the drug of choice for this patient?';
+    const absence = ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'];
+    const myoclonic = ['Valproate', 'Ethosuximide', 'Lamotrigine', 'Topiramate'];
+    const final = { file: file({ id: 'f', name: 'AC70 final.pdf', year: 'AC70' }), items: [extracted({ number: '5', stem, options: myoclonic, topic: 2 })] };
+    const key = (id: string, ...items: ReturnType<typeof extracted>[]) => ({ file: file({ id, name: `${id}.pdf`, kind: 'key', year: 'AC70' }), items });
+    const finalItem = (read: Parameters<typeof buildPool>[0]) => buildPool(read, () => true).pool.find((p) => p.sources.some((s) => s.file === 'AC70 final.pdf'));
+
+    it('leaves the final’s item unkeyed with the midterm key alone, whether it lists options or only letters', () => {
+      expect(finalItem([final, key('midterm key', extracted({ number: '5', stem, options: absence, topic: 1, answer: 'A' }))])?.keyAnswer).toBeNull();
+      expect(finalItem([final, key('midterm key', extracted({ number: '5', stem, options: null, topic: 1, answer: 'C' }))])?.keyAnswer).toBeNull();
+    });
+
+    it('leaves the final’s item unkeyed when the midterm key lands on the final’s own card', () => {
+      expect(finalItem([final, key('midterm key', extracted({ number: '5', stem, options: absence, topic: 2, answer: 'A' }))])?.keyAnswer).toBeNull();
+    });
+
+    it('keys the final’s item from its own key, in one key file or two, whichever comes first', () => {
+      const midtermKey = extracted({ number: '5', stem, options: absence, topic: 1, answer: 'A' });
+      const finalKey = extracted({ number: '5', stem, options: myoclonic, topic: 2, answer: 'A' });
+      expect(finalItem([final, key('key', midtermKey, finalKey)])?.keyAnswer).toBe('A');
+      expect(finalItem([final, key('midterm key', midtermKey), key('final key', finalKey)])?.keyAnswer).toBe('A');
+    });
+  });
+
+  it('merges a repeat whose stem ends in a full-width question mark', () => {
+    const options = ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'];
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [extracted({ stem: 'Which drug is first line for absence seizures？', options })] },
+      { file: file({ year: 'AC72' }), items: [extracted({ number: '8', stem: 'Which drug is first line for absence seizures?', options })] },
+    ]);
+    expect(pool).toMatchObject([{ years: ['AC70', 'AC72'] }]);
+  });
+
   it('keeps a key for an "atypical antipsychotic" item off "a typical antipsychotic"', () => {
     const typical = extracted({ stem: 'Which of the following is a typical antipsychotic?', options: ['Haloperidol', 'Clozapine', 'Risperidone', 'Olanzapine'] });
     const atypical = extracted({ number: '6', stem: 'Which of the following is atypical antipsychotic?', options: ['Clozapine', 'Haloperidol', 'Chlorpromazine', 'Fluphenazine'] });

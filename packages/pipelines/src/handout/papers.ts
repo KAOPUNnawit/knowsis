@@ -157,7 +157,7 @@ const yearOrder = (y: string) => Number(y.slice(2, 4));
  * outside Thai (which has none between words) still counts: "Vagus nerve ." is "vagus nerve", but "↑ HR" is not
  * "↓ HR" and "a typical" is not "atypical".
  */
-const plain = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim().replace(/ (?=[^\p{L}\p{N}]|[\u0E00-\u0E7F])|(?<=[^\p{L}\p{N}]|[\u0E00-\u0E7F]) /gu, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase().replace(/[.?:;,]+$/, '');
+const plain = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').trim().replace(/ (?=[^\p{L}\p{N}]|[\u0E00-\u0E7F])|(?<=[^\p{L}\p{N}]|[\u0E00-\u0E7F]) /gu, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase().replace(/[.?:;,]+$/, '');
 const same = (a: string, b: string) => plain(a) === plain(b);
 
 /** Which option a key's text names: the one equal to it, else the only one that is the `same`, else none (-1). "aa" names "aa", not "AA". */
@@ -216,7 +216,15 @@ export function buildPool(
     const year = file.year!;
     for (const item of items) {
       const paperItem = `${year}#${item.number}`;
-      let entry = pool.find((p) => twins(p, item) && (p.topic === item.topic || (file.kind === 'key' && p === joined.get(paperItem) && sameTopic(p.topic, item.topic))));
+      // A key for this year's paper item repeats its options in order; a key for another file's item of the same number lists other
+      // options. So a key that lists options joins an entry holding this year's paper item only when it repeats them, and crosses
+      // cards only to its paper's item and only then.
+      const repeats = (p: PoolItem) => {
+        const own = optionsByYear.get(p.id)?.get(year);
+        return !!item.options && !!own && own.length === item.options.length && own.every((o, i) => same(o, item.options![i]!));
+      };
+      const fits = (p: PoolItem) => file.kind !== 'key' || !item.options || !optionsByYear.get(p.id)?.has(year) || repeats(p);
+      let entry = pool.find((p) => twins(p, item) && fits(p) && (p.topic === item.topic || (file.kind === 'key' && p === joined.get(paperItem) && sameTopic(p.topic, item.topic) && repeats(p))));
       if (!entry) {
         entry = { id: `ac-${pool.length + 1}`, topic: item.topic, stem: item.stem, options: item.options, gloss: item.gloss, years: [year], keyAnswer: null, sources: [] };
         pool.push(entry);
