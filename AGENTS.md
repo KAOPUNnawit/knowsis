@@ -18,6 +18,10 @@ Synapse turns lectures, handouts and past papers into checked study material. Be
 | --- | --- |
 | `apps/web` | Synapse Studio (Vue 3, Vite). Styles: `apps/web/src/styles/synapse.css`, the design system |
 | `packages/core` | Domain schemas (Zod): Source, Locator, Claim, Citation, Verdict, Flag, Review, Item, Hook, Lecture Format |
+| `packages/ai` | Model gateway: model catalog, Roles, Presets, refusal fallback, connection test, the recorded-reply test seam |
+| `packages/pipelines` | Pipelines and their Stages: Handout Pro Max and Lecture |
+| `packages/factcheck` | The blind cross-family verifier, Verdict and dose Flags, the fact-check report counts |
+| `packages/engines` | Engines that render Material from data: the handout template, synced from `prompts/handout/PROMPT.md` |
 | `companion` | Python Companion (uv): audio extraction, speech-to-text backends, YouTube description rules |
 | `prompts` | Source prompts with provenance (`prompts/PROVENANCE.md`) |
 | `skills` | Skill Pack sources; `pnpm build:skills` assembles `dist/skills/` |
