@@ -22,6 +22,8 @@ test('renders the student and tutor decks from deck data, and the tutor deck fol
   const tutor = await context.newPage();
   await tutor.goto('e2e/deck/fixture.html?view=tutor');
   await expect(tutor.locator('#follow')).toBeChecked();
+  await expect(tutor.locator('#pos')).toContainText('R-C1');
+  await expect(tutor.locator('#stage pre.tdiag')).toHaveText('BP -> sinus -> NTS -> vagus');
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('#pos')).toContainText('R1');
   await expect(tutor.locator('#pos')).toContainText('R1');
