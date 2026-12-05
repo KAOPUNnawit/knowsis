@@ -5,11 +5,12 @@ import { z } from 'zod';
 /**
  * A Job of any kind a person can save in this browser. Its id is the one a screen makes, the kind's letter and base-36
  * time (h-mxaj015c), so two kinds never share an id and no id holds the ':' that file keys join on: one Job's ZIP
- * cannot name another Job's files.
+ * cannot name another Job's files. A deck's card ids are the ones its Stage makes (H-C1): the deck pages write them as HTML.
  */
 export const AnyJob = z
   .discriminatedUnion('kind', [HandoutJob, DeckJob, LectureJob])
-  .refine((job) => new RegExp(`^${job.kind[0]}-[a-z0-9]+$`).test(job.id), { path: ['id'] });
+  .refine((job) => new RegExp(`^${job.kind[0]}-[a-z0-9]+$`).test(job.id), { path: ['id'] })
+  .refine((job) => job.kind !== 'deck' || job.cards.every((cards) => (cards ?? []).every((card) => /^[A-Z]-C\d+$/.test(card.id))), { path: ['cards'] });
 export type AnyJob = z.infer<typeof AnyJob>;
 
 // A Job ZIP holds job.json ({ format, version, job }) and one entry per stored file the Job refers to.

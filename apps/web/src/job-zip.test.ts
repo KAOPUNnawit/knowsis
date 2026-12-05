@@ -142,6 +142,12 @@ describe('refusing a ZIP', () => {
     expect(refusal(withJson(envelope({ ...deck(), id: 'h-1' })))).toMatch(/\(see id\)/);
   });
 
+  it('refuses a card id the cards Stage would not make, which the deck pages write as HTML', () => {
+    const card = (id: string) => ({ ...deck(), cards: [[{ id, title: 'The first step', lines: ['- needs {{B6}}'], figures: [] }]] });
+    expect(refusal(withJson(envelope(card('H-C1"><img src=x onerror=alert(1)>'))))).toMatch(/\(see cards\)/);
+    expect(unpackJob(packJob(card('H-C12'), stored(deck()))).job).toEqual(card('H-C12'));
+  });
+
   it('keeps a saved Job whose Drive link the Publish form took but is not a web link, without that link', () => {
     const published = { url: 'https://tutor-ploy.github.io/heme-handouts/heme-handout.html', drive: 'https:/drive.google.com/drive/folders/abc', at };
     expect(HandoutJob.parse({ ...handout(), published }).published).toEqual({ url: published.url, drive: undefined, at });
