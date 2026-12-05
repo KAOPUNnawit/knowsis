@@ -167,6 +167,14 @@ describe('gateway', () => {
     await expect(gateway.generate(request)).rejects.toMatchObject({ problem: 'refused' });
   });
 
+  it('asks once more when an answer does not fit the schema, then explains', async () => {
+    const replies = [claude('{"title": "Heme"}'), claude(json(topic))];
+    const { fetch } = fakeFetch(() => ({ json: replies.shift() ?? claude('not json') }));
+    const gateway = createGateway({ connections, roles: best.roles, fetch });
+    expect((await gateway.generate(request)).data).toEqual(topic);
+    await expect(gateway.generate(request)).rejects.toMatchObject({ problem: 'bad-output' });
+  });
+
   it('asks for a key when the Role’s provider is not connected', async () => {
     const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
     const gateway = createGateway({ connections: {}, roles: best.roles, fetch });

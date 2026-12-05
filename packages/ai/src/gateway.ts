@@ -49,6 +49,7 @@ export type Problem =
   | 'offline'
   | 'provider-down'
   | 'refused'
+  | 'bad-output'
   | 'unknown';
 
 export class GatewayError extends Error {
@@ -72,21 +73,30 @@ export interface GatewayOptions {
 export function createGateway({ connections, roles, fallbacks = {}, fetch }: GatewayOptions): Gateway {
   async function call<T>(choice: ModelChoice, request: GenerateRequest<T>): Promise<Answer<T>> {
     let result;
-    try {
-      result = await generateText({
-        model: languageModel(choice, connections, fetch),
-        system: request.system,
-        messages: [{ role: 'user', content: toContent(request.content, choice) }],
-        output: Output.object({ schema: request.schema }),
-        providerOptions: providerOptions(choice),
-        maxRetries: 2,
-        ...(request.signal ? { abortSignal: request.signal } : {}),
-      });
-    } catch (error) {
-      if (NoObjectGeneratedError.isInstance(error) && error.finishReason === 'content-filter') {
-        throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        result = await generateText({
+          model: languageModel(choice, connections, fetch),
+          system: request.system,
+          messages: [{ role: 'user', content: toContent(request.content, choice) }],
+          output: Output.object({ schema: request.schema }),
+          providerOptions: providerOptions(choice),
+          // Room for adaptive thinking plus the answer; page data itself is a few thousand tokens.
+          maxOutputTokens: 32_000,
+          maxRetries: 2,
+          ...(request.signal ? { abortSignal: request.signal } : {}),
+        });
+        break;
+      } catch (error) {
+        if (!NoObjectGeneratedError.isInstance(error)) throw explain(error, choice);
+        if (error.finishReason === 'content-filter') {
+          throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
+        }
+        // An answer that does not fit the schema is usually a one-off; ask once more before giving up.
+        if (attempt < 2) continue;
+        const cut = error.finishReason === 'length' ? ' It ran out of room before it finished.' : '';
+        throw new GatewayError('bad-output', `${describeChoice(choice)} returned an answer in the wrong shape twice.${cut} Try again, or pick another model for this Role.`, choice.provider);
       }
-      throw explain(error, choice);
     }
     if (result.finishReason === 'content-filter') {
       throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
