@@ -13,8 +13,11 @@ export const LectureJob = z.object({
   id: z.string().min(1),
   kind: z.literal('lecture'),
   createdAt: z.iso.datetime(),
-  url: z.url(),
-  videoId: z.string().min(1),
+  /** A public YouTube video, or a file on this computer transcribed by the Companion (Synapse Local). */
+  source: z.enum(['youtube', 'file']).default('youtube'),
+  /** The YouTube link, or the file's name. */
+  url: z.string().min(1),
+  videoId: z.string().optional(),
   title: z.string().min(1),
   channel: z.string().optional(),
   durationSec: z.number().positive(),
@@ -36,9 +39,34 @@ export interface LectureDeps {
   now?: () => Date;
 }
 
-export function newLectureJob(input: { id: string; url: string; videoId: string; title: string; channel?: string; durationSec: number; now?: Date }): LectureJob {
+export function newLectureJob(input: {
+  id: string;
+  url: string;
+  videoId?: string;
+  title: string;
+  channel?: string;
+  durationSec: number;
+  now?: Date;
+}): LectureJob {
   const { now, ...rest } = input;
   return LectureJob.parse({ ...rest, kind: 'lecture', createdAt: (now ?? new Date()).toISOString(), done: [] });
+}
+
+/** A lecture file already transcribed on this computer: only the analysis is left to run. */
+export function fileLectureJob(input: { id: string; name: string; durationSec: number; segments: Segment[]; backend: string; now?: Date }): LectureJob {
+  const at = (input.now ?? new Date()).toISOString();
+  return LectureJob.parse({
+    id: input.id,
+    kind: 'lecture',
+    createdAt: at,
+    source: 'file',
+    url: input.name,
+    title: input.name.replace(/\.[^.]+$/, ''),
+    durationSec: input.durationSec,
+    done: ['transcribe'],
+    segments: input.segments,
+    log: [{ at, stage: 'transcribe', kind: 'call', message: `Transcribed on this computer by ${input.backend}`, model: `companion:${input.backend}` }],
+  });
 }
 
 const CANNOT_READ = new Set(['bad-key', 'unknown', 'no-model', 'bad-output']);
@@ -79,7 +107,7 @@ export async function runLecture(job: LectureJob, deps: LectureDeps): Promise<Le
       {
         id: current.id,
         title: current.title,
-        url: current.url,
+        ...(current.source === 'youtube' ? { url: current.url } : {}),
         durationSec: current.durationSec,
         models: { ...(transcriber ? { transcriber } : {}), writer: `${answer.model.provider}:${answer.model.model}` },
         createdAt: clock().toISOString(),

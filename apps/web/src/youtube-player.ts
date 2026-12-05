@@ -52,3 +52,20 @@ export async function youtubePlayer(el: HTMLElement, videoId: string): Promise<V
     });
   });
 }
+
+/** A plain HTML5 video for a lecture file on this computer. */
+export function filePlayer(el: HTMLElement, url: string): VideoPlayer {
+  const video = document.createElement('video');
+  video.controls = true;
+  video.src = url;
+  video.playsInline = true;
+  el.replaceChildren(video);
+  return {
+    seek(seconds) {
+      video.currentTime = seconds;
+      void video.play().catch(() => {});
+    },
+    duration: () => (Number.isFinite(video.duration) ? video.duration : 0),
+    destroy: () => video.remove(),
+  };
+}

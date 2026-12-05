@@ -4,6 +4,7 @@ import type { Flag } from '@synapse/core';
 import {
   type LectureJob,
   checkLectureLink,
+  fileLectureJob,
   lectureDescription,
   newLectureJob,
   reviewLectureFlag,
@@ -14,8 +15,9 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { gateway, roles } from '../ai.ts';
 import { download } from '../files.ts';
+import { detectCompanion, local, transcribeFile } from '../companion.ts';
 import { listLectures, saveLecture } from '../jobs.ts';
-import { type VideoPlayer, youtubePlayer } from '../youtube-player.ts';
+import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
 const link = ref('');
 const job = ref<LectureJob>();
@@ -28,6 +30,7 @@ const showDescription = ref(false);
 const quizAt = ref(0);
 const picked = ref<Record<string, string>>({});
 const playerEl = ref<HTMLElement>();
+const localFile = ref<File>();
 let player: VideoPlayer | undefined;
 
 const lecture = computed(() => job.value?.lecture);
@@ -39,9 +42,47 @@ const question = computed(() => lecture.value?.quiz[quizAt.value]);
 const t = (sec: number) => stamp(Math.floor(sec));
 
 onMounted(async () => {
+  void detectCompanion();
   job.value = (await listLectures())[0];
-  if (job.value) await mountPlayer(job.value.videoId);
+  if (job.value?.videoId) await mountPlayer(job.value.videoId);
 });
+
+function attachFile(file: File | undefined) {
+  if (!file || !playerEl.value) return;
+  player?.destroy();
+  const host = document.createElement('div');
+  playerEl.value.replaceChildren(host);
+  player = filePlayer(host, URL.createObjectURL(file));
+}
+
+function pickFile(event: Event) {
+  localFile.value = (event.target as HTMLInputElement).files?.[0];
+  checked.value = undefined;
+  job.value = undefined;
+  nextTick(() => attachFile(localFile.value));
+}
+
+/** Synapse Local: the Companion transcribes the file on this computer, then the writer analyses it as usual. */
+async function startFile() {
+  const file = localFile.value;
+  if (!file) return;
+  error.value = undefined;
+  try {
+    busy.value = 'Sending the file to the Companion…';
+    const segments = await transcribeFile(file, (fraction, message) => {
+      busy.value = `Transcribing on this computer: ${message}`;
+      progress.value = fraction * 0.8;
+    });
+    const durationSec = player?.duration() || Math.max(1, ...segments.map((s) => s.end));
+    job.value = fileLectureJob({ id: `l-${Date.now().toString(36)}`, name: file.name, durationSec, segments, backend: local.capabilities?.auto ?? 'local Whisper' });
+    localFile.value = undefined;
+    await saveLecture(job.value);
+    await run();
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+    busy.value = undefined;
+  }
+}
 onBeforeUnmount(() => player?.destroy());
 
 async function mountPlayer(videoId: string) {
@@ -152,20 +193,23 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
       <h1>{{ lecture?.source.title ?? job?.title ?? 'Lecture' }}</h1>
       <p class="lede">
         <template v-if="job">
-          {{ job.channel ? `${job.channel} on YouTube` : 'YouTube' }} · {{ t(job.durationSec) }} · Thai with English terms ·
-          transcribed by {{ describeChoice(roles.transcriber) }}
+          <template v-if="job.source === 'file'">{{ job.url }} · {{ t(job.durationSec) }} · transcribed on this computer by the Companion</template>
+          <template v-else>
+            {{ job.channel ? `${job.channel} on YouTube` : 'YouTube' }} · {{ t(job.durationSec) }} · Thai with English terms ·
+            transcribed by {{ describeChoice(roles.transcriber) }}
+          </template>
         </template>
         <template v-else>Paste a public YouTube lecture to get a transcript, chapters, a summary, a quiz that jumps to its moment and flagged errors.</template>
       </p>
     </div>
     <div v-if="lecture" class="actions">
-      <button class="btn" type="button" @click="download(`${job!.videoId}.vtt`, toVtt(lecture.segments), 'text/vtt')">Download captions</button>
+      <button class="btn" type="button" @click="download(`${job!.videoId ?? job!.id}.vtt`, toVtt(lecture.segments), 'text/vtt')">Download captions</button>
       <button class="btn" type="button" :aria-pressed="showDescription" @click="showDescription = !showDescription">YouTube description</button>
-      <button class="btn" type="button" @click="download(`${job!.videoId}.lecture.json`, JSON.stringify(lecture, null, 2), 'application/json')">Lecture Format</button>
+      <button class="btn" type="button" @click="download(`${job!.videoId ?? job!.id}.lecture.json`, JSON.stringify(lecture, null, 2), 'application/json')">Lecture Format</button>
     </div>
   </header>
 
-  <form v-if="!job || checked" class="sheet pad start" @submit.prevent="check">
+  <form v-if="!job || checked || localFile" class="sheet pad start" @submit.prevent="check">
     <label class="field">
       <span>YouTube link</span>
       <input v-model="link" class="select" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" required />
@@ -175,7 +219,17 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
       <button v-if="checked" class="btn btn-primary" type="button" @click="start">Start: transcribe and analyse</button>
     </div>
     <p v-if="checked" class="muted small">{{ checked.title }}{{ checked.channel ? ` · ${checked.channel}` : '' }}</p>
+    <div v-if="local.version" class="field local">
+      <span>Or a lecture file, transcribed on this computer (Synapse Local)</span>
+      <input type="file" accept="video/*,audio/*" aria-label="Lecture file" @change="pickFile" />
+      <span class="muted small">The Companion {{ local.version }} runs Whisper with {{ local.capabilities?.auto ?? 'the best backend it finds' }}; the file never leaves this computer.</span>
+      <button v-if="localFile" class="btn btn-primary" type="button" @click="startFile">Start: transcribe on this computer</button>
+    </div>
   </form>
+  <p v-if="job?.source === 'file' && !busy" class="muted small">
+    To play the recording beside the transcript, choose the file again:
+    <input type="file" accept="video/*,audio/*" aria-label="Play the lecture file" @change="attachFile(($event.target as HTMLInputElement).files?.[0])" />
+  </p>
 
   <p v-if="error" class="inset err" role="alert">{{ error }}</p>
   <section v-if="busy" class="sheet pad stack" aria-live="polite">
@@ -187,7 +241,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
   <div class="cols">
     <div class="col-wide">
       <div class="stack">
-        <div ref="playerEl" class="video-frame" :hidden="!job && !checked"></div>
+        <div ref="playerEl" class="video-frame" :hidden="!job && !checked && !localFile"></div>
         <div v-if="lecture" class="timeline" role="img" :aria-label="`${flags.length} flagged moments`">
           <span class="track"></span>
           <span v-for="f in flags" :key="f.id" class="mark" :style="{ left: `${((f.locator as { start: number }).start / lecture.source.durationSec) * 100}%` }"></span>
@@ -292,7 +346,8 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
 .small { font-size: 13.5px; }
 .err { color: var(--bad); }
 .video-frame { aspect-ratio: 16 / 9; width: 100%; border-radius: 8px; overflow: hidden; background: #1b2230; }
-.video-frame :deep(iframe), .video-frame :deep(div) { width: 100%; height: 100%; border: 0; }
+.video-frame :deep(iframe), .video-frame :deep(div), .video-frame :deep(video) { width: 100%; height: 100%; border: 0; }
+.local { border-top: 1px solid var(--rule); padding-top: 12px; font-weight: 600; }
 .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .chapters li { align-items: baseline; }
 .q { font-weight: 500; }

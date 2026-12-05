@@ -3,6 +3,7 @@ import { describeChoice } from '@synapse/ai/catalog';
 import { ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
 import { anyConnection, preset, roles } from './ai.ts';
+import { detectCompanion, local } from './companion.ts';
 
 // Flags still waiting for a Review across saved handouts, refreshed on every screen change.
 const route = useRoute();
@@ -10,6 +11,7 @@ const waiting = ref(0);
 watch(
   () => route.fullPath,
   async () => {
+    void detectCompanion();
     const { listJobs } = await import('./jobs.ts');
     const jobs = await listJobs();
     waiting.value = jobs.reduce((n, j) => n + j.flags.filter((f) => !j.reviews.some((r) => r.flagId === f.id)).length, 0);
@@ -56,6 +58,7 @@ const main = [
           <span class="eyebrow">No AI connected yet</span>
           <span>Add a key or a local model to start.</span>
         </template>
+        <span class="mode" :class="{ on: local.version }">{{ local.version ? `Synapse Local · Companion ${local.version}` : 'Synapse Web' }}</span>
         <RouterLink to="/connections">AI connections</RouterLink>
       </div>
     </aside>
@@ -66,3 +69,8 @@ const main = [
     </main>
   </div>
 </template>
+
+<style scoped>
+.mode { margin-top: 6px; font: 500 11.5px var(--f-mono); letter-spacing: 0.04em; color: var(--ink-2); }
+.mode.on { color: var(--ok); }
+</style>
