@@ -45,6 +45,50 @@ describe('deck questions', () => {
     expect(gateway.calls.filter((c) => c.task === 'deck.papers')).toHaveLength(2);
   });
 
+  describe('on neighbouring cards of one section, a stem that differs in one word is another question', () => {
+    const aed: LectureSource = {
+      id: 'aed', name: 'Antiepileptic drugs.pdf', pageCount: 3,
+      pages: ['Antiepileptic drugs', 'Absence seizures: ethosuximide is first line', 'Myoclonic seizures: valproate is first line'].map((text, i) => ({ page: i + 1, text, landscape: true })),
+    };
+    const aedPlan = { sections: [{ id: 'A', short: 'AEDs', title: 'Antiepileptic drugs', kind: 'Lecture', blurb: 'First-line choices.', source: 'aed', from: 1, to: 3 }] };
+    const aedCards = { cards: [
+      { title: 'Absence seizures', lines: ['> 3 Hz {{spike-wave}} → {{ethosuximide}} first line', '- blocks T-type {{calcium}} channels'], figures: [{ page: 2, caption: 'Absence' }] },
+      { title: 'Myoclonic seizures', lines: ['> {{jerks}} → {{valproate}} first line', '- avoid {{carbamazepine}}'], figures: [{ page: 3, caption: 'Myoclonic' }] },
+    ] };
+    const DRUGS = ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'];
+    const stem = (seizure: string) => `Which of the following drugs is the first-line treatment for ${seizure} seizures?`;
+    // Absence seizures are on card 1, myoclonic on card 2.
+    const item = (seizure: 'absence' | 'myoclonic', answer: string | null = null) =>
+      ({ number: seizure === 'absence' ? '1' : '2', stem: stem(seizure), options: DRUGS, topic: seizure === 'absence' ? 1 : 2, answer, gloss: null });
+    const aedPaper = (name: string, year: string, kind: PaperFile['kind'], items: Array<ReturnType<typeof item>>): PaperFile => ({
+      id: name, name, path: '', year, kind,
+      pages: [{ page: 1, text: items.map((i) => `${i.number}. ${i.stem} ${DRUGS.map((d, j) => `${'ABCD'[j]}. ${d}`).join(' ')}`).join('\n') }],
+    });
+    const pool = async (files: Array<{ file: PaperFile; items: Array<ReturnType<typeof item>> }>) => {
+      const gateway = recordedGateway({ 'deck.plan': [aedPlan], 'deck.cards': [aedCards], 'deck.papers': files.map(({ items }) => ({ items })) });
+      const job = newDeckJob('aed', [aed], { course: 'Pharm', brand: 'b', papers: files.map((f) => f.file) });
+      return (await runDeck(job, deps(gateway), 'papers')).pool;
+    };
+
+    it('keeps an AC72 key on the AC72 question, off an AC70 question that shares its options', async () => {
+      const got = await pool([
+        { file: aedPaper('AC70 Pharm.pdf', 'AC70', 'paper', [item('absence')]), items: [item('absence')] },
+        { file: aedPaper('AC72 Pharm.pdf', 'AC72', 'paper', [item('myoclonic')]), items: [item('myoclonic')] },
+        { file: aedPaper('AC72 Pharm key.pdf', 'AC72', 'key', [item('myoclonic')]), items: [item('myoclonic', 'B')] },
+      ]);
+      expect(got).toMatchObject([
+        { stem: stem('absence'), years: ['AC70'], keyAnswer: null },
+        { stem: stem('myoclonic'), years: ['AC72'], keyAnswer: 'B' },
+      ]);
+    });
+
+    it('keeps both items of one paper', async () => {
+      const items = [item('absence'), item('myoclonic')];
+      const got = await pool([{ file: aedPaper('AC70 Pharm.pdf', 'AC70', 'paper', items), items }]);
+      expect(got.map((p) => p.stem)).toEqual([stem('absence'), stem('myoclonic')]);
+    });
+  });
+
   it('puts each past-paper item after the card it tests, merged across years, answered with the key rules', async () => {
     const extracted = (extra: object[] = []) => ({ items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: null, gloss: null }, ...extra] });
     const gateway = recordedGateway({

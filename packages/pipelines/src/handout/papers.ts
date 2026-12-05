@@ -150,40 +150,44 @@ export async function readPaper(
   return { kept, dropped: wrong.map((w) => ({ number: w.item.number, reason: w.reason })), answers };
 }
 
-const similar = (a: string, b: string) => {
-  const words = (t: string) => new Set(t.toLowerCase().normalize('NFC').split(/[^\p{L}\p{N}]+/u).filter(Boolean));
-  const x = words(a);
-  const y = words(b);
-  const shared = [...x].filter((w) => y.has(w)).length;
-  return shared / Math.max(x.size, y.size, 1);
-};
-
 const yearOrder = (y: string) => Number(y.slice(2, 4));
 
-const same = (a: string, b: string) => squash(a).toLowerCase() === squash(b).toLowerCase();
+/** Only case, spacing and closing punctuation may differ: "Vagus nerve." is "vagus nerve", but "↑ HR" is not "↓ HR". */
+const plain = (text: string) => squash(text).toLowerCase().replace(/[.?:;,]+$/, '');
+const same = (a: string, b: string) => plain(a) === plain(b);
 
-/** Twins share a stem and, when both list options, most of their options: "Which of the following is true?" alone is no match. */
+/**
+ * Twins are one question asked again: the same stem and, when both list options, most of the same options. One word
+ * changes the question ("absence" or "myoclonic" seizures), and "Which of the following is true?" alone is no match.
+ */
 const twins = (a: { stem: string; options: string[] | null }, b: { stem: string; options: string[] | null }) => {
-  if (similar(a.stem, b.stem) < 0.85) return false;
+  if (!same(a.stem, b.stem)) return false;
   if (!a.options || !b.options) return true;
   const shared = a.options.filter((o) => b.options!.some((x) => same(o, x))).length;
   return shared * 2 >= Math.min(a.options.length, b.options.length);
 };
 
-/** The option texts a key's answer marks in its own option order: a letter, letters such as "A, C", or an option written out. */
-function marked(answer: string, options: string[] | null): string[] | null {
-  if (!options) return null;
+/**
+ * The option texts a key's answer marks: letters such as "A, C" in the key's own option order, or one of `options`
+ * written out, alone or after the letter it has in the key's own order ("B. Vagus nerve").
+ */
+function marked(answer: string, own: string[] | null, options: string[] | null): string[] | null {
   const bare = answer.replace(/[().]/g, '').trim();
   const letters = /^[A-H](\s*[,/&]?\s*[A-H])*$/.test(bare) ? bare.match(/[A-H]/g)! : /^[a-h]$/.test(bare) ? [bare.toUpperCase()] : [];
-  const texts = letters.map((l) => options['ABCDEFGH'.indexOf(l)]);
-  if (letters.length) return texts.every((t) => t !== undefined) ? (texts as string[]) : null;
-  const written = options.find((o) => same(o, answer));
-  return written ? [written] : null;
+  if (letters.length) {
+    const texts = letters.map((l) => own?.['ABCDEFGH'.indexOf(l)]);
+    return texts.every((t) => t !== undefined) ? (texts as string[]) : null;
+  }
+  const [, letter, rest] = /^([A-H])[.)]\s*(.+)$/.exec(answer) ?? [];
+  const named = letter ? own?.['ABCDEFGH'.indexOf(letter)] : undefined;
+  const text = named && same(named, rest!) ? named : answer;
+  const written = options?.filter((o) => same(o, text)) ?? [];
+  return written.length === 1 ? written : null;
 }
 
 /**
- * Builds the pool: identical or near-identical items from different years merge into one that lists every year, and a
- * key's answer attaches as the option text it marks, so a year that orders the options differently cannot shift it.
+ * Builds the pool: the same item from different years merges into one that lists every year, and a key's answer
+ * attaches as the option text it marks, so a year that orders the options differently cannot shift it.
  * Items are twins only within the same topic, or within what `sameTopic` counts as one.
  */
 export function buildPool(
@@ -215,7 +219,7 @@ export function buildPool(
       const answer = file.kind === 'key' ? item.answer?.trim() : undefined;
       if (!answer || keyed.has(entry.id)) continue;
       // A key that lists no options marks letters of its own year's paper; with no such paper the letters cannot be placed.
-      const texts = marked(answer, item.options ?? optionsByYear.get(entry.id)!.get(year) ?? null);
+      const texts = marked(answer, item.options ?? optionsByYear.get(entry.id)!.get(year) ?? null, entry.options);
       if (texts) keyed.set(entry.id, texts);
       else if (!entry.options) keyed.set(entry.id, answer);
     }

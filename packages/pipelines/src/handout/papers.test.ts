@@ -108,6 +108,21 @@ describe('pool', () => {
     expect(unplaced[0]!.keyAnswer).toBeNull();
   });
 
+  it('places a key written out as its option, alone or after its own letter', () => {
+    const o70 = ['Vagus nerve', 'Glossopharyngeal nerve', 'Facial nerve'];
+    const item = (options: string[] | null, answer: string | null = null) => extracted({ stem: 'Which nerve carries the carotid sinus afferents?', options, answer });
+    const key = (year: string, options: string[] | null, answer: string) =>
+      buildPool([
+        { file: file({ year: 'AC70' }), items: [item(o70)] },
+        { file: file({ kind: 'key', year }), items: [item(options, answer)] },
+      ]).pool[0]!.keyAnswer;
+    // Written out, the answer names its option in any year's order, so a key from a year with no paper still places it.
+    expect(key('AC72', null, 'Glossopharyngeal nerve')).toBe('B');
+    expect(key('AC70', o70, 'B. Glossopharyngeal nerve')).toBe('B');
+    // The letter and the text name different options: no key rather than either guess.
+    expect(key('AC70', o70, 'A. Glossopharyngeal nerve')).toBeNull();
+  });
+
   it('keeps apart items that share only a generic stem', () => {
     const generic = (options: string[]) => extracted({ stem: 'Which of the following statements is true?', options });
     const { pool } = buildPool([
@@ -115,6 +130,21 @@ describe('pool', () => {
       { file: file({ year: 'AC72' }), items: [generic(['Bile emulsifies fat', 'Lipase needs bile', 'Bile salts are recycled'])] },
     ]);
     expect(pool).toHaveLength(2);
+  });
+
+  it('merges a repeat whose options end with a full stop, so the copy keeps no other item off the page', () => {
+    const others = [
+      ['Which cell secretes gastrin?', 'G cell', 'D cell'],
+      ['What does somatostatin do to acid output?', 'Lowers it', 'Raises it'],
+      ['Where is intrinsic factor made?', 'Parietal cells', 'Chief cells'],
+      ['Which receptor does histamine use on parietal cells?', 'H2 receptor', 'H1 receptor'],
+    ].map(([stem, ...options], i) => extracted({ number: String(i + 4), stem, options }));
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [extracted(), ...others] },
+      { file: file({ year: 'AC72' }), items: [extracted({ options: OPTIONS.map((o) => `${o}.`) })] },
+    ]);
+    expect(pool).toHaveLength(5);
+    expect(capPerTopic(pool).kept.map((p) => p.stem)).toEqual([STEM, ...others.slice(0, 3).map((o) => o.stem)]);
   });
 
   it('keeps four items a topic: those asked in more years, then the newest', () => {
@@ -138,7 +168,12 @@ describe('past-paper Stage in the Job', () => {
   const base: TopicPage = { sections, mnemonic: null, lookalike: null, usmle: null, diagram: null, checks: [], acKey: [] };
   const job = (): HandoutJob => ({
     ...newHandoutJob('job', source, {
-      papers: [file(), file({ id: 'f2', name: 'GI-MCQ.pdf', path: 'MDCU70', year: 'AC70' }), file({ id: 'f3', name: 'notes.pdf', path: '', year: null })],
+      papers: [
+        file(),
+        file({ id: 'f2', name: 'GI-MCQ.pdf', path: 'MDCU70', year: 'AC70' }),
+        file({ id: 'f3', name: 'notes.pdf', path: '', year: null }),
+        file({ id: 'f4', name: 'GI recall.docx', path: 'MDCU70', year: 'AC70', pages: [] }),
+      ],
     }),
     done: ['inventory', 'plan'],
     numbering: decideNumbering(5, new Map([[1, null], [2, '2'], [3, '3'], [4, '4'], [5, '5']])),
@@ -167,9 +202,10 @@ describe('past-paper Stage in the Job', () => {
     const done = await runHandout(job(), deps, 'pages');
     expect(done.paperReport).toMatchObject({
       read: [{ file: 'AC GI MCQs mdcu72.pdf', year: 'AC72', kept: 1 }, { file: 'GI-MCQ.pdf', year: 'AC70', kept: 1 }],
-      skipped: [{ file: 'notes.pdf', reason: expect.stringContaining('No class year') }],
+      skipped: [{ file: 'notes.pdf', reason: expect.stringContaining('No class year') }, { file: 'GI recall.docx', reason: 'Not a PDF or a photo.' }],
       merged: 1,
     });
+    expect(gateway.calls.filter((c) => c.task === 'handout.papers')).toHaveLength(2);
     expect(done.pool).toHaveLength(1);
     expect(done.pool[0]!.years).toEqual(['AC70', 'AC72']);
     // The first key line claimed an official key that does not exist, so it went back to the writer.
