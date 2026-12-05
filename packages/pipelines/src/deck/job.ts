@@ -1,17 +1,20 @@
 import type { Gateway } from '@synapse/ai';
-import { JobEvent } from '@synapse/core';
+import { Flag, JobEvent, Review } from '@synapse/core';
+import { CheckedVerdict } from '@synapse/factcheck';
 import type { DeckDoc, DeckFigure, DeckItem } from '@synapse/engines';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
 import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../handout/papers.ts';
 import { LectureSource } from '../handout/source.ts';
 import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
+import { factcheckDeck } from './factcheck.ts';
 import { SectionPlan, planSections } from './plan.ts';
 import { type LayerQuestion, SectionLayers, VideoPlan, planVideos, writeLayers } from './layers.ts';
+import { allCards, sectionQuestions } from './order.ts';
 import { DeckAnswer, answerQuestions } from './questions.ts';
 
-/** The deck builder's Stages so far, in order: section plan, concept cards, past-paper pool, answers, then the Thai and tutor layers. */
-export const DECK_STAGES = ['plan', 'cards', 'papers', 'answers', 'layers'] as const;
+/** The deck builder's Stages, in order: section plan, concept cards, past-paper pool, answers, Thai and tutor layers, then the blind fact-check. */
+export const DECK_STAGES = ['plan', 'cards', 'papers', 'answers', 'layers', 'factcheck'] as const;
 export type DeckStage = (typeof DECK_STAGES)[number];
 
 const Card = ConceptCards.shape.cards.element.extend({ id: z.string().min(1) });
@@ -38,6 +41,10 @@ export const DeckJob = z.object({
   /** One entry per section: its Thai and tutor-only layers, null until written; then the deck's recording plan. */
   layers: z.array(SectionLayers.nullable()).default([]),
   videoPlan: VideoPlan.optional(),
+  /** The fact-check's Verdicts, the Flags they and the rule checks raised, and the tutor's decision on each. */
+  verdicts: z.array(CheckedVerdict).default([]),
+  flags: z.array(Flag).default([]),
+  reviews: z.array(Review).default([]),
   issues: z.array(DeckIssue).default([]),
   log: z.array(JobEvent).default([]),
 });
@@ -57,22 +64,6 @@ export interface DeckDeps {
 
 export function newDeckJob(id: string, sources: LectureSource[], input: { course: string; brand: string; papers?: PaperFile[]; now?: Date }): DeckJob {
   return DeckJob.parse({ id, kind: 'deck', createdAt: (input.now ?? new Date()).toISOString(), course: input.course, brand: input.brand, sources, papers: input.papers ?? [], done: [] });
-}
-
-/** Every concept card in deck order with its section's index: item.topic in the pool is a card's place in this list, from 1. */
-const allCards = (job: DeckJob) => job.cards.flatMap((cards, section) => (cards ?? []).map((card) => ({ card, section })));
-/** The past-paper items of one section in deck order, each with the id the deck shows it under (R1, R2 and on). */
-export function sectionQuestions(job: DeckJob, section: number): Array<{ id: string; card: string; item: PoolItem; answer: DeckAnswer | undefined }> {
-  const sectionId = job.plan?.sections[section]?.id;
-  if (!sectionId) return [];
-  const ordered = allCards(job);
-  let k = 0;
-  return (job.cards[section] ?? []).flatMap((card) => {
-    const number = ordered.findIndex((x) => x.card.id === card.id) + 1;
-    return job.pool
-      .filter((item) => item.topic === number)
-      .map((item) => ({ id: `${sectionId}${++k}`, card: card.id, item, answer: job.answers[section]?.find((a) => a.id === item.id) }));
-  });
 }
 
 const cardText = (card: ConceptCard) => `${card.title}: ${card.lines.join(' ')}`.replace(/\{\{|\}\}/g, '').slice(0, 400);
@@ -202,6 +193,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
       log: [...current.log, ...logAnswers('pages', replies, clock(deps)).map((e) => ({ ...e, stage: 'layers' }))],
     };
   },
+  factcheck: factcheckDeck,
 };
 
 /** A past-paper item as the deck shows it: a multiple-choice question with its key, or an open question; never a guess. */
@@ -209,14 +201,15 @@ function question(item: PoolItem, answer: DeckAnswer | undefined, id: string): D
   const src = item.years.join(' · ');
   const q = item.gloss ? `${item.stem} (${item.gloss})` : item.stem;
   const core = answer?.core ?? false;
-  const at = item.options && answer ? 'ABCDEFGH'.indexOf(answer.answer.trim()) : -1;
+  const letter = answer?.answer.trim() ?? '';
+  const at = item.options && /^[A-H]$/.test(letter) ? 'ABCDEFGH'.indexOf(letter) : -1;
   if (item.options && answer && answer.basis !== 'uncertain' && at >= 0 && at < item.options.length) {
     return { t: 'q', id, src, core, q, o: item.options, a: at, ex: answer.explanation, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
   }
   const options = item.options ? ` ${item.options.map((o, i) => `${'ABCDEFGH'[i]}. ${o}`).join(' · ')}` : '';
-  const note = answer?.recallNote ? ` ${answer.recallNote}` : '';
-  const ans = !answer || answer.basis === 'uncertain' ? `Answer uncertain.${note}` : `${answer.answer}. ${answer.explanation}${note}`;
-  return { t: 'open', id, src, core, q: `${q}${options}`, ans };
+  if (!answer || answer.basis === 'uncertain') return { t: 'open', id, src, core, q: `${q}${options}`, ans: `Answer uncertain.${answer?.recallNote ? ` ${answer.recallNote}` : ''}` };
+  // The recall note rides in the Engine's flag line, which Thai answer bullets do not replace.
+  return { t: 'open', id, src, core, q: `${q}${options}`, ans: `${answer.answer}. ${answer.explanation}`, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
 }
 
 export const nextDeckStage = (job: DeckJob) => DECK_STAGES.find((s) => !job.done.includes(s));
@@ -254,9 +247,9 @@ export function deckDoc(job: DeckJob, image: (sourceId: string, page: number) =>
       title: section.title,
       kind: section.kind,
       blurb: section.blurb,
-      items: cards.flatMap((c): DeckItem[] => [
+      items: cards.flatMap((c, k): DeckItem[] => [
         { t: 'c', id: c.id, title: c.title, src: source.name, figures: c.figures.map(figure), lines: c.lines },
-        ...questions.filter((q) => q.card === c.id).map((q) => question(q.item, q.answer, q.id)),
+        ...questions.filter((q) => q.card === k).map((q) => question(q.item, q.answer, q.id)),
       ]),
     }];
   });

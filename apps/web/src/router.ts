@@ -7,6 +7,7 @@ export const router = createRouter({
     { path: '/', name: 'library', component: () => import('./views/LibraryView.vue') },
     { path: '/lecture', name: 'lecture', component: () => import('./views/LectureView.vue') },
     { path: '/tutoring', name: 'tutoring', component: () => import('./views/DeckView.vue') },
+    { path: '/tutoring/review', name: 'deck-review', component: () => import('./views/DeckReviewView.vue') },
     { path: '/handout', name: 'handout', component: () => import('./views/HandoutView.vue') },
     { path: '/playground', name: 'playground', component: () => import('./views/PlaygroundView.vue') },
     { path: '/review', name: 'review', component: () => import('./views/ReviewView.vue') },

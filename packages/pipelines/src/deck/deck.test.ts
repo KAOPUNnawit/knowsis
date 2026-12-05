@@ -38,6 +38,14 @@ describe('section plan', () => {
     expect(gateway.calls.every((c) => c.role === 'planner')).toBe(true);
   });
 
+  it('moves a section letter still repeated after the repairs to the first free letter', async () => {
+    const twice = { sections: [goodPlan.sections[0]!, { ...goodPlan.sections[1]!, id: 'R' }] };
+    const gateway = recordedGateway({ 'deck.plan': [twice, twice, twice] });
+    const { plan, problems } = await planSections(gateway, { sources, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]) });
+    expect(plan.sections.map((s) => s.id)).toEqual(['R', 'A']);
+    expect(problems).toEqual([]);
+  });
+
   it('wants every file covered', () => {
     expect(checkSectionPlan({ sections: [goodPlan.sections[0]!] } as never, sources)).toEqual(['No section covers Rabbit lab.pdf. Build from every file.']);
   });

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { renderDeck } from '@synapse/engines';
-import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, deckDoc, newDeckJob, nextDeckStage, runDeck } from '@synapse/pipelines';
+import { checkPublishGate } from '@synapse/core';
+import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, runDeck } from '@synapse/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { gateway } from '../ai.ts';
-import { fileBytes, fileUrl, listDecks, opened, putFile, saveDeck } from '../jobs.ts';
+import { deckPdfHtml, deckUrl } from '../decks.ts';
+import { printDeckPdf } from '../files.ts';
+import { fileBytes, listDecks, opened, putFile, saveDeck } from '../jobs.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 
@@ -14,6 +16,7 @@ const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   papers: ['Past papers', 'Items placed after the card they test'],
   answers: ['Answers', 'Key, handout, textbook, else uncertain'],
   layers: ['Thai and tutor layers', 'Key points, explanations, SAY lines, tutor notes'],
+  factcheck: ['Fact-check', 'Every line checked blind against its slides'],
 };
 
 const route = useRoute();
@@ -29,6 +32,14 @@ const error = ref<string>();
 const running = computed(() => Boolean(busy.value));
 const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
 const cardCount = computed(() => (job.value?.cards ?? []).reduce((n, c) => n + (c?.length ?? 0), 0));
+const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
+/** The PDFs print once the fact-check is done and every high-severity flag has a decision, the same gate as publishing. */
+const printLock = computed(() => {
+  const current = job.value;
+  if (!current?.done.includes('factcheck')) return 'Printing waits for the fact-check.';
+  const gate = checkPublishGate(current.flags, current.reviews);
+  return gate.ok ? '' : `Printing stays locked until ${gate.blocking.length === 1 ? 'the high-severity flag is' : `${gate.blocking.length} high-severity flags are`} approved, edited or rejected.`;
+});
 /** How many past-paper items sit after a card of each section; the pool numbers cards in deck order. */
 const questionsPerSection = computed(() => {
   const current = job.value;
@@ -53,9 +64,17 @@ function stageNote(stage: DeckStage): string {
     if (stage === 'plan') return `${current.plan?.sections.length ?? 0} sections`;
     if (stage === 'cards') return `${cardCount.value} cards`;
     if (stage === 'papers') return current.papers.length ? `${current.pool.length} items from ${current.paperReport?.read.length ?? 0} files` : 'No past papers given';
-    if (stage === 'answers') return `${current.answers.reduce((n, a) => n + (a?.length ?? 0), 0)} answered`;
-    const videos = current.videoPlan?.videos.length ?? 0;
-    return `${videos} video${videos === 1 ? '' : 's'} planned`;
+    if (stage === 'answers') {
+      const lines = current.answers.flatMap((a) => a ?? []);
+      const unsure = lines.filter((a) => a.basis === 'uncertain').length;
+      return `${lines.length - unsure} answered${unsure ? `, ${unsure} uncertain` : ''}`;
+    }
+    if (stage === 'layers') {
+      const videos = current.videoPlan?.videos.length ?? 0;
+      return `${videos} video${videos === 1 ? '' : 's'} planned`;
+    }
+    const high = current.flags.filter((f) => f.severity === 'high').length;
+    return `${current.flags.length} flag${current.flags.length === 1 ? '' : 's'}, ${high} high`;
   }
   return running.value && next.value === stage && busy.value ? busy.value : STAGE_TEXT[stage][1];
 }
@@ -130,19 +149,12 @@ async function run() {
   }
 }
 
-/** Opens a deck in a new tab; its slides are this browser's stored page images. */
+async function printAc() {
+  if (job.value && !printLock.value) await printDeckPdf(await deckPdfHtml(job.value, 'ac'));
+}
+
 async function preview(view: 'student' | 'tutor') {
-  const current = job.value;
-  if (!current) return;
-  const urls = new Map<string, string>();
-  for (const [i, section] of (current.plan?.sections ?? []).entries()) {
-    for (const figure of (current.cards[i] ?? []).flatMap((c) => c.figures)) {
-      const url = await fileUrl(`full:${current.id}:${section.source}:${figure.page}`);
-      if (url) urls.set(`${section.source}:${figure.page}`, url);
-    }
-  }
-  const html = renderDeck(deckDoc(current, (s, p) => urls.get(`${s}:${p}`) ?? `img/${s}-${p}.jpg`), view);
-  window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank');
+  if (job.value) window.open(await deckUrl(job.value, view), '_blank');
 }
 </script>
 
@@ -156,6 +168,10 @@ async function preview(view: 'student' | 'tutor') {
     <div class="actions">
       <button v-if="job?.done.includes('cards')" class="btn btn-primary" type="button" @click="preview('student')">Preview student deck</button>
       <button v-if="job?.done.includes('cards')" class="btn" type="button" @click="preview('tutor')">Preview tutor deck</button>
+      <button v-if="job?.done.includes('cards')" class="btn" type="button" :disabled="Boolean(printLock) || running" :title="printLock" @click="printAc">Print AC-based learning PDF</button>
+      <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/tutoring/review', query: { deck: job.id } }">
+        {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
+      </RouterLink>
       <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
       <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New deck</button>
     </div>

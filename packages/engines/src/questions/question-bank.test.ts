@@ -15,6 +15,7 @@ const doc: HandoutDoc = {
         { stem: 'Which enzyme is deficient in AIP?', options: ['ALA synthase', 'PBG deaminase', 'UROD'], source: 'AC70 · AC72', answer: 'B', explanation: 'PBG deaminase, slide 3.' },
         { stem: 'Lead inhibits which "two" enzymes?', options: ['A', 'B', 'C', 'D', 'E'], source: 'AC74', answer: 'C', explanation: 'Slide 3.' },
         { stem: 'Name the enzyme.', options: null, source: 'Check', answer: 'UROD', explanation: 'Slide 2.' },
+        { stem: 'Which two are cutaneous?', options: ['PCT', 'EPP', 'AIP'], source: 'AC71', answer: 'AB', explanation: 'Slide 3.' },
       ],
     },
   ],
@@ -43,6 +44,7 @@ describe('question-bank sheet', () => {
     expect(bank.skipped).toEqual([
       { category: 'The porphyrias, acute and cutaneous', stem: 'Lead inhibits which "two" enzymes?', reason: 'it has 5 options and the game shows four' },
       { category: 'The porphyrias, acute and cutaneous', stem: 'Name the enzyme.', reason: 'it has no answer options' },
+      { category: 'The porphyrias, acute and cutaneous', stem: 'Which two are cutaneous?', reason: 'its answer is not one of the options' },
     ]);
   });
 });

@@ -19,10 +19,13 @@ export const PREVIEW_CSP = [
   "base-uri 'none'",
 ].join('; ');
 
-/** Runs first in the preview and posts what the site reports to the app: errors, unhandled rejections, console.error and blocked loads. */
-const BRIDGE = `(() => {
+/**
+ * Runs first in the preview and posts what the site reports to the app: errors, unhandled rejections, console.error and blocked loads.
+ * Each message carries the app's key, which a page the frame navigates to cannot know.
+ */
+const bridge = (key: string) => `(() => {
   let sent = 0;
-  const send = (m) => { if (sent++ < 50) parent.postMessage({ synapse: 'preview-error', message: String(m).slice(0, 500) }, '*'); };
+  const send = (m) => { if (sent++ < 50) parent.postMessage({ synapse: 'preview-error', key: ${JSON.stringify(key)}, message: String(m).slice(0, 500) }, '*'); };
   const show = (a) => { try { return a instanceof Error ? a.message : typeof a === 'string' ? a : JSON.stringify(a); } catch { return String(a); } };
   addEventListener('error', (e) => send(e.target && e.target !== window ? 'Failed to load ' + (e.target.src || e.target.href || e.target.tagName) : e.message), true);
   addEventListener('unhandledrejection', (e) => send('Unhandled promise rejection: ' + show(e.reason)));
@@ -31,10 +34,13 @@ const BRIDGE = `(() => {
   console.error = (...args) => { send(args.map(show).join(' ')); log.apply(console, args); };
 })();`;
 
-const Bridged = z.object({ synapse: z.literal('preview-error'), message: z.string() });
+const Bridged = z.object({ synapse: z.literal('preview-error'), key: z.string(), message: z.string() });
 
-/** The error text in a message from the preview frame, or undefined when the message is anything else. */
-export const previewError = (data: unknown): string | undefined => Bridged.safeParse(data).data?.message;
+/** The error text in a message from the preview document built with this key, or undefined when the message is anything else. */
+export function previewError(data: unknown, key: string): string | undefined {
+  const bridged = Bridged.safeParse(data).data;
+  return bridged?.key === key ? bridged.message : undefined;
+}
 
 function dataUrl(type: string, text: string): string {
   return `data:${type};base64,${btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(''))}`;
@@ -46,7 +52,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
  * The preview's document, built from the workspace files: styles and scripts inlined, svg files as data: URLs,
  * a Content-Security-Policy first, the bridge, and an import map that points each vendored library's bare name at its own copy.
  */
-export function previewDoc(files: Record<string, string>): string {
+export function previewDoc(files: Record<string, string>, key: string): string {
   let doc = (files['index.html'] ?? '')
     .replace(LINK, (tag, attrs: string) => {
       const css = /stylesheet/i.test(attr(attrs, 'rel') ?? '') ? files[local(attr(attrs, 'href') ?? '')] : undefined;
@@ -56,7 +62,9 @@ export function previewDoc(files: Record<string, string>): string {
       const src = attr(attrs, 'src');
       const js = src === undefined ? undefined : files[local(src)];
       if (js === undefined) return tag;
-      return `<script${attrs.replace(/(?:^|\s)src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')}>${js.replace(/<\/(script)/gi, '<\\/$1')}</script>`;
+      // The browser ends the element at a closing tag, and after "<!--" a later "<script" hides the rest of the page. Escaped, both read the same in a JS string.
+      // A "<!--" with no "<script" after it is harmless and stays as written, so String.raw and regexes keep it.
+      return `<script${attrs.replace(/(?:^|\s)src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')}>${js.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--(?=[\s\S]*<script)/gi, '<\\!--')}</script>`;
     });
   for (const [path, svg] of Object.entries(files)) {
     if (!path.endsWith('.svg')) continue;
@@ -64,7 +72,7 @@ export function previewDoc(files: Record<string, string>): string {
     doc = doc.replace(new RegExp(`(["'(])(?:\\./)?${escapeRegExp(path)}(?=["')])`, 'g'), (_, open: string) => open + url);
   }
   const imports = Object.fromEntries(LIBRARIES.filter((name) => libraryPath(name) in files).map((name) => [name, dataUrl('text/javascript', files[libraryPath(name)]!)]));
-  const head = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"><script>${BRIDGE}</script><script type="importmap">${JSON.stringify({ imports })}</script>`;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"><script>${bridge(key)}</script><script type="importmap">${JSON.stringify({ imports })}</script>`;
   // Before all of the site's markup, so nothing it writes can run first or swallow the policy. The parser folds the site's own head into this one.
   return `<!doctype html><head>${head}</head>${doc}`;
 }
