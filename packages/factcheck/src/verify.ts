@@ -26,6 +26,9 @@ const Verdicts = z.object({
   ),
 });
 
+// A deck applies an answer fix only in this form, so a fix never moves a key by a guess.
+const ANSWER_FORM = 'When a claim gives its answer as "Answer: <capital letter>. <reason>", write the corrected wording in that form too: the letter, a full stop, a space, then the reason.';
+
 const EVIDENCE_RULES = `You check claims from a medical study handout against the evidence each claim cites. You see only the claims and that evidence.
 For each claim, judged only against its own cited evidence:
 - supported: the evidence states it.
@@ -33,7 +36,8 @@ For each claim, judged only against its own cited evidence:
 - unsupported: the evidence does not state it, even if it may be true.
 - uncertain: the evidence is unreadable or ambiguous.
 Give a rationale of one or two sentences. When the evidence holds the words that settle it, quote them briefly (else null).
-For a contradicted or unsupported claim, give a corrected wording that the evidence supports (else null).`;
+For a contradicted or unsupported claim, give a corrected wording that the evidence supports (else null).
+${ANSWER_FORM}`;
 
 const OUTSIDE_RULES = `You check short outside-knowledge lines from a medical study handout: mnemonics (m.), look-alike notes (x.), board notes ([USMLE]) and answers explained from textbook knowledge.
 For each line decide whether it states settled textbook fact that any standard source states the same way:
@@ -41,7 +45,8 @@ For each line decide whether it states settled textbook fact that any standard s
 - contradicted: wrong.
 - uncertain: contested, too specific to check, a single-study claim, or it gives a drug dose.
 Tutor notes from a peer-tutoring deck follow the same rules: an analogy is supported when it states nothing false, and a note hedged with อาจเป็นเพราะ is supported when it is a commonly taught explanation.
-Give a rationale of one or two sentences, quote null, and for a contradicted line a corrected wording (else null).`;
+Give a rationale of one or two sentences, quote null, and for a contradicted line a corrected wording (else null).
+${ANSWER_FORM}`;
 
 function claimList(claims: Claim[]): string {
   return claims

@@ -1,7 +1,7 @@
 import { type Claim, type Flag, type Review } from '@synapse/core';
 import { type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@synapse/factcheck';
 import { logAnswers } from '../handout/job.ts';
-import { keepMarks, LETTER, reviewedText } from '../handout/review.ts';
+import { keepMarks, reviewedText } from '../handout/review.ts';
 import { PLACEMENT, PREFIX } from './cards.ts';
 import type { DeckDeps, DeckJob } from './job.ts';
 import { sectionQuestions } from './order.ts';
@@ -145,30 +145,18 @@ const ID = /^(.+)\.(big|a|[lkxnbt])(\d*)$/;
 const swap = <T>(list: T[], at: number, change: (old: T) => T) => list.map((x, k) => (k === at ? change(x) : x));
 
 /**
- * The key and the reason an answer fix gives after "Answer:": a letter ("B.", "b)", "(B)", "B (Glossopharyngeal).")
- * or an option's own words for a multiple-choice item, the words up to the first full stop for an open one.
- * Undefined when it names no option or gives no reason, so a fix never moves the key by a guess.
+ * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>"; an open
+ * one gives the words up to the first full stop after "Answer:". Undefined otherwise, so a fix never moves the key by a guess.
  */
 function readAnswer(text: string, options: string[] | null, old: string): { answer: string; explanation: string } | undefined {
-  const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
-  let answer: string | undefined;
-  let rest = '';
   if (options) {
-    // The longest option the fix starts with, so "Vagus" never wins over "Vagus and glossopharyngeal".
-    const named = options
-      .map((o, k) => ({ o, k }))
-      .filter(({ o }) => said.toLowerCase().startsWith(o.toLowerCase()) && !LETTER.test(said.charAt(o.length)))
-      .sort((a, b) => b.o.length - a.o.length)[0];
-    // A letter only when punctuation or a bracket follows, so the article in "Answer: a branch of …" is never key A.
-    const letter = /^\(?([a-h])(?=[.):]|\s*\(|\s*$)/i.exec(said);
-    const k = named?.k ?? (letter ? LETTERS.indexOf(letter[1]!.toUpperCase()) : -1);
-    if (k >= 0 && k < options.length) [answer, rest] = [LETTERS[k], said.slice(named ? named.o.length : letter![0].length)];
-  } else {
-    // The old answer stays whole when the fix repeats it, full stops and all.
-    answer = said.startsWith(`${old}.`) ? old : /^(.+?)(?=\.\s|\.?$)/s.exec(said)?.[1];
-    rest = said.slice(answer?.length ?? 0);
+    const [, answer = '', explanation = ''] = /(?:^|\s)Answer: ([A-H])\. (\S[\s\S]*)$/.exec(text) ?? [];
+    return answer && LETTERS.indexOf(answer) < options.length ? { answer, explanation: explanation.trim() } : undefined;
   }
-  const explanation = rest.replace(/^\s*(?:\([^)]*\))?[\s.):]*/, '').trim();
+  const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
+  // The old answer stays whole when the fix repeats it, full stops and all.
+  const answer = said.startsWith(`${old}.`) ? old : /^(.+?)(?=\.\s|\.?$)/s.exec(said)?.[1];
+  const explanation = said.slice(answer?.length ?? 0).replace(/^[\s.]*/, '').trim();
   return answer && explanation ? { answer, explanation } : undefined;
 }
 
@@ -215,9 +203,10 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
     const write = (text: string) => {
       const said = readAnswer(text, options, answer.answer);
       if (!said) throw new Error(`Question ${q.id}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}>` : '<short answer>'}. <why>" to change its answer.`);
-      const answers = swap(job.answers, i, (list) => list!.map((a) => (a.id === answer.id ? { ...answer, ...said } : a)));
-      if (said.answer === answer.answer) return { ...job, answers };
-      // The Thai reasons and the SAY line argued for the old key; without them the deck shows the new explanation.
+      const moved = said.answer !== answer.answer;
+      // The recall note, the Thai reasons and the SAY line argued for the old key; without them the deck shows the new explanation.
+      const answers = swap(job.answers, i, (list) => list!.map((a) => (a.id === answer.id ? { ...answer, ...said, ...(moved ? { recallNote: null } : {}) } : a)));
+      if (!moved) return { ...job, answers };
       return { ...withLayers(i, (l) => ({ ...l, questions: l.questions.map((x) => (x.id === at ? { ...x, bullets: [], say: null } : x)) })), answers };
     };
     return { text: `Answer: ${answer.answer}. ${answer.explanation}`, write };
