@@ -7,11 +7,7 @@ export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/', name: 'library', component: LibraryView },
-    {
-      path: '/lecture',
-      component: PlaceholderView,
-      props: { title: 'Lecture', screen: 'Lecture', note: 'Paste a lecture link or file; captions, chapters, quiz and flags.' },
-    },
+    { path: '/lecture', name: 'lecture', component: () => import('./views/LectureView.vue') },
     {
       path: '/tutoring',
       component: PlaceholderView,

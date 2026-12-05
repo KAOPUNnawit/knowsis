@@ -1,0 +1,308 @@
+<script setup lang="ts">
+import { describeChoice } from '@synapse/ai/catalog';
+import type { Flag } from '@synapse/core';
+import {
+  type LectureJob,
+  checkLectureLink,
+  lectureDescription,
+  newLectureJob,
+  reviewLectureFlag,
+  runLecture,
+  stamp,
+  toVtt,
+} from '@synapse/pipelines';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { gateway, roles } from '../ai.ts';
+import { download } from '../files.ts';
+import { listLectures, saveLecture } from '../jobs.ts';
+import { type VideoPlayer, youtubePlayer } from '../youtube-player.ts';
+
+const link = ref('');
+const job = ref<LectureJob>();
+const checked = ref<{ videoId: string; url: string; title?: string; channel?: string }>();
+const error = ref<string>();
+const busy = ref<string>();
+const progress = ref(0);
+const tab = ref<'transcript' | 'summary' | 'quiz' | 'flags'>('transcript');
+const showDescription = ref(false);
+const quizAt = ref(0);
+const picked = ref<Record<string, string>>({});
+const playerEl = ref<HTMLElement>();
+let player: VideoPlayer | undefined;
+
+const lecture = computed(() => job.value?.lecture);
+const flags = computed(() => lecture.value?.flags ?? []);
+const reviewOf = (f: Flag) => job.value?.reviews.find((r) => r.flagId === f.id);
+const flagAt = (start: number) => flags.value.find((f) => f.locator?.kind === 'time' && f.locator.start === start);
+const description = computed(() => (job.value ? lectureDescription(job.value) : ''));
+const question = computed(() => lecture.value?.quiz[quizAt.value]);
+const t = (sec: number) => stamp(Math.floor(sec));
+
+onMounted(async () => {
+  job.value = (await listLectures())[0];
+  if (job.value) await mountPlayer(job.value.videoId);
+});
+onBeforeUnmount(() => player?.destroy());
+
+async function mountPlayer(videoId: string) {
+  player?.destroy();
+  await nextTick();
+  if (!playerEl.value) return;
+  const host = document.createElement('div');
+  playerEl.value.replaceChildren(host);
+  player = await youtubePlayer(host, videoId);
+}
+
+function seek(sec: number) {
+  player?.seek(sec);
+  playerEl.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+async function check() {
+  error.value = undefined;
+  checked.value = undefined;
+  const result = await checkLectureLink(link.value);
+  if (!result.ok) {
+    error.value = result.message;
+    return;
+  }
+  checked.value = result;
+  job.value = undefined;
+  await mountPlayer(result.videoId);
+}
+
+async function start() {
+  if (!checked.value || !player) return;
+  const durationSec = player.duration();
+  if (!durationSec) {
+    error.value = 'The player has not read the video’s length yet. Wait a moment and press Start again.';
+    return;
+  }
+  job.value = newLectureJob({
+    id: `l-${Date.now().toString(36)}`,
+    url: checked.value.url,
+    videoId: checked.value.videoId,
+    title: checked.value.title ?? 'Lecture',
+    ...(checked.value.channel ? { channel: checked.value.channel } : {}),
+    durationSec,
+  });
+  checked.value = undefined;
+  await saveLecture(job.value);
+  await run();
+}
+
+async function run() {
+  if (!job.value) return;
+  error.value = undefined;
+  try {
+    job.value = await runLecture(job.value, {
+      gateway: await gateway(),
+      save: async (j) => {
+        job.value = j;
+        await saveLecture(j);
+      },
+      progress: (text, fraction) => {
+        busy.value = text;
+        progress.value = fraction;
+      },
+    });
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busy.value = undefined;
+  }
+}
+
+async function decide(flag: Flag, decision: 'approve' | 'reject') {
+  if (!job.value) return;
+  const reviewer = localStorage.getItem('synapse.reviewer') || 'Tutor';
+  job.value = reviewLectureFlag(job.value, { flagId: flag.id, decision, reviewer, at: new Date().toISOString() });
+  await saveLecture(job.value);
+}
+
+function answer(option: number) {
+  const q = question.value;
+  if (!q) return;
+  picked.value = { ...picked.value, [q.item.id]: 'ABCDE'[option]! };
+}
+
+async function copyDescription() {
+  try {
+    await navigator.clipboard.writeText(description.value);
+  } catch {
+    document.querySelector<HTMLTextAreaElement>('#yt-text')?.select();
+  }
+}
+
+const KIND: Record<string, string> = {
+  factual_error: 'Factual error',
+  misspoken: 'Misspoken',
+  unclear: 'Unclear',
+  oversimplified: 'Oversimplified',
+  inconsistent: 'Inconsistent',
+  possible_asr_error: 'Check the audio',
+};
+const resumable = computed(() => job.value && !job.value.done.includes('analyze') && !busy.value);
+</script>
+
+<template>
+  <header class="head">
+    <div>
+      <p class="crumbs"><span>Lecture</span><template v-if="job"><span>/</span><span>{{ job.channel ?? 'YouTube' }}</span></template></p>
+      <h1>{{ lecture?.source.title ?? job?.title ?? 'Lecture' }}</h1>
+      <p class="lede">
+        <template v-if="job">
+          {{ job.channel ? `${job.channel} on YouTube` : 'YouTube' }} · {{ t(job.durationSec) }} · Thai with English terms ·
+          transcribed by {{ describeChoice(roles.transcriber) }}
+        </template>
+        <template v-else>Paste a public YouTube lecture to get a transcript, chapters, a summary, a quiz that jumps to its moment and flagged errors.</template>
+      </p>
+    </div>
+    <div v-if="lecture" class="actions">
+      <button class="btn" type="button" @click="download(`${job!.videoId}.vtt`, toVtt(lecture.segments), 'text/vtt')">Download captions</button>
+      <button class="btn" type="button" :aria-pressed="showDescription" @click="showDescription = !showDescription">YouTube description</button>
+      <button class="btn" type="button" @click="download(`${job!.videoId}.lecture.json`, JSON.stringify(lecture, null, 2), 'application/json')">Lecture Format</button>
+    </div>
+  </header>
+
+  <form v-if="!job || checked" class="sheet pad start" @submit.prevent="check">
+    <label class="field">
+      <span>YouTube link</span>
+      <input v-model="link" class="select" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" required />
+    </label>
+    <div class="actions">
+      <button class="btn" type="submit">Check link</button>
+      <button v-if="checked" class="btn btn-primary" type="button" @click="start">Start: transcribe and analyse</button>
+    </div>
+    <p v-if="checked" class="muted small">{{ checked.title }}{{ checked.channel ? ` · ${checked.channel}` : '' }}</p>
+  </form>
+
+  <p v-if="error" class="inset err" role="alert">{{ error }}</p>
+  <section v-if="busy" class="sheet pad stack" aria-live="polite">
+    <h2>{{ busy }}</h2>
+    <div class="bar"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
+  </section>
+  <div v-if="resumable" class="actions"><button class="btn btn-primary" type="button" @click="run">Continue</button></div>
+
+  <div class="cols">
+    <div class="col-wide">
+      <div class="stack">
+        <div ref="playerEl" class="video-frame" :hidden="!job && !checked"></div>
+        <div v-if="lecture" class="timeline" role="img" :aria-label="`${flags.length} flagged moments`">
+          <span class="track"></span>
+          <span v-for="f in flags" :key="f.id" class="mark" :style="{ left: `${((f.locator as { start: number }).start / lecture.source.durationSec) * 100}%` }"></span>
+        </div>
+        <p v-if="lecture && flags.length" class="muted small">Amber marks are the {{ flags.length }} flagged moments; each waits for the tutor’s decision.</p>
+      </div>
+
+      <section v-if="lecture" class="sheet pad stack" aria-labelledby="ch-h">
+        <h2 id="ch-h">Chapters</h2>
+        <ul class="chapters">
+          <li v-for="c in lecture.chapters" :key="c.start">
+            <button class="ts num link" type="button" @click="seek(c.start)">{{ t(c.start) }}</button><span>{{ c.title }}</span>
+          </li>
+        </ul>
+      </section>
+
+      <section v-if="question" class="sheet pad stack" aria-labelledby="quiz-h">
+        <div class="section-h"><h2 id="quiz-h">Quiz</h2><span class="mono muted num">Question {{ quizAt + 1 }} of {{ lecture!.quiz.length }}</span></div>
+        <p class="q">{{ question.item.stem }}</p>
+        <div class="opts">
+          <button
+            v-for="(o, i) in question.item.options"
+            :key="o"
+            class="opt"
+            type="button"
+            :class="{ right: picked[question.item.id] && 'ABCDE'[i] === question.item.answer, wrong: picked[question.item.id] === 'ABCDE'[i] && 'ABCDE'[i] !== question.item.answer }"
+            @click="answer(i)"
+          >
+            <span class="l">{{ 'ABCDE'[i] }}</span><span>{{ o }}</span>
+          </button>
+        </div>
+        <p v-if="picked[question.item.id]" class="small">{{ question.item.explanation }}</p>
+        <p class="muted small">
+          Taught at <button class="link mono" type="button" @click="seek(question.anchor.start)">{{ t(question.anchor.start) }}</button>. The answer jumps the video to that moment.
+        </p>
+        <div class="actions">
+          <button class="btn" type="button" :disabled="quizAt === 0" @click="quizAt--">Previous</button>
+          <button class="btn" type="button" :disabled="quizAt >= lecture!.quiz.length - 1" @click="quizAt++">Next question</button>
+        </div>
+      </section>
+
+      <section v-if="showDescription && lecture" class="sheet pad stack" aria-labelledby="yt-h">
+        <div class="section-h"><h2 id="yt-h">YouTube description</h2><span class="muted">Starts at 0:00, no &lt; or &gt;, under 5,000 characters</span></div>
+        <textarea id="yt-text" class="select yt" readonly :value="description" rows="12"></textarea>
+        <div class="actions"><button class="btn" type="button" @click="copyDescription">Copy</button></div>
+      </section>
+    </div>
+
+    <section v-if="lecture" class="sheet tx-panel" aria-labelledby="tx-h">
+      <h2 id="tx-h" class="pad tx-h">Transcript</h2>
+      <div class="tabs tx-tabs" role="group" aria-label="Lecture panels">
+        <button type="button" :aria-pressed="tab === 'transcript'" @click="tab = 'transcript'">Transcript</button>
+        <button type="button" :aria-pressed="tab === 'summary'" @click="tab = 'summary'">Summary</button>
+        <button type="button" :aria-pressed="tab === 'quiz'" @click="tab = 'quiz'">Quiz</button>
+        <button type="button" :aria-pressed="tab === 'flags'" @click="tab = 'flags'">Flags {{ flags.length }}</button>
+      </div>
+      <div v-if="tab === 'transcript'" class="tx">
+        <div v-for="s in lecture.segments" :key="s.start" class="tx-line" :class="{ flagged: flagAt(s.start) }">
+          <button class="ts num link" type="button" :aria-label="`Play from ${t(s.start)}`" @click="seek(s.start)">{{ t(s.start) }}</button>
+          <span lang="th" class="said" @click="seek(s.start)">{{ s.text }}</span>
+          <div v-if="flagAt(s.start)" class="fix">
+            <span class="top"><span class="v v-warn">{{ KIND[flagAt(s.start)!.kind] ?? flagAt(s.start)!.kind }}</span><span class="sev">{{ flagAt(s.start)!.severity }}</span></span>
+            <p lang="th">{{ flagAt(s.start)!.suggestion }}</p>
+            <div v-if="!reviewOf(flagAt(s.start)!)" class="actions">
+              <button class="btn btn-primary" type="button" @click="decide(flagAt(s.start)!, 'approve')">Approve and pin</button>
+              <button class="btn" type="button" @click="decide(flagAt(s.start)!, 'reject')">Dismiss</button>
+            </div>
+            <span v-else class="v v-ok">{{ reviewOf(flagAt(s.start)!)!.decision === 'reject' ? 'Dismissed' : 'Pinned to the description' }}</span>
+          </div>
+        </div>
+      </div>
+      <div v-else-if="tab === 'summary'" class="pad stack">
+        <p lang="th">{{ lecture.summary.overview }}</p>
+        <ul class="plain">
+          <li v-for="b in lecture.summary.bullets" :key="b.text">
+            <button v-if="b.start !== undefined" class="link mono" type="button" @click="seek(b.start)">{{ t(b.start) }}</button> <span lang="th">{{ b.text }}</span>
+          </li>
+        </ul>
+      </div>
+      <div v-else-if="tab === 'quiz'" class="pad stack">
+        <div v-for="(q, i) in lecture.quiz" :key="q.item.id" class="qrow">
+          <p><b>{{ i + 1 }}.</b> {{ q.item.stem }} <span class="muted">({{ q.item.answer }})</span></p>
+          <p class="small muted">{{ q.item.explanation }} <button class="link mono" type="button" @click="seek(q.anchor.start)">{{ t(q.anchor.start) }}</button></p>
+        </div>
+      </div>
+      <div v-else class="pad stack">
+        <div v-for="f in flags" :key="f.id" class="qrow">
+          <p><button class="link mono" type="button" @click="seek((f.locator as { start: number }).start)">{{ t((f.locator as { start: number }).start) }}</button> <span class="v v-warn">{{ KIND[f.kind] ?? f.kind }}</span> {{ f.severity }}</p>
+          <p lang="th" class="small">{{ f.message }}</p>
+          <p lang="th" class="small"><b>Fix:</b> {{ f.suggestion }}</p>
+          <span v-if="reviewOf(f)" class="v v-ok">{{ reviewOf(f)!.decision === 'reject' ? 'Dismissed' : 'Pinned' }}</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.start { display: flex; flex-direction: column; gap: 12px; max-width: 72ch; }
+.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.small { font-size: 13.5px; }
+.err { color: var(--bad); }
+.video-frame { aspect-ratio: 16 / 9; width: 100%; border-radius: 8px; overflow: hidden; background: #1b2230; }
+.video-frame :deep(iframe), .video-frame :deep(div) { width: 100%; height: 100%; border: 0; }
+.link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.chapters li { align-items: baseline; }
+.q { font-weight: 500; }
+.opt.wrong { border-color: var(--bad); background: var(--bad-soft); }
+.tx-panel { flex: 1 1 400px; min-width: 0; display: flex; flex-direction: column; max-height: 90vh; }
+.tx-h { padding-bottom: 0; }
+.tx-tabs { padding: 0 12px; }
+.tx { overflow-y: auto; }
+.said { cursor: pointer; }
+.plain { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.qrow { display: flex; flex-direction: column; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.yt { width: 100%; padding: 10px; font: 13px/1.5 var(--f-mono); min-height: 220px; }
+</style>
