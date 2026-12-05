@@ -236,8 +236,8 @@ describe('pool', () => {
     const stem = 'Which drug is first line for absence seizures?';
     const printed = ['Valproate', 'Lamotrigine', 'Ethosuximide', 'Carbamazepine', 'Phenytoin'];
     const without = (i: number) => printed.filter((_, j) => j !== i);
-    const paper = (year: string) => ({ file: file({ id: year, name: `${year} paper.pdf`, year }), items: [extracted({ number: '5', stem, options: printed })] });
-    const key = (options: string[]) => ({ file: file({ id: 'k', name: 'AC70 key.pdf', kind: 'key', year: 'AC70' }), items: [extracted({ number: '5', stem, options, answer: 'C' })] });
+    const paper = (year: string, options = printed) => ({ file: file({ id: year, name: `${year} paper.pdf`, year }), items: [extracted({ number: '5', stem, options })] });
+    const key = (options: string[], answer = 'C') => ({ file: file({ id: 'k', name: 'AC70 key.pdf', kind: 'key', year: 'AC70' }), items: [extracted({ number: '5', stem, options, answer })] });
     const marks = (read: Parameters<typeof buildPool>[0]) =>
       buildPool(read).pool.flatMap((p) => [...(p.keyAnswer ?? '')].map((l) => p.options?.['ABCDEFGH'.indexOf(l)]));
 
@@ -251,6 +251,23 @@ describe('pool', () => {
 
     it('marks no wrong option when only another year’s paper repeats the item', () => {
       expect(marks([paper('AC72'), key(without(1))])).not.toContain('Carbamazepine');
+    });
+
+    it('marks no wrong option when the key drifts but keeps the count, against its own year’s paper', () => {
+      // Dropped B and split E; dropped B where the paper dropped E; kept every printed letter and dropped B.
+      expect(marks([paper('AC70'), key([...without(1).slice(0, 3), 'Pheny', 'toin'])])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70', without(4)), key(without(1))])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70'), key(without(1).map((o) => `${'ABCDE'[printed.indexOf(o)]}. ${o}`))]).join()).not.toContain('Carbamazepine');
+    });
+
+    it('places a drifted key by the option it writes out after the letter', () => {
+      expect(marks([paper('AC70'), key(without(1), 'C. Ethosuximide')])).toEqual(['Ethosuximide']);
+    });
+
+    it('leaves off a key written with a full-width letter', () => {
+      const blood = ['O', 'A', 'B', 'AB'];
+      const read = (answer: string) => buildPool([{ ...paper('AC70', blood) }, key(blood, answer)]).pool.map((p) => p.keyAnswer);
+      expect(read('Ｂ')).toEqual([null]);
     });
 
     it('still keys the item when the key repeats the printed options', () => {

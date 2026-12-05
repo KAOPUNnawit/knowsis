@@ -70,7 +70,7 @@ const SYSTEM = `You read one past-paper (AC) file for a lecture handout and pick
 - Keep an item only when the lecture's topics answer it. Put it on the topic whose content answers it, by topic number.
 - Copy the item's number, stem and options exactly as the file writes them, character for character, including Thai, typos and odd spacing. Never improve, translate or complete an item. Give the options without their letters.
 - For a Thai stem, add a short English gloss; otherwise gloss is null.
-- answer: only when this file itself marks the answer (an answer-key file: a highlighted, circled or written answer). Give the letter, or the short answer for an open question. Otherwise null. Never answer from your own knowledge here.
+- answer: only when this file itself marks the answer (an answer-key file: a highlighted, circled or written answer). Give the letter with the marked option as the file writes it ("C. Ethosuximide"), the letters alone when several are marked ("A, C"), or the short answer for an open question. Otherwise null. Never answer from your own knowledge here.
 - Return no items when the file has none on this lecture.`;
 
 /** The numbered outline a past paper is read against: each handout topic with the start of its pages' text. */
@@ -184,14 +184,17 @@ const twins = (a: { stem: string; options: string[] | null }, b: { stem: string;
  */
 function marked(answer: string, own: string[] | null, options: string[] | null): string[] | null {
   const bare = answer.replace(/[().]/g, '').trim();
+  // A full-width "Ｂ" may be the letter or an option written "B": leave it off.
+  if (bare !== bare.normalize('NFKC') && /^[A-H](\s*[,/&]?\s*[A-H])*$/i.test(bare.normalize('NFKC'))) return null;
   const letters = /^[A-H](\s*[,/&]?\s*[A-H])*$/.test(bare) ? bare.match(/[A-H]/g)! : /^[a-h]$/.test(bare) ? [bare.toUpperCase()] : [];
   if (letters.length) {
     const texts = letters.map((l) => own?.['ABCDEFGH'.indexOf(l)]);
     return texts.every((t) => t !== undefined) ? (texts as string[]) : null;
   }
   const [, letter, rest] = /^([A-H])[.)]\s*(.+)$/.exec(answer) ?? [];
+  // With no list to check the letter against, the written-out option places the key; a letter that names another option leaves it off.
   const lettered = letter ? own?.['ABCDEFGH'.indexOf(letter)] : undefined;
-  const at = named(options, lettered && same(lettered, rest!) ? lettered : answer);
+  const at = named(options, letter && lettered === undefined ? rest! : lettered && same(lettered, rest!) ? lettered : answer);
   return at >= 0 ? [options![at]!] : null;
 }
 
@@ -226,8 +229,10 @@ export function buildPool(
       const fits = (p: PoolItem) => file.kind !== 'key' || !item.options || !optionsByYear.get(p.id)?.has(year) || repeats(p);
       // A key's letters are the printed ones. A key that repeats no twin's options for its year and lists more or fewer options
       // than a twin may have lost, merged or split one, so its letters cannot be read against its own list.
+      // Against its own year's paper (same stem), any difference may be one; against another year's, a different count.
       const near = pool.filter((p) => twins(p, item) && sameTopic(p.topic, item.topic));
-      const shifted = file.kind === 'key' && !!item.options && !near.some(repeats) && near.some((p) => [...optionsByYear.get(p.id)!.values()].some((o) => o.length !== item.options!.length));
+      const ownYear = pool.filter((p) => same(p.stem, item.stem) && sameTopic(p.topic, item.topic) && optionsByYear.get(p.id)!.has(year));
+      const shifted = file.kind === 'key' && !!item.options && !ownYear.some(repeats) && (ownYear.length > 0 || near.some((p) => [...optionsByYear.get(p.id)!.values()].some((o) => o.length !== item.options!.length)));
       let entry = pool.find((p) => twins(p, item) && fits(p) && (p.topic === item.topic || (file.kind === 'key' && p === joined.get(paperItem) && sameTopic(p.topic, item.topic) && repeats(p))));
       if (!entry) {
         entry = { id: `ac-${pool.length + 1}`, topic: item.topic, stem: item.stem, options: item.options, gloss: item.gloss, years: [year], keyAnswer: null, sources: [] };
