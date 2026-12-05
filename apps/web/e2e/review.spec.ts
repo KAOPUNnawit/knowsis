@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { strFromU8, unzipSync } from 'fflate';
 import { DECK, anthropicRouter, connect, deckPdf, geminiRouter } from './fixtures.ts';
 
 test.setTimeout(90_000);
@@ -68,9 +69,16 @@ test('reviews flags by keyboard, re-renders the page and unlocks publishing', as
   expect(Object.keys(saved.images)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
   expect(Object.values(saved.images).every((b) => String(b).startsWith('/9j/'))).toBe(true);
 
-  const studyPage = page.waitForEvent('download', (d) => d.suggestedFilename().endsWith('-handout.html'));
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const html = readFileSync((await (await studyPage).path())!, 'utf8');
+  // Without a GitHub token, Publish offers the ZIP: the study page, the report and the steps to publish them by hand.
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('add a GitHub token in AI connections');
+  const zipDownload = page.waitForEvent('download', (d) => d.suggestedFilename() === 'heme-metabolism-handout.zip');
+  await page.getByRole('button', { name: 'Download ZIP' }).click();
+  const files = unzipSync(readFileSync((await (await zipDownload).path())!));
+  expect(Object.keys(files).sort()).toEqual(['README.md', 'heme-metabolism-fact-check.md', 'heme-metabolism-handout.html']);
+  expect(strFromU8(files['README.md']!)).toContain('Deploy from a branch');
+  const html = strFromU8(files['heme-metabolism-handout.html']!);
+  await page.getByRole('button', { name: 'Close' }).click();
   expect(html).toContain('Reveal next');
   expect(html).toContain('Lead inhibits <span class="k">⟨ALA dehydratase⟩</span> and ⟨ferrochelatase⟩.');
   expect(html).toContain('src="data:image/jpeg;base64,');

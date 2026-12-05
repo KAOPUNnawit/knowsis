@@ -14,6 +14,7 @@ import {
 import type { Role } from '@synapse/core';
 import { computed, reactive, ref } from 'vue';
 import { ai, choosePreset, preset, roles } from '../ai.ts';
+import { TOKEN_URL, githubLogin, publishing } from '../publish.ts';
 
 const ROLE_ROWS: Array<{ role: Role; label: string; does: string }> = [
   { role: 'planner', label: 'Planner', does: 'Reads the whole deck and plans the topics' },
@@ -116,6 +117,40 @@ function report(provider: TestableProvider): string | undefined {
   const found = t.models ? `; ${t.models.length} models found` : '';
   return `${t.model} answered in ${(t.ms / 1000).toFixed(1)} s${found}`;
 }
+
+const github = reactive<{ state: 'testing' | 'ok' | 'bad' | undefined; message: string | undefined }>({ state: undefined, message: undefined });
+async function testGithub() {
+  github.state = 'testing';
+  try {
+    github.message = `Signed in as ${await githubLogin(publishing.token)}`;
+    github.state = 'ok';
+  } catch (error) {
+    github.message = error instanceof Error ? error.message : String(error);
+    github.state = 'bad';
+  }
+}
+async function saveGithub() {
+  const token = (drafts.github ?? '').trim();
+  if (!token) return;
+  publishing.token = token;
+  drafts.github = '';
+  editing.value = null;
+  await testGithub();
+}
+function removeGithub() {
+  publishing.token = '';
+  github.state = undefined;
+  github.message = undefined;
+}
+const githubStatus = computed(() =>
+  github.state === 'testing'
+    ? { cls: 'tag', text: 'Testing…' }
+    : github.state === 'ok'
+      ? { cls: 'v v-ok', text: 'Connected' }
+      : github.state === 'bad'
+        ? { cls: 'v v-bad', text: 'Not working' }
+        : { cls: 'tag', text: publishing.token ? 'Saved, not tested' : 'Not connected' },
+);
 
 function status(provider: TestableProvider) {
   const t = tests[provider];
@@ -256,6 +291,36 @@ function status(provider: TestableProvider) {
           </div>
           <span :class="status('local').cls">{{ status('local').text }}</span>
           <button v-if="ai.connections.local" class="btn" type="button" @click="remove('local')">Forget</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="col-wide" aria-labelledby="pub-h">
+      <h2 id="pub-h">Publishing</h2>
+      <div class="sheet rows">
+        <div class="row">
+          <div class="what">
+            <b>GitHub</b>
+            <span class="meta">
+              <template v-if="publishing.token"><span class="mono">····{{ publishing.token.slice(-4) }}</span> · </template>
+              Publishes study pages to GitHub Pages. Use a fine-grained token for all repositories with Administration, Contents and Pages set to read and write.
+            </span>
+            <span v-if="github.message" class="meta" role="status">{{ github.message }}</span>
+            <form v-if="editing === 'github'" class="key-form" @submit.prevent="saveGithub">
+              <label class="sr" for="key-github">GitHub token</label>
+              <input id="key-github" v-model="drafts.github" class="select" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a fine-grained token" />
+              <button class="btn" type="submit">Save and test</button>
+              <a class="meta" :href="TOKEN_URL" target="_blank" rel="noopener">Make a token</a>
+            </form>
+          </div>
+          <span :class="githubStatus.cls">{{ githubStatus.text }}</span>
+          <span class="actions">
+            <template v-if="publishing.token">
+              <button class="btn" type="button" :disabled="github.state === 'testing'" @click="testGithub">Test</button>
+              <button class="btn" type="button" @click="removeGithub">Remove token</button>
+            </template>
+            <button v-else-if="editing !== 'github'" class="btn" type="button" @click="editing = 'github'">Add token</button>
+          </span>
         </div>
       </div>
     </section>

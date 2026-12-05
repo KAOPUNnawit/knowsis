@@ -33,6 +33,7 @@ export interface DocInput {
   summaries: SummaryPage[];
   hooks: PlacedHook[];
   pool?: PoolItem[];
+  published?: { url: string; drive?: string | undefined } | undefined;
 }
 
 /** An AC Item with its key line from the writer, as the Engine prints it. */
@@ -95,8 +96,15 @@ export function toHandoutDoc(input: DocInput): HandoutDoc {
     numbering: input.numbering,
     topics,
     summaries,
+    ...(input.published ? { links: coverLinks(input.published, lecture?.course ?? null) } : {}),
   };
 }
+
+/** The cover's QR codes, as the handout prompt names them: the interactive handout, then the block's Drive folder. */
+const coverLinks = (published: { url: string; drive?: string | undefined }, course: string | null) => [
+  { href: published.url, label: 'Interactive handout' },
+  ...(published.drive ? [{ href: published.drive, label: `All ${course ? `${course} ` : ''}handouts · Google Drive` }] : []),
+];
 
 /** Which plan topic a printed page index shows (cover is page 0, topics follow in order). */
 export function topicAtPage(input: Pick<DocInput, 'pages'>, pageIndex: number): number | undefined {

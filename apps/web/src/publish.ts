@@ -1,0 +1,110 @@
+import { strToU8, zipSync } from 'fflate';
+import { reactive, watch } from 'vue';
+
+// A fine-grained GitHub token, saved in this browser only and sent only to api.github.com.
+export const publishing = reactive({ token: localStorage.getItem('synapse.github') ?? '' });
+watch(() => publishing.token, (token) => (token ? localStorage.setItem('synapse.github', token) : localStorage.removeItem('synapse.github')));
+
+/** Where to make a token: fine-grained, all repositories, Administration, Contents and Pages read and write. */
+export const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
+
+export interface SiteFile {
+  path: string;
+  content: string;
+}
+
+async function github(token: string, method: string, path: string, body?: unknown): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(`https://api.github.com${path}`, {
+      method,
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch {
+    throw new Error('Could not reach GitHub. Check your internet connection and try again.');
+  }
+  if (response.status === 401) throw new Error('GitHub did not accept this token. Make a new fine-grained token and save it in AI connections.');
+  if (response.status === 403) {
+    throw new Error('This token may not do that. Give it Administration, Contents and Pages (read and write) on all repositories.');
+  }
+  return response;
+}
+
+/** The token owner's GitHub login, which also proves the token works. */
+export async function githubLogin(token: string): Promise<string> {
+  const response = await github(token, 'GET', '/user');
+  if (!response.ok) throw new Error(`GitHub answered ${response.status}.`);
+  return ((await response.json()) as { login: string }).login;
+}
+
+/** The address GitHub Pages serves a file of a repository at. */
+export const pagesUrl = (owner: string, repo: string, path: string) => `https://${owner.toLowerCase()}.github.io/${repo}/${path}`;
+
+// btoa takes a binary string; build it in chunks so a page with embedded slides does not overflow the call stack.
+function base64(bytes: Uint8Array): string {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+/**
+ * Makes the public repository when it is missing, saves each file (replacing an earlier version), turns on GitHub Pages
+ * and waits for the site to build. Resolves 'building' when Pages is still at work after three minutes.
+ */
+export async function publishToPages(
+  token: string,
+  site: { owner: string; repo: string; files: SiteFile[] },
+  onStep: (text: string) => void,
+): Promise<'built' | 'building'> {
+  const { owner, repo, files } = site;
+  const at = `/repos/${owner}/${repo}`;
+  onStep('Checking the repository…');
+  let found = await github(token, 'GET', at);
+  if (found.status === 404) {
+    onStep('Creating the repository…');
+    found = await github(token, 'POST', '/user/repos', { name: repo, description: 'Lecture handouts made with Synapse', private: false, auto_init: true });
+    if (found.status === 422) throw new Error(`GitHub will not use the name ${repo}. Pick another name.`);
+  }
+  if (!found.ok) throw new Error(`GitHub could not open ${owner}/${repo} (${found.status}).`);
+  const { default_branch: branch } = (await found.json()) as { default_branch: string };
+  for (const file of files) {
+    onStep(`Saving ${file.path}…`);
+    const earlier = await github(token, 'GET', `${at}/contents/${file.path}?ref=${branch}`);
+    const sha = earlier.ok ? ((await earlier.json()) as { sha: string }).sha : undefined;
+    const saved = await github(token, 'PUT', `${at}/contents/${file.path}`, {
+      message: `Publish ${file.path}`,
+      content: base64(strToU8(file.content)),
+      branch,
+      ...(sha ? { sha } : {}),
+    });
+    if (!saved.ok) throw new Error(`GitHub could not save ${file.path} (${saved.status}).`);
+  }
+  onStep('Turning on GitHub Pages…');
+  // 409 means Pages is already on, as it is when a second handout joins the block's repository.
+  const pages = await github(token, 'POST', `${at}/pages`, { source: { branch, path: '/' } });
+  if (!pages.ok && pages.status !== 409) throw new Error(`GitHub could not turn on Pages (${pages.status}).`);
+  onStep('Waiting for GitHub Pages to build…');
+  for (let i = 0; i < 60; i++) {
+    const build = await github(token, 'GET', `${at}/pages/builds/latest`);
+    const status = build.ok ? ((await build.json()) as { status: string }).status : 'building';
+    if (status === 'built') return 'built';
+    if (status === 'errored') throw new Error('GitHub Pages could not build the site. The repository’s Actions tab says why.');
+    await new Promise((done) => setTimeout(done, 3000));
+  }
+  return 'building';
+}
+
+/** The same files as one ZIP, with the steps to put them on GitHub Pages by hand. */
+export function siteZip(files: SiteFile[]): Uint8Array {
+  const readme = `# Put this handout on GitHub Pages
+
+1. On github.com, make a new public repository.
+2. Choose Add file, then Upload files, and upload ${files.map((f) => f.path).join(' and ')}.
+3. In Settings, open Pages. Under Build and deployment, choose Deploy from a branch, then main and / (root), and Save.
+4. After a minute, open https://<your GitHub name>.github.io/<repository>/${files[0]?.path ?? ''}.
+
+The handout shows the lecturer's slides. Publish it only with permission.
+`;
+  return zipSync(Object.fromEntries([...files, { path: 'README.md', content: readme }].map((f) => [f.path, strToU8(f.content)])));
+}
