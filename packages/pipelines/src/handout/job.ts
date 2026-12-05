@@ -2,8 +2,10 @@ import type { Answer, Gateway } from '@synapse/ai';
 import { describeChoice } from '@synapse/ai/catalog';
 import { Flag, JobEvent, Review } from '@synapse/core';
 import { renderHandout } from '@synapse/engines';
+import { CheckedVerdict, type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@synapse/factcheck';
 import { z } from 'zod';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
+import { handoutClaims, issueFlag } from './claims.ts';
 import { type DramaRow, PlacedHook, hookCandidates, pickHooks } from './hooks.ts';
 import { readNumbering } from './numbering.ts';
 import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummaries, writeTopicPage } from './pages.ts';
@@ -44,6 +46,7 @@ export const HandoutJob = z.object({
   summaries: z.array(SummaryPages.shape.pages.element).default([]),
   hooks: z.array(PlacedHook).default([]),
   issues: z.array(Issue).default([]),
+  verdicts: z.array(CheckedVerdict).default([]),
   log: z.array(JobEvent).default([]),
   flags: z.array(Flag).default([]),
   reviews: z.array(Review).default([]),
@@ -62,8 +65,16 @@ export interface HandoutDeps {
   /** A page of an uploaded past-paper file as JPEG, for keys and scanned papers. */
   paperImage?: (file: string, page: number) => Promise<Uint8Array>;
   imageUrl?: (page: number) => string | undefined;
+  /** Progress inside a long Stage, for the screen. */
+  progress?: (text: string, fraction: number) => void;
   now?: () => Date;
 }
+
+/** The handout's Claims, from the Job's current page data. */
+export const jobClaims = (job: HandoutJob) =>
+  job.plan
+    ? handoutClaims({ sourceId: job.source.id, plan: job.plan, pages: job.pages, summaries: job.summaries, pool: job.pool, hooks: job.hooks })
+    : [];
 
 export function newHandoutJob(
   id: string,
@@ -283,6 +294,41 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       await deps.save(current);
     }
   },
+};
+
+RUNNERS.factcheck = async (job, deps) => {
+  const { plan } = job;
+  if (!plan) throw new Error('The fact-check needs written pages.');
+  const claims = jobClaims(job);
+  const evidence = async (pages: number[]) =>
+    Promise.all(pages.map(async (page) => ({ page, text: job.source.pages[page - 1]?.text ?? '', image: await deps.image(page, 'view') })));
+  const cited = (c: (typeof claims)[number]) => c.claim.citations.flatMap((x) => (x.locator.kind === 'page' ? [x.locator.page] : []));
+  const groups: ClaimGroup[] = [];
+  for (const [t, topic] of plan.topics.entries()) {
+    const mine = claims.filter((c) => c.topic === t + 1 && (c.kind === 'bullet' || c.kind === 'answer') && !c.claim.outsideKnowledge);
+    if (mine.length) groups.push({ claims: mine.map((c) => c.claim), pages: await evidence(Array.from({ length: topic.to - topic.from + 1 }, (_, i) => topic.from + i)) });
+  }
+  for (const n of [...new Set(claims.filter((c) => c.kind === 'summary').map((c) => c.summary!))]) {
+    const mine = claims.filter((c) => c.kind === 'summary' && c.summary === n);
+    const pages = [...new Set(mine.flatMap(cited))].sort((a, b) => a - b);
+    groups.push({ claims: mine.map((c) => c.claim), pages: await evidence(pages) });
+  }
+  for (const hook of claims.filter((c) => c.kind === 'hook')) groups.push({ claims: [hook.claim], pages: [], text: hook.evidence! });
+  const outside = claims.filter((c) => c.claim.outsideKnowledge).map((c) => c.claim);
+  const { verdicts, answers } = await verifyClaims(deps.gateway, { groups, outside }, (done, total) =>
+    deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total),
+  );
+  const byId = new Map(claims.map((c) => [c.claim.id, c]));
+  const flags = [
+    ...job.flags.filter((f) => f.kind === 'answer-uncertain'),
+    ...job.issues.map(issueFlag),
+    ...claims.flatMap((c) => doseFlag(c.claim, c.label) ?? []),
+    ...verdicts.flatMap((v) => {
+      const c = byId.get(v.claimId)!;
+      return verdictFlag(v, c.claim, c.label) ?? [];
+    }),
+  ];
+  return { ...job, verdicts, flags, log: [...job.log, ...logAnswers('factcheck', answers, clock(deps))] };
 };
 
 /** The next Stage to run, or undefined when every Stage that exists so far is done. */
