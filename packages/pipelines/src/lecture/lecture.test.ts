@@ -257,6 +257,16 @@ describe('Lecture glossary', () => {
     expect(kept(lines, glossary)).toEqual(['electrolyte 600', 'Hypercalcemia 905', 'QT 1200', 'beta blocker 1300', 'carbohydrate 1300']);
   });
 
+  it('keeps an acronym only where the lecturer says it in capitals, not where it is an English word', () => {
+    const lines: Segment[] = [
+      { start: 0, end: 10, text: 'no, ไม่ใช่ทั้ง all นะ as you know ให้ยา 2 hrs ก่อน' },
+      { start: 20, end: 30, text: 'ระบบ RAS กับ cos ของมุม และ mis-diagnosis' },
+      { start: 40, end: 50, text: 'NO ทำให้หลอดเลือดขยาย ดู ECGs และ K+ ด้วย' },
+    ];
+    const glossary = ['NO', 'ALL', 'AS', 'HR', 'RA', 'CO', 'MI', 'ECG', 'K'].map((term) => ({ term, time: '00:00:20' }));
+    expect(kept(lines, glossary)).toEqual(['NO 20', 'ECG 20', 'K 20']);
+  });
+
   it('drops a term pinned to a moment more than a minute from where the lecturer says it', () => {
     const lines: Segment[] = [
       { start: 120, end: 130, text: 'วันนี้พูดถึง hypertension' },
