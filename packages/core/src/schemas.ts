@@ -183,3 +183,14 @@ export const LectureFormat = z.object({
   }),
 });
 export type LectureFormat = z.infer<typeof LectureFormat>;
+
+/** One line of a Job's log: a model call with its tokens, a fallback, or a note from a check. */
+export const JobEvent = z.object({
+  at: z.iso.datetime(),
+  stage: z.string().min(1),
+  kind: z.enum(['call', 'fallback', 'note']),
+  message: z.string().min(1),
+  model: z.string().optional(),
+  tokens: z.object({ input: z.number().int().nonnegative(), output: z.number().int().nonnegative() }).optional(),
+});
+export type JobEvent = z.infer<typeof JobEvent>;

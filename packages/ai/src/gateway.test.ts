@@ -177,6 +177,44 @@ describe('gateway', () => {
   });
 });
 
+describe('PDF input', () => {
+  const pdf = {
+    type: 'pdf' as const,
+    data: new Uint8Array([37, 80, 68, 70]),
+    name: 'heme.pdf',
+    pages: [
+      { page: 1, text: 'Heme metabolism', image: new Uint8Array([1, 2, 3]) },
+      { page: 2, text: 'ALA synthase is rate limiting', image: new Uint8Array([4, 5, 6]) },
+    ],
+  };
+  const ask = { ...request, role: 'planner' as const, content: [pdf] };
+  const localRoles = (planner: string): Roles => ({ ...best.roles, planner: { provider: 'local', model: planner } });
+  const contentOf = (body: unknown) =>
+    (body as { messages: Array<{ role: string; content: unknown }> }).messages.find((m) => m.role === 'user')!.content as Array<{ type: string; text?: string }>;
+
+  it('sends the PDF file to a model that reads PDFs', async () => {
+    const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
+    await createGateway({ connections, roles: best.roles, fetch }).generate(ask);
+    const sent = (seen[0]!.body as { messages: Array<{ content: Array<{ type: string }> }> }).messages[0]!.content;
+    expect(sent.map((p) => p.type)).toEqual(['document']);
+  });
+
+  it('sends page text and page images to a local model that sees images', async () => {
+    const { fetch, seen } = fakeFetch(() => ({ json: chatCompletion(json(topic), 'gemma4:12b') }));
+    await createGateway({ connections, roles: localRoles('gemma4:12b'), fetch }).generate(ask);
+    const parts = contentOf(seen[0]!.body);
+    expect(parts.map((p) => p.type)).toEqual(['text', 'image_url', 'text', 'image_url']);
+    expect(parts[2]!.text).toContain('ALA synthase is rate limiting');
+  });
+
+  it('sends page text only to a local model without vision', async () => {
+    const { fetch, seen } = fakeFetch(() => ({ json: chatCompletion(json(topic), 'gpt-oss:20b') }));
+    await createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate(ask);
+    const parts = contentOf(seen[0]!.body);
+    expect(parts.map((p) => p.type)).toEqual(['text', 'text']);
+  });
+});
+
 describe('connection test', () => {
   it('reports which model answered', async () => {
     const { fetch } = fakeFetch(() => ({ json: claude('OK', { model: 'claude-haiku-5-5' }) }));

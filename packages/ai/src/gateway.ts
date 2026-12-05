@@ -7,10 +7,13 @@ import { APICallError, NoObjectGeneratedError, Output, generateText, type Langua
 import type { z } from 'zod';
 import { type Connections, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice } from './catalog.ts';
 
+/** A PDF page as text plus an optional image, for models that cannot read PDF files. */
+export type PdfPage = { page: number; text: string; image?: Uint8Array };
+
 export type Part =
   | { type: 'text'; text: string }
   | { type: 'image'; data: Uint8Array; mediaType: 'image/png' | 'image/jpeg' }
-  | { type: 'pdf'; data: Uint8Array; name: string };
+  | { type: 'pdf'; data: Uint8Array; name: string; pages: PdfPage[] };
 
 export interface GenerateRequest<T> {
   role: Role;
@@ -176,19 +179,22 @@ function providerOptions(choice: ModelChoice) {
   }
 }
 
-// Models that cannot read a PDF get each page's text instead; #3 adds page images for them.
-function toContent(parts: Part[], choice: ModelChoice): UserContent {
-  return parts.map((part) => {
+// Models that cannot read a PDF (local servers among them) get each page's text, plus its image when they can see.
+export function toContent(parts: Part[], choice: ModelChoice): UserContent {
+  return parts.flatMap((part): Exclude<UserContent, string> => {
     switch (part.type) {
       case 'text':
-        return { type: 'text' as const, text: part.text };
+        return [{ type: 'text', text: part.text }];
       case 'image':
-        return { type: 'image' as const, image: part.data, mediaType: part.mediaType };
-      case 'pdf':
-        if (!canRead(choice, 'pdf')) {
-          throw new GatewayError('unknown', `${describeChoice(choice)} cannot read PDF files.`, choice.provider);
-        }
-        return { type: 'file' as const, data: part.data, mediaType: 'application/pdf', filename: part.name };
+        return [{ type: 'file', data: part.data, mediaType: part.mediaType }];
+      case 'pdf': {
+        if (canRead(choice, 'pdf')) return [{ type: 'file', data: part.data, mediaType: 'application/pdf', filename: part.name }];
+        const sees = canRead(choice, 'image');
+        return part.pages.flatMap((p) => [
+          { type: 'text' as const, text: `--- ${part.name}, PDF page ${p.page} ---\n${p.text.trim() || '(no text layer)'}` },
+          ...(sees && p.image ? [{ type: 'file' as const, data: p.image, mediaType: 'image/jpeg' }] : []),
+        ]);
+      }
     }
   });
 }
