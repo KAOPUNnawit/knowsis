@@ -47,6 +47,12 @@ describe('a coder turn', () => {
     expect(sent).not.toContain('SECRET-LIBRARY-TEXT');
   });
 
+  it('tells the coder the site stays on its one page, with no dialogs and no storage', async () => {
+    const gateway = recordedGateway({ 'playground.code': [reply()] });
+    await codeTurn(gateway, withFiles({}), 'A quiz', library);
+    for (const rule of ['links to other pages', 'location', 'meta refresh', 'alert, confirm or prompt', 'localStorage']) expect(gateway.calls[0]!.system).toContain(rule);
+  });
+
   it('sends broken rules back once and applies the corrected reply', async () => {
     const cdn = reply({ write: [{ path: 'index.html', content: '<script src="https://cdn.example/three.js"></script>' }] });
     const gateway = recordedGateway({ 'playground.code': [cdn, reply()] });

@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { LINK, SCRIPT, attr, local } from './rules.ts';
 import { LIBRARIES, libraryPath } from './workspace.ts';
 
-/** What the preview may load: its own inline code and data: images. Nothing comes from the network, and nothing leaves. */
+/**
+ * What the preview may load: its own inline code and data: images, nothing from the network. No directive stops the frame
+ * navigating itself to a remote page (a link, location, meta refresh), so the site's own files and what the person types into it
+ * can leave that way. The app's keys and storage stay out of reach because the frame's sandbox allows scripts only.
+ */
 export const PREVIEW_CSP = [
   "default-src 'none'",
   "script-src 'unsafe-inline' data:",
