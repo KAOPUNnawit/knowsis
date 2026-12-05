@@ -6,6 +6,10 @@ export type Segment = z.infer<typeof Segment>;
 
 const Transcript = z.object({ segments: z.array(Segment) });
 
+// A looping model repeats a phrase back to back ("แคลเซียมแคลเซียมแคลเซียมแคลเซียม"). Four or more copies become one,
+// with the detector's own pattern (lecture_notes/asr.py, collapse_repeats).
+const REPEATED = /(.{2,40}?)(?:[\s,]*\1){3,}/gu;
+
 /** Fifteen-minute windows keep each transcript well inside the model's output limit. */
 export const WINDOW = 15 * 60;
 
@@ -22,7 +26,7 @@ Leave out silence and music. If a stretch is unintelligible, write [unclear].`;
 
 /**
  * Transcribes one window of a YouTube video with the transcriber Role. Times come back relative to the window and are
- * moved to the whole video's timeline here; repeated lines from a looping model are dropped.
+ * moved to the whole video's timeline here; a looping model's repeated lines are dropped and repeated phrases collapsed.
  */
 export async function transcribeWindow(
   gateway: Gateway,
@@ -44,7 +48,7 @@ export async function transcribeWindow(
   const absolute = answer.data.segments.some((s) => s.start > length + 5);
   const segments: Segment[] = [];
   for (const s of answer.data.segments) {
-    const text = s.text.trim();
+    const text = s.text.replace(REPEATED, '$1').trim();
     if (!text || text === segments.at(-1)?.text) continue;
     const at = absolute ? s.start : start + s.start;
     const to = absolute ? s.end : start + s.end;
