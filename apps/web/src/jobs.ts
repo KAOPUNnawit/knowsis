@@ -1,5 +1,6 @@
 import { DeckJob, HandoutJob, LectureJob, Workspace } from '@synapse/pipelines';
 import { createStore, get, set, del, keys } from 'idb-keyval';
+import { type AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
 
 // Jobs, lecture PDFs and page images live in this browser's IndexedDB, never on a server.
 const jobs = createStore('synapse-jobs', 'jobs');
@@ -77,4 +78,39 @@ export async function listWorkspaces(): Promise<Workspace[]> {
   const ids = (await keys(playground)) as string[];
   const all = await Promise.all(ids.map(async (id) => Workspace.safeParse(await get(id, playground))));
   return all.flatMap((r) => (r.success ? [r.data] : [])).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+const stores = { handout: jobs, deck: decks, lecture: lectures } as const;
+
+/** The Job a screen opens: the one its link names, else the newest. */
+export const opened = <T extends { id: string }>(all: T[], id: unknown): T | undefined => all.find((j) => j.id === id) ?? all[0];
+
+/** Every saved handout, deck and lecture, newest first. */
+export async function listAllJobs(): Promise<AnyJob[]> {
+  const all = [...(await listJobs()), ...(await listDecks()), ...(await listLectures())];
+  return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** The Job and its stored files as one ZIP. */
+export async function exportJob(job: AnyJob): Promise<Blob> {
+  const bytes = new Map<string, Uint8Array>();
+  for (const key of fileKeys(job)) {
+    const blob = (await get(key, files)) as Blob | undefined;
+    if (blob) bytes.set(key, new Uint8Array(await blob.arrayBuffer()));
+  }
+  return new Blob([packJob(job, bytes)], { type: 'application/zip' });
+}
+
+/**
+ * Stores the Job and files of a Job ZIP, after the whole ZIP has been read and checked. When this browser already
+ * holds a Job with the same id, `replace` decides: declining stores nothing and returns undefined; accepting replaces
+ * the Job and its files, never merges.
+ */
+export async function importJob(zip: Blob, replace: (job: AnyJob) => boolean): Promise<AnyJob | undefined> {
+  if (zip.size > MAX_BYTES) throw new Error(TOO_BIG);
+  const { job, files: incoming } = unpackJob(new Uint8Array(await zip.arrayBuffer()));
+  if ((await get(job.id, stores[job.kind])) && !replace(job)) return undefined;
+  for (const [key, bytes] of incoming) await putFile(key, new Blob([bytes], { type: fileType(key) }));
+  await set(job.id, job, stores[job.kind]);
+  return job;
 }

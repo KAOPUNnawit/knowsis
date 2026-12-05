@@ -15,9 +15,10 @@ import {
 import { checkPublishGate } from '@synapse/core';
 import { factcheckReport } from '@synapse/factcheck';
 import { computed, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { gateway, preset } from '../ai.ts';
 import { DRAMAS } from '../dramas.ts';
-import { fileBytes, fileUrl, listJobs, putFile, saveJob } from '../jobs.ts';
+import { fileBytes, fileUrl, listJobs, opened, putFile, saveJob } from '../jobs.ts';
 import { fitPreview } from '../files.ts';
 import { measureHandout } from '../measure.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
@@ -46,6 +47,7 @@ const STAGE_TEXT: Record<Stage, [string, string]> = {
   export: ['Export', 'GoodNotes PDF and study page'],
 };
 
+const route = useRoute();
 const job = ref<HandoutJob>();
 const subject = ref<Subject | ''>('');
 const starting = ref(false);
@@ -59,7 +61,7 @@ const running = computed(() => Boolean(busy.value));
 const next = computed(() => (job.value ? nextStage(job.value) : undefined));
 
 onMounted(async () => {
-  job.value = (await listJobs())[0];
+  job.value = opened(await listJobs(), route.query.job);
 });
 
 function stageClass(stage: Stage) {

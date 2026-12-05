@@ -2,8 +2,9 @@
 import { renderDeck } from '@synapse/engines';
 import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, deckDoc, newDeckJob, nextDeckStage, runDeck } from '@synapse/pipelines';
 import { computed, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { gateway } from '../ai.ts';
-import { fileBytes, fileUrl, listDecks, putFile, saveDeck } from '../jobs.ts';
+import { fileBytes, fileUrl, listDecks, opened, putFile, saveDeck } from '../jobs.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 
@@ -15,6 +16,7 @@ const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   layers: ['Thai and tutor layers', 'Key points, explanations, SAY lines, tutor notes'],
 };
 
+const route = useRoute();
 const job = ref<DeckJob>();
 const starting = ref(false);
 const files = ref<File[]>([]);
@@ -36,7 +38,7 @@ const questionsPerSection = computed(() => {
 });
 
 onMounted(async () => {
-  job.value = (await listDecks())[0];
+  job.value = opened(await listDecks(), route.query.job);
 });
 
 function stageClass(stage: DeckStage) {

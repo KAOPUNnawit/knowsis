@@ -2,6 +2,7 @@ import { type HandoutJob, type JobFile, handoutHtml } from '@synapse/pipelines';
 import studyCss from '../../../prompts/handout/study/study.css?raw';
 import studyJs from '../../../prompts/handout/study/study.js?raw';
 import { fileUrl } from './jobs.ts';
+import { slug } from './job-zip.ts';
 
 /** Base64 of bytes, built in chunks so a page with embedded slides does not overflow the call stack. */
 export function base64(bytes: Uint8Array): string {
@@ -23,8 +24,7 @@ export function download(name: string, content: Blob | string, type = 'text/plai
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export const fileStem = (job: HandoutJob) =>
-  (job.plan?.lecture?.title ?? job.title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9ก-๙]+/g, '-').replace(/^-|-$/g, '') || 'handout';
+export const fileStem = (job: HandoutJob) => slug(job.plan?.lecture?.title ?? job.title) || 'handout';
 
 async function dataUrl(blob: Blob): Promise<string> {
   return new Promise((done, fail) => {
