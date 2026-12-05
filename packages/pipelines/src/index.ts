@@ -13,3 +13,6 @@ export * from './lecture/job.ts';
 export * from './lecture/link.ts';
 export * from './lecture/transcribe.ts';
 export * from './lecture/youtube.ts';
+export * from './deck/cards.ts';
+export * from './deck/job.ts';
+export * from './deck/plan.ts';

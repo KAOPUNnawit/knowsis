@@ -1,0 +1,110 @@
+import { recordedGateway } from '@synapse/ai';
+import { renderDeck } from '@synapse/engines';
+import { describe, expect, it } from 'vitest';
+import type { LectureSource } from '../handout/source.ts';
+import { checkCards } from './cards.ts';
+import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { checkSectionPlan, planSections } from './plan.ts';
+
+const source = (id: string, name: string, texts: string[]): LectureSource => ({
+  id, name, pageCount: texts.length, pages: texts.map((text, i) => ({ page: i + 1, text, landscape: true })),
+});
+const reg = source('reg', 'Regulation of BP.pdf', ['Regulation of blood pressure', 'Baroreceptor reflex: carotid sinus (CN IX), aortic arch (CN X) → NTS', 'Chemoreceptors: carotid body', 'Summary']);
+const lab = source('lab', 'Rabbit lab.pdf', ['Rabbit blood pressure lab', 'Carotid occlusion raises BP']);
+const sources = [reg, lab];
+
+const goodPlan = {
+  sections: [
+    { id: 'R', short: 'Regulation', title: 'Short-term regulation of blood pressure', kind: 'Lecture', blurb: 'Baroreceptor and chemoreceptor reflexes.', source: 'reg', from: 1, to: 4 },
+    { id: 'L', short: 'Rabbit lab', title: 'Rabbit blood pressure lab', kind: 'Lab', blurb: 'Carotid occlusion.', source: 'lab', from: 1, to: 2 },
+  ],
+};
+const card = (title: string, lines: string[], figures = [{ page: 2, caption: 'The reflex arc on the slide' }]) => ({ title, lines, figures });
+const goodR = { cards: [card('The pressure reflex arc', ['> BP ↑ → stretch → carotid sinus ({{CN IX}}) → {{NTS}}', '> vagus ↑ → HR ↓', '! carotid sinus = {{baroreceptor}}'])] };
+const goodL = { cards: [card('Carotid occlusion', ['> occlusion → sinus pressure {{falls}} → reflex {{raises}} BP', '- seen as a {{rise}} on the trace'], [{ page: 2, caption: 'The trace' }])] };
+
+describe('section plan', () => {
+  it('checks the plan against the files and sends broken rules back', async () => {
+    const broken = { sections: [{ ...goodPlan.sections[0]!, to: 5 }, { ...goodPlan.sections[1]!, id: 'R' }] };
+    expect(checkSectionPlan(broken as never, sources)).toEqual([
+      'Section ids repeat (R). Give each section its own letter.',
+      'section R ("Regulation") covers pages 1–5, but Regulation of BP.pdf has 4 pages.',
+    ]);
+    const gateway = recordedGateway({ 'deck.plan': [broken, goodPlan] });
+    const { plan, problems } = await planSections(gateway, { sources, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]) });
+    expect(problems).toEqual([]);
+    expect(plan.sections.map((s) => s.id)).toEqual(['R', 'L']);
+    expect(JSON.stringify(gateway.calls[1]!.content)).toContain('Section ids repeat (R)');
+    expect(gateway.calls.every((c) => c.role === 'planner')).toBe(true);
+  });
+
+  it('wants every file covered', () => {
+    expect(checkSectionPlan({ sections: [goodPlan.sections[0]!] } as never, sources)).toEqual(['No section covers Rabbit lab.pdf. Build from every file.']);
+  });
+});
+
+describe('card rules', () => {
+  const section = goodPlan.sections[0] as never;
+  it('passes a card that follows the deck prompt', () => {
+    expect(checkCards(goodR.cards, section)).toEqual([]);
+  });
+
+  it('names each broken rule: blank count, blanks in titles or captions, a given-away blank, length and figure pages', () => {
+    const long = Array.from({ length: 95 }, (_, i) => `word${i}`).join(' ');
+    expect(checkCards([
+      card('Two blanks', ['> {{A}} → {{B}}']),
+      card('Title with a {{blank}}', ['> {{one}} {{two}} {{three}}'], [{ page: 9, caption: 'A {{caption}} blank' }]),
+      card('Given away', ['> {{NTS}} relays it', '- the NTS sits in the medulla', '- {{x1}} {{x2}}']),
+      card('Too long', [`- ${long} {{a1}} {{a2}} {{a3}}`, '@F3']),
+    ], section)).toEqual([
+      'card 1 ("Two blanks") has 2 blanks; give it 3 to 8, on the key ideas only.',
+      'card 2 ("Title with a {{blank}}") has a blank in its title. Never blank a title.',
+      'card 2 ("Title with a {{blank}}"): figure 1\'s caption has a blank. Never blank a caption.',
+      'card 2 ("Title with a {{blank}}"): figure 1 shows PDF page 9, outside this section\'s pages 1–4.',
+      'card 3 ("Given away"): the blank "NTS" also shows unblanked on the card. Reword the other place.',
+      'card 4 ("Too long") places figure 3, but lists 1.',
+      'card 4 ("Too long") has 98 words; keep it to about 40–70, cutting minor details.',
+    ]);
+  });
+});
+
+describe('deck Job', () => {
+  const deps = (gateway: ReturnType<typeof recordedGateway>, saves: DeckJob[] = []) => ({
+    gateway,
+    pdf: async () => new Uint8Array([1]),
+    image: async () => new Uint8Array([2]),
+    save: async (j: DeckJob) => void saves.push(j),
+  });
+
+  it('plans, then writes each section’s cards with a repair round, saving after each section', async () => {
+    const broken = { cards: [card('Baroreceptor {{reflex}}', ['> {{one}} {{two}}'])] };
+    const gateway = recordedGateway({ 'deck.plan': [goodPlan], 'deck.cards': [broken, goodR, goodL] });
+    const saves: DeckJob[] = [];
+    const job = await runDeck(newDeckJob('job1', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway, saves));
+    expect(job.done).toEqual(['plan', 'cards']);
+    expect(job.cards.map((c) => c?.map((x) => x.id))).toEqual([['R-C1'], ['L-C1']]);
+    expect(job.issues).toEqual([]);
+    expect(gateway.calls.map((c) => c.task)).toEqual(['deck.plan', 'deck.cards', 'deck.cards', 'deck.cards']);
+    expect(gateway.calls.filter((c) => c.task === 'deck.cards').every((c) => c.role === 'writer')).toBe(true);
+    expect(saves.some((s) => s.cards[0] && !s.cards[1])).toBe(true);
+  });
+
+  it('resumes at the first section without cards', async () => {
+    const half: DeckJob = { ...newDeckJob('job2', sources, { course: 'CVS I', brand: 'Peer support 82' }), done: ['plan'], plan: goodPlan as never, cards: [goodR.cards.map((c, i) => ({ ...c, id: `R-C${i + 1}` })), null] };
+    const gateway = recordedGateway({ 'deck.cards': [goodL] });
+    const job = await runDeck(half, deps(gateway));
+    expect(gateway.calls).toHaveLength(1);
+    expect(JSON.stringify(gateway.calls[0]!.content)).toContain('Rabbit lab.pdf, PDF page 2');
+    expect(job.cards[1]![0]!.id).toBe('L-C1');
+  });
+
+  it('becomes a deck the Engine draws, every figure a whole page with its file and page', async () => {
+    const gateway = recordedGateway({ 'deck.plan': [goodPlan], 'deck.cards': [goodR, goodL] });
+    const job = await runDeck(newDeckJob('job3', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway));
+    const doc = deckDoc(job, (s, p) => `img/${s}-${p}.jpg`);
+    expect(doc.sections[0]!.items[0]).toMatchObject({ id: 'R-C1', figures: [{ src: 'img/reg-2.jpg', source: 'Regulation of BP.pdf, p.2', width: 1600, height: 900 }] });
+    const html = renderDeck(doc, 'student');
+    expect(html).toContain('S_("R-C1", ["> BP ↑ → stretch → carotid sinus ({{CN IX}}) → {{NTS}}"');
+    expect(html).toContain('<small>CVS I · 2 topics</small>');
+  });
+});
