@@ -1,0 +1,31 @@
+import { type PaperFile, paperKind, paperYear } from '@synapse/pipelines';
+import { putFile } from './jobs.ts';
+import { renderPdf } from './pdf.ts';
+
+/** Past papers and keys from a file or folder picker; dotfiles that a folder brings along are left out. */
+export const pickedPapers = (event: Event) => [...((event.target as HTMLInputElement).files ?? [])].filter((f) => !f.name.startsWith('.'));
+
+/**
+ * Draws each past-paper file's pages and reads its text, storing each page image under `paper:<job>:<file>:<page>`.
+ * Files of other types are kept with no pages, so the Job's report can name them as skipped.
+ */
+export async function readPaperFiles(jobId: string, files: File[], onFile: (text: string) => void): Promise<PaperFile[]> {
+  const papers: PaperFile[] = [];
+  for (const [i, file] of files.entries()) {
+    const fileId = `p${i + 1}`;
+    const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath?.replace(/\/[^/]*$/, '') ?? '';
+    const base = { id: fileId, name: file.name, path, year: paperYear(file.name, path), kind: paperKind(file.name) };
+    onFile(`Reading past paper ${i + 1} of ${files.length}: ${file.name}`);
+    if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+      const pages = await renderPdf(new Uint8Array(await file.arrayBuffer()), () => {});
+      for (const p of pages) await putFile(`paper:${jobId}:${fileId}:${p.info.page}`, p.view);
+      papers.push({ ...base, pages: pages.map((p) => ({ page: p.info.page, text: p.info.text })) });
+    } else if (file.type.startsWith('image/')) {
+      await putFile(`paper:${jobId}:${fileId}:1`, file);
+      papers.push({ ...base, pages: [{ page: 1, text: '' }] });
+    } else {
+      papers.push({ ...base, pages: [] });
+    }
+  }
+  return papers;
+}

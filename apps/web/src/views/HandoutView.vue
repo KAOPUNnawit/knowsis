@@ -2,9 +2,6 @@
 import {
   type HandoutJob,
   type LectureSource,
-  type PaperFile,
-  paperKind,
-  paperYear,
   STAGES,
   type Stage,
   type Subject,
@@ -23,6 +20,7 @@ import { DRAMAS } from '../dramas.ts';
 import { fileBytes, fileUrl, listJobs, putFile, saveJob } from '../jobs.ts';
 import { fitPreview } from '../files.ts';
 import { measureHandout } from '../measure.ts';
+import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 
 const SUBJECT_NAMES: Record<Subject, string> = {
@@ -101,30 +99,7 @@ function pickLecture(event: Event) {
 }
 
 function pickPapers(event: Event) {
-  const picked = [...((event.target as HTMLInputElement).files ?? [])].filter((f) => !f.name.startsWith('.'));
-  paperFiles.value = [...paperFiles.value, ...picked];
-}
-
-/** Draws each past-paper file's pages and reads its text; files of other types are kept so the report can name them. */
-async function readPapers(id: string): Promise<PaperFile[]> {
-  const papers: PaperFile[] = [];
-  for (const [i, file] of paperFiles.value.entries()) {
-    const fileId = `p${i + 1}`;
-    const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath?.replace(/\/[^/]*$/, '') ?? '';
-    const base = { id: fileId, name: file.name, path, year: paperYear(file.name, path), kind: paperKind(file.name) };
-    busy.value = `Reading past paper ${i + 1} of ${paperFiles.value.length}: ${file.name}`;
-    if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-      const pages = await renderPdf(new Uint8Array(await file.arrayBuffer()), () => {});
-      for (const p of pages) await putFile(`paper:${id}:${fileId}:${p.info.page}`, p.view);
-      papers.push({ ...base, pages: pages.map((p) => ({ page: p.info.page, text: p.info.text })) });
-    } else if (file.type.startsWith('image/')) {
-      await putFile(`paper:${id}:${fileId}:1`, file);
-      papers.push({ ...base, pages: [{ page: 1, text: '' }] });
-    } else {
-      papers.push({ ...base, pages: [] });
-    }
-  }
-  return papers;
+  paperFiles.value = [...paperFiles.value, ...pickedPapers(event)];
 }
 
 async function start() {
@@ -144,7 +119,7 @@ async function start() {
       await putFile(`full:${id}:${p.info.page}`, p.full);
       await putFile(`view:${id}:${p.info.page}`, p.view);
     }
-    const papers = await readPapers(id);
+    const papers = await readPaperFiles(id, paperFiles.value, (text) => (busy.value = text));
     const source: LectureSource = { id, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) };
     job.value = newHandoutJob(id, source, { ...(subject.value ? { subject: subject.value } : {}), papers });
     starting.value = false;
