@@ -45,7 +45,7 @@ describe('deck questions', () => {
     expect(gateway.calls.filter((c) => c.task === 'deck.papers')).toHaveLength(2);
   });
 
-  describe('on neighbouring cards of one section, a stem that differs in one word is another question', () => {
+  describe('on neighbouring cards of one section, different paper items stay apart', () => {
     const aed: LectureSource = {
       id: 'aed', name: 'Antiepileptic drugs.pdf', pageCount: 3,
       pages: ['Antiepileptic drugs', 'Absence seizures: ethosuximide is first line', 'Myoclonic seizures: valproate is first line'].map((text, i) => ({ page: i + 1, text, landscape: true })),
@@ -58,13 +58,14 @@ describe('deck questions', () => {
     const DRUGS = ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'];
     const stem = (seizure: string) => `Which of the following drugs is the first-line treatment for ${seizure} seizures?`;
     // Absence seizures are on card 1, myoclonic on card 2.
-    const item = (seizure: 'absence' | 'myoclonic', answer: string | null = null) =>
+    type Read = { number: string; stem: string; options: string[] | null; topic: number; answer: string | null; gloss: null };
+    const item = (seizure: 'absence' | 'myoclonic', answer: string | null = null): Read =>
       ({ number: seizure === 'absence' ? '1' : '2', stem: stem(seizure), options: DRUGS, topic: seizure === 'absence' ? 1 : 2, answer, gloss: null });
-    const aedPaper = (name: string, year: string, kind: PaperFile['kind'], items: Array<ReturnType<typeof item>>): PaperFile => ({
+    const aedPaper = (name: string, year: string, kind: PaperFile['kind'], items: Read[]): PaperFile => ({
       id: name, name, path: '', year, kind,
-      pages: [{ page: 1, text: items.map((i) => `${i.number}. ${i.stem} ${DRUGS.map((d, j) => `${'ABCD'[j]}. ${d}`).join(' ')}`).join('\n') }],
+      pages: [{ page: 1, text: items.map((i) => `${i.number}. ${i.stem} ${(i.options ?? []).map((d, j) => `${'ABCD'[j]}. ${d}`).join(' ')}`).join('\n') }],
     });
-    const pool = async (files: Array<{ file: PaperFile; items: Array<ReturnType<typeof item>> }>) => {
+    const pool = async (files: Array<{ file: PaperFile; items: Read[] }>) => {
       const gateway = recordedGateway({ 'deck.plan': [aedPlan], 'deck.cards': [aedCards], 'deck.papers': files.map(({ items }) => ({ items })) });
       const job = newDeckJob('aed', [aed], { course: 'Pharm', brand: 'b', papers: files.map((f) => f.file) });
       return (await runDeck(job, deps(gateway), 'papers')).pool;
@@ -87,6 +88,61 @@ describe('deck questions', () => {
       const got = await pool([{ file: aedPaper('AC70 Pharm.pdf', 'AC70', 'paper', items), items }]);
       expect(got.map((p) => p.stem)).toEqual([stem('absence'), stem('myoclonic')]);
     });
+
+    // The same generic stem asked after each card: the card, not the stem, says which drug it asks about.
+    const generic = (number: string, topic: number, options: string[] | null, answer: string | null = null): Read =>
+      ({ number, stem: 'Which of the following is the drug of choice for this patient?', options, topic, answer, gloss: null });
+
+    it('keeps an AC72 key off an AC70 question that shares its generic stem and two options', async () => {
+      const m72 = generic('8', 2, ['Valproate', 'Ethosuximide', 'Lamotrigine', 'Topiramate']);
+      const got = await pool([
+        { file: aedPaper('AC70 Pharm.pdf', 'AC70', 'paper', [generic('5', 1, DRUGS)]), items: [generic('5', 1, DRUGS)] },
+        { file: aedPaper('AC72 Pharm.pdf', 'AC72', 'paper', [m72]), items: [m72] },
+        { file: aedPaper('AC72 Pharm key.pdf', 'AC72', 'key', [m72]), items: [{ ...m72, answer: 'A' }] },
+      ]);
+      expect(got).toMatchObject([
+        { topic: 1, years: ['AC70'], keyAnswer: null },
+        { topic: 2, years: ['AC72'], keyAnswer: 'A' },
+      ]);
+    });
+
+    it('keeps both open items of one paper that ask the same generic stem', async () => {
+      const both = [generic('3', 1, null), generic('9', 2, null)];
+      expect(await pool([{ file: aedPaper('AC70 Pharm.pdf', 'AC70', 'paper', both), items: both }])).toMatchObject([{ topic: 1 }, { topic: 2 }]);
+    });
+
+    it('keeps an AC72 open key off an AC70 open question that shares its generic stem', async () => {
+      const got = await pool([
+        { file: aedPaper('AC70 Pharm.pdf', 'AC70', 'paper', [generic('3', 1, null)]), items: [generic('3', 1, null)] },
+        { file: aedPaper('AC72 Pharm key.pdf', 'AC72', 'key', [generic('6', 2, null)]), items: [generic('6', 2, null, 'Valproate')] },
+      ]);
+      expect(got).toMatchObject([
+        { topic: 1, years: ['AC70'], keyAnswer: null },
+        { topic: 2, years: ['AC72'], keyAnswer: 'Valproate' },
+      ]);
+    });
+  });
+
+  it('shows students the option an official key names when options differ only in case', async () => {
+    const q = { number: '12', stem: 'What is the genotype of the affected child?', options: ['AA', 'Aa', 'aa', 'Cannot be determined'], topic: 1, answer: null, gloss: null };
+    const text = `12. ${q.stem} A. AA B. Aa C. aa D. Cannot be determined`;
+    const gateway = recordedGateway({
+      'deck.plan': [plan],
+      'deck.cards': [cards],
+      'deck.papers': [{ items: [q] }, { items: [{ ...q, answer: 'C' }] }],
+      // The writer keeps an official key, as its prompt tells it to.
+      'deck.answers': (req) => ({
+        answers: [...req.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').matchAll(/id (ac-\d+).*Official key: ([A-H]+)\./g)]
+          .map(([, id, answer]) => ({ id, answer, explanation: 'The official key.', basis: 'key', recallNote: null, core: true })),
+      }),
+    });
+    const papers: PaperFile[] = [
+      { id: 'p', name: 'AC70 Genetics.pdf', path: '', year: 'AC70', kind: 'paper', pages: [{ page: 1, text }] },
+      { id: 'k', name: 'AC70 Genetics key.pdf', path: '', year: 'AC70', kind: 'key', pages: [{ page: 1, text }] },
+    ];
+    const done = await runDeck(newDeckJob('g', [reg], { course: 'Genetics', brand: 'b', papers }), { ...deps(gateway), paperImage: async () => new Uint8Array([3]) }, 'answers');
+    const shown = deckDoc(done, (s, p) => `img/${s}-${p}.jpg`).sections[0]!.items.find((it) => it.t === 'q') as { o: string[]; a: number };
+    expect(shown.o[shown.a]).toBe('aa');
   });
 
   it('puts each past-paper item after the card it tests, merged across years, answered with the key rules', async () => {

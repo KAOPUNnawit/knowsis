@@ -132,7 +132,10 @@ describe('pool', () => {
     expect(pool).toHaveLength(2);
   });
 
-  it('merges a repeat whose options end with a full stop, so the copy keeps no other item off the page', () => {
+  it.each([
+    ['its options end with a full stop', extracted(), extracted({ options: OPTIONS.map((o) => `${o}.`) })],
+    ['one year types a curly apostrophe', extracted({ stem: "Which receptor raises the parietal cell's acid output?" }), extracted({ stem: 'Which receptor raises the parietal cell’s acid output?' })],
+  ])('merges a repeat when %s, so the copy keeps no other item off the page', (_, first, again) => {
     const others = [
       ['Which cell secretes gastrin?', 'G cell', 'D cell'],
       ['What does somatostatin do to acid output?', 'Lowers it', 'Raises it'],
@@ -140,11 +143,36 @@ describe('pool', () => {
       ['Which receptor does histamine use on parietal cells?', 'H2 receptor', 'H1 receptor'],
     ].map(([stem, ...options], i) => extracted({ number: String(i + 4), stem, options }));
     const { pool } = buildPool([
-      { file: file({ year: 'AC70' }), items: [extracted(), ...others] },
-      { file: file({ year: 'AC72' }), items: [extracted({ options: OPTIONS.map((o) => `${o}.`) })] },
+      { file: file({ year: 'AC70' }), items: [first, ...others] },
+      { file: file({ year: 'AC72' }), items: [again] },
     ]);
     expect(pool).toHaveLength(5);
-    expect(capPerTopic(pool).kept.map((p) => p.stem)).toEqual([STEM, ...others.slice(0, 3).map((o) => o.stem)]);
+    expect(pool[0]!.years).toEqual(['AC70', 'AC72']);
+    expect(capPerTopic(pool).kept.map((p) => p.stem)).toEqual([first.stem, ...others.slice(0, 3).map((o) => o.stem)]);
+  });
+
+  const GENOTYPES = ['AA', 'Aa', 'aa', 'Cannot be determined'];
+  it.each([
+    ['its own year', 'AC70', GENOTYPES, 'C'],
+    ['a year that lists "aa" first', 'AC72', ['aa', 'Aa', 'AA', 'Cannot be determined'], 'A'],
+    ['a year that writes the answer out', 'AC72', null, 'aa'],
+  ])('places a key from %s on "aa", not on "AA"', (_, year, options, answer) => {
+    const genotype = (options: string[] | null, answer: string | null = null) => extracted({ stem: 'What is the genotype of the affected child?', options, answer });
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [genotype(GENOTYPES)] },
+      { file: file({ kind: 'key', year }), items: [genotype(options, answer)] },
+    ]);
+    expect(pool).toMatchObject([{ options: GENOTYPES, keyAnswer: 'C' }]);
+  });
+
+  it('places a key whose option has a straight apostrophe where the paper has a curly one', () => {
+    const consent = (apostrophe: string, answer: string | null = null) =>
+      extracted({ stem: 'Which is required before the procedure?', options: [`The patient${apostrophe}s written consent`, 'A chest X-ray', 'Fasting for 2 hours'], answer });
+    const { pool } = buildPool([
+      { file: file({ year: 'AC72' }), items: [consent('’')] },
+      { file: file({ kind: 'key', year: 'AC72' }), items: [consent("'", 'A')] },
+    ]);
+    expect(pool).toMatchObject([{ keyAnswer: 'A' }]);
   });
 
   it('keeps four items a topic: those asked in more years, then the newest', () => {
