@@ -1,0 +1,155 @@
+"""The Companion's local API for Synapse Studio: health, capabilities and transcription with progress.
+
+It listens on 127.0.0.1 only and answers only Synapse's own origins, so another website open in the same browser
+cannot use it. Requests without an Origin header (curl, scripts on this computer) are allowed.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+import threading
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from . import __version__, hardware
+from .asr import BACKENDS, AsrOptions, Segment, resolve_backend, whisper_cpp_variants
+from .models import DEFAULT_PROMPT
+
+PORT = 8780
+DEFAULT_ORIGINS = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "https://kaopunnawit.github.io",
+)
+
+# (wav path, options, progress) -> (segments, backend used); replaced in tests.
+Transcriber = Callable[[Path, AsrOptions, Callable[[float, str], None]], tuple[list[Segment], str]]
+
+
+def default_transcriber(source: Path, opts: AsrOptions, progress: Callable[[float, str], None]) -> tuple[list[Segment], str]:
+    from .asr import transcribe
+    from .audio import extract_wav  # PyAV; imported here so health and capabilities work without it
+
+    with tempfile.TemporaryDirectory(prefix="synapse-companion-") as tmp:
+        wav = Path(tmp) / "audio.wav"
+        progress(0.0, "Extracting audio")
+        extract_wav(source, wav)
+        return transcribe(wav, opts, progress)
+
+
+@dataclass
+class Job:
+    status: str = "running"
+    progress: float = 0.0
+    message: str = "Waiting to start"
+    segments: list[dict] = field(default_factory=list)
+    backend: str = ""
+
+
+def origins() -> list[str]:
+    extra = [o.strip() for o in os.environ.get("SYNAPSE_ORIGINS", "").split(",") if o.strip()]
+    return [*DEFAULT_ORIGINS, *extra]
+
+
+def create_app(transcriber: Transcriber = default_transcriber) -> FastAPI:
+    app = FastAPI(title="Synapse Companion", version=__version__)
+    allowed = origins()
+    jobs: dict[str, Job] = {}
+    # Starlette runs the middleware added last first, so this origin check wraps the CORS layer and also sees preflights.
+    app.add_middleware(CORSMiddleware, allow_origins=allowed, allow_methods=["GET", "POST"], allow_headers=["*"])
+
+    @app.middleware("http")
+    async def only_synapse(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if origin and origin not in allowed:
+            return JSONResponse({"detail": f"Origin {origin} may not use the Companion."}, status_code=403)
+        response = await call_next(request)
+        # Chrome asks before a public page (GitHub Pages) reaches a server on this computer.
+        if request.headers.get("access-control-request-private-network"):
+            response.headers["Access-Control-Allow-Private-Network"] = "true"
+        return response
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"ok": True, "name": "synapse-companion", "version": __version__, "runMode": "Synapse Local"}
+
+    @app.get("/capabilities")
+    def capabilities() -> dict:
+        ok, why = hardware.cuda_status()
+        return {
+            "gpus": list(hardware.gpu_names()),
+            "cuda": {"ok": ok, "detail": why},
+            "whisperCpp": whisper_cpp_variants(),
+            "backends": list(BACKENDS),
+            "auto": resolve_backend("auto"),
+            "models": ["large-v3", "large-v3-turbo", "large-v3-q5_0", "medium"],
+        }
+
+    def run(job: Job, source: Path, opts: AsrOptions, cleanup: Path | None) -> None:
+        def progress(fraction: float, message: str) -> None:
+            job.progress, job.message = max(0.0, min(1.0, fraction)), message
+
+        try:
+            segments, backend = transcriber(source, opts, progress)
+            job.segments = [{"start": s.start, "end": s.end, "text": s.text} for s in segments]
+            job.backend, job.progress, job.message, job.status = backend, 1.0, "Done", "done"
+        except Exception as error:  # reported to the screen, never raised into the server
+            job.status, job.message = "error", str(error) or error.__class__.__name__
+        finally:
+            if cleanup:
+                shutil.rmtree(cleanup, ignore_errors=True)
+
+    @app.post("/transcribe")
+    async def start(
+        file: UploadFile | None = File(None),
+        path: str | None = Form(None),
+        backend: str = Form("auto"),
+        model: str = Form("large-v3"),
+        language: str = Form("th"),
+        prompt: str = Form(DEFAULT_PROMPT),
+    ) -> dict:
+        if backend not in BACKENDS:
+            raise HTTPException(400, f"Unknown backend {backend}.")
+        cleanup = None
+        if file is not None:
+            cleanup = Path(tempfile.mkdtemp(prefix="synapse-upload-"))
+            source = cleanup / Path(file.filename or "lecture").name
+            with source.open("wb") as out:
+                shutil.copyfileobj(file.file, out)
+        elif path:
+            source = Path(path).expanduser()
+            if not source.is_file():
+                raise HTTPException(400, f"No file at {source}.")
+        else:
+            raise HTTPException(400, "Send a file or a path.")
+        job_id = uuid.uuid4().hex[:12]
+        job = jobs[job_id] = Job()
+        opts = AsrOptions(backend=backend, model=model, language=language, prompt=prompt)
+        threading.Thread(target=run, args=(job, source, opts, cleanup), daemon=True).start()
+        return {"id": job_id}
+
+    @app.get("/transcribe/{job_id}")
+    def status(job_id: str) -> dict:
+        job = jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "No such transcription.")
+        return {"status": job.status, "progress": job.progress, "message": job.message, "backend": job.backend, "segments": job.segments}
+
+    return app
+
+
+def serve(host: str = "127.0.0.1", port: int = PORT) -> None:
+    import uvicorn
+
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise SystemExit("The Companion only listens on this computer (127.0.0.1).")
+    uvicorn.run(create_app(), host=host, port=port, log_level="info")

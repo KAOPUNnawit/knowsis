@@ -11,3 +11,11 @@ uv run synapse-companion transcribe lecture.mp4 --prompt "CVS physiology: excita
 ```
 
 The FastAPI server that Synapse Studio calls arrives with its ticket.
+
+## Serve Synapse Local
+
+```sh
+uv run synapse-companion serve          # http://127.0.0.1:8780
+```
+
+Synapse Studio finds the Companion on its own and switches to Synapse Local: lecture files are transcribed on this computer and never uploaded. The API listens on 127.0.0.1 only and answers only Synapse's origins (`http://localhost:5173`, `https://kaopunnawit.github.io`; add more with `SYNAPSE_ORIGINS`). Endpoints: `GET /health`, `GET /capabilities`, `POST /transcribe` (a file upload or a `path`), `GET /transcribe/{id}` for progress and the segments.

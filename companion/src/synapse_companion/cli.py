@@ -56,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="synapse-companion", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="show detected GPUs and usable speech-to-text backends")
+    s = commands.add_parser("serve", help="serve the local API that Synapse Studio uses (Synapse Local)")
+    s.add_argument("--port", type=int, default=8780)
     t = commands.add_parser("transcribe", help="transcribe a video or audio file into JSON, SRT and text")
     t.add_argument("input", help="video or audio file")
     t.add_argument("--backend", default="auto", choices=list(BACKENDS))
@@ -66,4 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--out", default="outputs", help="folder for the results")
 
     args = parser.parse_args(argv)
+    if args.command == "serve":
+        from .server import serve
+
+        serve(port=args.port)
+        return 0
     return doctor() if args.command == "doctor" else run_transcribe(args)
