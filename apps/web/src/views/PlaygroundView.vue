@@ -1,0 +1,166 @@
+<script setup lang="ts">
+import { describeChoice } from '@synapse/ai/catalog';
+import { type Library, type Workspace, codeTurn, newWorkspace, previewDoc, previewError, recordError } from '@synapse/pipelines';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { anyConnection, gateway, roles } from '../ai.ts';
+import { listWorkspaces, saveWorkspace } from '../jobs.ts';
+
+const saved = ref<Workspace[]>([]);
+const ws = ref<Workspace>();
+const message = ref('');
+const busy = ref(false);
+const error = ref<string>();
+const frame = ref<HTMLIFrameElement>();
+// A new key remounts the preview, so it reloads after every coder turn even when the document is unchanged.
+const loads = ref(0);
+const files = computed(() => ws.value?.files ?? {});
+const preview = computed(() => previewDoc(files.value));
+const kb = (text: string) => `${Math.max(1, Math.round(text.length / 1024))} KB`;
+
+onMounted(async () => {
+  window.addEventListener('message', onPreviewMessage);
+  saved.value = await listWorkspaces();
+  ws.value = saved.value[0];
+});
+onBeforeUnmount(() => window.removeEventListener('message', onPreviewMessage));
+
+// Only this preview frame may report errors; anything else posting to the app is ignored.
+function onPreviewMessage(event: MessageEvent) {
+  const text = previewError(event.data);
+  if (text === undefined || !ws.value || event.source !== frame.value?.contentWindow) return;
+  ws.value = recordError(ws.value, text);
+  void saveWorkspace(ws.value);
+}
+
+async function library(name: Library): Promise<string> {
+  const response = await fetch(`${import.meta.env.BASE_URL}vendor/${name}.js`);
+  if (!response.ok) throw new Error(`The ${name} library is missing from this copy of Synapse.`);
+  return response.text();
+}
+
+async function send() {
+  const text = message.value.trim();
+  if (!text || busy.value) return;
+  busy.value = true;
+  error.value = undefined;
+  try {
+    const current = ws.value ?? newWorkspace(`p-${Date.now().toString(36)}`, text.slice(0, 60));
+    const { workspace, problems } = await codeTurn(await gateway(), current, text, library);
+    if (problems.length) {
+      error.value = `The coder broke the rules for a site twice, so nothing changed. Try again or reword it.\n${problems.join('\n')}`;
+      return;
+    }
+    ws.value = workspace;
+    loads.value++;
+    message.value = '';
+    await saveWorkspace(workspace);
+    saved.value = await listWorkspaces();
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+function open(id: string) {
+  ws.value = saved.value.find((w) => w.id === id);
+  loads.value++;
+  error.value = undefined;
+}
+
+function start() {
+  ws.value = undefined;
+  message.value = '';
+  error.value = undefined;
+}
+</script>
+
+<template>
+  <header class="head">
+    <div>
+      <p class="crumbs"><span>Playground</span></p>
+      <h1>{{ ws?.title ?? 'Playground' }}</h1>
+      <p class="lede">
+        Describe a game or a study tool in plain English. {{ describeChoice(roles.coder) }} writes a small site that runs in a sandboxed preview, and you change it by chatting.
+      </p>
+    </div>
+    <div class="actions">
+      <select v-if="saved.length > 1" class="select" aria-label="Saved sites" :value="ws?.id" @change="open(($event.target as HTMLSelectElement).value)">
+        <option v-for="w in saved" :key="w.id" :value="w.id">{{ w.title }}</option>
+      </select>
+      <button v-if="ws" class="btn" type="button" @click="start">New site</button>
+    </div>
+  </header>
+
+  <p v-if="!anyConnection" class="inset">The coder needs a model. Add a key or a local model in <RouterLink to="/connections">AI connections</RouterLink>.</p>
+
+  <div class="pg">
+    <div class="sheet preview">
+      <iframe v-if="'index.html' in files" ref="frame" :key="loads" title="Site preview" sandbox="allow-scripts" :srcdoc="preview"></iframe>
+      <p v-else class="muted pad">The site appears here as soon as the coder has written it.</p>
+    </div>
+
+    <div class="side-col">
+      <section class="sheet pad stack" aria-labelledby="chat-h">
+        <h2 id="chat-h">Chat</h2>
+        <ol v-if="ws?.turns.length" class="turns">
+          <li v-for="(turn, i) in ws.turns" :key="i" :class="turn.from">
+            <span class="label">{{ turn.from === 'person' ? 'You' : 'Coder' }}</span>
+            <p>{{ turn.text }}</p>
+          </li>
+        </ol>
+        <p v-else class="muted">For example: a flashcard page for a list of terms I paste in, or a 3D maze game with a ball.</p>
+        <div v-if="ws?.errors.length" class="inset" aria-live="polite">
+          <p><b>Console errors in the preview</b></p>
+          <ul class="errors"><li v-for="e in ws.errors" :key="e" class="mono">{{ e }}</li></ul>
+          <p class="muted small">The coder reads these with your next message.</p>
+        </div>
+        <p v-if="error" class="err small" role="alert">{{ error }}</p>
+        <form class="stack" @submit.prevent="send">
+          <label class="field">
+            <span>Describe the site or the change</span>
+            <textarea v-model="message" class="select" rows="3" :disabled="busy" required></textarea>
+          </label>
+          <div class="actions"><button class="btn btn-primary" type="submit" :disabled="busy || !anyConnection">{{ busy ? 'Writing the site…' : 'Send' }}</button></div>
+        </form>
+      </section>
+
+      <section v-if="Object.keys(files).length" class="sheet" aria-labelledby="files-h">
+        <h2 id="files-h" class="pad files-h">Files</h2>
+        <ul class="rows">
+          <li v-for="(text, path) in files" :key="path" class="row">
+            <span class="what"><b class="mono path">{{ path }}</b></span>
+            <span v-if="path.startsWith('vendor/')" class="tag">vendored</span>
+            <span class="tag">{{ kb(text) }}</span>
+          </li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.pg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 24px; align-items: start; }
+.side-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.preview { height: clamp(360px, 72vh, 760px); overflow: hidden; }
+.preview iframe { display: block; width: 100%; height: 100%; border: 0; background: #ffffff; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
+/* 16px keeps iOS from zooming the page when the box takes focus. */
+.field textarea { padding: 10px; font: 16px/1.4 var(--f-body); resize: vertical; }
+.small { font-size: 13.5px; }
+.err { color: var(--bad); white-space: pre-line; }
+.turns { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; }
+.turns li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.turns .person p { color: var(--ink-2); }
+.errors { margin: 4px 0; padding-left: 18px; font-size: 12.5px; overflow-wrap: anywhere; }
+.files-h { padding-bottom: 6px; }
+.rows { margin: 0; padding: 0; list-style: none; }
+.row { padding: 10px 18px; }
+.row .what { flex-basis: 120px; }
+.path { overflow-wrap: anywhere; font-weight: 500; }
+@media (max-width: 820px) {
+  .pg { grid-template-columns: minmax(0, 1fr); }
+  .preview { order: -1; height: 56vh; min-height: 320px; }
+}
+</style>
