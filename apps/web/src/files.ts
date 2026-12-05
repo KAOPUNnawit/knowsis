@@ -3,6 +3,13 @@ import studyCss from '../../../prompts/handout/study/study.css?raw';
 import studyJs from '../../../prompts/handout/study/study.js?raw';
 import { fileUrl } from './jobs.ts';
 
+/** Base64 of bytes, built in chunks so a page with embedded slides does not overflow the call stack. */
+export function base64(bytes: Uint8Array): string {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
 /** Saves a file through the browser's own download, nothing uploaded. */
 export function download(name: string, content: Blob | string, type = 'text/plain'): void {
   const blob = typeof content === 'string' ? new Blob([content], { type: `${type};charset=utf-8` }) : content;
