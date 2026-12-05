@@ -1,0 +1,101 @@
+import type { Answer, Gateway, Part } from '@synapse/ai';
+import { z } from 'zod';
+import type { LectureSource } from '../handout/source.ts';
+import type { Section } from './plan.ts';
+
+export const ConceptCards = z.object({
+  cards: z
+    .array(
+      z.object({
+        title: z.string().min(1),
+        /** Lines in the deck's block syntax, with {{blank}} for a cloze. */
+        lines: z.array(z.string().min(1)).min(1),
+        /** Whole slides only: each figure is one PDF page of the section, with its caption. */
+        figures: z.array(z.object({ page: z.number().int(), caption: z.string().min(1) })),
+      }),
+    )
+    .min(1)
+    .max(12),
+});
+export type ConceptCard = z.infer<typeof ConceptCards>['cards'][number] & { id: string };
+
+const BLANK = /\{\{([\s\S]*?)\}\}/g;
+const PLACEMENT = /^(@F\d+|@row( \d+)+|@X\d+|@flow:\w+|---)$/;
+const PREFIX = /^(> |- |## |! |= |\| )/;
+const MAX_WORDS = 90;
+
+const textLines = (lines: string[]) => lines.filter((l) => !PLACEMENT.test(l.trim())).map((l) => l.replace(PREFIX, ''));
+const wordCount = (lines: string[]) => textLines(lines).join(' ').replace(/[{}|]/g, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The deck prompt's card rules as code. Each broken rule is a sentence the writer can act on; empty means the cards hold. */
+export function checkCards(cards: Array<Omit<ConceptCard, 'id'>>, section: Section): string[] {
+  const problems: string[] = [];
+  cards.forEach((card, i) => {
+    const who = `card ${i + 1} ("${card.title}")`;
+    const answers = [...card.lines.join('\n').matchAll(BLANK)].map((m) => m[1]!.trim());
+    if (answers.length < 3 || answers.length > 8) problems.push(`${who} has ${answers.length} blanks; give it 3 to 8, on the key ideas only.`);
+    if (card.title.includes('{{')) problems.push(`${who} has a blank in its title. Never blank a title.`);
+    card.figures.forEach((f, k) => {
+      if (f.caption.includes('{{')) problems.push(`${who}: figure ${k + 1}'s caption has a blank. Never blank a caption.`);
+      if (f.page < section.from || f.page > section.to) problems.push(`${who}: figure ${k + 1} shows PDF page ${f.page}, outside this section's pages ${section.from}–${section.to}.`);
+    });
+    for (const line of card.lines) {
+      const placed = /^@F(\d+)$/.exec(line.trim());
+      if (placed && Number(placed[1]) > card.figures.length) problems.push(`${who} places figure ${placed[1]}, but lists ${card.figures.length}.`);
+    }
+    const words = wordCount(card.lines);
+    if (words > MAX_WORDS) problems.push(`${who} has ${words} words; keep it to about 40–70, cutting minor details.`);
+    // A word that also shows unblanked gives its blank away; arrows and symbols may repeat.
+    const visible = [card.title, ...textLines(card.lines).map((l) => l.replace(BLANK, ' ')), ...card.figures.map((f) => f.caption)].join('\n');
+    for (const answer of new Set(answers.filter((a) => /[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(a)))) {
+      if (new RegExp(`(^|[^\\p{L}\\p{N}])${escape(answer)}([^\\p{L}\\p{N}]|$)`, 'iu').test(visible)) {
+        problems.push(`${who}: the blank "${answer}" also shows unblanked on the card. Reword the other place.`);
+      }
+    }
+  });
+  return problems;
+}
+
+const SYSTEM = `You write the concept cards of one section of a question-first peer-tutoring deck, from that section's pages only.
+Accuracy outranks coverage: use only what the pages say, and never add an exam fact.
+
+Write about 5 to 12 cards. Each explains one idea that its questions test. Keep each card short and easy to read.
+- About 40 to 70 words, in 4 to 7 lines. No paragraphs, ever.
+- Show the logic with arrows. Write each line as one of:
+  '> A → B → C' for a cause → effect chain;
+  '- text' for a short bullet of a few words;
+  '| a | b |' for a table row when comparing three or more things (the first row is the header);
+  '! text' for a one-line exam trap; '## Label' for a small group label; '= formula' for a short centred equation.
+- Cut the minor details. Keep only the numbers a rule or calculation needs: cut-offs, normal ranges, formulas.
+- Blanks: 3 to 8 per card, written {{like this}}, only on the key idea a question tests: a mechanism word, a direction, a structure, a cut-off a rule depends on. Never blank a minor number. Never blank inside the title or a figure caption. Never blank a word that also appears unblanked anywhere on the card, captions included; reword the other place instead.
+- Figures are real slides, always the whole slide: list each as the PDF page it shows, with a short caption. Never draw or invent a figure. A line '@F1' places figure 1 inline; otherwise figures sit beside the text. A line '---' sends what follows full width under the text.
+- Write in English, and keep each technical term exactly as the slides print it.`;
+
+/** One section's concept cards from its pages; code checks the card rules and sends broken ones back, at most twice. */
+export async function writeCards(
+  gateway: Gateway,
+  input: { section: Section; source: LectureSource; image: (page: number) => Promise<Uint8Array> },
+): Promise<{ cards: ConceptCard[]; problems: string[]; answers: Answer<z.infer<typeof ConceptCards>>[] }> {
+  const { section, source } = input;
+  const base: Part[] = [];
+  for (let page = section.from; page <= section.to; page++) {
+    base.push({ type: 'text', text: `--- ${source.name}, PDF page ${page} ---\n${source.pages[page - 1]?.text.trim() || '(no text layer)'}` });
+    base.push({ type: 'image', data: await input.image(page), mediaType: 'image/jpeg' });
+  }
+  base.push({ type: 'text', text: `Section ${section.id}, ${section.kind}: ${section.title}. ${section.blurb}` });
+  const answers: Answer<z.infer<typeof ConceptCards>>[] = [];
+  let cards: Array<Omit<ConceptCard, 'id'>> = [];
+  let problems: string[] = [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const repair: Part[] = attempt
+      ? [{ type: 'text', text: `Your last cards broke these rules:\n- ${problems.join('\n- ')}\n\nYour last cards:\n${JSON.stringify({ cards })}\n\nReturn all the corrected cards.` }]
+      : [{ type: 'text', text: 'Write the concept cards for this section.' }];
+    const answer = await gateway.generate({ role: 'writer', task: 'deck.cards', schema: ConceptCards, system: SYSTEM, content: [...base, ...repair] });
+    answers.push(answer);
+    cards = answer.data.cards;
+    problems = checkCards(cards, section);
+    if (problems.length === 0) break;
+  }
+  return { cards: cards.map((c, i) => ({ ...c, id: `${section.id}-C${i + 1}` })), problems, answers };
+}
