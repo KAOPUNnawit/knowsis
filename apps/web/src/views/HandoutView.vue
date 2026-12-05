@@ -15,11 +15,13 @@ import {
   rangeLabel,
   runHandout,
 } from '@synapse/pipelines';
+import { checkPublishGate } from '@synapse/core';
 import { factcheckReport } from '@synapse/factcheck';
 import { computed, onMounted, ref } from 'vue';
 import { gateway, preset } from '../ai.ts';
 import { DRAMAS } from '../dramas.ts';
 import { fileBytes, fileUrl, listJobs, putFile, saveJob } from '../jobs.ts';
+import { fitPreview } from '../files.ts';
 import { measureHandout } from '../measure.ts';
 import { renderPdf } from '../pdf.ts';
 
@@ -229,6 +231,7 @@ function printHandout() {
   frame.value?.contentWindow?.print();
 }
 const built = computed(() => job.value?.done.includes('build') ?? false);
+const gateOpen = computed(() => (job.value ? checkPublishGate(job.value.flags, job.value.reviews).ok : false));
 const report = computed(() => (job.value?.done.includes('factcheck') ? factcheckReport(job.value.verdicts, job.value.flags, job.value.reviews) : undefined));
 const issuesFor = (stage: Stage) => job.value?.issues.filter((i) => i.stage === stage) ?? [];
 
@@ -256,8 +259,9 @@ const numberingLine = computed(() => {
         <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">
           Continue: {{ STAGE_TEXT[next][0] }}
         </button>
+        <RouterLink v-if="report && report.flags" class="btn" :to="{ path: '/review', query: { job: job!.id } }">Review {{ report.open }} flags</RouterLink>
         <button v-if="built && !preview" class="btn" type="button" @click="showPreview">Preview pages</button>
-        <button v-if="preview" class="btn" type="button" @click="printHandout">Print to PDF</button>
+        <button v-if="preview" class="btn" type="button" :disabled="!gateOpen" :title="gateOpen ? '' : 'Review the high-severity flags first'" @click="printHandout">Print to PDF</button>
         <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New handout</button>
       </div>
     </header>
@@ -437,7 +441,7 @@ const numberingLine = computed(() => {
 
     <section v-if="preview" class="section" aria-labelledby="preview-h">
       <div class="section-h"><h2 id="preview-h">Pages</h2><span class="muted">The A4 handout as it prints; use Print to PDF for GoodNotes</span></div>
-      <iframe ref="frame" class="preview" title="Handout preview" :srcdoc="preview"></iframe>
+      <iframe ref="frame" class="preview" title="Handout preview" :srcdoc="preview" @load="fitPreview(frame)"></iframe>
     </section>
   </div>
 </template>

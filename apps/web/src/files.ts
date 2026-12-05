@@ -1,0 +1,67 @@
+import { type HandoutJob, handoutHtml } from '@synapse/pipelines';
+import studyCss from '../../../prompts/handout/study/study.css?raw';
+import studyJs from '../../../prompts/handout/study/study.js?raw';
+import { fileUrl } from './jobs.ts';
+
+/** Saves a file through the browser's own download, nothing uploaded. */
+export function download(name: string, content: Blob | string, type = 'text/plain'): void {
+  const blob = typeof content === 'string' ? new Blob([content], { type: `${type};charset=utf-8` }) : content;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export const fileStem = (job: HandoutJob) =>
+  (job.plan?.lecture?.title ?? job.title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9ก-๙]+/g, '-').replace(/^-|-$/g, '') || 'handout';
+
+async function dataUrl(blob: Blob): Promise<string> {
+  return new Promise((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done(String(reader.result));
+    reader.onerror = () => fail(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * The interactive study page: the same A4 pages with the study layer from the handout prompt (tape targets,
+ * flowchart boxes and answers hidden until tapped), as one self-contained HTML file.
+ */
+export async function studyPage(job: HandoutJob): Promise<string> {
+  const urls = new Map<number, string>();
+  for (const p of job.source.pages) {
+    const url = await fileUrl(`full:${job.id}:${p.page}`);
+    if (!url) continue;
+    urls.set(p.page, await dataUrl(await (await fetch(url)).blob()));
+    URL.revokeObjectURL(url);
+  }
+  return handoutHtml(job, (page) => urls.get(page), { css: studyCss, js: studyJs });
+}
+
+/** Prints the handout from a hidden frame once the template has fitted every page to A4. */
+export async function printHandout(html: string): Promise<void> {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
+  frame.srcdoc = html;
+  document.body.append(frame);
+  await new Promise((done) => frame.addEventListener('load', done, { once: true }));
+  const doc = frame.contentDocument!;
+  for (let i = 0; i < 600 && ![...doc.querySelectorAll('.page')].every((p) => p.hasAttribute('data-fit')); i++) {
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  frame.contentWindow!.print();
+  setTimeout(() => frame.remove(), 60_000);
+}
+
+/** Scales the A4 pages inside a preview frame to the frame's width, so a page is never cut off at the side. */
+export function fitPreview(frame: HTMLIFrameElement | undefined): void {
+  const doc = frame?.contentDocument;
+  if (!frame || !doc?.documentElement) return;
+  doc.documentElement.style.zoom = String(Math.min(1, (frame.clientWidth - 24) / 820).toFixed(3));
+}

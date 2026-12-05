@@ -1,7 +1,21 @@
 <script setup lang="ts">
 import { describeChoice } from '@synapse/ai/catalog';
-import { RouterLink, RouterView } from 'vue-router';
+import { ref, watch } from 'vue';
+import { RouterLink, RouterView, useRoute } from 'vue-router';
 import { anyConnection, preset, roles } from './ai.ts';
+
+// Flags still waiting for a Review across saved handouts, refreshed on every screen change.
+const route = useRoute();
+const waiting = ref(0);
+watch(
+  () => route.fullPath,
+  async () => {
+    const { listJobs } = await import('./jobs.ts');
+    const jobs = await listJobs();
+    waiting.value = jobs.reduce((n, j) => n + j.flags.filter((f) => !j.reviews.some((r) => r.flagId === f.id)).length, 0);
+  },
+  { immediate: true },
+);
 
 const main = [
   { to: '/', label: 'Library' },
@@ -28,7 +42,9 @@ const main = [
       </div>
       <RouterLink class="btn btn-primary" to="/handout">New material</RouterLink>
       <nav class="nav" aria-label="Main">
-        <RouterLink v-for="item in main" :key="item.to" :to="item.to">{{ item.label }}</RouterLink>
+        <RouterLink v-for="item in main" :key="item.to" :to="item.to">
+          {{ item.label }}<span v-if="item.to === '/review' && waiting" class="count">{{ waiting }}</span>
+        </RouterLink>
       </nav>
       <div class="model">
         <template v-if="anyConnection">
