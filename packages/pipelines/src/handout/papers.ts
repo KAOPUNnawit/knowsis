@@ -152,8 +152,11 @@ export async function readPaper(
 
 const yearOrder = (y: string) => Number(y.slice(2, 4));
 
-/** Only case, spacing, curly quotes and closing punctuation may differ: "Vagus nerve." is "vagus nerve", but "↑ HR" is not "↓ HR". */
-const plain = (text: string) => squash(text).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase().replace(/[.?:;,]+$/, '');
+/**
+ * Only case, runs of spaces, spaces beside Thai (which has none between words), curly quotes and closing punctuation
+ * may differ: "Vagus nerve." is "vagus nerve", but "↑ HR" is not "↓ HR" and "a typical" is not "atypical".
+ */
+const plain = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim().replace(/ (?=[\u0E00-\u0E7F])|(?<=[\u0E00-\u0E7F]) /g, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase().replace(/[.?:;,]+$/, '');
 const same = (a: string, b: string) => plain(a) === plain(b);
 
 /** Which option a key's text names: the one equal to it, else the only one that is the `same`, else none (-1). "aa" names "aa", not "AA". */
@@ -194,8 +197,8 @@ function marked(answer: string, own: string[] | null, options: string[] | null):
 /**
  * Builds the pool: the same item from different years merges into one that lists every year, and a key's answer
  * attaches as the option text it marks, so a year that orders the options differently cannot shift it.
- * Items are twins within one topic. Across topics that `sameTopic` counts as one, an item joins only the entry its own
- * paper item joined: a key may place its paper's item on a neighbouring card, but a stem two cards both ask stays two.
+ * Items are twins within one topic. Across topics that `sameTopic` counts as one, only a key's item joins, and only the
+ * entry its paper item joined: a key may place its paper's item on a neighbouring card, but a stem two cards ask stays two.
  */
 export function buildPool(
   read: Array<{ file: PaperFile; items: Extracted[] }>,
@@ -212,7 +215,7 @@ export function buildPool(
     const year = file.year!;
     for (const item of items) {
       const paperItem = `${year}#${item.number}`;
-      let entry = pool.find((p) => twins(p, item) && (p.topic === item.topic || (p === joined.get(paperItem) && sameTopic(p.topic, item.topic))));
+      let entry = pool.find((p) => twins(p, item) && (p.topic === item.topic || (file.kind === 'key' && p === joined.get(paperItem) && sameTopic(p.topic, item.topic))));
       if (!entry) {
         entry = { id: `ac-${pool.length + 1}`, topic: item.topic, stem: item.stem, options: item.options, gloss: item.gloss, years: [year], keyAnswer: null, sources: [] };
         pool.push(entry);
@@ -225,7 +228,7 @@ export function buildPool(
       if ((item.options?.length ?? 0) > (entry.options?.length ?? 0)) entry.options = item.options;
       if (item.options && !optionsByYear.get(entry.id)!.has(year)) optionsByYear.get(entry.id)!.set(year, item.options);
       entry.sources.push({ file: file.name, number: item.number });
-      joined.set(paperItem, entry);
+      if (file.kind === 'paper') joined.set(paperItem, entry);
       const answer = file.kind === 'key' ? item.answer?.trim() : undefined;
       if (!answer || keyed.has(entry.id)) continue;
       // A key that lists no options marks letters of its own year's paper; with no such paper the letters cannot be placed.

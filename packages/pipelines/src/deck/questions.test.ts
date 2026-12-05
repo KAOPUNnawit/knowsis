@@ -121,6 +121,47 @@ describe('deck questions', () => {
         { topic: 2, years: ['AC72'], keyAnswer: 'Valproate' },
       ]);
     });
+
+    // One year can have two files (midterm and final) or a paper that restarts its numbering: an item number is not unique.
+    const mid = generic('3', 1, null);
+    const fin = generic('3', 2, null);
+    const midterm = { file: aedPaper('AC70 Pharm midterm.pdf', 'AC70', 'paper', [mid]), items: [mid] };
+    const final = { file: aedPaper('AC70 Pharm final.pdf', 'AC70', 'paper', [fin]), items: [fin] };
+    const midtermKey = { file: aedPaper('AC70 Pharm midterm key.pdf', 'AC70', 'key', [mid]), items: [{ ...mid, answer: 'Ethosuximide' }] };
+    const finalKey = { file: aedPaper('AC70 Pharm final key.pdf', 'AC70', 'key', [fin]), items: [{ ...fin, answer: 'Valproate' }] };
+
+    it('keeps both open items of two files of one year that share a generic stem and an item number', async () => {
+      expect(await pool([midterm, final])).toMatchObject([{ topic: 1 }, { topic: 2 }]);
+    });
+
+    it.each([
+      ['the final key', [finalKey, midtermKey]],
+      ['the midterm key', [midtermKey, finalKey]],
+    ])('puts each key of one year on its own file’s item, with %s uploaded first', async (_, keys) => {
+      expect(await pool([midterm, final, ...keys])).toMatchObject([
+        { topic: 1, keyAnswer: 'Ethosuximide' },
+        { topic: 2, keyAnswer: 'Valproate' },
+      ]);
+    });
+
+    it('keeps one file’s key off the other file’s item of that year with the same number and two shared options', async () => {
+      const m = generic('5', 1, DRUGS);
+      const f = generic('5', 2, ['Valproate', 'Ethosuximide', 'Lamotrigine', 'Topiramate']);
+      const got = await pool([
+        { file: aedPaper('AC70 Pharm midterm.pdf', 'AC70', 'paper', [m]), items: [m] },
+        { file: aedPaper('AC70 Pharm final.pdf', 'AC70', 'paper', [f]), items: [f] },
+        { file: aedPaper('AC70 Pharm final key.pdf', 'AC70', 'key', [f]), items: [{ ...f, answer: 'A' }] },
+      ]);
+      expect(got).toMatchObject([
+        { topic: 1, keyAnswer: null },
+        { topic: 2, keyAnswer: 'A' },
+      ]);
+    });
+
+    it('keeps both items of a paper that restarts its numbering', async () => {
+      const both = [generic('3', 1, DRUGS), generic('3', 2, null)];
+      expect(await pool([{ file: aedPaper('AC70 Pharm.pdf', 'AC70', 'paper', both), items: both }])).toMatchObject([{ topic: 1 }, { topic: 2 }]);
+    });
   });
 
   it('shows students the option an official key names when options differ only in case', async () => {

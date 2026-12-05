@@ -175,6 +175,20 @@ describe('pool', () => {
     expect(pool).toMatchObject([{ keyAnswer: 'A' }]);
   });
 
+  it('keeps a key for an "atypical antipsychotic" item off "a typical antipsychotic"', () => {
+    const typical = extracted({ stem: 'Which of the following is a typical antipsychotic?', options: ['Haloperidol', 'Clozapine', 'Risperidone', 'Olanzapine'] });
+    const atypical = extracted({ number: '6', stem: 'Which of the following is atypical antipsychotic?', options: ['Clozapine', 'Haloperidol', 'Chlorpromazine', 'Fluphenazine'] });
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [typical] },
+      { file: file({ year: 'AC72' }), items: [atypical] },
+      { file: file({ kind: 'key', year: 'AC72' }), items: [{ ...atypical, answer: 'A' }] },
+    ]);
+    expect(pool).toMatchObject([
+      { stem: typical.stem, years: ['AC70'], keyAnswer: null },
+      { stem: atypical.stem, years: ['AC72'], keyAnswer: 'A' },
+    ]);
+  });
+
   it('keeps four items a topic: those asked in more years, then the newest', () => {
     const item = (id: string, years: string[]): PoolItem => ({ id, topic: 1, stem: id, options: null, gloss: null, years, keyAnswer: null, sources: [{ file: 'f', number: id }] });
     const { kept, excluded } = capPerTopic([
