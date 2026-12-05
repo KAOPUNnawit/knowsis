@@ -58,7 +58,7 @@ describe('deck questions', () => {
       ],
     });
     const job = newDeckJob('q1', [reg], { course: 'CVS I', brand: 'Peer support 82', papers: [paper('AC70', 'AC70 CVS.pdf'), paper('AC72', 'AC72 CVS.pdf')] });
-    const done = await runDeck(job, deps(gateway));
+    const done = await runDeck(job, deps(gateway), 'answers');
     expect(done.pool).toHaveLength(1);
     expect(done.pool[0]).toMatchObject({ topic: 1, years: ['AC70', 'AC72'] });
     expect(done.paperReport!.dropped).toEqual([{ file: 'AC70 CVS.pdf', number: '9', reason: 'the stem is not word for word in the file' }]);

@@ -24,7 +24,7 @@ describe('deck Engine', () => {
   it('gives the student deck its Reset progress button and the tutor deck its notes, script and PDF links', () => {
     expect(student).toContain('id="resetBtn">Reset progress</button>');
     expect(tutor).not.toContain('resetBtn');
-    expect(tutor).toContain('window.TUTOR_NOTES = {"R-C1":{"b":["เปรียบเหมือน thermostat ของความดัน"],"d":"BP -&gt; sinus -&gt; NTS -&gt; vagus"}}');
+    expect(tutor).toContain('window.TUTOR_NOTES = {"R-C1":{"b":["เปรียบเหมือน thermostat ของความดัน"],"d":["BP -> sinus -> NTS -> vagus"]}}');
     expect(tutor).toContain('"say":{"R-C1":"Follow the arrows.","R1":"Which nerve is it?"}');
     expect(tutor).toContain('href=\\"cvs1-regulation-tutor.pdf\\" download>Tutor PDF<\\/a>');
     expect(student).not.toContain('TUTOR_SCRIPT');

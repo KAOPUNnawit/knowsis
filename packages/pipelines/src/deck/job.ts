@@ -7,10 +7,11 @@ import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../hando
 import { LectureSource } from '../handout/source.ts';
 import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
 import { SectionPlan, planSections } from './plan.ts';
+import { type LayerQuestion, SectionLayers, VideoPlan, planVideos, writeLayers } from './layers.ts';
 import { DeckAnswer, answerQuestions } from './questions.ts';
 
-/** The deck builder's Stages so far, in order: section plan, concept cards, the past-paper pool, then its answers. */
-export const DECK_STAGES = ['plan', 'cards', 'papers', 'answers'] as const;
+/** The deck builder's Stages so far, in order: section plan, concept cards, past-paper pool, answers, then the Thai and tutor layers. */
+export const DECK_STAGES = ['plan', 'cards', 'papers', 'answers', 'layers'] as const;
 export type DeckStage = (typeof DECK_STAGES)[number];
 
 const Card = ConceptCards.shape.cards.element.extend({ id: z.string().min(1) });
@@ -34,6 +35,9 @@ export const DeckJob = z.object({
   paperReport: PaperReport.optional(),
   /** One entry per section: the answer line of each of its items, null until answered. */
   answers: z.array(z.array(DeckAnswer).nullable()).default([]),
+  /** One entry per section: its Thai and tutor-only layers, null until written; then the deck's recording plan. */
+  layers: z.array(SectionLayers.nullable()).default([]),
+  videoPlan: VideoPlan.optional(),
   issues: z.array(DeckIssue).default([]),
   log: z.array(JobEvent).default([]),
 });
@@ -57,6 +61,20 @@ export function newDeckJob(id: string, sources: LectureSource[], input: { course
 
 /** Every concept card in deck order with its section's index: item.topic in the pool is a card's place in this list, from 1. */
 const allCards = (job: DeckJob) => job.cards.flatMap((cards, section) => (cards ?? []).map((card) => ({ card, section })));
+/** The past-paper items of one section in deck order, each with the id the deck shows it under (R1, R2 and on). */
+export function sectionQuestions(job: DeckJob, section: number): Array<{ id: string; card: string; item: PoolItem; answer: DeckAnswer | undefined }> {
+  const sectionId = job.plan?.sections[section]?.id;
+  if (!sectionId) return [];
+  const ordered = allCards(job);
+  let k = 0;
+  return (job.cards[section] ?? []).flatMap((card) => {
+    const number = ordered.findIndex((x) => x.card.id === card.id) + 1;
+    return job.pool
+      .filter((item) => item.topic === number)
+      .map((item) => ({ id: `${sectionId}${++k}`, card: card.id, item, answer: job.answers[section]?.find((a) => a.id === item.id) }));
+  });
+}
+
 const cardText = (card: ConceptCard) => `${card.title}: ${card.lines.join(' ')}`.replace(/\{\{|\}\}/g, '').slice(0, 400);
 
 type Runner = (job: DeckJob, deps: DeckDeps) => Promise<DeckJob>;
@@ -151,6 +169,44 @@ const RUNNERS: Record<DeckStage, Runner> = {
     }
     return current;
   },
+  async layers(job, deps) {
+    if (!job.plan) throw new Error('Layers need the section plan.');
+    let current: DeckJob = job.layers.length === job.plan.sections.length ? job : { ...job, layers: job.plan.sections.map(() => null) };
+    for (const [i, section] of job.plan.sections.entries()) {
+      if (current.layers[i]) continue;
+      deps.progress?.(`Writing the Thai and tutor layers of section ${section.id}`, i / job.plan.sections.length);
+      const source = job.sources.find((s) => s.id === section.source)!;
+      const questions: LayerQuestion[] = sectionQuestions(current, i).map((q) => {
+        const uncertain = !q.answer || q.answer.basis === 'uncertain';
+        const options = q.item.options ? ` Options: ${q.item.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o}`).join('; ')}.` : '';
+        const answer = uncertain ? '' : ` Answer: ${q.answer!.answer}. ${q.answer!.explanation}${q.answer!.recallNote ? ` Recall note: ${q.answer!.recallNote}` : ''}`;
+        return { id: q.id, core: q.answer?.core ?? false, uncertain, text: `${q.item.stem}${options}${answer}` };
+      });
+      const { layers, problems, replies } = await writeLayers(deps.gateway, { section, source, cards: current.cards[i] ?? [], questions, image: (p) => deps.image(source.id, p, 'full') });
+      const all = [...current.layers];
+      all[i] = layers;
+      current = {
+        ...current,
+        layers: all,
+        issues: issuesFor(current, 'layers', section.id, problems),
+        log: [...current.log, ...logAnswers('pages', replies, clock(deps)).map((e) => ({ ...e, stage: 'layers' }))],
+      };
+      await deps.save(current);
+    }
+    const summary = job.plan.sections.map((section, i) => ({
+      id: section.id,
+      short: section.short,
+      cards: current.cards[i]?.length ?? 0,
+      core: sectionQuestions(current, i).filter((q) => q.answer?.core).length,
+    }));
+    const { plan, problems, replies } = await planVideos(deps.gateway, summary);
+    return {
+      ...current,
+      videoPlan: plan,
+      issues: issuesFor(current, 'layers', undefined, problems),
+      log: [...current.log, ...logAnswers('pages', replies, clock(deps)).map((e) => ({ ...e, stage: 'layers' }))],
+    };
+  },
 };
 
 /** A past-paper item as the deck shows it: a multiple-choice question with its key, or an open question; never a guess. */
@@ -163,7 +219,8 @@ function question(item: PoolItem, answer: DeckAnswer | undefined, id: string): D
     return { t: 'q', id, src, core, q, o: item.options, a: at, ex: answer.explanation, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
   }
   const options = item.options ? ` ${item.options.map((o, i) => `${'ABCDEFGH'[i]}. ${o}`).join(' · ')}` : '';
-  const ans = !answer || answer.basis === 'uncertain' ? `Answer uncertain.${answer?.recallNote ? ` ${answer.recallNote}` : ''}` : `${answer.answer}. ${answer.explanation}`;
+  const note = answer?.recallNote ? ` ${answer.recallNote}` : '';
+  const ans = !answer || answer.basis === 'uncertain' ? `Answer uncertain.${note}` : `${answer.answer}. ${answer.explanation}${note}`;
   return { t: 'open', id, src, core, q: `${q}${options}`, ans };
 }
 
@@ -187,11 +244,10 @@ export async function runDeck(job: DeckJob, deps: DeckDeps, until?: DeckStage): 
  */
 export function deckDoc(job: DeckJob, image: (sourceId: string, page: number) => string): DeckDoc {
   const plan = job.plan;
-  const ordered = allCards(job);
   const sections = (plan?.sections ?? []).flatMap((section, i) => {
     const cards = job.cards[i];
     if (!cards) return [];
-    let asks = 0;
+    const questions = sectionQuestions(job, i);
     const source = job.sources.find((s) => s.id === section.source)!;
     const figure = (f: { page: number; caption: string }): DeckFigure => {
       const landscape = source.pages[f.page - 1]?.landscape ?? true;
@@ -203,18 +259,37 @@ export function deckDoc(job: DeckJob, image: (sourceId: string, page: number) =>
       title: section.title,
       kind: section.kind,
       blurb: section.blurb,
-      items: cards.flatMap((c): DeckItem[] => {
-        const number = ordered.findIndex((x) => x.card.id === c.id) + 1;
-        const asked = job.pool.filter((item) => item.topic === number);
-        return [
-          { t: 'c', id: c.id, title: c.title, src: source.name, figures: c.figures.map(figure), lines: c.lines },
-          ...asked.map((item) => question(item, job.answers[i]?.find((a) => a.id === item.id), `${section.id}${++asks}`)),
-        ];
-      }),
+      items: cards.flatMap((c): DeckItem[] => [
+        { t: 'c', id: c.id, title: c.title, src: source.name, figures: c.figures.map(figure), lines: c.lines },
+        ...questions.filter((q) => q.card === c.id).map((q) => question(q.item, q.answer, q.id)),
+      ]),
     }];
   });
+  const written = (plan?.sections ?? []).flatMap((section, i) => {
+    const layers = job.layers[i];
+    return layers ? [{ section, layers }] : [];
+  });
+  const videoOf = (id: string) => job.videoPlan?.videos.find((v) => v.sections.includes(id));
+  const thai = {
+    sec: Object.fromEntries(written.map(({ section, layers }) => [section.id, { big: layers.big, traps: layers.traps }])),
+    concept: Object.fromEntries(written.flatMap(({ layers }) => layers.cards.map((c) => [c.id, c.keyPoints]))),
+    explain: Object.fromEntries(written.flatMap(({ layers }) => layers.cards.map((c) => [c.id, c.explain]))),
+    question: Object.fromEntries(written.flatMap(({ layers }) => layers.questions.flatMap((q) => (q.bullets.length ? [[q.id, q.bullets]] : [])))),
+  };
+  const tutor = {
+    notes: Object.fromEntries(written.flatMap(({ layers }) => layers.cards.map((c) => [c.id, { b: c.notes.map((n) => n.text), ...(c.diagram ? { d: c.diagram } : {}) }]))),
+    plan: (job.videoPlan?.videos ?? []).map((v): [string, string[], string, string] => [v.label, v.sections, v.covers, v.minutes]),
+    sec: Object.fromEntries(
+      written.map(({ section, layers }) => {
+        const video = videoOf(section.id);
+        const say = Object.fromEntries([...layers.cards.map((c) => [c.id, c.say]), ...layers.questions.flatMap((q) => (q.say ? [[q.id, q.say]] : []))]);
+        return [section.id, { ...(video ? { part: video.label, time: video.minutes } : {}), open: layers.open, u: layers.summary, say }];
+      }),
+    ),
+  };
   return {
     key: `deck-${job.id}`.replace(/[^a-z0-9-]/gi, '-'),
+    ...(written.length ? { thai, tutor } : {}),
     brand: job.brand,
     course: job.course,
     title: job.course,
