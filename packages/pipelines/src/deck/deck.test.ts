@@ -80,7 +80,7 @@ describe('deck Job', () => {
     const broken = { cards: [card('Baroreceptor {{reflex}}', ['> {{one}} {{two}}'])] };
     const gateway = recordedGateway({ 'deck.plan': [goodPlan], 'deck.cards': [broken, goodR, goodL] });
     const saves: DeckJob[] = [];
-    const job = await runDeck(newDeckJob('job1', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway, saves));
+    const job = await runDeck(newDeckJob('job1', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway, saves), 'answers');
     // With no past papers, the pool and answer Stages finish without a model call.
     expect(job.done).toEqual(['plan', 'cards', 'papers', 'answers']);
     expect(job.cards.map((c) => c?.map((x) => x.id))).toEqual([['R-C1'], ['L-C1']]);
@@ -93,7 +93,7 @@ describe('deck Job', () => {
   it('resumes at the first section without cards', async () => {
     const half: DeckJob = { ...newDeckJob('job2', sources, { course: 'CVS I', brand: 'Peer support 82' }), done: ['plan'], plan: goodPlan as never, cards: [goodR.cards.map((c, i) => ({ ...c, id: `R-C${i + 1}` })), null] };
     const gateway = recordedGateway({ 'deck.cards': [goodL] });
-    const job = await runDeck(half, deps(gateway));
+    const job = await runDeck(half, deps(gateway), 'cards');
     expect(gateway.calls).toHaveLength(1);
     expect(JSON.stringify(gateway.calls[0]!.content)).toContain('Rabbit lab.pdf, PDF page 2');
     expect(job.cards[1]![0]!.id).toBe('L-C1');
@@ -101,7 +101,7 @@ describe('deck Job', () => {
 
   it('becomes a deck the Engine draws, every figure a whole page with its file and page', async () => {
     const gateway = recordedGateway({ 'deck.plan': [goodPlan], 'deck.cards': [goodR, goodL] });
-    const job = await runDeck(newDeckJob('job3', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway));
+    const job = await runDeck(newDeckJob('job3', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway), 'answers');
     const doc = deckDoc(job, (s, p) => `img/${s}-${p}.jpg`);
     expect(doc.sections[0]!.items[0]).toMatchObject({ id: 'R-C1', figures: [{ src: 'img/reg-2.jpg', source: 'Regulation of BP.pdf, p.2', width: 1600, height: 900 }] });
     const html = renderDeck(doc, 'student');

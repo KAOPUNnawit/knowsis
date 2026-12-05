@@ -14,11 +14,33 @@ const CARDS: Record<string, unknown> = {
   L: { cards: [{ title: 'Reading the sheet', lines: ['> sample → {{spectrum}} → {{Soret}} band', '- compare with the {{blank}} tube'], figures: [{ page: 1, caption: 'The lab sheet' }] }] },
 };
 
+/** Layer and video-plan replies built from the request's own card, question and section ids. */
+function layerReply(raw: string): unknown {
+  if (raw.includes('You plan the recorded videos')) {
+    const sections = [...raw.matchAll(/- section ([A-Z]) /g)].map((m) => m[1]!);
+    return { videos: [{ label: 'Video 1', sections, covers: 'The whole deck.', minutes: '20 min' }] };
+  }
+  const cards = [...raw.matchAll(/- card ([A-Z]-C\d+) /g)].map((m) => m[1]!);
+  const questions = [...raw.matchAll(/- question ([A-Z]\d+)( \(core\))?:/g)].map((m) => ({ id: m[1]!, core: Boolean(m[2]) }));
+  return {
+    big: 'ภาพรวมของ section นี้', traps: ['จุดหลอกที่ 1', 'จุดหลอกที่ 2', 'จุดหลอกที่ 3'], open: 'Let us start.',
+    summary: ['One.', 'Two.', 'Three.', 'Four.', 'Five.'],
+    cards: cards.map((id) => ({
+      id, keyPoints: ['ประเด็นสำคัญ'], explain: ['<b>A</b> ขั้นแรก', '<b>B</b> ขั้นสอง', '<b>C</b> ขั้นสาม'],
+      notes: [{ text: 'โน้ตที่ 1', settled: true }, { text: 'โน้ตที่ 2', settled: true }, { text: 'อาจเป็นเพราะ เหตุผลนี้', settled: false }],
+      diagram: null, say: `Say ${id}.`,
+    })),
+    questions: questions.map((q) => ({ id: q.id, bullets: ['เหตุผลของคำตอบ'], say: q.core ? `Ask ${q.id}.` : null })),
+  };
+}
+
 test('builds a deck from two files: section plan, concept cards, then the decks open from the Studio', async ({ page, browser }) => {
   await connect(page);
   await page.route('https://api.anthropic.com/**', async (route) => {
     const raw = route.request().postData() ?? '';
-    const reply = raw.includes('You plan a question-first peer-tutoring deck') ? PLAN : CARDS[/Section ([A-Z]), /.exec(raw)?.[1] ?? 'H'];
+    const reply = raw.includes('You write the Thai layers') || raw.includes('You plan the recorded videos')
+      ? layerReply(raw)
+      : raw.includes('You plan a question-first peer-tutoring deck') ? PLAN : CARDS[/Section ([A-Z]), /.exec(raw)?.[1] ?? 'H'];
     await route.fulfill({ json: claudeJson(reply), headers: CORS });
   });
 
@@ -34,8 +56,9 @@ test('builds a deck from two files: section plan, concept cards, then the decks 
   await expect(rows).toHaveCount(2, { timeout: 60_000 });
   await expect(rows.nth(0)).toContainText('Heme metabolism.pdf, p. 2–7');
   await expect(rows.nth(1)).toContainText('Lab');
-  await expect(page.locator('.step.done')).toHaveCount(4, { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(5, { timeout: 60_000 });
   await expect(page.locator('.step.done').nth(1)).toContainText('2 cards');
+  await expect(page.locator('.step.done').nth(4)).toContainText('1 videos planned');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
   const opened = page.waitForEvent('popup');
@@ -56,7 +79,9 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
   await connect(page);
   await page.route('https://api.anthropic.com/**', async (route) => {
     const raw = route.request().postData() ?? '';
-    const reply = raw.includes('You plan a question-first peer-tutoring deck')
+    const reply = raw.includes('You write the Thai layers') || raw.includes('You plan the recorded videos')
+      ? layerReply(raw)
+      : raw.includes('You plan a question-first peer-tutoring deck')
       ? { sections: [PLAN.sections[0]] }
       : raw.includes('You read one past-paper (AC) file')
         ? { items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: null, gloss: null }] }
@@ -74,7 +99,7 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
   });
   await page.getByRole('button', { name: 'Build the deck' }).click();
 
-  await expect(page.locator('.step.done')).toHaveCount(4, { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(5, { timeout: 60_000 });
   await expect(page.locator('table tbody tr').first().locator('td').last()).toHaveText('1');
   await expect(page.getByText('AC70 · paper · 1 item kept')).toBeVisible();
 
@@ -88,4 +113,5 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
   await expect(deck.locator('#stage')).toContainText('AC70');
   await deck.locator('#stage .opt', { hasText: 'ALA synthase' }).click();
   await expect(deck.locator('#stage .opt.isans')).toContainText('ALA synthase');
+  await expect(deck.locator('#stage')).toContainText('เหตุผลของคำตอบ');
 });
