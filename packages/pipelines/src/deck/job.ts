@@ -162,11 +162,12 @@ const RUNNERS: Record<DeckStage, Runner> = {
       if (current.layers[i]) continue;
       deps.progress?.(`Writing the Thai and tutor layers of section ${section.id}`, i / job.plan.sections.length);
       const source = job.sources.find((s) => s.id === section.source)!;
-      const questions: LayerQuestion[] = sectionQuestions(current, i).map((q) => ({
-        id: q.id,
-        core: q.answer?.core ?? false,
-        text: `${q.item.stem}${q.item.options ? ` Options: ${q.item.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o}`).join('; ')}.` : ''} Answer: ${q.answer?.answer ?? 'answer uncertain'}. ${q.answer?.explanation ?? ''}`,
-      }));
+      const questions: LayerQuestion[] = sectionQuestions(current, i).map((q) => {
+        const uncertain = !q.answer || q.answer.basis === 'uncertain';
+        const options = q.item.options ? ` Options: ${q.item.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o}`).join('; ')}.` : '';
+        const answer = uncertain ? '' : ` Answer: ${q.answer!.answer}. ${q.answer!.explanation}${q.answer!.recallNote ? ` Recall note: ${q.answer!.recallNote}` : ''}`;
+        return { id: q.id, core: q.answer?.core ?? false, uncertain, text: `${q.item.stem}${options}${answer}` };
+      });
       const { layers, problems, replies } = await writeLayers(deps.gateway, { section, source, cards: current.cards[i] ?? [], questions, image: (p) => deps.image(source.id, p, 'full') });
       const all = [...current.layers];
       all[i] = layers;
@@ -205,7 +206,8 @@ function question(item: PoolItem, answer: DeckAnswer | undefined, id: string): D
     return { t: 'q', id, src, core, q, o: item.options, a: at, ex: answer.explanation, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
   }
   const options = item.options ? ` ${item.options.map((o, i) => `${'ABCDEFGH'[i]}. ${o}`).join(' · ')}` : '';
-  const ans = !answer || answer.basis === 'uncertain' ? `Answer uncertain.${answer?.recallNote ? ` ${answer.recallNote}` : ''}` : `${answer.answer}. ${answer.explanation}`;
+  const note = answer?.recallNote ? ` ${answer.recallNote}` : '';
+  const ans = !answer || answer.basis === 'uncertain' ? `Answer uncertain.${note}` : `${answer.answer}. ${answer.explanation}${note}`;
   return { t: 'open', id, src, core, q: `${q}${options}`, ans };
 }
 
@@ -259,7 +261,7 @@ export function deckDoc(job: DeckJob, image: (sourceId: string, page: number) =>
     sec: Object.fromEntries(written.map(({ section, layers }) => [section.id, { big: layers.big, traps: layers.traps }])),
     concept: Object.fromEntries(written.flatMap(({ layers }) => layers.cards.map((c) => [c.id, c.keyPoints]))),
     explain: Object.fromEntries(written.flatMap(({ layers }) => layers.cards.map((c) => [c.id, c.explain]))),
-    question: Object.fromEntries(written.flatMap(({ layers }) => layers.questions.map((q) => [q.id, q.bullets]))),
+    question: Object.fromEntries(written.flatMap(({ layers }) => layers.questions.flatMap((q) => (q.bullets.length ? [[q.id, q.bullets]] : [])))),
   };
   const tutor = {
     notes: Object.fromEntries(written.flatMap(({ layers }) => layers.cards.map((c) => [c.id, { b: c.notes.map((n) => n.text), ...(c.diagram ? { d: c.diagram } : {}) }]))),

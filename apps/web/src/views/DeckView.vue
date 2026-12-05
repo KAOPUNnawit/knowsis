@@ -53,7 +53,10 @@ function stageNote(stage: DeckStage): string {
     if (stage === 'cards') return `${cardCount.value} cards`;
     if (stage === 'papers') return current.papers.length ? `${current.pool.length} items from ${current.paperReport?.read.length ?? 0} files` : 'No past papers given';
     if (stage === 'answers') return `${current.answers.reduce((n, a) => n + (a?.length ?? 0), 0)} answered`;
-    if (stage === 'layers') return `${current.videoPlan?.videos.length ?? 0} videos planned`;
+    if (stage === 'layers') {
+      const videos = current.videoPlan?.videos.length ?? 0;
+      return `${videos} video${videos === 1 ? '' : 's'} planned`;
+    }
     const high = current.flags.filter((f) => f.severity === 'high').length;
     return `${current.flags.length} flag${current.flags.length === 1 ? '' : 's'}, ${high} high`;
   }
