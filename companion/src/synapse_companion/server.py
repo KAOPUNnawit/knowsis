@@ -19,9 +19,10 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import __version__, hardware
+from . import __version__, hardware, sources
 from .asr import BACKENDS, AsrOptions, Segment, resolve_backend, whisper_cpp_variants
 from .models import DEFAULT_PROMPT
+from .sources import BROWSERS, LABELS, NO_AUDIO, Fetcher, Source, SourceError
 
 PORT = 8780
 DEFAULT_ORIGINS = (
@@ -42,7 +43,10 @@ def default_transcriber(source: Path, opts: AsrOptions, progress: Callable[[floa
     with tempfile.TemporaryDirectory(prefix="synapse-companion-") as tmp:
         wav = Path(tmp) / "audio.wav"
         progress(0.0, "Extracting audio")
-        extract_wav(source, wav)
+        try:
+            extract_wav(source, wav)
+        except ValueError as error:  # PyAV's own read errors are ValueErrors too
+            raise SourceError(NO_AUDIO) from error
         return transcribe(wav, opts, progress)
 
 
@@ -53,6 +57,8 @@ class Job:
     message: str = "Waiting to start"
     segments: list[dict] = field(default_factory=list)
     backend: str = ""
+    title: str | None = None  # a lecture fetched from a link: its name and length
+    duration: float | None = None
 
 
 def origins() -> list[str]:
@@ -60,7 +66,11 @@ def origins() -> list[str]:
     return [*DEFAULT_ORIGINS, *extra]
 
 
-def create_app(transcriber: Transcriber = default_transcriber) -> FastAPI:
+# A lecture from a link spends this much of its progress on the download; the rest is transcription.
+FETCH_SHARE = 0.2
+
+
+def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher = sources.fetch) -> FastAPI:
     app = FastAPI(title="Synapse Companion", version=__version__)
     allowed = origins()
     jobs: dict[str, Job] = {}
@@ -92,14 +102,24 @@ def create_app(transcriber: Transcriber = default_transcriber) -> FastAPI:
             "backends": list(BACKENDS),
             "auto": resolve_backend("auto"),
             "models": ["large-v3", "large-v3-turbo", "large-v3-q5_0", "medium"],
+            "cookieBrowsers": list(BROWSERS),
         }
 
-    def run(job: Job, source: Path, opts: AsrOptions, cleanup: Path | None) -> None:
-        def progress(fraction: float, message: str) -> None:
-            job.progress, job.message = max(0.0, min(1.0, fraction)), message
+    def run(job: Job, source: Path | Source, opts: AsrOptions, cleanup: Path | None, browser: str | None = None) -> None:
+        def progress(fraction: float, message: str, start: float = 0.0, share: float = 1.0) -> None:
+            job.progress, job.message = max(0.0, min(1.0, start + fraction * share)), message
 
         try:
-            segments, backend = transcriber(source, opts, progress)
+            start, share = 0.0, 1.0
+            if isinstance(source, Source):
+                progress(0.0, f"Opening {LABELS[source.kind]}")
+                try:
+                    got = fetcher(source, browser, cleanup, lambda f, m: progress(f, m, 0.0, FETCH_SHARE))
+                except Exception as error:  # yt-dlp's words and the person's sign-in stay inside; the screen gets ours
+                    raise SourceError(sources.explain(error, browser)) from None
+                job.title, job.duration = source.title or got.title, got.duration
+                source, start, share = got.path, FETCH_SHARE, 1 - FETCH_SHARE
+            segments, backend = transcriber(source, opts, lambda f, m: progress(f, m, start, share))
             job.segments = [{"start": s.start, "end": s.end, "text": s.text} for s in segments]
             job.backend, job.progress, job.message, job.status = backend, 1.0, "Done", "done"
         except Exception as error:  # reported to the screen, never raised into the server
@@ -112,6 +132,8 @@ def create_app(transcriber: Transcriber = default_transcriber) -> FastAPI:
     async def start(
         file: UploadFile | None = File(None),
         path: str | None = Form(None),
+        link: str | None = Form(None),
+        browser: str | None = Form(None),
         backend: str = Form("auto"),
         model: str = Form("large-v3"),
         language: str = Form("th"),
@@ -119,6 +141,8 @@ def create_app(transcriber: Transcriber = default_transcriber) -> FastAPI:
     ) -> dict:
         if backend not in BACKENDS:
             raise HTTPException(400, f"Unknown backend {backend}.")
+        if browser and browser not in BROWSERS:
+            raise HTTPException(400, f"Unknown browser {browser}.")
         cleanup = None
         if file is not None:
             cleanup = Path(tempfile.mkdtemp(prefix="synapse-upload-"))
@@ -129,12 +153,18 @@ def create_app(transcriber: Transcriber = default_transcriber) -> FastAPI:
             source = Path(path).expanduser()
             if not source.is_file():
                 raise HTTPException(400, f"No file at {source}.")
+        elif link and link.strip():
+            try:
+                source = sources.classify(link)
+            except SourceError as error:
+                raise HTTPException(400, str(error)) from None
+            cleanup = Path(tempfile.mkdtemp(prefix="synapse-link-"))
         else:
-            raise HTTPException(400, "Send a file or a path.")
+            raise HTTPException(400, "Send a file, a path or a link.")
         job_id = uuid.uuid4().hex[:12]
         job = jobs[job_id] = Job()
         opts = AsrOptions(backend=backend, model=model, language=language, prompt=prompt)
-        threading.Thread(target=run, args=(job, source, opts, cleanup), daemon=True).start()
+        threading.Thread(target=run, args=(job, source, opts, cleanup, browser), daemon=True).start()
         return {"id": job_id}
 
     @app.get("/transcribe/{job_id}")
@@ -142,7 +172,7 @@ def create_app(transcriber: Transcriber = default_transcriber) -> FastAPI:
         job = jobs.get(job_id)
         if not job:
             raise HTTPException(404, "No such transcription.")
-        return {"status": job.status, "progress": job.progress, "message": job.message, "backend": job.backend, "segments": job.segments}
+        return {"status": job.status, "progress": job.progress, "message": job.message, "backend": job.backend, "segments": job.segments, "title": job.title, "durationSec": job.duration}
 
     return app
 

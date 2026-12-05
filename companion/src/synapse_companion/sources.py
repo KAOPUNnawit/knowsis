@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 # yt-dlp's SUPPORTED_BROWSERS (a test keeps the two in step).
 BROWSERS = ("brave", "chrome", "chromium", "edge", "firefox", "opera", "safari", "vivaldi", "whale")
-LABELS = {"youtube": "YouTube", "drive": "Google Drive", "mdcu": "MDCU E-Learning", "hls": "the stream", "file": "the file", "page": "the page"}
+LABELS = {"youtube": "YouTube", "drive": "Google Drive", "mdcu": "MDCU E-Learning", "hls": "the stream", "file": "the link", "page": "the page"}
 MEDIA = (".mp4", ".m4v", ".mov", ".webm", ".mkv", ".mp3", ".m4a", ".wav", ".aac", ".ogg", ".opus", ".flac")
 
 _YOUTUBE = re.compile(r"^https?://(?:(?:www|m|music)\.)?(?:youtube(?:-nocookie)?\.com/(?:watch\?(?:.*&)?v=|embed/|v/|shorts/|live/)|youtu\.be/)([\w-]{11})", re.I)
@@ -89,6 +89,7 @@ _REASONS: tuple[tuple[str, str], ...] = (
     (r"urlopen error|name or service|nodename|network is unreachable|timed out|connection (?:refused|reset|aborted)|\bssl\b|getaddrinfo", "The Companion could not reach the internet. Check the connection and try again."),
 )
 UNREADABLE = "The Companion could not fetch that link. Check that it plays in your browser, then try again."
+NO_AUDIO = "The Companion could not read any audio in that file. Check that it is a video or audio file that plays, then try again."
 
 
 def explain(error: BaseException, browser: str | None) -> str:
