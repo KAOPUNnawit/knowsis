@@ -26,9 +26,6 @@ const Verdicts = z.object({
   ),
 });
 
-// A deck applies an answer fix only in this form, so a fix never moves a key by a guess.
-const ANSWER_FORM = 'When a claim gives its answer as "Answer: <capital letter>. <reason>", write the corrected wording in that form too: the letter, a full stop, a space, then the reason.';
-
 const EVIDENCE_RULES = `You check claims from a medical study handout against the evidence each claim cites. You see only the claims and that evidence.
 For each claim, judged only against its own cited evidence:
 - supported: the evidence states it.
@@ -36,17 +33,26 @@ For each claim, judged only against its own cited evidence:
 - unsupported: the evidence does not state it, even if it may be true.
 - uncertain: the evidence is unreadable or ambiguous.
 Give a rationale of one or two sentences. When the evidence holds the words that settle it, quote them briefly (else null).
-For a contradicted or unsupported claim, give a corrected wording that the evidence supports (else null).
-${ANSWER_FORM}`;
+For a contradicted or unsupported claim, give a corrected wording that the evidence supports (else null).`;
 
 const OUTSIDE_RULES = `You check short outside-knowledge lines from a medical study handout: mnemonics (m.), look-alike notes (x.), board notes ([USMLE]) and answers explained from textbook knowledge.
 For each line decide whether it states settled textbook fact that any standard source states the same way:
 - supported: settled and correct; a mnemonic is supported when its expansion is correct.
 - contradicted: wrong.
 - uncertain: contested, too specific to check, a single-study claim, or it gives a drug dose.
+Give a rationale of one or two sentences, quote null, and for a contradicted line a corrected wording (else null).`;
+
+// Rules only a deck needs: its tutor notes, and the one answer-fix form its Review applies, so a fix never moves a key by a guess.
+const ANSWER_FORM = 'When a claim gives its answer as "Answer: <capital letter>. <reason>", write the corrected wording in that form too: the letter, a full stop, a space, then the reason.';
+const RULES = {
+  handout: { evidence: EVIDENCE_RULES, outside: OUTSIDE_RULES },
+  deck: {
+    evidence: `${EVIDENCE_RULES}\n${ANSWER_FORM}`,
+    outside: `${OUTSIDE_RULES}
 Tutor notes from a peer-tutoring deck follow the same rules: an analogy is supported when it states nothing false, and a note hedged with อาจเป็นเพราะ is supported when it is a commonly taught explanation.
-Give a rationale of one or two sentences, quote null, and for a contradicted line a corrected wording (else null).
-${ANSWER_FORM}`;
+${ANSWER_FORM}`,
+  },
+};
 
 function claimList(claims: Claim[]): string {
   return claims
@@ -59,13 +65,14 @@ function claimList(claims: Claim[]): string {
 
 async function check(
   gateway: Gateway,
+  kind: 'evidence' | 'outside',
   system: string,
   claims: Claim[],
   evidence: Part[],
 ): Promise<{ verdicts: CheckedVerdict[]; answer: Answer<z.infer<typeof Verdicts>> }> {
   const answer = await gateway.generate({
     role: 'verifier',
-    task: system === OUTSIDE_RULES ? 'factcheck.outside' : 'factcheck.evidence',
+    task: `factcheck.${kind}`,
     schema: Verdicts,
     system,
     content: [...evidence, { type: 'text', text: `Claims:\n${claimList(claims)}\n\nReturn one verdict for every claim, by its id.` }],
@@ -87,10 +94,11 @@ const batches = (claims: Claim[]) => Array.from({ length: Math.ceil(claims.lengt
 /**
  * The blind check (ADR 0004): every Claim goes to the verifier Role with only its cited evidence, never the writer's
  * instructions, notes or other output. Outside-knowledge lines are checked as settled textbook fact, without evidence.
+ * A deck's Claims also get the deck's rules for tutor notes and answer fixes.
  */
 export async function verifyClaims(
   gateway: Gateway,
-  input: { groups: ClaimGroup[]; outside: Claim[] },
+  input: { groups: ClaimGroup[]; outside: Claim[]; deck?: boolean },
   onProgress?: (done: number, total: number) => void,
 ): Promise<{ verdicts: CheckedVerdict[]; answers: Answer<unknown>[] }> {
   const requests = [
@@ -105,7 +113,8 @@ export async function verifyClaims(
       ...(p.image ? [{ type: 'image' as const, data: p.image, mediaType: 'image/jpeg' as const }] : []),
     ]);
     if (group?.text) evidence.push({ type: 'text', text: `Evidence:\n${group.text}` });
-    const result = await check(gateway, group ? EVIDENCE_RULES : OUTSIDE_RULES, claims, evidence);
+    const kind = group ? 'evidence' : 'outside';
+    const result = await check(gateway, kind, RULES[input.deck ? 'deck' : 'handout'][kind], claims, evidence);
     verdicts.push(...result.verdicts);
     answers.push(result.answer);
     onProgress?.(i + 1, requests.length);
