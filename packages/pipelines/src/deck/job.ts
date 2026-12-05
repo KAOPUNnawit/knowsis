@@ -200,7 +200,8 @@ function question(item: PoolItem, answer: DeckAnswer | undefined, id: string): D
   const src = item.years.join(' · ');
   const q = item.gloss ? `${item.stem} (${item.gloss})` : item.stem;
   const core = answer?.core ?? false;
-  const at = item.options && answer ? 'ABCDEFGH'.indexOf(answer.answer.trim()) : -1;
+  const letter = answer?.answer.trim() ?? '';
+  const at = item.options && /^[A-H]$/.test(letter) ? 'ABCDEFGH'.indexOf(letter) : -1;
   if (item.options && answer && answer.basis !== 'uncertain' && at >= 0 && at < item.options.length) {
     return { t: 'q', id, src, core, q, o: item.options, a: at, ex: answer.explanation, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
   }
@@ -244,9 +245,9 @@ export function deckDoc(job: DeckJob, image: (sourceId: string, page: number) =>
       title: section.title,
       kind: section.kind,
       blurb: section.blurb,
-      items: cards.flatMap((c): DeckItem[] => [
+      items: cards.flatMap((c, k): DeckItem[] => [
         { t: 'c', id: c.id, title: c.title, src: source.name, figures: c.figures.map(figure), lines: c.lines },
-        ...questions.filter((q) => q.card === c.id).map((q) => question(q.item, q.answer, q.id)),
+        ...questions.filter((q) => q.card === k).map((q) => question(q.item, q.answer, q.id)),
       ]),
     }];
   });

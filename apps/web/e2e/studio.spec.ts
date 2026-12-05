@@ -113,6 +113,7 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
 
   await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
   await expect(page.locator('table tbody tr').first().locator('td').last()).toHaveText('1');
+  await expect(page.locator('.step.done').nth(3)).toHaveText(/1 answered$/);
   await expect(page.getByText('AC70 · paper · 1 item kept')).toBeVisible();
 
   const opened = page.waitForEvent('popup');
