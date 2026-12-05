@@ -6,6 +6,7 @@ import {
   type HandoutJob,
   applyReview,
   handoutAnki,
+  handoutQuestionBank,
   handoutHtml,
   jobClaims,
   pageOfClaim,
@@ -241,11 +242,21 @@ function openAnki() {
   deckName.value = job.value.plan?.lecture?.title ?? job.value.title;
   ankiDone.value = undefined;
   ankiError.value = undefined;
+  bankNote.value = undefined;
   ankiDialog.value?.showModal();
 }
 
 function downloadAnki() {
   if (job.value) download(`${fileStem(job.value)}-anki.txt`, ankiFile(handoutAnki(job.value)), 'text/plain');
+}
+
+const bankNote = ref<string>();
+function downloadBank() {
+  if (!job.value) return;
+  const bank = handoutQuestionBank(job.value);
+  download(`${fileStem(job.value)}-question-bank.csv`, bank.csv, 'text/csv');
+  const left = bank.skipped.map((s) => `“${s.stem}” (${s.reason})`).join('; ');
+  bankNote.value = `${bank.rows} question${bank.rows === 1 ? '' : 's'} saved.${left ? ` Left out: ${left}.` : ''}`;
 }
 
 async function sendAnki() {
@@ -294,7 +305,7 @@ async function downloadZip() {
       <div class="actions">
         <button class="btn btn-quiet" type="button" title="This handout's data and page images in one file, for the evals harness" @click="downloadJobFile">Job file</button>
         <button class="btn" type="button" @click="downloadReport">Download report</button>
-        <button class="btn" type="button" @click="openAnki">Anki deck</button>
+        <button class="btn" type="button" @click="openAnki">Exports</button>
         <button class="btn" type="button" :disabled="!gate.ok" :title="lockReason" @click="exportPdf">Print to PDF</button>
         <button class="btn btn-primary" type="button" :disabled="!gate.ok || Boolean(busy)" :title="lockReason" @click="openPublish">{{ busy ?? 'Publish' }}</button>
       </div>
@@ -372,9 +383,10 @@ async function downloadZip() {
     </div>
     <p v-else class="sheet pad">This handout has no flags. Its fact-check found nothing to review.</p>
 
-    <dialog ref="ankiDialog" class="sheet pad publish" aria-labelledby="anki-h">
+    <dialog ref="ankiDialog" class="sheet pad publish" aria-labelledby="exports-h">
       <div class="stack">
-        <h2 id="anki-h">Anki deck</h2>
+        <h2 id="exports-h">Exports</h2>
+        <h3>Anki deck</h3>
         <p class="muted small">One cloze note per topic in slide order. The clozes are the handout’s tape targets; the back holds its m.), x.), [USMLE] and episode lines. The summary pages come last.</p>
         <p v-if="!gate.ok" class="inset lock" role="status">{{ lockReason }} Until then, cards can carry the errors those flags point at.</p>
         <label class="field">Anki deck name
@@ -388,6 +400,12 @@ async function downloadZip() {
         <p class="muted small">Send to Anki needs Anki open with the AnkiConnect add-on, and adds each slide image. The file imports as note type Cloze, columns Text, Back Extra and Tags, with HTML allowed, and has no images.</p>
         <p v-if="ankiDone" role="status">{{ ankiDone }}</p>
         <p v-if="ankiError" class="inset lock" role="alert">{{ ankiError }}</p>
+        <h3>Question bank</h3>
+        <p class="muted small">The AC and Check items with two to four options, in the sheet the Anatomy Zombie Quiz loads: Category, Text, Choice1 to Choice4, CorrectIndex, ImageId and Explanation.</p>
+        <div class="actions">
+          <button class="btn" type="button" @click="downloadBank">Download question bank (.csv)</button>
+        </div>
+        <p v-if="bankNote" class="small" role="status">{{ bankNote }}</p>
       </div>
     </dialog>
 

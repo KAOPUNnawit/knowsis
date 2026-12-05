@@ -7,7 +7,7 @@ test.setTimeout(90_000);
 test('turns the handout into an Anki deck: a file to import, or straight into Anki with slide images', async ({ page, browser }) => {
   await connect(page);
   await page.route('https://generativelanguage.googleapis.com/**', geminiRouter(DECK));
-  await page.route('https://api.anthropic.com/**', anthropicRouter({ 2: 'Lead inhibits [[⟨ALA synthase⟩]] (contradict).' }));
+  await page.route('https://api.anthropic.com/**', anthropicRouter({ 2: 'Lead inhibits [[⟨ALA synthase⟩]] (contradict).' }, ['G cells', 'I cells', 'S cells', 'D cells']));
 
   // A stand-in AnkiConnect that is closed at first, then answers every action the push makes.
   let ankiOpen = false;
@@ -29,10 +29,22 @@ test('turns the handout into an Anki deck: a file to import, or straight into An
   await page.getByRole('button', { name: 'Start the handout' }).click();
   await page.getByRole('link', { name: 'Review 1 flag' }).click({ timeout: 60_000 });
 
-  await page.getByRole('button', { name: 'Anki deck' }).click();
+  await page.getByRole('button', { name: 'Exports' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Anki deck name')).toHaveValue('Heme metabolism');
-  await expect(dialog.getByRole('status')).toContainText('cards can carry the errors');
+  await expect(dialog.getByRole('status').filter({ hasText: 'cards can carry' })).toContainText('cards can carry the errors');
+
+  // The question bank: the three Check items fit the game; the summary's open questions do not.
+  const bankFile = page.waitForEvent('download', (d) => d.suggestedFilename() === 'heme-metabolism-question-bank.csv');
+  await dialog.getByRole('button', { name: 'Download question bank (.csv)' }).click();
+  const bank = readFileSync((await (await bankFile).path())!, 'utf8').trimEnd().split('\r\n');
+  expect(bank).toEqual([
+    'Category,Text,Choice1,Choice2,Choice3,Choice4,CorrectIndex,ImageId,Explanation',
+    'Heme structure and roles,Check 1?,G cells,I cells,S cells,D cells,2,,From the slide.',
+    'Synthesis and its rate-limiting step,Check 2?,G cells,I cells,S cells,D cells,2,,From the slide.',
+    'Porphyrias and lead poisoning,Check 3?,G cells,I cells,S cells,D cells,2,,From the slide.',
+  ]);
+  await expect(dialog.getByRole('status').filter({ hasText: 'questions saved' })).toContainText('3 questions saved. Left out: “Quiz: One?” (it has no answer options)');
 
   // The import file: one line per topic, keyed by printed slides (slide 5 was hidden), then the summary layer.
   const file = page.waitForEvent('download', (d) => d.suggestedFilename() === 'heme-metabolism-anki.txt');

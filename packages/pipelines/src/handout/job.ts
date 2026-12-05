@@ -1,7 +1,7 @@
 import type { Answer, Gateway } from '@synapse/ai';
 import { describeChoice } from '@synapse/ai/catalog';
 import { Flag, JobEvent, Review } from '@synapse/core';
-import { type AnkiDeck, ankiDeck, renderHandout } from '@synapse/engines';
+import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@synapse/engines';
 import { CheckedVerdict, type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@synapse/factcheck';
 import { z } from 'zod';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
@@ -142,6 +142,9 @@ export function handoutHtml(job: HandoutJob, image?: (page: number) => string | 
 
 /** The handout as an Anki deck in the Anki prompt's card format; with images, each back ends with its slides. */
 export const handoutAnki = (job: HandoutJob, options: { images?: boolean } = {}): AnkiDeck => ankiDeck(toHandoutDoc(docInput(job)), options);
+
+/** The handout's Items as the question-bank sheet the Anatomy Zombie Quiz loads. */
+export const handoutQuestionBank = (job: HandoutJob): QuestionBank => questionBank(toHandoutDoc(docInput(job)));
 
 type Runner = (job: HandoutJob, deps: HandoutDeps) => Promise<HandoutJob>;
 const clock = (deps: HandoutDeps) => deps.now?.() ?? new Date();
