@@ -30,6 +30,14 @@ describe('deck Engine', () => {
     expect(student).not.toContain('TUTOR_SCRIPT');
   });
 
+  it('keeps a tutor diagram from ending or swallowing the page script', () => {
+    const hostile: DeckDoc = structuredClone(FIXTURE);
+    hostile.tutor!.notes!['R-C1']!.d = 'A <!-- B\n<script> C\n</script> D';
+    const html = renderDeck(hostile, 'tutor');
+    expect(script(html)).not.toMatch(/<!--|<\/script/);
+    expect(html).toContain('"d":["A <\\!-- B","<script> C","<\\/script> D"]');
+  });
+
   it('keeps each card line’s block syntax and escapes the text after it', () => {
     const hostile: DeckDoc = structuredClone(FIXTURE);
     const card = hostile.sections[0]!.items[0] as Extract<DeckDoc['sections'][0]['items'][0], { t: 'c' }>;

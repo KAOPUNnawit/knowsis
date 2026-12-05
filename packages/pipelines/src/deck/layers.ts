@@ -129,10 +129,11 @@ export async function writeLayers(
     if (problems.length === 0) break;
   }
   // What the repairs could not fix must not reach the deck: an entry naming another section's card or question would
-  // show on that card, and bullets on an unsettled question would replace "Answer uncertain.". The issue stays listed.
+  // show on that card, and bullets on an unsettled question would replace "Answer uncertain.". A writer that answered
+  // an unsettled question in its bullets loses that question's SAY line too. The issue stays listed.
   const mine = <T extends { id: string }>(list: T[], ids: string[]) => list.filter((x, i) => ids.includes(x.id) && list.findIndex((y) => y.id === x.id) === i);
   const uncertain = new Set(input.questions.filter((q) => q.uncertain).map((q) => q.id));
-  const kept = mine(layers!.questions, input.questions.map((q) => q.id)).map((q) => (uncertain.has(q.id) ? { ...q, bullets: [] } : q));
+  const kept = mine(layers!.questions, input.questions.map((q) => q.id)).map((q) => (uncertain.has(q.id) ? { ...q, bullets: [], ...(q.bullets.length ? { say: null } : {}) } : q));
   return { layers: { ...layers!, cards: mine(layers!.cards, input.cards.map((c) => c.id)), questions: kept }, problems, replies };
 }
 

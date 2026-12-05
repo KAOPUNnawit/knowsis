@@ -99,12 +99,17 @@ describe('Thai and tutor layers', () => {
     const student = studentDeck(done);
     expect(student).toContain('window.THAI_Q = {};');
     expect(student).toContain('"ans":"Answer uncertain. AC72 recall says B, another says A."');
+    // Its SAY line went with its bullets: the writer that answered in one would answer in the other.
+    expect(renderDeck(deckDoc(done, (s, p) => `img/${s}-${p}.jpg`), 'tutor')).not.toContain('Which nerve is it?');
   });
 
-  it('keeps the recall note on a settled open answer', () => {
+  it('keeps the recall note of a settled open answer beside its Thai bullets', async () => {
     const job = answered();
     const open = { ...job, pool: [{ ...pool[0]!, options: null }], answers: [[{ ...job.answers[0]![0]!, answer: 'Glossopharyngeal nerve', recallNote: 'One recall names the vagus.' }]] };
-    expect(deckDoc(open, () => '').sections[0]!.items[1]).toMatchObject({ t: 'open', ans: 'Glossopharyngeal nerve. The carotid sinus nerve is a branch of CN IX. One recall names the vagus.' });
+    const done = await runDeck(open, deps(recordedGateway({ 'deck.layers': [good], 'deck.videos': [plan] })), 'layers');
+    const student = studentDeck(done);
+    expect(student).toContain('window.THAI_Q = {"R1":["Carotid sinus nerve มาจาก <b>CN IX<\\/b>"]}');
+    expect(student).toContain('"ans":"Glossopharyngeal nerve. The carotid sinus nerve is a branch of CN IX.","flag":"One recall names the vagus."');
   });
 
   it("keeps each section's layers on its own cards when the writer names another section's card", async () => {
