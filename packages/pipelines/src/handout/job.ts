@@ -1,7 +1,7 @@
 import type { Answer, Gateway } from '@synapse/ai';
 import { describeChoice } from '@synapse/ai/catalog';
 import { Flag, JobEvent, Review } from '@synapse/core';
-import { renderHandout } from '@synapse/engines';
+import { type AnkiDeck, ankiDeck, renderHandout } from '@synapse/engines';
 import { CheckedVerdict, type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@synapse/factcheck';
 import { z } from 'zod';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
@@ -139,6 +139,9 @@ const docInput = (job: HandoutJob) => ({
 export function handoutHtml(job: HandoutJob, image?: (page: number) => string | undefined, study?: { css: string; js: string }): string {
   return renderHandout(toHandoutDoc(docInput(job)), { ...(image ? { image } : {}), ...(study ? { study } : {}) });
 }
+
+/** The handout as an Anki deck in the Anki prompt's card format; with images, each back ends with its slides. */
+export const handoutAnki = (job: HandoutJob, options: { images?: boolean } = {}): AnkiDeck => ankiDeck(toHandoutDoc(docInput(job)), options);
 
 type Runner = (job: HandoutJob, deps: HandoutDeps) => Promise<HandoutJob>;
 const clock = (deps: HandoutDeps) => deps.now?.() ?? new Date();

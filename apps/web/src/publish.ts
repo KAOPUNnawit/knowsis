@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { reactive, watch } from 'vue';
+import { base64 } from './files.ts';
 
 // A fine-grained GitHub token, saved in this browser only and sent only to api.github.com.
 export const publishing = reactive({ token: localStorage.getItem('synapse.github') ?? '' });
@@ -41,12 +42,6 @@ export async function githubLogin(token: string): Promise<string> {
 /** The address GitHub Pages serves a file of a repository at. */
 export const pagesUrl = (owner: string, repo: string, path: string) => `https://${owner.toLowerCase()}.github.io/${repo}/${path}`;
 
-// btoa takes a binary string; build it in chunks so a page with embedded slides does not overflow the call stack.
-function base64(bytes: Uint8Array): string {
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(text);
-}
 
 /**
  * Makes the public repository when it is missing, saves each file (replacing an earlier version), turns on GitHub Pages

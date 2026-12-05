@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { describeChoice, findModel } from '@synapse/ai/catalog';
+import { ankiFile } from '@synapse/engines';
 import { type Flag, type Review, checkPublishGate } from '@synapse/core';
 import {
   type HandoutJob,
   applyReview,
+  handoutAnki,
   handoutHtml,
   jobClaims,
   pageOfClaim,
@@ -15,7 +17,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router';
 import { roles } from '../ai.ts';
 import { download, fileStem, fitPreview, jobFile, printHandout, studyPage } from '../files.ts';
-import { fileUrl, listJobs, loadJob, saveJob } from '../jobs.ts';
+import { sendToAnki } from '../anki.ts';
+import { fileBytes, fileUrl, listJobs, loadJob, saveJob } from '../jobs.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 
 const route = useRoute();
@@ -123,7 +126,7 @@ function goNext() {
 }
 
 function onKey(event: KeyboardEvent) {
-  if (dialog.value?.open) return;
+  if (dialog.value?.open || ankiDialog.value?.open) return;
   const target = event.target as HTMLElement;
   if (target.closest('input, textarea, select') || event.metaKey || event.ctrlKey || event.altKey) {
     if (editing.value && event.key === 'Escape') editing.value = false;
@@ -226,6 +229,39 @@ async function publishPages() {
   }
 }
 
+// The Anki deck is a personal export: open Flags only warn, as docs/PLAN.md sets for personal exports.
+const ankiDialog = ref<HTMLDialogElement>();
+const deckName = ref('');
+const ankiBusy = ref<string>();
+const ankiDone = ref<string>();
+const ankiError = ref<string>();
+
+function openAnki() {
+  if (!job.value) return;
+  deckName.value = job.value.plan?.lecture?.title ?? job.value.title;
+  ankiDone.value = undefined;
+  ankiError.value = undefined;
+  ankiDialog.value?.showModal();
+}
+
+function downloadAnki() {
+  if (job.value) download(`${fileStem(job.value)}-anki.txt`, ankiFile(handoutAnki(job.value)), 'text/plain');
+}
+
+async function sendAnki() {
+  const current = job.value;
+  if (!current || !deckName.value) return;
+  ankiError.value = undefined;
+  try {
+    const { added, refused } = await sendToAnki(deckName.value, handoutAnki(current, { images: true }), (page) => fileBytes(`full:${current.id}:${page}`), (text) => (ankiBusy.value = text));
+    ankiDone.value = `Added ${added} notes to “${deckName.value}”.${refused.length ? ` Anki already had ${refused.join(', ')}, so it kept its own.` : ''}`;
+  } catch (error) {
+    ankiError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    ankiBusy.value = undefined;
+  }
+}
+
 async function downloadZip() {
   const current = job.value;
   if (!current || !gate.value.ok) return;
@@ -258,6 +294,7 @@ async function downloadZip() {
       <div class="actions">
         <button class="btn btn-quiet" type="button" title="This handout's data and page images in one file, for the evals harness" @click="downloadJobFile">Job file</button>
         <button class="btn" type="button" @click="downloadReport">Download report</button>
+        <button class="btn" type="button" @click="openAnki">Anki deck</button>
         <button class="btn" type="button" :disabled="!gate.ok" :title="lockReason" @click="exportPdf">Print to PDF</button>
         <button class="btn btn-primary" type="button" :disabled="!gate.ok || Boolean(busy)" :title="lockReason" @click="openPublish">{{ busy ?? 'Publish' }}</button>
       </div>
@@ -334,6 +371,25 @@ async function downloadZip() {
       </div>
     </div>
     <p v-else class="sheet pad">This handout has no flags. Its fact-check found nothing to review.</p>
+
+    <dialog ref="ankiDialog" class="sheet pad publish" aria-labelledby="anki-h">
+      <div class="stack">
+        <h2 id="anki-h">Anki deck</h2>
+        <p class="muted small">One cloze note per topic in slide order. The clozes are the handout’s tape targets; the back holds its m.), x.), [USMLE] and episode lines. The summary pages come last.</p>
+        <p v-if="!gate.ok" class="inset lock" role="status">{{ lockReason }} Until then, cards can carry the errors those flags point at.</p>
+        <label class="field">Anki deck name
+          <input v-model.trim="deckName" class="select" required />
+        </label>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" :disabled="!deckName || Boolean(ankiBusy)" @click="sendAnki">{{ ankiBusy ?? 'Send to Anki' }}</button>
+          <button class="btn" type="button" @click="downloadAnki">Download for import (.txt)</button>
+          <button class="btn btn-quiet" type="button" @click="ankiDialog?.close()">Close</button>
+        </div>
+        <p class="muted small">Send to Anki needs Anki open with the AnkiConnect add-on, and adds each slide image. The file imports as note type Cloze, columns Text, Back Extra and Tags, with HTML allowed, and has no images.</p>
+        <p v-if="ankiDone" role="status">{{ ankiDone }}</p>
+        <p v-if="ankiError" class="inset lock" role="alert">{{ ankiError }}</p>
+      </div>
+    </dialog>
 
     <dialog ref="dialog" class="sheet pad publish" aria-labelledby="publish-h">
       <div class="stack">
