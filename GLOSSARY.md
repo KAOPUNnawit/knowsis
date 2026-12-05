@@ -100,6 +100,10 @@ _Avoid_: artifact, output, product
 The fixed code that renders one kind of Material from data, such as the handout template or the ns-peer-tutoring deck. The AI writes its data, never its code.
 _Avoid_: template (when meaning the renderer), app
 
+**Workspace**:
+The in-browser record of one Playground site: its files, the chat that shaped it and the console errors its preview reported since the coder last looked.
+_Avoid_: project, repo (a repo exists only after publishing)
+
 **Specialty profile**:
 A data file that adapts Synapse to one field or school: subject colours, exam labels, language layers and Hook sources.
 _Avoid_: theme, config
