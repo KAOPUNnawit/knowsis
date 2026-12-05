@@ -21,7 +21,7 @@ Synapse turns lectures, handouts and past papers into checked study material. Be
 | `packages/ai` | Model gateway: model catalog, Roles, Presets, refusal fallback, connection test, the recorded-reply test seam |
 | `packages/pipelines` | Pipelines and their Stages: Handout Pro Max and Lecture |
 | `packages/factcheck` | The blind cross-family verifier, Verdict and dose Flags, the fact-check report counts |
-| `packages/engines` | Engines that render Material from data: the handout template, synced from `prompts/handout/PROMPT.md` |
+| `packages/engines` | Engines that render Material from data: the handout template (synced from `prompts/handout/PROMPT.md`), the peer-tutoring deck (`prompts/peer-tutoring/engine`), the Anki deck and the question-bank sheet |
 | `companion` | Python Companion (uv): audio extraction, speech-to-text backends, YouTube description rules |
 | `prompts` | Source prompts with provenance (`prompts/PROVENANCE.md`) |
 | `skills` | Skill Pack sources; `pnpm build:skills` assembles `dist/skills/` |
