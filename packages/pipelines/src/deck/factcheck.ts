@@ -153,7 +153,7 @@ const marked = (old: string, write: (text: string) => DeckJob): Place => ({ text
  * more than once, so a fix never moves the key by a guess.
  */
 function readAnswer(text: string, options: string[] | null, old: string): { answer: string; explanation: string } | undefined {
-  if ((text.match(/(?:^|\s)Answer:/gi) ?? []).length !== 1) return undefined;
+  if ((text.match(/answer:/gi) ?? []).length !== 1) return undefined;
   if (options) {
     const [, answer = '', explanation = ''] = /(?:^|\s)Answer: ([A-H])\. (\S[\s\S]*)$/.exec(text) ?? [];
     return answer && LETTERS.indexOf(answer) < options.length ? { answer, explanation: explanation.trim() } : undefined;
@@ -207,12 +207,14 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
     const options = q.item.options;
     const write = (text: string) => {
       const said = readAnswer(text, options, answer.answer);
-      if (!said) throw new Error(`Question ${q.id}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}>` : '<short answer>'}. <why>" to change its answer.`);
-      const moved = said.answer !== answer.answer;
+      if (!said) throw new Error(`Question ${q.id}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}>` : '<short answer>'}. <why>", with "Answer:" written once, to change its answer.`);
+      // An open answer gets its own marks back first, so a fix that only drops them does not move it.
+      const key = options ? said.answer : withMarks(answer.answer, said.answer);
+      const moved = key !== answer.answer;
       // The recall note, the Thai reasons and the SAY line argued for the old key; without them the deck shows the new explanation.
       // Marks come back inside the explanation only, so an old bold "B" can never land on the key letter.
       const explanation = withMarks(answer.explanation, said.explanation);
-      const answers = swap(job.answers, i, (list) => list!.map((a) => (a.id === answer.id ? { ...answer, ...said, explanation, ...(moved ? { recallNote: null } : {}) } : a)));
+      const answers = swap(job.answers, i, (list) => list!.map((a) => (a.id === answer.id ? { ...answer, ...said, answer: key, explanation, ...(moved ? { recallNote: null } : {}) } : a)));
       if (!moved) return { ...job, answers };
       return { ...withLayers(i, (l) => ({ ...l, questions: l.questions.map((x) => (x.id === at ? { ...x, bullets: [], say: null } : x)) })), answers };
     };
