@@ -13,6 +13,7 @@ const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   papers: ['Past papers', 'Items placed after the card they test'],
   answers: ['Answers', 'Key, handout, textbook, else uncertain'],
   layers: ['Thai and tutor layers', 'Key points, explanations, SAY lines, tutor notes'],
+  factcheck: ['Fact-check', 'Every line checked blind against its slides'],
 };
 
 const job = ref<DeckJob>();
@@ -52,7 +53,9 @@ function stageNote(stage: DeckStage): string {
     if (stage === 'cards') return `${cardCount.value} cards`;
     if (stage === 'papers') return current.papers.length ? `${current.pool.length} items from ${current.paperReport?.read.length ?? 0} files` : 'No past papers given';
     if (stage === 'answers') return `${current.answers.reduce((n, a) => n + (a?.length ?? 0), 0)} answered`;
-    return `${current.videoPlan?.videos.length ?? 0} videos planned`;
+    if (stage === 'layers') return `${current.videoPlan?.videos.length ?? 0} videos planned`;
+    const high = current.flags.filter((f) => f.severity === 'high').length;
+    return `${current.flags.length} flag${current.flags.length === 1 ? '' : 's'}, ${high} high`;
   }
   return running.value && next.value === stage && busy.value ? busy.value : STAGE_TEXT[stage][1];
 }

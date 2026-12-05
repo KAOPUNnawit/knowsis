@@ -2,7 +2,8 @@ import { recordedGateway } from '@synapse/ai';
 import { renderDeck } from '@synapse/engines';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
-import { type DeckJob, deckDoc, newDeckJob, runDeck, sectionQuestions } from './job.ts';
+import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { sectionQuestions } from './order.ts';
 import { checkLayers, checkVideoPlan } from './layers.ts';
 
 const reg: LectureSource = {
@@ -60,7 +61,7 @@ describe('Thai and tutor layers', () => {
   it('writes the layers with a repair round, plans the videos, and the decks show them', async () => {
     const orphan = { ...good, questions: [] };
     const gateway = recordedGateway({ 'deck.layers': [orphan, good], 'deck.videos': [{ videos: [{ label: 'Video 1', sections: ['R'], covers: 'The baroreceptor reflex.', minutes: '10–15 min' }] }] });
-    const job = await runDeck(answered(), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
+    const job = await runDeck(answered(), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} }, 'layers');
     expect(job.done.at(-1)).toBe('layers');
     expect(job.issues).toEqual([]);
     expect(JSON.stringify(gateway.calls[1]!.content)).toContain('Question R1 has no answer bullets.');

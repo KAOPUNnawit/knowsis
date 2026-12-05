@@ -3,12 +3,16 @@ import { factcheckReport } from '@synapse/factcheck';
 import { type HandoutJob, jobClaims } from './job.ts';
 import type { TopicPage, WrittenSection } from './pages.ts';
 
-/** Keeps the old bullet's tape targets wherever their words survive in the new text. */
-export function keepTargets(oldText: string, newText: string): string {
-  if (newText.includes('[[')) return newText;
-  const targets = [...oldText.matchAll(/\[\[(.+?)\]\]/g)].map((m) => m[1]!);
-  return targets.reduce((text, target) => (text.includes(target) && !text.includes(`[[${target}]]`) ? text.replace(target, `[[${target}]]`) : text), newText);
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Keeps the old text's marked spans (tape targets, blanks, bold) wherever their words survive in the new text. */
+export function keepMarks(oldText: string, newText: string, open: string, close: string): string {
+  if (newText.includes(open)) return newText;
+  const marked = [...oldText.matchAll(new RegExp(`${literal(open)}(.+?)${literal(close)}`, 'g'))].map((m) => m[1]!);
+  return marked.reduce((text, inner) => (text.includes(inner) && !text.includes(`${open}${inner}${close}`) ? text.replace(inner, () => `${open}${inner}${close}`) : text), newText);
 }
+
+export const keepTargets = (oldText: string, newText: string) => keepMarks(oldText, newText, '[[', ']]');
 
 const replaceBullet = (sections: WrittenSection[], s: number, b: number, text: string): WrittenSection[] =>
   sections.map((section, i) =>

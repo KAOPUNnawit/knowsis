@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect, deckPdf, paperPdf } from './fixtures.ts';
+import { type Page, expect, test } from '@playwright/test';
+import { CORS, claudeJson, connect, deckPdf, geminiJson, paperPdf } from './fixtures.ts';
 
 test.setTimeout(90_000);
 
@@ -13,6 +13,15 @@ const CARDS: Record<string, unknown> = {
   H: { cards: [{ title: 'The first step', lines: ['> {{ALA synthase}} → ALA → {{porphobilinogen}}', '- needs vitamin {{B6}}'], figures: [{ page: 4, caption: 'Slide on the first step' }] }] },
   L: { cards: [{ title: 'Reading the sheet', lines: ['> sample → {{spectrum}} → {{Soret}} band', '- compare with the {{blank}} tube'], figures: [{ page: 1, caption: 'The lab sheet' }] }] },
 };
+
+/** The blind verifier, on Gemini in the default Preset: every claim in each request is supported. */
+async function verifyAll(page: Page) {
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const ids = [...(route.request().postData() ?? '').matchAll(/- claim ([^\s:\\]+)/g)].map((m) => m[1]!);
+    const verdicts = ids.map((claim) => ({ claim, verdict: 'supported', rationale: 'The slide states it.', quote: null, fix: null }));
+    await route.fulfill({ json: geminiJson({ verdicts }), headers: CORS });
+  });
+}
 
 /** Layer and video-plan replies built from the request's own card, question and section ids. */
 function layerReply(raw: string): unknown {
@@ -36,6 +45,7 @@ function layerReply(raw: string): unknown {
 
 test('builds a deck from two files: section plan, concept cards, then the decks open from the Studio', async ({ page, browser }) => {
   await connect(page);
+  await verifyAll(page);
   await page.route('https://api.anthropic.com/**', async (route) => {
     const raw = route.request().postData() ?? '';
     const reply = raw.includes('You write the Thai layers') || raw.includes('You plan the recorded videos')
@@ -56,9 +66,10 @@ test('builds a deck from two files: section plan, concept cards, then the decks 
   await expect(rows).toHaveCount(2, { timeout: 60_000 });
   await expect(rows.nth(0)).toContainText('Heme metabolism.pdf, p. 2–7');
   await expect(rows.nth(1)).toContainText('Lab');
-  await expect(page.locator('.step.done')).toHaveCount(5, { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
   await expect(page.locator('.step.done').nth(1)).toContainText('2 cards');
   await expect(page.locator('.step.done').nth(4)).toContainText('1 videos planned');
+  await expect(page.locator('.step.done').nth(5)).toContainText(/\d+ flags?, 0 high/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
   const opened = page.waitForEvent('popup');
@@ -77,6 +88,7 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
   const STEM = 'Which enzyme is rate limiting in heme synthesis?';
   const OPTS = ['ALA synthase', 'ALA dehydratase', 'Ferrochelatase'];
   await connect(page);
+  await verifyAll(page);
   await page.route('https://api.anthropic.com/**', async (route) => {
     const raw = route.request().postData() ?? '';
     const reply = raw.includes('You write the Thai layers') || raw.includes('You plan the recorded videos')
@@ -99,7 +111,7 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
   });
   await page.getByRole('button', { name: 'Build the deck' }).click();
 
-  await expect(page.locator('.step.done')).toHaveCount(5, { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
   await expect(page.locator('table tbody tr').first().locator('td').last()).toHaveText('1');
   await expect(page.getByText('AC70 · paper · 1 item kept')).toBeVisible();
 

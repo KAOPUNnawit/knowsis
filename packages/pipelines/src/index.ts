@@ -18,3 +18,5 @@ export * from './deck/job.ts';
 export * from './deck/plan.ts';
 export * from './deck/questions.ts';
 export * from './deck/layers.ts';
+export * from './deck/order.ts';
+export * from './deck/factcheck.ts';
