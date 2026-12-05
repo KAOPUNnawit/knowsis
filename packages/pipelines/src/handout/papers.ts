@@ -70,7 +70,7 @@ const SYSTEM = `You read one past-paper (AC) file for a lecture handout and pick
 - Keep an item only when the lecture's topics answer it. Put it on the topic whose content answers it, by topic number.
 - Copy the item's number, stem and options exactly as the file writes them, character for character, including Thai, typos and odd spacing. Never improve, translate or complete an item. Give the options without their letters.
 - For a Thai stem, add a short English gloss; otherwise gloss is null.
-- answer: only when this file itself marks the answer (an answer-key file: a highlighted, circled or written answer). Give the letter and, when the file writes it beside the letter, the marked option as the file writes it ("C. Ethosuximide"); the letter alone when the file does not write it; the letters alone when several are marked ("A, C"); or the short answer for an open question. Otherwise null. Never answer from your own knowledge here.
+- answer: only when this file itself marks the answer (an answer-key file: a highlighted, circled or written answer). Give the letter and, when the file writes it beside the letter, the marked option as the file writes it ("C. Ethosuximide"); the letter alone when the file does not write the option; the marked option alone, as the file writes it, when the file gives no letter; the letters alone when several are marked ("A, C"); or the short answer for an open question. Otherwise null. Never answer from your own knowledge here.
 - Return no items when the file has none on this lecture.`;
 
 /** The numbered outline a past paper is read against: each handout topic with the start of its pages' text. */
@@ -159,6 +159,14 @@ const yearOrder = (y: string) => Number(y.slice(2, 4));
  */
 const plain = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').trim().replace(/ (?=[^\p{L}\p{N}]|[\u0E00-\u0E7F])|(?<=[^\p{L}\p{N}]|[\u0E00-\u0E7F]) /gu, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase().replace(/[.?:;,]+$/, '');
 const same = (a: string, b: string) => plain(a) === plain(b);
+
+/** Share of words two stems have in common: loose enough to find every list on a card that a key's letters may belong to. */
+const similar = (a: string, b: string) => {
+  const words = (t: string) => new Set(t.toLowerCase().normalize('NFC').split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const x = words(a);
+  const y = words(b);
+  return [...x].filter((w) => y.has(w)).length / Math.max(x.size, y.size, 1);
+};
 
 /** Which option a key's text names: the one equal to it, else the only one that is the `same`, else none (-1). "aa" names "aa", not "AA". */
 const named = (options: string[] | null, text: string) => {
@@ -253,7 +261,12 @@ export function buildPool(
       // A key that lists no options marks letters of its own year's paper; with no such paper the letters cannot be placed.
       const listed = item.options ?? optionsByYear.get(entry.id)!.get(year) ?? null;
       const otherwise = (o: string[]) => o.length !== listed?.length || o.some((x, i) => !same(x, listed[i]!));
-      const disputed = !ownYear.some(repeats) && near.some((p) => [...optionsByYear.get(p.id)!].some(([y, o]) => y !== year && otherwise(o)));
+      // A list on the key's card with a `similar` stem, from any file, year or upload order, that is longer than the key's, or as long
+      // and written otherwise, may be the printed one; so it disputes the letters too, whatever the key repeats.
+      const onCard = read.some(({ items: xs }) =>
+        xs.some((x) => !!x.options && x.topic === item.topic && (same(x.stem, item.stem) || similar(x.stem, item.stem) >= 0.85) && x.options.length >= (listed?.length ?? 0) && otherwise(x.options)),
+      );
+      const disputed = onCard || (!ownYear.some(repeats) && near.some((p) => [...optionsByYear.get(p.id)!].some(([y, o]) => y !== year && otherwise(o))));
       const texts = marked(answer, shifted || disputed ? null : listed, entry.options);
       if (texts) keyed.set(entry.id, texts);
       else if (!entry.options) keyed.set(entry.id, answer);

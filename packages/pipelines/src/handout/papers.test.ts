@@ -272,6 +272,18 @@ describe('pool', () => {
       expect(marks([paper('AC70', without(1)), paper('AC72'), key(null)])).not.toContain('Carbamazepine');
     });
 
+    it('marks no wrong option with letters alone when another file on the card lists the item longer', () => {
+      const firstLine = { file: file({ id: 'AC72', name: 'AC72 paper.pdf', year: 'AC72' }), items: [extracted({ number: '5', stem: stem.replace('first line', 'first-line'), options: printed })] };
+      const typed = { file: file({ id: 'AC70b', name: 'AC70 typed.pdf', year: 'AC70' }), items: [extracted({ number: '5', stem, options: printed })] };
+      const key72 = { file: file({ id: 'k72', name: 'AC72 key.pdf', kind: 'key', year: 'AC72' }), items: [extracted({ number: '5', stem, options: printed, answer: 'C' })] };
+      // The AC70 paper and key calls both dropped B; AC72 spells the stem "first-line"; the AC72 key is read after the AC70 key;
+      // a second AC70 file lists all five.
+      expect(marks([paper('AC70', without(1)), paper('AC72'), key(without(1))])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70', without(1)), firstLine, key(null)])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70', without(1)), key(null), key72])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70', without(1)), typed, key(null)])).not.toContain('Carbamazepine');
+    });
+
     it('places a drifted key by the option it writes out after the letter', () => {
       expect(marks([paper('AC70'), key(without(1), 'C. Ethosuximide')])).toEqual(['Ethosuximide']);
     });
