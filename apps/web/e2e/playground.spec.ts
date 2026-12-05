@@ -205,6 +205,18 @@ test('a script file holding "<!--<script>" in a string runs, and so does everyth
   await expect(frameOf(page).locator('#after')).toBeVisible();
 });
 
+test('a comment in an html template a script writes stays a comment', async ({ page }) => {
+  await connect(page);
+  const html = '<!doctype html><html><head></head><body><div id="box"></div><script src="a.js"></script></body></html>';
+  await fakeCoder(page, [{ write: [
+    { path: 'index.html', content: html },
+    { path: 'a.js', content: "const html = String.raw; document.getElementById('box').innerHTML = html`<!-- card --><b>card</b>`;" },
+  ], summary: 'Built.' }]);
+  await page.goto('#/playground');
+  await ask(page, 'A card');
+  await expect(frameOf(page).locator('#box')).toHaveText('card');
+});
+
 test('a site imports three by its bare name and renders with nothing loaded from a CDN', async ({ page }, info) => {
   await connect(page);
   const main = `import * as THREE from 'three';
