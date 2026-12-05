@@ -63,6 +63,6 @@ test('says a local server is not running in plain language', async ({ page }) =>
 test('fits the screen without sideways scrolling', async ({ page }) => {
   await page.goto('#/connections');
   await expect(page.getByRole('heading', { name: 'Providers' })).toBeVisible();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });

@@ -83,6 +83,6 @@ test('reviews flags by keyboard, re-renders the page and unlocks publishing', as
   expect(html).toContain('Lead inhibits <span class="k">⟨ALA dehydratase⟩</span> and ⟨ferrochelatase⟩.');
   expect(html).toContain('src="data:image/jpeg;base64,');
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });

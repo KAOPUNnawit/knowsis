@@ -36,7 +36,7 @@ test('builds a deck from two files: section plan, concept cards, then the decks 
   await expect(rows.nth(1)).toContainText('Lab');
   await expect(page.locator('.step.done')).toHaveCount(4, { timeout: 60_000 });
   await expect(page.locator('.step.done').nth(1)).toContainText('2 cards');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
   const opened = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Preview student deck' }).click();
@@ -70,13 +70,14 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
   await page.getByLabel('Course or block').fill('Heme I');
   await page.getByLabel('Lecture handouts and lab manuals (PDF)').setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
   await page.locator('input[aria-describedby="deck-papers-l"][multiple]').setInputFiles({
-    name: 'AC70 Heme MCQ.pdf', mimeType: 'application/pdf', buffer: await paperPdf(browser, 'AC70 Heme', [{ n: 1, stem: STEM, options: OPTS }]),
+    name: 'AC70_Heme_metabolism_and_the_porphyrias_MCQ_recalled_by_MDCU70_final_version.pdf', mimeType: 'application/pdf', buffer: await paperPdf(browser, 'AC70 Heme', [{ n: 1, stem: STEM, options: OPTS }]),
   });
   await page.getByRole('button', { name: 'Build the deck' }).click();
 
   await expect(page.locator('.step.done')).toHaveCount(4, { timeout: 60_000 });
   await expect(page.locator('table tbody tr').first().locator('td').last()).toHaveText('1');
   await expect(page.getByText('AC70 · paper · 1 item kept')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
   const opened = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Preview student deck' }).click();
@@ -88,4 +89,14 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
   await expect(deck.locator('#stage')).toContainText('AC70');
   await deck.locator('#stage .opt', { hasText: 'ALA synthase' }).click();
   await expect(deck.locator('#stage .opt.isans')).toContainText('ALA synthase');
+});
+
+test('shows keyboard focus on a file picker, whose input is visually hidden', async ({ page }) => {
+  await connect(page);
+  await page.goto('#/tutoring');
+  await page.getByLabel('Course or block').focus();
+  const onPicker = () => page.evaluate(() => Boolean(document.activeElement?.matches('label.btn > input[type="file"]')));
+  for (let i = 0; i < 10 && !(await onPicker()); i++) await page.keyboard.press('Tab');
+  expect(await onPicker()).toBe(true);
+  expect(await page.evaluate(() => getComputedStyle(document.activeElement!.parentElement!).outlineStyle)).toBe('solid');
 });
