@@ -90,17 +90,22 @@ describe('pool', () => {
     const o70 = ['Vagus nerve', 'Glossopharyngeal nerve', 'Facial nerve'];
     const o72 = ['Glossopharyngeal nerve', 'Vagus nerve', 'Facial nerve'];
     const item = (options: string[] | null, answer: string | null = null) => extracted({ stem: 'Which nerve carries the carotid sinus afferents?', options, answer });
-    const shuffled = buildPool([
-      { file: file({ year: 'AC70' }), items: [item(o70)] },
-      { file: file({ kind: 'key', year: 'AC72' }), items: [item(o72, 'A')] },
-    ]).pool;
-    expect(shuffled).toMatchObject([{ options: o70, years: ['AC70', 'AC72'], keyAnswer: 'B' }]);
-    const longer = buildPool([
-      { file: file({ year: 'AC70' }), items: [item(o70)] },
-      { file: file({ year: 'AC72' }), items: [item(['Hypoglossal nerve', ...o72])] },
-      { file: file({ kind: 'key', year: 'AC70' }), items: [item(null, 'B')] },
-    ]).pool;
-    expect(longer).toMatchObject([{ options: ['Hypoglossal nerve', ...o72], keyAnswer: 'B' }]);
+    const shuffled = (answer: string) =>
+      buildPool([
+        { file: file({ year: 'AC70' }), items: [item(o70)] },
+        { file: file({ kind: 'key', year: 'AC72' }), items: [item(o72, answer)] },
+      ]).pool;
+    expect(shuffled('A. Glossopharyngeal nerve')).toMatchObject([{ options: o70, years: ['AC70', 'AC72'], keyAnswer: 'B' }]);
+    const longer = (answer: string) =>
+      buildPool([
+        { file: file({ year: 'AC70' }), items: [item(o70)] },
+        { file: file({ year: 'AC72' }), items: [item(['Hypoglossal nerve', ...o72])] },
+        { file: file({ kind: 'key', year: 'AC70' }), items: [item(null, answer)] },
+      ]).pool;
+    expect(longer('B. Glossopharyngeal nerve')).toMatchObject([{ options: ['Hypoglossal nerve', ...o72], keyAnswer: 'B' }]);
+    // A letter alone cannot tell another year's order from a drifted list: no key rather than a guess.
+    expect(shuffled('A')[0]!.keyAnswer).toBeNull();
+    expect(longer('B')[0]!.keyAnswer).toBeNull();
     const unplaced = buildPool([
       { file: file({ year: 'AC70' }), items: [item(o70)] },
       { file: file({ kind: 'key', year: 'AC72' }), items: [item(null, 'A')] },
@@ -237,7 +242,7 @@ describe('pool', () => {
     const printed = ['Valproate', 'Lamotrigine', 'Ethosuximide', 'Carbamazepine', 'Phenytoin'];
     const without = (i: number) => printed.filter((_, j) => j !== i);
     const paper = (year: string, options = printed) => ({ file: file({ id: year, name: `${year} paper.pdf`, year }), items: [extracted({ number: '5', stem, options })] });
-    const key = (options: string[], answer = 'C') => ({ file: file({ id: 'k', name: 'AC70 key.pdf', kind: 'key', year: 'AC70' }), items: [extracted({ number: '5', stem, options, answer })] });
+    const key = (options: string[] | null, answer = 'C') => ({ file: file({ id: 'k', name: 'AC70 key.pdf', kind: 'key', year: 'AC70' }), items: [extracted({ number: '5', stem, options, answer })] });
     const marks = (read: Parameters<typeof buildPool>[0]) =>
       buildPool(read).pool.flatMap((p) => [...(p.keyAnswer ?? '')].map((l) => p.options?.['ABCDEFGH'.indexOf(l)]));
 
@@ -258,6 +263,13 @@ describe('pool', () => {
       expect(marks([paper('AC70'), key([...without(1).slice(0, 3), 'Pheny', 'toin'])])).not.toContain('Carbamazepine');
       expect(marks([paper('AC70', without(4)), key(without(1))])).not.toContain('Carbamazepine');
       expect(marks([paper('AC70'), key(without(1).map((o) => `${'ABCDE'[printed.indexOf(o)]}. ${o}`))]).join()).not.toContain('Carbamazepine');
+    });
+
+    it('marks no wrong option with letters alone read against a list another year writes otherwise', () => {
+      // Several letters from a key-only year whose drifted list keeps another year's count; a key that lists no options
+      // while its year's paper call dropped B.
+      expect(marks([paper('AC72', without(4)), key(without(1), 'A, C')])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70', without(1)), paper('AC72'), key(null)])).not.toContain('Carbamazepine');
     });
 
     it('places a drifted key by the option it writes out after the letter', () => {

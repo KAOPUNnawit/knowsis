@@ -70,7 +70,7 @@ const SYSTEM = `You read one past-paper (AC) file for a lecture handout and pick
 - Keep an item only when the lecture's topics answer it. Put it on the topic whose content answers it, by topic number.
 - Copy the item's number, stem and options exactly as the file writes them, character for character, including Thai, typos and odd spacing. Never improve, translate or complete an item. Give the options without their letters.
 - For a Thai stem, add a short English gloss; otherwise gloss is null.
-- answer: only when this file itself marks the answer (an answer-key file: a highlighted, circled or written answer). Give the letter with the marked option as the file writes it ("C. Ethosuximide"), the letters alone when several are marked ("A, C"), or the short answer for an open question. Otherwise null. Never answer from your own knowledge here.
+- answer: only when this file itself marks the answer (an answer-key file: a highlighted, circled or written answer). Give the letter and, when the file writes it beside the letter, the marked option as the file writes it ("C. Ethosuximide"); the letter alone when the file does not write it; the letters alone when several are marked ("A, C"); or the short answer for an open question. Otherwise null. Never answer from your own knowledge here.
 - Return no items when the file has none on this lecture.`;
 
 /** The numbered outline a past paper is read against: each handout topic with the start of its pages' text. */
@@ -227,12 +227,12 @@ export function buildPool(
         return !!item.options && !!own && own.length === item.options.length && own.every((o, i) => same(o, item.options![i]!));
       };
       const fits = (p: PoolItem) => file.kind !== 'key' || !item.options || !optionsByYear.get(p.id)?.has(year) || repeats(p);
-      // A key's letters are the printed ones. A key that repeats no twin's options for its year and lists more or fewer options
-      // than a twin may have lost, merged or split one, so its letters cannot be read against its own list.
-      // Against its own year's paper (same stem), any difference may be one; against another year's, a different count.
+      // A key's letters are the printed ones, read against its own list (its year's paper's when it lists none). A list that does
+      // not repeat its year's paper item (same stem), or that another year writes otherwise, may have lost, merged or split an
+      // option, so its letters cannot be read against it; unless the key repeats its year's paper, which two calls agree on.
       const near = pool.filter((p) => twins(p, item) && sameTopic(p.topic, item.topic));
       const ownYear = pool.filter((p) => same(p.stem, item.stem) && sameTopic(p.topic, item.topic) && optionsByYear.get(p.id)!.has(year));
-      const shifted = file.kind === 'key' && !!item.options && !ownYear.some(repeats) && (ownYear.length > 0 || near.some((p) => [...optionsByYear.get(p.id)!.values()].some((o) => o.length !== item.options!.length)));
+      const shifted = file.kind === 'key' && !!item.options && ownYear.length > 0 && !ownYear.some(repeats);
       let entry = pool.find((p) => twins(p, item) && fits(p) && (p.topic === item.topic || (file.kind === 'key' && p === joined.get(paperItem) && sameTopic(p.topic, item.topic) && repeats(p))));
       if (!entry) {
         entry = { id: `ac-${pool.length + 1}`, topic: item.topic, stem: item.stem, options: item.options, gloss: item.gloss, years: [year], keyAnswer: null, sources: [] };
@@ -251,7 +251,10 @@ export function buildPool(
       const answer = file.kind === 'key' ? item.answer?.trim() : undefined;
       if (!answer || keyed.has(entry.id)) continue;
       // A key that lists no options marks letters of its own year's paper; with no such paper the letters cannot be placed.
-      const texts = marked(answer, shifted ? null : (item.options ?? optionsByYear.get(entry.id)!.get(year) ?? null), entry.options);
+      const listed = item.options ?? optionsByYear.get(entry.id)!.get(year) ?? null;
+      const otherwise = (o: string[]) => o.length !== listed?.length || o.some((x, i) => !same(x, listed[i]!));
+      const disputed = !ownYear.some(repeats) && near.some((p) => [...optionsByYear.get(p.id)!].some(([y, o]) => y !== year && otherwise(o)));
+      const texts = marked(answer, shifted || disputed ? null : listed, entry.options);
       if (texts) keyed.set(entry.id, texts);
       else if (!entry.options) keyed.set(entry.id, answer);
     }
