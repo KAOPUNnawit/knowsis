@@ -61,7 +61,6 @@ export function previewDoc(files: Record<string, string>): string {
   }
   const imports = Object.fromEntries(LIBRARIES.filter((name) => libraryPath(name) in files).map((name) => [name, dataUrl('text/javascript', files[libraryPath(name)]!)]));
   const head = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"><script>${BRIDGE}</script><script type="importmap">${JSON.stringify({ imports })}</script>`;
-  if (/<head\b[^>]*>/i.test(doc)) return doc.replace(/<head\b[^>]*>/i, (tag) => tag + head);
-  if (/<html\b[^>]*>/i.test(doc)) return doc.replace(/<html\b[^>]*>/i, (tag) => `${tag}<head>${head}</head>`);
+  // Before all of the site's markup, so nothing it writes can run first or swallow the policy. The parser folds the site's own head into this one.
   return `<!doctype html><head>${head}</head>${doc}`;
 }
