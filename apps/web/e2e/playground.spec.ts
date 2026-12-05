@@ -66,8 +66,34 @@ test('a chat turn writes the site, the next turn edits it and reloads the previe
   await expect(page.locator('.rows .path')).toHaveText(['index.html', 'style.css', 'app.js']);
 
   await page.reload();
+  await page.getByRole('button', { name: 'Run the site' }).click();
   await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves, revised' })).toBeVisible();
   await expect(page.locator('.turns')).toContainText('Changed the heading.');
+});
+
+test('a saved site waits for Run the site, after a reload and when picked from the list, so a site that hangs cannot lock the app', async ({ page }) => {
+  await connect(page);
+  await fakeCoder(page, [
+    { write: counter('Cranial nerves'), summary: 'Made the first site.' },
+    { write: counter('Brachial plexus'), summary: 'Made the second site.' },
+  ]);
+  await page.goto('#/playground');
+  await ask(page, 'A counter titled Cranial nerves');
+  await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
+  await page.getByRole('button', { name: 'New site' }).click();
+  await ask(page, 'A counter titled Brachial plexus');
+  await expect(frameOf(page).getByRole('heading', { name: 'Brachial plexus' })).toBeVisible();
+
+  await page.getByLabel('Saved sites').selectOption({ label: 'A counter titled Cranial nerves' });
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('A counter titled Cranial nerves');
+  await expect(page.locator('iframe[title="Site preview"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Run the site' }).click();
+  await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('A counter titled Brachial plexus');
+  await expect(page.getByRole('button', { name: 'Run the site' })).toBeVisible();
+  await expect(page.locator('iframe[title="Site preview"]')).toHaveCount(0);
 });
 
 test('the preview cannot read the app’s storage, cookies, keys, files or page', async ({ page }) => {

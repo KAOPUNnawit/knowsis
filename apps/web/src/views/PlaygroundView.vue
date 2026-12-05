@@ -13,6 +13,8 @@ const error = ref<string>();
 const frame = ref<HTMLIFrameElement>();
 // A new key remounts the preview, so it reloads after every coder turn even when the document is unchanged.
 const loads = ref(0);
+// A site that hangs freezes the app with it, so a saved site waits for a click; it runs on its own only after a coder turn.
+const running = ref(false);
 const files = computed(() => ws.value?.files ?? {});
 const preview = computed(() => previewDoc(files.value));
 const kb = (text: string) => `${Math.max(1, Math.round(text.length / 1024))} KB`;
@@ -51,6 +53,7 @@ async function send() {
       return;
     }
     ws.value = workspace;
+    running.value = true;
     loads.value++;
     message.value = '';
     await saveWorkspace(workspace);
@@ -64,6 +67,7 @@ async function send() {
 
 function open(id: string) {
   ws.value = saved.value.find((w) => w.id === id);
+  running.value = false;
   loads.value++;
   error.value = undefined;
 }
@@ -96,7 +100,8 @@ function start() {
 
   <div class="pg">
     <div class="sheet preview">
-      <iframe v-if="'index.html' in files" ref="frame" :key="loads" title="Site preview" sandbox="allow-scripts" :srcdoc="preview"></iframe>
+      <iframe v-if="'index.html' in files && running" ref="frame" :key="loads" title="Site preview" sandbox="allow-scripts" :srcdoc="preview"></iframe>
+      <p v-else-if="'index.html' in files" class="pad"><button class="btn" type="button" @click="running = true">Run the site</button></p>
       <p v-else class="muted pad">The site appears here as soon as the coder has written it.</p>
     </div>
 
