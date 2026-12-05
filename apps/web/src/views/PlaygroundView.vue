@@ -145,6 +145,8 @@ function start() {
 </template>
 
 <style scoped>
+/* The title is the first message, which can start with a long link. */
+.head h1 { overflow-wrap: anywhere; }
 .pg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 24px; align-items: start; }
 .side-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .preview { height: clamp(360px, 72vh, 760px); overflow: hidden; }

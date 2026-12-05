@@ -96,6 +96,16 @@ test('a saved site waits for Run the site, after a reload and when picked from t
   await expect(page.locator('iframe[title="Site preview"]')).toHaveCount(0);
 });
 
+test('a first message that starts with a long link does not widen the page', async ({ page }) => {
+  await connect(page);
+  await fakeCoder(page, [{ write: counter('Nerves'), summary: 'Made flashcards.' }]);
+  await page.goto('#/playground');
+  await ask(page, 'https://www.ncbi.nlm.nih.gov/books/NBK545234/cranial_nerve_examination_and_reflexes_overview make flashcards from this');
+  await expect(page.locator('.turns')).toContainText('Made flashcards.');
+  // A phone browser widens its layout viewport to fit wide content, so compare against the device width, not innerWidth.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
 test('the preview cannot read the app’s storage, cookies, keys, files or page', async ({ page }) => {
   await connect(page);
   const probe = `const out = document.getElementById('out');
