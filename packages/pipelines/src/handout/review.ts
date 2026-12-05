@@ -5,6 +5,9 @@ import type { TopicPage, WrittenSection } from './pages.ts';
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** A letter, digit or combining mark in any script: what a word is made of. */
+export const LETTER = /[\p{L}\p{N}\p{M}]/u;
+
 /** Keeps the old text's marked spans (tape targets, blanks, bold) wherever their words survive in the new text. */
 export function keepMarks(oldText: string, newText: string, open: string, close: string): string {
   if (newText.includes(open)) return newText;

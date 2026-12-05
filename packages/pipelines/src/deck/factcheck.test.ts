@@ -2,7 +2,7 @@ import { type GenerateRequest, recordedGateway } from '@synapse/ai';
 import { checkPublishGate, type Review } from '@synapse/core';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
-import { applyDeckReview, deckClaims, deckRawText } from './factcheck.ts';
+import { applyDeckReview, deckClaims, deckRawText, writeDeckClaim } from './factcheck.ts';
 import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
 
 const reg: LectureSource = {
@@ -56,12 +56,22 @@ const VERDICTS: Record<string, Verdict> = {
   'R-C1.l7': { verdict: 'contradicted', fix: 'Site: aortic arch; Nerve: CN X' },
   'R1.a': { verdict: 'contradicted', fix: 'Answer: B. The carotid sinus nerve is a branch of the glossopharyngeal nerve (CN IX).' },
 };
-const checked = async () => {
-  const gateway = recordedGateway({ 'factcheck.evidence': verifier(VERDICTS), 'factcheck.outside': verifier({}) });
-  const job = await runDeck(layered(), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
-  return { job, gateway };
+const checked = async (verdicts = VERDICTS, job = layered()) => {
+  const gateway = recordedGateway({ 'factcheck.evidence': verifier(verdicts), 'factcheck.outside': verifier({}) });
+  return { job: await runDeck(job, { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} }), gateway };
 };
 const review = (flagId: string, decision: 'approve' | 'reject'): Review => ({ flagId, decision, reviewer: 'Tutor', at: '2026-12-05T10:00:00.000Z' });
+const edit = (flagId: string, editedText: string): Review => ({ flagId, decision: 'edit', editedText, reviewer: 'Tutor', at: '2026-12-05T10:00:00.000Z' });
+/** What the student and the tutor see for question R1: the item, its Thai answer bullets and its SAY line. */
+const shown = (job: DeckJob) => {
+  const doc = deckDoc(job, () => 'img.jpg');
+  return { item: doc.sections[0]!.items.find((i) => i.id === 'R1'), thai: doc.thai?.question?.R1, say: doc.tutor?.sec?.R?.say?.R1 };
+};
+/** The verifier contradicts R1's answer and suggests `fix`; the tutor approves it, or saves `edited` instead. */
+const decideAnswer = async (fix: string, edited?: string, job = layered()) => {
+  const { job: checkedJob } = await checked({ 'R1.a': { verdict: 'contradicted', fix } }, job);
+  return applyDeckReview(checkedJob, edited === undefined ? review('flag-R1.a', 'approve') : edit('flag-R1.a', edited));
+};
 
 describe('deck fact-check', () => {
   it('lists every checkable line with its place, its card or question, and whether it is outside knowledge', () => {
@@ -124,4 +134,47 @@ describe('deck fact-check', () => {
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(true);
     expect(deckRawText(job, 'R-C1.x1')).toBe('<b>Baroreflex</b> BP ↑ → vagus ↑ → HR ลดลง');
   });
+
+  const WHY = 'The carotid sinus nerve is a branch of CN IX.';
+  it.each([
+    ['the verifier echoes the whole claim', `Question: ${STEM} Options: A. Vagus; B. Glossopharyngeal. Answer: B. ${WHY}`, undefined],
+    ['the verifier names the option in brackets', `Answer: B (Glossopharyngeal). ${WHY}`, undefined],
+    ['the verifier names the option by its text', `Answer: Glossopharyngeal. ${WHY}`, undefined],
+    ['the tutor writes a lower-case letter', 'Answer: B. CN IX.', `Answer: b. ${WHY}`],
+    ['the tutor writes "B)"', 'Answer: B. CN IX.', `Answer: B) ${WHY}`],
+  ])('moves the key when %s, and drops the Thai reasons and SAY line that argued for the old key', async (_, fix, edited) => {
+    const after = shown(await decideAnswer(fix, edited));
+    expect(after.item).toMatchObject({ t: 'q', a: 1, ex: WHY });
+    expect(after.thai).toBeUndefined();
+    expect(after.say).toBeUndefined();
+  });
+
+  it.each([
+    ['prose that names no option', 'The glossopharyngeal nerve (CN IX), not the vagus, carries the carotid sinus afferents.'],
+    ['prose that opens with the article "a"', 'Answer: a branch of the glossopharyngeal nerve carries them.'],
+    ['a letter the question does not have', `Answer: C. ${WHY}`],
+    ['a key with no reason', 'Answer: B.'],
+  ])('refuses an answer fix written as %s, so the flag stays open for an edit', async (_, fix) => {
+    await expect(decideAnswer(fix)).rejects.toThrow(/Answer: /);
+  });
+
+  it('writes an open item’s new answer in place of the old one, and refuses one that does not say the answer', async () => {
+    const base = layered();
+    const open: DeckJob = {
+      ...base,
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, options: null } : item)),
+      answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'Vagus nerve' } : a))],
+    };
+    await expect(decideAnswer('The glossopharyngeal nerve (CN IX) carries the carotid sinus afferents.', undefined, open)).rejects.toThrow(/Answer: /);
+    const after = shown(await decideAnswer('Answer: Glossopharyngeal nerve. It carries the carotid sinus afferents.', undefined, open));
+    expect(after.item).toMatchObject({ t: 'open', ans: expect.stringContaining('Glossopharyngeal nerve. It carries the carotid sinus afferents.') });
+    expect((after.item as { ans: string }).ans).not.toContain('Vagus');
+    expect(after.thai).toBeUndefined();
+  });
+
+  it('writing every claim’s own text back changes nothing in the deck', () => {
+    const job = layered();
+    for (const { claim } of deckClaims(job)) expect(writeDeckClaim(job, claim.id, deckRawText(job, claim.id)!)).toEqual(job);
+  });
+
 });
