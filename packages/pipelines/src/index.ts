@@ -8,5 +8,8 @@ export * from './handout/papers.ts';
 export * from './handout/plan.ts';
 export * from './handout/review.ts';
 export * from './handout/source.ts';
+export * from './lecture/analyze.ts';
+export * from './lecture/job.ts';
 export * from './lecture/link.ts';
+export * from './lecture/transcribe.ts';
 export * from './lecture/youtube.ts';
