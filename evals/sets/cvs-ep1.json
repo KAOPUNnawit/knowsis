@@ -1,0 +1,17 @@
+{
+  "name": "CVS EP.1 video fact-check recall",
+  "kind": "lecture",
+  "url": "https://www.youtube.com/watch?v=QYNaUkXtS-E",
+  "durationSec": 5890,
+  "toleranceSec": 45,
+  "source": "The 7 fixes the tutor pinned in the video's YouTube description (2 misstatements, 5 clarifications), read on 5 Dec 2026.",
+  "known": [
+    { "id": "k1", "times": ["00:08:38", "00:08:48"], "kind": "misspoken", "what": "A2 mechanism explained wrongly, and A2 called the atrium's sound; A2 is the aortic component." },
+    { "id": "k2", "times": ["00:39:31"], "kind": "factual_error", "what": "Hypercalcemia said to lower excitability like hyperkalemia (depolarisation block); Ca2+ raises the threshold, RMP barely changes." },
+    { "id": "k3", "times": ["00:10:48"], "kind": "unclear", "what": "Fixed splitting in ASD (ostium secundum): left-to-right shunt keeps RV volume high in both breathing phases." },
+    { "id": "k4", "times": ["00:13:56", "00:17:38"], "kind": "unclear", "what": "Murmur timing should be said as after S1 (systolic) or after S2 (diastolic)." },
+    { "id": "k5", "times": ["01:14:44"], "kind": "oversimplified", "what": "Supine: leg systolic is higher than arm, but leg MAP and diastolic are slightly lower; 'real pressure' meant MAP." },
+    { "id": "k6", "times": ["01:23:55"], "kind": "unclear", "what": "VF versus AF distinction needed spelling out." },
+    { "id": "k7", "times": ["01:36:38"], "kind": "oversimplified", "what": "Dihydropyridine CCB ankle edema comes from precapillary dilation raising Pc, not from protein or oncotic pressure." }
+  ]
+}

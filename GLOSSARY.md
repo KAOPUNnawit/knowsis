@@ -51,6 +51,14 @@ _Avoid_: approval, sign-off
 **Publish gate**:
 The rule that nothing is published while a high-severity Flag is open.
 
+**Seeded error**:
+A mistake a person plants in one Claim of a finished handout, and checks against the lecture's pages, to measure whether the verifier finds it.
+_Avoid_: fake error, injected bug
+
+**Scorecard**:
+The file an eval run writes: found or missed for each known mistake, the extra Flags, and the models and tokens the run used.
+_Avoid_: report (the fact-check report goes out with a handout)
+
 ### Making material
 
 **Pillar**:

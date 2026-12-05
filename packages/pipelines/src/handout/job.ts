@@ -53,6 +53,10 @@ export const HandoutJob = z.object({
 });
 export type HandoutJob = z.infer<typeof HandoutJob>;
 
+/** A Job with the page images its fact-check reads (1024 px JPEG, base64, by PDF page), as the Review screen downloads it. */
+export const JobFile = z.object({ version: z.literal(1), job: HandoutJob, images: z.record(z.string(), z.string()) });
+export type JobFile = z.infer<typeof JobFile>;
+
 export interface HandoutDeps {
   gateway: Gateway;
   pdf: () => Promise<Uint8Array>;

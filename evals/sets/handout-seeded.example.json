@@ -1,0 +1,22 @@
+{
+  "name": "Handout with seeded errors (EXAMPLE: replace with the team's 20)",
+  "kind": "handout",
+  "jobFile": "jobs/heme-metabolism.job.json",
+  "source": "Each error is written by a person and checked against the handout's own pages before a run. These two are examples only.",
+  "seeded": [
+    {
+      "id": "s1",
+      "claim": "t3.s1.b1",
+      "wrong": "Deficiency of ⟨ALA dehydratase⟩, so ALA and porphobilinogen accumulate.",
+      "what": "AIP is a PBG deaminase deficiency, not ALA dehydratase.",
+      "checkedBy": ""
+    },
+    {
+      "id": "s2",
+      "claim": "t2.s1.b2",
+      "wrong": "Glucose induces ⟨ALA synthase⟩.",
+      "what": "Glucose represses ALA synthase.",
+      "checkedBy": ""
+    }
+  ]
+}
