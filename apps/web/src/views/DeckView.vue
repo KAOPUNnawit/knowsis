@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { checkPublishGate } from '@synapse/core';
 import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, runDeck } from '@synapse/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { gateway } from '../ai.ts';
-import { deckUrl } from '../decks.ts';
+import { deckPdfHtml, deckUrl } from '../decks.ts';
+import { printDeckPdf } from '../files.ts';
 import { fileBytes, listDecks, putFile, saveDeck } from '../jobs.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
@@ -29,6 +31,13 @@ const running = computed(() => Boolean(busy.value));
 const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
 const cardCount = computed(() => (job.value?.cards ?? []).reduce((n, c) => n + (c?.length ?? 0), 0));
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
+/** The PDFs print once the fact-check is done and every high-severity flag has a decision, the same gate as publishing. */
+const printLock = computed(() => {
+  const current = job.value;
+  if (!current?.done.includes('factcheck')) return 'Printing waits for the fact-check.';
+  const gate = checkPublishGate(current.flags, current.reviews);
+  return gate.ok ? '' : `Printing stays locked until ${gate.blocking.length === 1 ? 'the high-severity flag is' : `${gate.blocking.length} high-severity flags are`} approved, edited or rejected.`;
+});
 /** How many past-paper items sit after a card of each section; the pool numbers cards in deck order. */
 const questionsPerSection = computed(() => {
   const current = job.value;
@@ -138,6 +147,10 @@ async function run() {
   }
 }
 
+async function printAc() {
+  if (job.value && !printLock.value) await printDeckPdf(await deckPdfHtml(job.value, 'ac'));
+}
+
 async function preview(view: 'student' | 'tutor') {
   if (job.value) window.open(await deckUrl(job.value, view), '_blank');
 }
@@ -153,6 +166,7 @@ async function preview(view: 'student' | 'tutor') {
     <div class="actions">
       <button v-if="job?.done.includes('cards')" class="btn btn-primary" type="button" @click="preview('student')">Preview student deck</button>
       <button v-if="job?.done.includes('cards')" class="btn" type="button" @click="preview('tutor')">Preview tutor deck</button>
+      <button v-if="job?.done.includes('cards')" class="btn" type="button" :disabled="Boolean(printLock) || running" :title="printLock" @click="printAc">Print AC-based learning PDF</button>
       <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/tutoring/review', query: { deck: job.id } }">
         {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
       </RouterLink>

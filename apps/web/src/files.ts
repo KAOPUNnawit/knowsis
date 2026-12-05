@@ -62,8 +62,8 @@ export async function jobFile(job: HandoutJob): Promise<string> {
   return JSON.stringify({ version: 1, job, images } satisfies JobFile);
 }
 
-/** Prints a document from a hidden frame, once its template (the handout's) has fitted every `.page` to A4. */
-export async function printDocument(html: string): Promise<void> {
+/** Prints a page from a hidden frame once `ready` says it has laid itself out. Chrome names the saved PDF after the page that opened the dialog, so that page takes the frame's title meanwhile. */
+async function printFrame(html: string, ready: (doc: Document) => boolean): Promise<void> {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
@@ -71,12 +71,21 @@ export async function printDocument(html: string): Promise<void> {
   document.body.append(frame);
   await new Promise((done) => frame.addEventListener('load', done, { once: true }));
   const doc = frame.contentDocument!;
-  for (let i = 0; i < 600 && ![...doc.querySelectorAll('.page')].every((p) => p.hasAttribute('data-fit')); i++) {
+  for (let i = 0; i < 600 && !ready(doc); i++) {
     await new Promise((done) => setTimeout(done, 100));
   }
+  const title = document.title;
+  document.title = doc.title || title;
   frame.contentWindow!.print();
+  document.title = title;
   setTimeout(() => frame.remove(), 60_000);
 }
+
+/** Prints a document once its template (the handout's) has fitted every `.page` to A4. */
+export const printDocument = (html: string) => printFrame(html, (doc) => [...doc.querySelectorAll('.page')].every((p) => p.hasAttribute('data-fit')));
+
+/** Prints a deck's PDF once its page has laid out every A4 page and settled the page numbers. */
+export const printDeckPdf = (html: string) => printFrame(html, (doc) => doc.documentElement.hasAttribute('data-fitted'));
 
 /** Scales the A4 pages inside a preview frame to the frame's width, so a page is never cut off at the side. */
 export function fitPreview(frame: HTMLIFrameElement | undefined): void {

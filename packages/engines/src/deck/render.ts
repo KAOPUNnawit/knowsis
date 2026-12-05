@@ -9,7 +9,9 @@ import liteEngine from '../../../../prompts/peer-tutoring/engine/lite-engine.js?
 import notesApp from '../../../../prompts/peer-tutoring/engine/notes-app.js?raw';
 import notesBody from '../../../../prompts/peer-tutoring/engine/notes-body.html?raw';
 import notesCss from '../../../../prompts/peer-tutoring/engine/notes.css?raw';
+import printCss from '../../../../prompts/peer-tutoring/engine/print.css?raw';
 import { escapeHtml } from '../handout/render.ts';
+import printApp from './print-app.js?raw';
 
 // The peer-tutoring deck Engine (ADR 0003): the student and tutor decks of ns-peer-tutoring, copied unchanged into
 // prompts/peer-tutoring/engine, drawn from deck data. The only changes are the patches below, which swap that deck's
@@ -152,8 +154,8 @@ const RESET_SCRIPT = `document.getElementById('resetBtn').addEventListener('clic
 const FONTS =
   '<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">';
 
-/** One deck as a single self-contained HTML file: the student deck, or the tutor deck with every answer open. */
-export function renderDeck(doc: DeckDoc, view: 'student' | 'tutor'): string {
+/** The data scripts both pages share: the deck's sections, cards and Thai layers, the tutor layers when asked, and `window.DECK`. */
+function deckScripts(doc: DeckDoc, tutor: boolean) {
   if (!/^[a-z0-9-]+$/i.test(doc.key)) throw new Error('A deck key is letters, digits and hyphens only.');
   const links = (doc.links ?? []).map((l) => ({
     href: url(l.href),
@@ -168,8 +170,7 @@ export function renderDeck(doc: DeckDoc, view: 'student' | 'tutor'): string {
   ].filter(Boolean).join(' ');
   const meta = { key: doc.key, brand: safe(doc.brand), course: safe(doc.course), title: safe(doc.title), links, pdfLinks: pdfLinks ? ` &#183; ${pdfLinks}` : '' };
   const concepts = doc.sections.flatMap((s) => s.items.filter((it): it is DeckConcept => it.t === 'c'));
-  const tutor = view === 'tutor';
-  const data = [
+  const scripts = [
     // The source deck's names for its own slide files; this deck's figures carry their source line themselves.
     patch('lib.js', lib, [[/SRC: \{[\s\S]*?\n {2}\},/, 'SRC: {},']]),
     ...doc.sections.map((s) => `CVS.add(${json({ id: s.id, short: safe(s.short), title: safe(s.title), kind: s.kind, blurb: safe(s.blurb), items: s.items.map(item) })});`),
@@ -195,8 +196,15 @@ export function renderDeck(doc: DeckDoc, view: 'student' | 'tutor'): string {
         ]
       : []),
     `window.DECK = ${json(meta)};`,
-    tutor ? patch('notes-app.js', notesApp, TUTOR_APP) : `${patch('deck-app.js', deckApp, STUDENT_APP)}\n${RESET_SCRIPT}`,
-  ].join('\n');
+  ];
+  return { meta, scripts };
+}
+
+/** One deck as a single self-contained HTML file: the student deck, or the tutor deck with every answer open. */
+export function renderDeck(doc: DeckDoc, view: 'student' | 'tutor'): string {
+  const tutor = view === 'tutor';
+  const { meta, scripts } = deckScripts(doc, tutor);
+  const data = [...scripts, tutor ? patch('notes-app.js', notesApp, TUTOR_APP) : `${patch('deck-app.js', deckApp, STUDENT_APP)}\n${RESET_SCRIPT}`].join('\n');
   const brand: Patch = ['<b>NS I Peer Support 82</b>', `<b>${meta.brand}</b>`];
   const body = tutor
     ? patch('notes-body.html', notesBody, [brand])
@@ -223,6 +231,58 @@ ${tutor ? notesCss : deckCss}
 ${body}
 <script>
 ${data}
+</script>
+</body>
+</html>
+`;
+}
+
+/** What each printable PDF is called: its label on the cover and footer, and the end of its file name. */
+const PDFS = { ac: { label: 'AC-based learning', file: 'ac-based-learning' } } as const;
+export type DeckPdfKind = keyof typeof PDFS;
+
+/** A title as the start of a file name: lower-case letters, digits and Thai letters, joined by hyphens. */
+export const deckSlug = (title: string) =>
+  title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ก-๙]+/g, '-').replace(/^-|-$/g, '');
+
+// A CSS string that cannot end the <style> element or the string itself: backslash, quote, "<" and line breaks as hex escapes.
+const cssString = (text: string) => text.replace(/[\\"<\r\n]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `);
+
+// Each .pg is one printed page: a little under the printable 297 − 12 − 13 mm, so Chrome never spills a sliver onto an
+// extra page. print.css's own page breaks give way inside it, and the cover's QR blocks keep their size on a narrow screen.
+const PDF_CSS = `.pg { box-sizing: border-box; height: 270mm; overflow: hidden; break-after: page; }
+.pg:last-child { break-after: auto; }
+.pg > :first-child { margin-top: 0; }
+.pg .cpage, .pg .part { break-before: auto; }
+.cover .qrlink { justify-items: end; }
+.cover .qrlink .qrcap, .cover .qrlink img { display: block; }`;
+
+/**
+ * The deck's printable PDF as one self-contained HTML file: open it in Chrome and Save as PDF. The page lays itself
+ * out into A4 pages (print-app.js) and sets data-fitted on <html> when every page number is final. The cover shows
+ * a QR block for each of `options.links`, and none without them.
+ */
+export function renderDeckPdf(doc: DeckDoc, kind: DeckPdfKind, options: { links?: DeckDoc['links'] } = {}): string {
+  const { label, file } = PDFS[kind];
+  const { scripts } = deckScripts({ ...doc, links: options.links ?? [] }, false);
+  const css = patch('print.css', printCss, [['content: "NS I Anatomy, Physiology & Physics · Peer support 82 · AC-based learning"', `content: "${cssString(`${doc.title} · ${label}`)}"`]]);
+  return `<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${deckSlug(doc.title) || 'deck'}-${file}</title>
+${FONTS}
+<style>
+${baseCss}
+${css}
+${PDF_CSS}
+</style>
+</head>
+<body>
+<main class="sheet"></main>
+<script>
+${[...scripts, `window.PRINT = ${json({ kind, label })};`, printApp].join('\n')}
 </script>
 </body>
 </html>

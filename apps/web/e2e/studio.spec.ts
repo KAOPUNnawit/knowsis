@@ -166,6 +166,10 @@ test('reviews the deck’s flags: the cited slide, an approved fix written into 
   await page.getByRole('button', { name: 'Build the deck' }).click();
   await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
   await expect(page.locator('.step.done').nth(5)).toContainText('1 flag, 1 high');
+  // The PDF stays locked while the high flag is open, like publishing.
+  const printAc = page.getByRole('button', { name: 'Print AC-based learning PDF' });
+  await expect(printAc).toBeDisabled();
+  await expect(printAc).toHaveAttribute('title', /Printing stays locked until the high-severity flag is approved/);
   await page.getByRole('link', { name: 'Review 1 flag' }).click();
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme I');
@@ -194,6 +198,17 @@ test('reviews the deck’s flags: the cited slide, an approved fix written into 
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await page.locator('.crumbs').getByRole('link', { name: 'Peer Tutoring Studio' }).click();
   await expect(page.getByRole('link', { name: 'See the Review' })).toBeVisible();
+
+  // With the decision made the PDF prints: its page is laid out in the hidden frame, with the slide loaded and the file named after the deck.
+  await expect(printAc).toBeEnabled();
+  await printAc.click();
+  const frame = page.frameLocator('iframe[aria-hidden="true"]');
+  await expect(frame.locator('html')).toHaveAttribute('data-fitted', '1', { timeout: 30_000 });
+  await expect(frame.locator('.cover h1')).toHaveText('Heme I');
+  await expect(frame.locator('.cpage .czb')).toHaveCount(3);
+  await expect(frame.locator('[data-overflow]')).toHaveCount(0);
+  expect(await frame.locator('.cpage img').evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).naturalWidth > 0))).toEqual([true]);
+  expect(await page.locator('iframe[aria-hidden="true"]').evaluate((f) => (f as HTMLIFrameElement).contentDocument!.title)).toBe('heme-i-ac-based-learning');
 });
 
 test('refuses an answer fix that names no option, then writes the tutor’s edited key into the deck', async ({ page, browser }) => {
