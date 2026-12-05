@@ -194,12 +194,15 @@ function marked(answer: string, own: string[] | null, options: string[] | null):
   const bare = answer.replace(/[().]/g, '').trim();
   // A full-width "Ｂ" may be the letter or an option written "B": leave it off.
   if (bare !== bare.normalize('NFKC') && /^[A-H](\s*[,/&]?\s*[A-H])*$/i.test(bare.normalize('NFKC'))) return null;
-  const letters = /^[A-H](\s*[,/&]?\s*[A-H])*$/.test(bare) ? bare.match(/[A-H]/g)! : /^[a-h]$/.test(bare) ? [bare.toUpperCase()] : [];
+  // "D. AB" is a letter and its option written out, never the letters D, A and B.
+  const [, letter, rest] = /^([A-H])[.)]\s*(.+)$/.exec(answer) ?? [];
+  const letters = letter ? [] : /^[A-H](\s*[,/&]?\s*[A-H])*$/.test(bare) ? bare.match(/[A-H]/g)! : /^[a-h]$/.test(bare) ? [bare.toUpperCase()] : [];
+  // "AB" may be two letters or the option written "AB": leave it off.
+  if (letters.length && (named(options, answer) >= 0 || named(own, answer) >= 0)) return null;
   if (letters.length) {
     const texts = letters.map((l) => own?.['ABCDEFGH'.indexOf(l)]);
     return texts.every((t) => t !== undefined) ? (texts as string[]) : null;
   }
-  const [, letter, rest] = /^([A-H])[.)]\s*(.+)$/.exec(answer) ?? [];
   // With no list to check the letter against, the written-out option places the key; a letter that names another option leaves it off.
   const lettered = letter ? own?.['ABCDEFGH'.indexOf(letter)] : undefined;
   const at = named(options, letter && lettered === undefined ? rest! : lettered && same(lettered, rest!) ? lettered : answer);
@@ -261,11 +264,17 @@ export function buildPool(
       // A key that lists no options marks letters of its own year's paper; with no such paper the letters cannot be placed.
       const listed = item.options ?? optionsByYear.get(entry.id)!.get(year) ?? null;
       const otherwise = (o: string[]) => o.length !== listed?.length || o.some((x, i) => !same(x, listed[i]!));
-      // A list on the key's card with a `similar` stem, from any file, year or upload order, that is longer than the key's, or as long
-      // and written otherwise, may be the printed one; so it disputes the letters too, whatever the key repeats.
-      const onCard = read.some(({ items: xs }) =>
-        xs.some((x) => !!x.options && x.topic === item.topic && (same(x.stem, item.stem) || similar(x.stem, item.stem) >= 0.85) && x.options.length >= (listed?.length ?? 0) && otherwise(x.options)),
-      );
+      // The stems on the key's card that `same` or `similar` links to its stem, directly or through another stem: two spellings of
+      // one item may each resemble a third and not each other.
+      const onTopic = read.flatMap(({ items: xs }) => xs.filter((x) => x.topic === item.topic));
+      const linked = [item.stem];
+      for (let i = 0; i < linked.length; i++) {
+        for (const x of onTopic) if (!linked.includes(x.stem) && (same(x.stem, linked[i]!) || similar(x.stem, linked[i]!) >= 0.85)) linked.push(x.stem);
+      }
+      // A linked list from any file, year or upload order that is longer than the key's own, or as long and written otherwise, may be
+      // the printed one; when the key lists none and borrows its year's, so may any linked list written otherwise. Either disputes the
+      // letters, whatever the key repeats.
+      const onCard = onTopic.some((x) => !!x.options && linked.includes(x.stem) && x.options.length >= (item.options?.length ?? 0) && otherwise(x.options));
       const disputed = onCard || (!ownYear.some(repeats) && near.some((p) => [...optionsByYear.get(p.id)!].some(([y, o]) => y !== year && otherwise(o))));
       const texts = marked(answer, shifted || disputed ? null : listed, entry.options);
       if (texts) keyed.set(entry.id, texts);
@@ -273,7 +282,9 @@ export function buildPool(
     }
   }
   for (const entry of pool) {
-    const key = keyed.get(entry.id);
+    const kept = keyed.get(entry.id);
+    // An answer kept as written on an item with no options, which a later key file gave options, places only by the option it writes out.
+    const key = typeof kept === 'string' && entry.options ? marked(kept, null, entry.options) : kept;
     if (typeof key === 'string' || !key) entry.keyAnswer = key ?? null;
     else {
       const at = key.map((t) => named(entry.options, t));

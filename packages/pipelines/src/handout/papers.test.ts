@@ -284,6 +284,23 @@ describe('pool', () => {
       expect(marks([paper('AC70', without(1)), typed, key(null)])).not.toContain('Carbamazepine');
     });
 
+    it('marks no wrong option with letters alone when stems link only through a third, a borrowed list is longer, or a later key lists options', () => {
+      const spelt = (id: string, year: string, kind: 'paper' | 'key', s: string, options: string[] | null, answer: string | null = null) =>
+        ({ file: file({ id, name: `${id}.pdf`, kind, year }), items: [extracted({ number: '5', stem: s, options, answer })] });
+      // "seizure" and "drugs" each differ from the stem by one word and from each other by two.
+      const seizure = stem.replace('seizures', 'seizure');
+      const drugs = stem.replace('drug', 'drugs');
+      // AC72 printed four; the AC70 paper call spells "seizure", and the AC70 key call spells "drugs" and drops B.
+      expect(marks([paper('AC72', without(1)), spelt('p70', 'AC70', 'paper', seizure, printed), spelt('k70', 'AC70', 'key', drugs, without(1), 'C')])).not.toContain('Carbamazepine');
+      // An AC70 scan call splits B and puts a stray space in the Thai stem; the typed copy lists all five; the key lists none.
+      const thai = 'ยาใดเป็นยาตัวแรกที่ใช้รักษาโรคลมชักชนิดเหม่อลอย';
+      const scan = spelt('scan', 'AC70', 'paper', thai.replace('โรคลม', 'โรคลม '), [printed[0]!, 'Lamot', 'rigine', ...printed.slice(2)]);
+      expect(marks([scan, spelt('typed', 'AC70', 'paper', thai, printed), spelt('k70', 'AC70', 'key', thai, null, 'C')])).not.toContain('rigine');
+      // The AC72 key lists none and is read before an AC70 key-only call that swaps B and C, both spelt "seizure".
+      const swapped = [printed[0]!, printed[2]!, printed[1]!, ...printed.slice(3)];
+      expect(marks([paper('AC72'), spelt('k72', 'AC72', 'key', seizure, null, 'C'), spelt('k70', 'AC70', 'key', seizure, swapped, 'C')])).not.toContain('Lamotrigine');
+    });
+
     it('places a drifted key by the option it writes out after the letter', () => {
       expect(marks([paper('AC70'), key(without(1), 'C. Ethosuximide')])).toEqual(['Ethosuximide']);
     });
@@ -292,6 +309,13 @@ describe('pool', () => {
       const blood = ['O', 'A', 'B', 'AB'];
       const read = (answer: string) => buildPool([{ ...paper('AC70', blood) }, key(blood, answer)]).pool.map((p) => p.keyAnswer);
       expect(read('Ｂ')).toEqual([null]);
+    });
+
+    it('leaves off a key that reads both as letters and as an option it names', () => {
+      const blood = ['O', 'A', 'B', 'AB'];
+      const read = (answer: string) => buildPool([{ ...paper('AC70', blood) }, key(blood, answer)]).pool.map((p) => p.keyAnswer);
+      expect(read('AB')).toEqual([null]);
+      expect(read('D. AB')).toEqual(['D']);
     });
 
     it('still keys the item when the key repeats the printed options', () => {
