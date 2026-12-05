@@ -4,6 +4,7 @@ import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, deckDoc,
 import { computed, onMounted, ref } from 'vue';
 import { gateway } from '../ai.ts';
 import { fileBytes, fileUrl, listDecks, putFile, saveDeck } from '../jobs.ts';
+import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 
 const STAGE_TEXT: Record<DeckStage, [string, string]> = {
@@ -16,6 +17,7 @@ const STAGE_TEXT: Record<DeckStage, [string, string]> = {
 const job = ref<DeckJob>();
 const starting = ref(false);
 const files = ref<File[]>([]);
+const paperFiles = ref<File[]>([]);
 const course = ref('');
 const brand = ref('Peer support');
 const busy = ref<string>();
@@ -24,6 +26,13 @@ const error = ref<string>();
 const running = computed(() => Boolean(busy.value));
 const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
 const cardCount = computed(() => (job.value?.cards ?? []).reduce((n, c) => n + (c?.length ?? 0), 0));
+/** How many past-paper items sit after a card of each section; the pool numbers cards in deck order. */
+const questionsPerSection = computed(() => {
+  const current = job.value;
+  if (!current) return [];
+  const sectionOf = current.cards.flatMap((cards, i) => (cards ?? []).map(() => i));
+  return current.cards.map((_, i) => current.pool.filter((item) => sectionOf[item.topic - 1] === i).length);
+});
 
 onMounted(async () => {
   job.value = (await listDecks())[0];
@@ -45,6 +54,10 @@ function stageNote(stage: DeckStage): string {
   }
   return running.value && next.value === stage && busy.value ? busy.value : STAGE_TEXT[stage][1];
 }
+
+const pickPapers = (event: Event) => {
+  paperFiles.value = [...paperFiles.value, ...pickedPapers(event)];
+};
 
 const pick = (event: Event) => {
   files.value = [...((event.target as HTMLInputElement).files ?? [])].filter((f) => f.type === 'application/pdf');
@@ -71,9 +84,11 @@ async function start() {
       }
       sources.push({ id: sourceId, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) });
     }
-    job.value = newDeckJob(id, sources, { course: course.value.trim(), brand: brand.value.trim() || 'Peer support' });
+    const papers = await readPaperFiles(id, paperFiles.value, (text) => (busy.value = text));
+    job.value = newDeckJob(id, sources, { course: course.value.trim(), brand: brand.value.trim() || 'Peer support', papers });
     starting.value = false;
     files.value = [];
+    paperFiles.value = [];
     await saveDeck(job.value);
     await run();
   } catch (e) {
@@ -93,6 +108,7 @@ async function run() {
       gateway: await gateway(),
       pdf: (s) => fileBytes(`pdf:${id}:${s}`),
       image: (s, p, size = 'view') => fileBytes(`${size}:${id}:${s}:${p}`),
+      paperImage: (fileId, page) => fileBytes(`paper:${id}:${fileId}:${page}`),
       save: async (j) => {
         job.value = j;
         await saveDeck(j);
@@ -156,6 +172,15 @@ async function preview(view: 'student' | 'tutor') {
       <input type="file" multiple accept="application/pdf" :disabled="running" @change="pick" />
     </label>
     <span v-if="files.length" class="meta">{{ files.length }} file{{ files.length === 1 ? '' : 's' }} chosen</span>
+    <div class="field">
+      <span id="deck-papers-l">Past papers and answer keys (optional)</span>
+      <p class="muted small">PDFs or photos. Choose files, or a course folder from the AC drive so its MDCU year folders give each paper its year.</p>
+      <div class="actions">
+        <label class="btn">Choose files<input class="sr" type="file" multiple accept="application/pdf,image/*" aria-describedby="deck-papers-l" :disabled="running" @change="pickPapers" /></label>
+        <label class="btn">Choose a folder<input class="sr" type="file" webkitdirectory aria-describedby="deck-papers-l" :disabled="running" @change="pickPapers" /></label>
+      </div>
+      <span v-if="paperFiles.length" class="meta">{{ paperFiles.length }} past-paper file{{ paperFiles.length === 1 ? '' : 's' }} chosen</span>
+    </div>
     <div class="actions">
       <button class="btn btn-primary" type="button" :disabled="!files.length || !course.trim() || running" @click="start">Build the deck</button>
       <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
@@ -196,7 +221,7 @@ async function preview(view: 'student' | 'tutor') {
         <div class="sheet scroll">
           <table class="table">
             <thead>
-              <tr><th scope="col">ID</th><th scope="col">Section</th><th scope="col">Kind</th><th scope="col">File and pages</th><th scope="col">Cards</th></tr>
+              <tr><th scope="col">ID</th><th scope="col">Section</th><th scope="col">Kind</th><th scope="col">File and pages</th><th scope="col">Cards</th><th scope="col">AC items</th></tr>
             </thead>
             <tbody>
               <tr v-for="(section, i) in job.plan.sections" :key="section.id">
@@ -205,10 +230,26 @@ async function preview(view: 'student' | 'tutor') {
                 <td>{{ section.kind }}</td>
                 <td class="small">{{ job.sources.find((s) => s.id === section.source)?.name }}, p. {{ section.from }}–{{ section.to }}</td>
                 <td class="mono num">{{ job.cards[i]?.length ?? '–' }}</td>
+                <td class="mono num">{{ job.done.includes('papers') ? questionsPerSection[i] : '–' }}</td>
               </tr>
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section v-if="job.paperReport && job.papers.length" class="section" aria-labelledby="deck-papers-h">
+        <div class="section-h"><h2 id="deck-papers-h">Past papers</h2><span class="muted">{{ job.pool.length }} items, {{ job.paperReport.merged }} repeats merged</span></div>
+        <div class="sheet rows">
+          <div v-for="r in job.paperReport.read" :key="r.file" class="row">
+            <div class="what"><b>{{ r.file }}</b><span class="meta">{{ r.year }} · {{ r.kind === 'key' ? 'answer key' : 'paper' }} · {{ r.kept }} item{{ r.kept === 1 ? '' : 's' }} kept</span></div>
+          </div>
+          <div v-for="s in job.paperReport.skipped" :key="s.file" class="row">
+            <div class="what"><b>{{ s.file }}</b><span class="meta">Skipped: {{ s.reason }}</span></div>
+          </div>
+        </div>
+        <ul v-if="job.paperReport.dropped.length" class="muted small dropped">
+          <li v-for="d in job.paperReport.dropped" :key="`${d.file}-${d.number}`">{{ d.file }}, item {{ d.number }}: left out because {{ d.reason }}.</li>
+        </ul>
       </section>
 
       <section v-if="job.issues.length" class="section" aria-labelledby="deck-issues-h">
@@ -226,4 +267,6 @@ async function preview(view: 'student' | 'tutor') {
 .field { display: flex; flex-direction: column; gap: 6px; }
 .small { font-size: 13px; }
 .issues { margin: 0; padding-left: 36px; display: flex; flex-direction: column; gap: 6px; }
+.dropped { margin: 8px 0 0; padding-left: 20px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>
