@@ -104,7 +104,7 @@ export function geminiRouter(deck: Array<{ printed: string | null }>) {
 }
 
 /** Answers the planner and writer for the 8-page heme DECK, with bullets the tests can steer through `bullets`. */
-export function anthropicRouter(bullets: Record<number, string> = {}) {
+export function anthropicRouter(bullets: Record<number, string> = {}, checkOptions?: string[]) {
   const plan = {
     lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
     topics: [
@@ -117,7 +117,7 @@ export function anthropicRouter(bullets: Record<number, string> = {}) {
   const page = (n: number) => ({
     sections: [{ heading: `Part ${n}`, bullets: [{ text: bullets[n] ?? `Point ${n} with [[term ${n}]] and [[cue ${n}]].`, contrast: null, pages: [plan.topics[n - 1]!.from] }] }],
     mnemonic: null, lookalike: null, usmle: null, diagram: null,
-    checks: [{ stem: `Check ${n}?`, options: null, answer: `Answer ${n}`, explanation: 'From the slide.', pages: [plan.topics[n - 1]!.from] }],
+    checks: [{ stem: `Check ${n}?`, options: checkOptions ?? null, answer: checkOptions ? 'B' : `Answer ${n}`, explanation: 'From the slide.', pages: [plan.topics[n - 1]!.from] }],
     acKey: [],
   });
   return async (route: import('@playwright/test').Route) => {
