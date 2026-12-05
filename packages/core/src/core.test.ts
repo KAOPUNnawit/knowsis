@@ -76,4 +76,21 @@ describe('LectureFormat', () => {
     };
     expect(LectureFormat.safeParse(lecture).success).toBe(true);
   });
+
+  it('carries an optional glossary, so a v1 file written without one still parses', () => {
+    const lecture = {
+      version: 1,
+      source: { title: 'CVS EP.1 Physiology', durationSec: 5892, language: 'th' },
+      segments: [],
+      chapters: [{ start: 0, title: 'Intro' }],
+      summary: { overview: '', bullets: [] },
+      quiz: [],
+      flags: [],
+      provenance: { models: {}, createdAt: '2026-12-04T10:00:00Z' },
+    };
+    const entry = { term: 'hypercalcemia', definition: 'Ca2+ is high, so excitability falls', start: 2371 };
+    expect(LectureFormat.parse({ ...lecture, glossary: [entry] }).glossary).toEqual([entry]);
+    expect(LectureFormat.parse(lecture)).not.toHaveProperty('glossary');
+    expect(LectureFormat.safeParse({ ...lecture, glossary: [{ ...entry, start: -1 }] }).success).toBe(false);
+  });
 });

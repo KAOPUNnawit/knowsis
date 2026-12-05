@@ -21,6 +21,8 @@ export const LectureJob = z.object({
   title: z.string().min(1),
   channel: z.string().optional(),
   durationSec: z.number().positive(),
+  /** The Handout Job whose key terms spell the transcript, kept here so a resumed Job sends the same hints. */
+  handout: z.object({ id: z.string().min(1), title: z.string().min(1), terms: z.array(z.string().min(1)) }).optional(),
   done: z.array(z.enum(LECTURE_STAGES)),
   /** Transcribed windows so far, so a reload resumes mid-transcript. */
   windowsDone: z.number().int().nonnegative().default(0),
@@ -46,6 +48,7 @@ export function newLectureJob(input: {
   title: string;
   channel?: string;
   durationSec: number;
+  handout?: { id: string; title: string; terms: string[] };
   now?: Date;
 }): LectureJob {
   const { now, ...rest } = input;
@@ -77,10 +80,11 @@ export async function runLecture(job: LectureJob, deps: LectureDeps): Promise<Le
   const clock = () => deps.now?.() ?? new Date();
   if (!current.done.includes('transcribe')) {
     const parts = windows(current.durationSec);
+    const hints = current.handout?.terms.join(', ');
     for (let i = current.windowsDone; i < parts.length; i++) {
       deps.progress?.(`Transcribing ${stamp(parts[i]!.start)}–${stamp(parts[i]!.end)} of ${stamp(current.durationSec)}`, i / parts.length);
       try {
-        const { segments, answer } = await transcribeWindow(deps.gateway, { url: current.url, window: parts[i]! });
+        const { segments, answer } = await transcribeWindow(deps.gateway, { url: current.url, window: parts[i]!, ...(hints ? { hints } : {}) });
         current = {
           ...current,
           segments: [...current.segments, ...segments],
