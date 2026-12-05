@@ -232,6 +232,33 @@ describe('pool', () => {
     });
   });
 
+  describe('when the key lists the options differently from the printed paper and answers with the printed letter C', () => {
+    const stem = 'Which drug is first line for absence seizures?';
+    const printed = ['Valproate', 'Lamotrigine', 'Ethosuximide', 'Carbamazepine', 'Phenytoin'];
+    const without = (i: number) => printed.filter((_, j) => j !== i);
+    const paper = (year: string) => ({ file: file({ id: year, name: `${year} paper.pdf`, year }), items: [extracted({ number: '5', stem, options: printed })] });
+    const key = (options: string[]) => ({ file: file({ id: 'k', name: 'AC70 key.pdf', kind: 'key', year: 'AC70' }), items: [extracted({ number: '5', stem, options, answer: 'C' })] });
+    const marks = (read: Parameters<typeof buildPool>[0]) =>
+      buildPool(read).pool.flatMap((p) => [...(p.keyAnswer ?? '')].map((l) => p.options?.['ABCDEFGH'.indexOf(l)]));
+
+    it('marks no wrong option when the key dropped an option before C', () => {
+      expect(marks([paper('AC70'), key(without(1))])).not.toContain('Carbamazepine');
+    });
+
+    it('marks no wrong option when the key ran two options together', () => {
+      expect(marks([paper('AC70'), key(['Valproate B. Lamotrigine', ...printed.slice(2)])])).not.toContain('Carbamazepine');
+    });
+
+    it('marks no wrong option when only another year’s paper repeats the item', () => {
+      expect(marks([paper('AC72'), key(without(1))])).not.toContain('Carbamazepine');
+    });
+
+    it('still keys the item when the key repeats the printed options', () => {
+      expect(marks([paper('AC70'), key(printed)])).toEqual(['Ethosuximide']);
+      expect(marks([paper('AC72'), key(printed)])).toEqual(['Ethosuximide']);
+    });
+  });
+
   it('merges a repeat whose stem ends in a full-width question mark', () => {
     const options = ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'];
     const { pool } = buildPool([

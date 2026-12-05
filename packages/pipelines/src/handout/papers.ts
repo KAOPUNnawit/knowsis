@@ -224,6 +224,10 @@ export function buildPool(
         return !!item.options && !!own && own.length === item.options.length && own.every((o, i) => same(o, item.options![i]!));
       };
       const fits = (p: PoolItem) => file.kind !== 'key' || !item.options || !optionsByYear.get(p.id)?.has(year) || repeats(p);
+      // A key's letters are the printed ones. A key that repeats no twin's options for its year and lists more or fewer options
+      // than a twin may have lost, merged or split one, so its letters cannot be read against its own list.
+      const near = pool.filter((p) => twins(p, item) && sameTopic(p.topic, item.topic));
+      const shifted = file.kind === 'key' && !!item.options && !near.some(repeats) && near.some((p) => [...optionsByYear.get(p.id)!.values()].some((o) => o.length !== item.options!.length));
       let entry = pool.find((p) => twins(p, item) && fits(p) && (p.topic === item.topic || (file.kind === 'key' && p === joined.get(paperItem) && sameTopic(p.topic, item.topic) && repeats(p))));
       if (!entry) {
         entry = { id: `ac-${pool.length + 1}`, topic: item.topic, stem: item.stem, options: item.options, gloss: item.gloss, years: [year], keyAnswer: null, sources: [] };
@@ -242,7 +246,7 @@ export function buildPool(
       const answer = file.kind === 'key' ? item.answer?.trim() : undefined;
       if (!answer || keyed.has(entry.id)) continue;
       // A key that lists no options marks letters of its own year's paper; with no such paper the letters cannot be placed.
-      const texts = marked(answer, item.options ?? optionsByYear.get(entry.id)!.get(year) ?? null, entry.options);
+      const texts = marked(answer, shifted ? null : (item.options ?? optionsByYear.get(entry.id)!.get(year) ?? null), entry.options);
       if (texts) keyed.set(entry.id, texts);
       else if (!entry.options) keyed.set(entry.id, answer);
     }
