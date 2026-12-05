@@ -1,0 +1,229 @@
+import { generate } from 'lean-qr';
+import { toSvgSource } from 'lean-qr/extras/svg';
+import baseCss from '../../../../prompts/peer-tutoring/engine/base.css?raw';
+import deckApp from '../../../../prompts/peer-tutoring/engine/deck-app.js?raw';
+import deckBody from '../../../../prompts/peer-tutoring/engine/deck-body.html?raw';
+import deckCss from '../../../../prompts/peer-tutoring/engine/deck.css?raw';
+import lib from '../../../../prompts/peer-tutoring/engine/lib.js?raw';
+import liteEngine from '../../../../prompts/peer-tutoring/engine/lite-engine.js?raw';
+import notesApp from '../../../../prompts/peer-tutoring/engine/notes-app.js?raw';
+import notesBody from '../../../../prompts/peer-tutoring/engine/notes-body.html?raw';
+import notesCss from '../../../../prompts/peer-tutoring/engine/notes.css?raw';
+import { escapeHtml } from '../handout/render.ts';
+
+// The peer-tutoring deck Engine (ADR 0003): the student and tutor decks of ns-peer-tutoring, copied unchanged into
+// prompts/peer-tutoring/engine, drawn from deck data. The only changes are the patches below, which swap that deck's
+// own course, links and storage names for this deck's; each must match exactly once, so an engine update that moves
+// them fails here instead of shipping a deck with another course's name on it.
+
+export interface DeckFigure {
+  /** An http(s) address, a data:image URL or a plain relative path such as img/heme-031.jpg. */
+  src: string;
+  width: number;
+  height: number;
+  caption: string;
+  /** Where the slide comes from, such as "Heme metabolism slides, p.31". */
+  source: string;
+}
+export interface DeckConcept {
+  t: 'c';
+  id: string;
+  title: string;
+  src: string;
+  figures: DeckFigure[];
+  /** The card's lines in the deck's block syntax: '> A → B', '- bullet', '! trap', '| a | b |', '@F1', '---'; {{blank}} for a cloze. */
+  lines: string[];
+}
+export interface DeckMcq { t: 'q'; id: string; src: string; core: boolean; q: string; o: string[]; a: number | number[]; ex: string; flag?: string }
+export interface DeckTrueFalse { t: 'tf'; id: string; src: string; core: boolean; q: string; a: boolean; ex: string }
+export interface DeckOpen { t: 'open'; id: string; src: string; core: boolean; q: string; ans: string }
+export type DeckItem = DeckConcept | DeckMcq | DeckTrueFalse | DeckOpen;
+export interface DeckSection { id: string; short: string; title: string; kind: 'Lecture' | 'Lab'; blurb: string; items: DeckItem[] }
+export interface DeckDoc {
+  /** Names this deck's saved state and the channel the tutor deck follows; letters, digits and hyphens. */
+  key: string;
+  brand: string;
+  course: string;
+  title: string;
+  subtitle: string;
+  sections: DeckSection[];
+  thai?: {
+    sec?: Record<string, { big: string; traps: string[] }>;
+    concept?: Record<string, string[]>;
+    question?: Record<string, string[]>;
+    explain?: Record<string, string[]>;
+  };
+  tutor?: {
+    notes?: Record<string, { b: string[]; d?: string }>;
+    plan?: Array<[string, string[], string, string]>;
+    sec?: Record<string, { part?: string; time?: string; open?: string; u?: string[]; say?: Record<string, string> }>;
+  };
+  /** The start card's QR blocks: the deck itself, the PDF, a spot trainer. */
+  links?: Array<{ href: string; caption: string; label: string; download?: boolean }>;
+  pdfs?: { acBased?: string; tutor?: string };
+}
+
+// Model text may carry the bold and italic marks the deck prompt uses; every other tag is escaped.
+const safe = (text: string) =>
+  escapeHtml(text)
+    .replace(/&lt;(\/?)(b|i|sub|sup)&gt;/g, '<$1$2>')
+    .replace(/&lt;br\s*\/?&gt;/g, '<br>');
+
+const SYNTAX = /^(> |- |## |! |= |\| )/;
+const PLACEMENT = /^(@F\d+|@row( \d+)+|@X\d+|@flow:\w+|---)$/;
+/** A card line keeps its block-syntax prefix; only the text after it is model text. */
+function line(text: string): string {
+  if (PLACEMENT.test(text.trim())) return text.trim();
+  const prefix = SYNTAX.exec(text)?.[0] ?? '';
+  return prefix + safe(text.slice(prefix.length));
+}
+
+function url(src: string): string {
+  // A web address, an image as data, or a plain relative path (no scheme, so never javascript:).
+  if (!/^(https?:\/\/|data:image\/|[\w.-][\w./-]*$)/i.test(src.trim())) throw new Error(`A deck figure or link must be a web address, an image or a relative path, not ${src.slice(0, 40)}`);
+  return escapeHtml(src.trim());
+}
+
+const figure = (f: DeckFigure) =>
+  `<figure class="scan"><div class="paperimg"><img src="${url(f.src)}" width="${Math.round(f.width)}" height="${Math.round(f.height)}" alt="${escapeHtml(f.caption)}" decoding="async"></div><figcaption>${safe(f.caption)} <span class="src">${safe(f.source)}</span></figcaption></figure>`;
+
+const map = <T, U>(record: Record<string, T> | undefined, fn: (value: T) => U) => Object.fromEntries(Object.entries(record ?? {}).map(([k, v]) => [k, fn(v)]));
+
+function item(it: DeckItem) {
+  switch (it.t) {
+    case 'c':
+      return { t: 'c', id: it.id, title: safe(it.title), src: safe(it.src), html: it.figures.map(figure).join('') };
+    case 'q':
+      return { t: 'q', id: it.id, src: safe(it.src), core: it.core, keep: true, q: safe(it.q), o: it.o.map(safe), a: it.a, ex: safe(it.ex), ...(it.flag ? { flag: safe(it.flag) } : {}) };
+    case 'tf':
+      return { t: 'tf', id: it.id, src: safe(it.src), core: it.core, q: safe(it.q), a: it.a, ex: safe(it.ex) };
+    case 'open':
+      return { t: 'open', id: it.id, src: safe(it.src), core: it.core, q: safe(it.q), ans: safe(it.ans) };
+  }
+}
+
+// Inside <script>, only "</script" can end the element; escaping every "</" keeps model text from ever doing so.
+const json = (value: unknown) => JSON.stringify(value).replace(/<\//g, '<\\/');
+
+type Patch = [find: string | RegExp, replace: string];
+function patch(name: string, source: string, patches: Patch[]): string {
+  return patches.reduce((text, [find, replace]) => {
+    const count = typeof find === 'string' ? text.split(find).length - 1 : (text.match(new RegExp(find.source, 'g')) ?? []).length;
+    if (count !== 1) throw new Error(`The deck engine's ${name} changed: a patch matched ${count} times. Update the patches in packages/engines/src/deck/render.ts.`);
+    return text.replace(find, () => replace);
+  }, source);
+}
+
+const STUDENT_APP: Patch[] = [
+  ["localStorage.getItem('nsdeck:' + k)", "localStorage.getItem(DECK.key + ':deck:' + k)"],
+  ["localStorage.setItem('nsdeck:' + k,", "localStorage.setItem(DECK.key + ':deck:' + k,"],
+  ["new BroadcastChannel('ns-peer-82')", 'new BroadcastChannel(DECK.key)'],
+  [
+    '<span class="chip kind">Peer support 82</span><span class="chip">NS I &#183; Anatomy, physiology &amp; physics</span><span class="chip">23 topics</span>',
+    `<span class="chip kind">' + DECK.brand + '</span><span class="chip">' + DECK.course + '</span><span class="chip">' + S.length + ' topics</span>`,
+  ],
+  ["'<h2>NS I: Nervous System Anatomy, Physiology &amp; Physics</h2>' +", "'<h2>' + DECK.title + '</h2>' +"],
+  [
+    /'<div class="qrs">[\s\S]*?<\/a><\/div><\/div>' \+/,
+    `'<div class="qrs">' + DECK.links.map(function (l) { return '<a class="qrlink" href="' + l.href + '"' + (l.download ? ' download' : '') + '><small class="qrcap">' + l.caption + '</small>' + l.svg + '<span>' + l.label + '</span></a>'; }).join('') + '</div></div>' +`,
+  ],
+];
+const TUTOR_APP: Patch[] = [
+  ["localStorage.getItem('nstutor:' + k)", "localStorage.getItem(DECK.key + ':tutor:' + k)"],
+  ["localStorage.setItem('nstutor:' + k,", "localStorage.setItem(DECK.key + ':tutor:' + k,"],
+  ["localStorage.getItem('nsdeck:pos')", "localStorage.getItem(DECK.key + ':deck:pos')"],
+  ["e.key === 'nsdeck:pos'", "e.key === DECK.key + ':deck:pos'"],
+  ["new BroadcastChannel('ns-peer-82')", 'new BroadcastChannel(DECK.key)'],
+  ['<span class="chip kind">Peer support 82</span>', `<span class="chip kind">' + DECK.brand + '</span>`],
+  ["'<h2>NS I: Nervous System Anatomy, Physiology &amp; Physics &#183; Tutor</h2>' +", "'<h2>' + DECK.title + ' &#183; Tutor</h2>' +"],
+  [/ · <a class="decklink" href="ns1-[\s\S]*?AC-based learning PDF<\/a>/, `' + DECK.pdfLinks + '`],
+];
+
+// The deck prompt asks for Reset progress in the student deck's bar; the source deck predates that rule.
+const RESET_BUTTON = '<button type="button" class="btn" id="resetBtn">Reset progress</button>';
+const RESET_SCRIPT = `document.getElementById('resetBtn').addEventListener('click', function () {
+  if (!confirm('Reset progress? Every blank and answer is hidden again and the deck goes back to the first card.')) return;
+  for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf(DECK.key + ':deck:') === 0) localStorage.removeItem(k); }
+  history.replaceState(null, '', location.pathname + location.search);
+  location.reload();
+});`;
+
+const FONTS =
+  '<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">';
+
+/** One deck as a single self-contained HTML file: the student deck, or the tutor deck with every answer open. */
+export function renderDeck(doc: DeckDoc, view: 'student' | 'tutor'): string {
+  if (!/^[a-z0-9-]+$/i.test(doc.key)) throw new Error('A deck key is letters, digits and hyphens only.');
+  const links = (doc.links ?? []).map((l) => ({
+    href: url(l.href),
+    caption: safe(l.caption),
+    label: safe(l.label),
+    download: Boolean(l.download),
+    svg: toSvgSource(generate(l.href.trim()), { on: '#18202c', off: '#ffffff', pad: 1, width: 112, height: 112 }),
+  }));
+  const pdfLinks = [
+    doc.pdfs?.tutor && `<a class="decklink" href="${url(doc.pdfs.tutor)}" download>Tutor PDF</a>`,
+    doc.pdfs?.acBased && `<a class="decklink" href="${url(doc.pdfs.acBased)}" download>AC-based learning PDF</a>`,
+  ].filter(Boolean).join(' ');
+  const meta = { key: doc.key, brand: safe(doc.brand), course: safe(doc.course), title: safe(doc.title), links, pdfLinks: pdfLinks ? ` &#183; ${pdfLinks}` : '' };
+  const concepts = doc.sections.flatMap((s) => s.items.filter((it): it is DeckConcept => it.t === 'c'));
+  const tutor = view === 'tutor';
+  const data = [
+    // The source deck's names for its own slide files; this deck's figures carry their source line themselves.
+    patch('lib.js', lib, [[/SRC: \{[\s\S]*?\n {2}\},/, 'SRC: {},']]),
+    ...doc.sections.map((s) => `CVS.add(${json({ id: s.id, short: safe(s.short), title: safe(s.title), kind: s.kind, blurb: safe(s.blurb), items: s.items.map(item) })});`),
+    liteEngine,
+    ...concepts.map((c) => `S_(${json(c.id)}, ${json(c.lines.map(line))});`),
+    `window.THAI_SEC = ${json(map(doc.thai?.sec, (s) => ({ big: safe(s.big), traps: s.traps.map(safe) })))};`,
+    `window.THAI_CONCEPT = ${json(map(doc.thai?.concept, (b) => b.map(safe)))};`,
+    `window.THAI_Q = ${json(map(doc.thai?.question, (b) => b.map(safe)))};`,
+    `window.THAI_EXPLAIN = ${json(map(doc.thai?.explain, (b) => b.map(safe)))};`,
+    ...(tutor
+      ? [
+          `window.TUTOR_NOTES = ${json(map(doc.tutor?.notes, (n) => ({ b: n.b.map(safe), ...(n.d ? { d: escapeHtml(n.d) } : {}) })))};`,
+          `window.TUTOR_SCRIPT = ${json({
+            plan: (doc.tutor?.plan ?? []).map(([label, ids, covers, length]) => [safe(label), ids, safe(covers), safe(length)]),
+            sec: map(doc.tutor?.sec, (s) => ({
+              ...(s.part ? { part: safe(s.part) } : {}),
+              ...(s.time ? { time: safe(s.time) } : {}),
+              ...(s.open ? { open: safe(s.open) } : {}),
+              u: (s.u ?? []).map(safe),
+              say: map(s.say, safe),
+            })),
+          })};`,
+        ]
+      : []),
+    `window.DECK = ${json(meta)};`,
+    tutor ? patch('notes-app.js', notesApp, TUTOR_APP) : `${patch('deck-app.js', deckApp, STUDENT_APP)}\n${RESET_SCRIPT}`,
+  ].join('\n');
+  const brand: Patch = ['<b>NS I Peer Support 82</b>', `<b>${meta.brand}</b>`];
+  const body = tutor
+    ? patch('notes-body.html', notesBody, [brand])
+    : patch('deck-body.html', deckBody, [
+        brand,
+        ['<small>Anatomy, physiology &amp; physics &#183; 23 topics</small>', `<small>${safe(doc.subtitle)}</small>`],
+        ['placeholder="Search: surfactant, Haldane, Winter, M-C3, E7&#8230;"', 'placeholder="Search questions and concepts&#8230;"'],
+        ['<button type="button" class="icon" id="themeBtn"', `${RESET_BUTTON}\n    <button type="button" class="icon" id="themeBtn"`],
+      ]);
+  const title = `${meta.title}${tutor ? ' (Tutor)' : ''}`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+${FONTS}
+<style>
+${baseCss}
+${tutor ? notesCss : deckCss}
+</style>
+</head>
+<body>
+${body}
+<script>
+${data}
+</script>
+</body>
+</html>
+`;
+}
