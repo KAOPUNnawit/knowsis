@@ -7,7 +7,7 @@ on:
 
 jobs:
   web:
-    name: Web and core (typecheck, tests, build)
+    name: Web and core (typecheck, tests, build, screens)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +20,8 @@ jobs:
       - run: pnpm check
       - run: pnpm build
       - run: pnpm build:skills
+      - run: pnpm --filter @synapse/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @synapse/web test:e2e
 
   companion:
     name: Companion (ruff, pytest)

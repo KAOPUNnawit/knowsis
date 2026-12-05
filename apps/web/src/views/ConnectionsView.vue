@@ -1,0 +1,297 @@
+<script setup lang="ts">
+import {
+  type ConnectionTest,
+  MODELS,
+  type ModelChoice,
+  PRESETS,
+  PROVIDERS,
+  type TestableProvider,
+  describeChoice,
+  familyOf,
+  familyWarning,
+  testConnection,
+} from '@synapse/ai';
+import type { Role } from '@synapse/core';
+import { computed, reactive, ref } from 'vue';
+import { ai, choosePreset, preset, roles } from '../ai.ts';
+
+const ROLE_ROWS: Array<{ role: Role; label: string; does: string }> = [
+  { role: 'planner', label: 'Planner', does: 'Reads the whole deck and plans the topics' },
+  { role: 'writer', label: 'Writer', does: 'Writes the cited content' },
+  { role: 'verifier', label: 'Verifier', does: 'Checks every claim blind, against its cited slide' },
+  { role: 'transcriber', label: 'Transcriber', does: 'Thai speech with English terms' },
+  { role: 'vision', label: 'Vision', does: 'Reads printed slide numbers and crops figures' },
+  { role: 'coder', label: 'Coder', does: 'Builds Playground apps' },
+  { role: 'fast', label: 'Fast', does: 'Titles and small formatting jobs' },
+];
+
+type KeyProvider = 'anthropic' | 'google' | 'openai' | 'openrouter';
+const KEY_ROWS: Array<{ provider: KeyProvider; blurb: string; keysAt: string }> = [
+  { provider: 'anthropic', blurb: 'Claude models, pay as you go', keysAt: 'https://console.anthropic.com/settings/keys' },
+  { provider: 'google', blurb: 'Gemini models; reads public YouTube links directly; small free tier', keysAt: 'https://aistudio.google.com/apikey' },
+  { provider: 'openai', blurb: 'GPT models, pay as you go', keysAt: 'https://platform.openai.com/api-keys' },
+  { provider: 'openrouter', blurb: 'One key for many models, some free', keysAt: 'https://openrouter.ai/settings/keys' },
+];
+
+const drafts = reactive<Record<string, string>>({ local: ai.connections.local?.baseURL ?? 'http://localhost:11434/v1' });
+const editing = ref<string | null>(null);
+const tests = reactive<Partial<Record<TestableProvider, ConnectionTest | 'testing'>>>({});
+
+const warning = computed(() => familyWarning(roles.value));
+const sameFamily = computed(() => familyOf(roles.value.writer) === familyOf(roles.value.verifier));
+const customised = computed(() => Object.keys(ai.choices.overrides).length);
+
+const value = (c: ModelChoice) => `${c.provider}|${c.model}`;
+const connected = (provider: string) =>
+  provider === 'companion' ? false : Boolean(ai.connections[provider as TestableProvider]);
+
+// Every catalogued model plus any model a local server reported, grouped by provider.
+const groups = computed(() => {
+  const local = ai.choices.localModels
+    .filter((id) => !MODELS.some((m) => m.provider === 'local' && m.id === id))
+    .map((id) => ({ provider: 'local' as const, id, label: id }));
+  const all = [...MODELS, ...local];
+  return Object.entries(PROVIDERS).map(([provider, name]) => ({
+    provider,
+    label: connected(provider) || provider === 'companion' ? name : `${name} (not connected)`,
+    models: all.filter((m) => m.provider === provider),
+  }));
+});
+
+function pick(role: Role, encoded: string) {
+  const [provider, ...rest] = encoded.split('|');
+  const model = rest.join('|');
+  const fromPreset = preset.value.roles[role];
+  const choice: ModelChoice =
+    fromPreset.provider === provider && fromPreset.model === model ? fromPreset : ({ provider, model } as ModelChoice);
+  const { [role]: _drop, ...others } = ai.choices.overrides;
+  ai.choices.overrides = choice === fromPreset ? others : { ...others, [role]: choice };
+}
+
+function masked(provider: KeyProvider) {
+  const key = ai.connections[provider]?.apiKey ?? '';
+  return `····${key.slice(-4)}`;
+}
+
+async function save(provider: KeyProvider) {
+  const key = (drafts[provider] ?? '').trim();
+  if (!key) return;
+  ai.connections[provider] = { apiKey: key };
+  drafts[provider] = '';
+  editing.value = null;
+  await test(provider);
+}
+
+function remove(provider: KeyProvider | 'local') {
+  delete ai.connections[provider];
+  delete tests[provider];
+}
+
+async function saveLocal() {
+  const address = (drafts.local ?? '').trim().replace(/\/+$/, '');
+  try {
+    new URL(address);
+  } catch {
+    tests.local = { ok: false, problem: 'not-running', message: 'That address is not a web address. Try http://localhost:11434/v1' };
+    return;
+  }
+  ai.connections.local = { baseURL: address };
+  await test('local');
+}
+
+async function test(provider: TestableProvider) {
+  tests[provider] = 'testing';
+  const prefer = Object.values(roles.value).find((c) => c.provider === 'local')?.model;
+  const plain = JSON.parse(JSON.stringify(ai.connections));
+  const result = await testConnection(provider, plain, prefer ? { prefer } : {});
+  tests[provider] = result;
+  if (provider === 'local' && result.ok && result.models) ai.choices.localModels = result.models;
+}
+
+/** The last test's outcome in one plain sentence. */
+function report(provider: TestableProvider): string | undefined {
+  const t = tests[provider];
+  if (!t || t === 'testing') return undefined;
+  if (!t.ok) return t.message;
+  const found = t.models ? `; ${t.models.length} models found` : '';
+  return `${t.model} answered in ${(t.ms / 1000).toFixed(1)} s${found}`;
+}
+
+function status(provider: TestableProvider) {
+  const t = tests[provider];
+  if (t === 'testing') return { cls: 'tag', text: 'Testing…' };
+  if (t?.ok) return { cls: 'v v-ok', text: 'Connected' };
+  if (t && !t.ok) return { cls: 'v v-bad', text: 'Not working' };
+  return connected(provider) ? { cls: 'tag', text: 'Saved, not tested' } : { cls: 'tag', text: 'Not connected' };
+}
+</script>
+
+<template>
+  <header class="head">
+    <div>
+      <p class="crumbs"><span>Settings</span></p>
+      <h1>AI connections</h1>
+      <p class="lede">
+        Synapse asks for a role, never a specific model. Choose who fills each role; your keys stay on this device and
+        go only to the provider.
+      </p>
+    </div>
+  </header>
+
+  <section class="section" aria-labelledby="preset-h">
+    <div class="section-h">
+      <h2 id="preset-h">Preset</h2>
+      <span class="muted">{{ customised ? `${customised} role${customised > 1 ? 's' : ''} changed from ${preset.name}` : preset.use }}</span>
+    </div>
+    <div class="seg" role="group" aria-label="Preset">
+      <button
+        v-for="p in PRESETS"
+        :key="p.id"
+        type="button"
+        :aria-pressed="p.id === preset.id"
+        @click="choosePreset(p.id)"
+      >
+        {{ p.name }}
+      </button>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="roles-h">
+    <div class="section-h">
+      <h2 id="roles-h">Roles</h2>
+      <span class="muted">The verifier comes from a different model family than the writer</span>
+    </div>
+    <div class="sheet scroll">
+      <table class="table roles-table">
+        <thead>
+          <tr><th scope="col">Role</th><th scope="col">Model</th><th scope="col">What it does</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in ROLE_ROWS" :key="row.role">
+            <td><b>{{ row.label }}</b></td>
+            <td>
+              <span class="role-pick">
+                <select
+                  class="select"
+                  :aria-label="`${row.label} model`"
+                  :value="value(roles[row.role])"
+                  @change="pick(row.role, ($event.target as HTMLSelectElement).value)"
+                >
+                  <optgroup v-for="g in groups.filter((x) => x.models.length)" :key="g.provider" :label="g.label">
+                    <option v-for="m in g.models" :key="m.id" :value="`${m.provider}|${m.id}`">
+                      {{ m.provider === roles[row.role].provider && m.id === roles[row.role].model ? describeChoice(roles[row.role]) : m.label }}
+                    </option>
+                  </optgroup>
+                </select>
+                <template v-if="row.role === 'verifier'">
+                  <span v-if="sameFamily" class="v v-warn">Same family as the writer</span>
+                  <span v-else class="v v-ok">Other family</span>
+                </template>
+              </span>
+            </td>
+            <td class="muted">{{ row.does }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p v-if="warning" class="inset" role="status">{{ warning }}</p>
+  </section>
+
+  <div class="cols">
+    <section class="col-wide" aria-labelledby="prov-h">
+      <h2 id="prov-h">Providers</h2>
+      <div class="sheet rows">
+        <div v-for="row in KEY_ROWS" :key="row.provider" class="row">
+          <div class="what">
+            <b>{{ PROVIDERS[row.provider] }}</b>
+            <span class="meta">
+              <template v-if="connected(row.provider)"><span class="mono">{{ masked(row.provider) }}</span> · </template>
+              {{ row.blurb }}
+            </span>
+            <span v-if="report(row.provider)" class="meta" role="status">{{ report(row.provider) }}</span>
+            <form v-if="editing === row.provider" class="key-form" @submit.prevent="save(row.provider)">
+              <label class="sr" :for="`key-${row.provider}`">{{ PROVIDERS[row.provider] }} API key</label>
+              <input
+                :id="`key-${row.provider}`"
+                v-model="drafts[row.provider]"
+                class="select"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Paste your API key"
+              />
+              <button class="btn" type="submit">Save and test</button>
+              <a class="meta" :href="row.keysAt" target="_blank" rel="noopener">Get a key</a>
+            </form>
+          </div>
+          <span :class="status(row.provider).cls">{{ status(row.provider).text }}</span>
+          <span class="actions">
+            <template v-if="connected(row.provider)">
+              <button class="btn" type="button" :disabled="tests[row.provider] === 'testing'" @click="test(row.provider)">Test</button>
+              <button class="btn" type="button" @click="remove(row.provider)">Remove key</button>
+            </template>
+            <button v-else-if="editing !== row.provider" class="btn" type="button" @click="editing = row.provider">Add key</button>
+          </span>
+        </div>
+
+        <div class="row">
+          <div class="what">
+            <b>ChatGPT Plus or Pro</b>
+            <span class="meta">Official Sign in with ChatGPT; comes with Synapse Local</span>
+          </div>
+          <span class="tag">Local only</span>
+          <button class="btn" type="button" aria-disabled="true" disabled>Sign in with ChatGPT</button>
+        </div>
+
+        <div class="row">
+          <div class="what">
+            <b>Models on your computer</b>
+            <span class="meta">Ollama, LM Studio or any OpenAI-compatible server</span>
+            <form class="key-form" @submit.prevent="saveLocal">
+              <label class="sr" for="local-url">Model server address</label>
+              <input id="local-url" v-model="drafts.local" class="select mono" type="url" spellcheck="false" />
+              <button class="btn" type="submit">Save and test</button>
+            </form>
+            <span v-if="report('local')" class="meta" role="status">{{ report('local') }}</span>
+          </div>
+          <span :class="status('local').cls">{{ status('local').text }}</span>
+          <button v-if="ai.connections.local" class="btn" type="button" @click="remove('local')">Forget</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="col-narrow notes" aria-label="Notes">
+      <section class="inset stack" aria-labelledby="pack-h">
+        <h3 id="pack-h">Have Claude Pro or Google AI Pro?</h3>
+        <p>
+          Those plans can’t be used inside other apps. Run the same pipelines with the Synapse Skill Pack inside Claude
+          Code, claude.ai, Antigravity or Gemini CLI.
+        </p>
+        <a class="btn" href="https://github.com/KAOPUNnawit/synapse/tree/main/skills" target="_blank" rel="noopener">Get the Skill Pack</a>
+      </section>
+      <section class="sheet pad stack" aria-labelledby="where-h">
+        <h3 id="where-h">Where your keys go</h3>
+        <p class="muted small">
+          Keys are saved in this browser only. Each one is sent only to its own provider, in a request header. Synapse
+          has no server. Remove a key here, or clear this site’s data, to delete it.
+        </p>
+      </section>
+    </aside>
+  </div>
+</template>
+
+<style scoped>
+.role-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.role-pick .select { max-width: 100%; }
+@media (max-width: 640px) {
+  .roles-table th:nth-child(3), .roles-table td:nth-child(3) { display: none; }
+  .roles-table td:nth-child(2) { width: 100%; }
+  .role-pick .select { width: 100%; }
+}
+.key-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.key-form input { flex: 1 1 220px; min-width: 0; }
+.notes { display: flex; flex-direction: column; gap: 16px; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.small { font-size: 13.5px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
