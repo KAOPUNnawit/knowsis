@@ -131,5 +131,5 @@ The Pipelines packaged as Agent Skills (SKILL.md) for Claude Code, claude.ai, Co
 _Avoid_: plugin, prompt pack
 
 **Lecture Format**:
-The JSON file that carries one lecture's transcript, Chapters, summary, quiz and Flags, so any video player can show them.
+The JSON file that carries one lecture's transcript, Chapters, summary, glossary, quiz and Flags, so any video player can show them.
 _Avoid_: SLF (fine in code identifiers only)

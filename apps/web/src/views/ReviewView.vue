@@ -17,7 +17,7 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { roles } from '../ai.ts';
-import { download, fileStem, fitPreview, jobFile, printHandout, studyPage } from '../files.ts';
+import { download, fileStem, fitPreview, jobFile, printDocument, studyPage } from '../files.ts';
 import { sendToAnki } from '../anki.ts';
 import { fileBytes, fileUrl, listJobs, loadJob, saveJob } from '../jobs.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
@@ -177,7 +177,7 @@ async function downloadJobFile() {
 
 async function exportPdf() {
   if (!job.value || !gate.value.ok || !preview.value) return;
-  await printHandout(preview.value);
+  await printDocument(preview.value);
 }
 
 const dialog = ref<HTMLDialogElement>();
