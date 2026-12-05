@@ -5,13 +5,18 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval": "vitest run --config vitest.eval.config.ts run.eval",
+    "claims": "vitest run --config vitest.eval.config.ts claims.eval"
   },
   "dependencies": {
+    "@synapse/ai": "workspace:*",
     "@synapse/core": "workspace:*",
+    "@synapse/pipelines": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/node": "^24.19.4",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   }

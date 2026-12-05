@@ -1,0 +1,172 @@
+import { type GenerateRequest, PRESETS, type Preset, type Roles, recordedGateway } from '@synapse/ai';
+import { type HandoutJob, type JobFile, type LectureJob, type TopicPage, decideNumbering, newHandoutJob } from '@synapse/pipelines';
+import { describe, expect, it } from 'vitest';
+import { SetNotReady, claimTable, connectionsFromEnv, plantSeeded, runLectureSet, runSeededSet, writtenBy } from './run.ts';
+import type { LectureSet, Seeded, SeededSet } from './sets.ts';
+
+const best = PRESETS.find((p) => p.id === 'best')!;
+const page: TopicPage = {
+  sections: [{ heading: 'Porphyrias', bullets: [
+    { text: 'Deficiency of [[⟨PBG deaminase⟩]] → acute intermittent porphyria.', contrast: null, pages: [2] },
+    { text: 'Lead inhibits [[⟨ALA dehydratase⟩]].', contrast: null, pages: [3] },
+  ] }],
+  mnemonic: null, lookalike: 'not porphyria cutanea tarda, which blisters sun-exposed skin.', usmle: null, diagram: null, checks: [], acKey: [],
+};
+const job = (): HandoutJob => ({
+  ...newHandoutJob('job', { id: 'src', name: 'heme.pdf', pageCount: 3, pages: ['Heme', 'AIP: PBG deaminase deficiency', 'Lead inhibits ALA dehydratase'].map((text, i) => ({ page: i + 1, text, landscape: true })) }),
+  done: ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck', 'review'],
+  numbering: decideNumbering(3, new Map([[1, null], [2, '2'], [3, '3']])),
+  plan: { lecture: null, topics: [{ title: 'The porphyrias', from: 2, to: 3 }], skipped: [{ page: 1, reason: 'Title' }] },
+  pages: [page],
+  log: [{ at: '2026-12-05T09:00:00.000Z', stage: 'pages', kind: 'call', message: 'Claude Opus 5.5 answered', model: 'anthropic:claude-opus-5-5' }],
+});
+const file = (images: JobFile['images'] = { 2: 'AQI=', 3: 'AwQ=' }): JobFile => ({ version: 1, job: job(), images });
+const seeded: Seeded[] = [
+  { id: 's1', claim: 't1.s1.b1', wrong: 'Deficiency of [[⟨ALA dehydratase⟩]] → acute intermittent porphyria.', what: 'AIP is a PBG deaminase deficiency.', checkedBy: 'Tutor Ploy' },
+  { id: 's2', claim: 't1.s1.b2', wrong: 'Lead inhibits [[⟨ALA synthase⟩]].', what: 'Lead inhibits ALA dehydratase.', checkedBy: 'Tutor Ploy' },
+];
+const set = (errors = seeded): SeededSet => ({ kind: 'handout', name: 'Heme seeded', jobFile: 'jobs/heme.job.json', source: 'Planted by hand.', seeded: errors });
+
+/** A verifier that contradicts each Claim whose text, as sent, is one of `catches`, and doubts the lookalike line. */
+const verifier = (catches: string[]) => (req: GenerateRequest<unknown>) => {
+  const text = req.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
+  const claims = [...text.matchAll(/- claim (\S+?)(?: \(cites[^)]*\))?: (.+)/g)].map((m) => ({ id: m[1]!, text: m[2]! }));
+  return {
+    verdicts: claims.map((c) => ({
+      claim: c.id,
+      verdict: catches.includes(c.text) ? 'contradicted' : c.id === 't1.x' ? 'uncertain' : 'supported',
+      rationale: 'Judged against the cited page.',
+      quote: null,
+      fix: null,
+    })),
+  };
+};
+
+function gateways(preset: Preset, cross: string[], single: string[]) {
+  const made: Array<{ roles: Roles; calls: GenerateRequest<unknown>[] }> = [];
+  const gatewayFor = (roles: Roles) => {
+    const reply = verifier(JSON.stringify(roles.verifier) === JSON.stringify(preset.roles.verifier) ? cross : single);
+    const gateway = recordedGateway({ 'factcheck.evidence': reply, 'factcheck.outside': reply }, roles);
+    made.push({ roles, calls: gateway.calls });
+    return gateway;
+  };
+  return { made, gatewayFor };
+}
+
+describe('seeded-errors set', () => {
+  it('plants each error, then scores the cross-family verifier against the writer checking alone', async () => {
+    const plain = (s: Seeded) => s.wrong.replace(/\[\[|\]\]/g, '');
+    const { made, gatewayFor } = gateways(best, seeded.map(plain), [plain(seeded[0]!)]);
+    const runs = await runSeededSet(set(), file(), best, gatewayFor);
+
+    expect(runs.map((r) => r.label)).toEqual(['Cross-family: Gemini 4 Carbon · high effort', 'Single model: Claude Opus 5.5 · high effort']);
+    expect(runs.map((r) => r.score.rows.map((row) => row.found?.kind ?? 'missed'))).toEqual([
+      ['contradicted', 'contradicted'],
+      ['contradicted', 'missed'],
+    ]);
+    // The doubted lookalike line is an extra Flag, so precision is 2 of 3 Flags.
+    expect(runs[0]!.score.extra.map((f) => f.claimId)).toEqual(['t1.x']);
+    expect(runs[0]!.score.precision).toBeCloseTo(2 / 3);
+    expect(made[1]!.roles.verifier).toEqual(best.roles.writer);
+    expect(made.every((g) => g.calls.length > 0 && g.calls.every((c) => c.role === 'verifier'))).toBe(true);
+  });
+
+  it('refuses an unchecked, unknown, doubled or unchanged seeded error before any model is called', async () => {
+    const errors: Seeded[] = [
+      { ...seeded[0]!, checkedBy: ' ' },
+      { ...seeded[1]!, id: 's2', claim: 't9.s1.b1' },
+      { ...seeded[1]!, id: 's3', wrong: 'Lead inhibits [[⟨ALA dehydratase⟩]].' },
+    ];
+    const { made, gatewayFor } = gateways(best, [], []);
+    const run = runSeededSet(set(errors), file(), best, gatewayFor);
+    await expect(run).rejects.toBeInstanceOf(SetNotReady);
+    await run.catch((error: SetNotReady) =>
+      expect(error.problems).toEqual([
+        expect.stringContaining('s1: checkedBy is empty'),
+        expect.stringContaining('s2: the handout has no Claim t9.s1.b1'),
+        expect.stringContaining('s3: the wrong text leaves Claim t1.s1.b2 as it was'),
+      ]),
+    );
+    expect(() => plantSeeded(job(), [seeded[0]!, { ...seeded[0]!, id: 's9' }])).toThrow(/another seeded error also uses Claim t1\.s1\.b1/);
+    expect(made).toEqual([]);
+  });
+
+  it('refuses a Preset whose verifier is the writer’s own family', async () => {
+    const same: Preset = { ...best, id: 'same', name: 'Same family', roles: { ...best.roles, verifier: best.roles.writer } };
+    const { made, gatewayFor } = gateways(same, [], []);
+    await expect(runSeededSet(set(), file(), same, gatewayFor)).rejects.toThrow(/cannot stand for the cross-family check/);
+    expect(made).toEqual([]);
+  });
+
+  it('needs the page images the verifier reads', async () => {
+    const { gatewayFor } = gateways(best, [], []);
+    await expect(runSeededSet(set(), file({ 2: 'AQI=' }), best, gatewayFor)).rejects.toThrow('The Job file has no image of PDF page 3.');
+  });
+
+  it('lists every Claim with the text a seeded error replaces, and names the handout’s writer', () => {
+    const table = claimTable(job());
+    expect(table).toContain('| t1.s1.b2 | Topic 1, “Porphyrias” | 3 | Lead inhibits [[⟨ALA dehydratase⟩]]. |');
+    expect(table).toContain('| t1.x | Topic 1, lookalike | outside knowledge | not porphyria cutanea tarda, which blisters sun-exposed skin. |');
+    expect(writtenBy(job())).toBe('anthropic:claude-opus-5-5');
+  });
+});
+
+describe('lecture set', () => {
+  const lectureSet: LectureSet = {
+    kind: 'lecture', name: 'CVS EP.1', url: 'https://www.youtube.com/watch?v=QYNaUkXtS-E', durationSec: 1200, toleranceSec: 45, source: 'Pinned fixes.',
+    known: [
+      { id: 'k1', times: ['00:08:38'], kind: 'misspoken', what: 'A2 is the aortic component.' },
+      { id: 'k2', times: ['00:15:30'], kind: 'unclear', what: 'Fixed splitting in ASD.' },
+    ],
+  };
+  const analysis = {
+    title: 'CVS EP.1', overview: 'Heart sounds.', topics: [], youtube: { intro: '', chapters: [], hashtags: [] }, summary: [], quiz: [],
+    issues: [
+      { time: '08:37', type: 'misspoken', severity: 'medium', quote: 'A2 มาจาก atrium', problem: 'A2 is aortic.', correction: 'A2 = aortic valve closure.' },
+      { time: '16:41', type: 'unclear', severity: 'low', quote: 'murmur', problem: 'Timing unclear.', correction: 'Say after S1.' },
+    ],
+  };
+  const replies = () => ({
+    'lecture.transcribe': [
+      { segments: [{ start: 515, end: 522, text: 'A2 มาจาก atrium ครับ' }] },
+      { segments: [{ start: 100, end: 104, text: 'ต่อไปเรื่อง murmur' }] },
+    ],
+    'lecture.analyze': [analysis],
+  });
+  const oembed = async () => new Response(JSON.stringify({ title: 'CVS EP.1 Heart sounds', author_name: 'Academic MDCU82' }));
+  const balanced = PRESETS.find((p) => p.id === 'balanced')!;
+
+  it('runs the Lecture Pipeline on the link and scores its Flags against the known corrections', async () => {
+    const gateway = recordedGateway(replies(), balanced.roles);
+    const saves: LectureJob[] = [];
+    const result = await runLectureSet(lectureSet, gateway, { save: async (j) => void saves.push(j), fetch: oembed });
+
+    expect(result.job.title).toBe('CVS EP.1 Heart sounds');
+    expect(result.score.rows.map((r) => r.found?.suggestion ?? 'missed')).toEqual(['A2 = aortic valve closure.', 'missed']);
+    expect(result.score.extra.map((f) => f.locator?.kind === 'time' && f.locator.start)).toEqual([1000]);
+    expect(result.models).toBe('transcribe google:gemini-4-hydrogen, analyze anthropic:claude-sonnet-5-5');
+    expect(saves.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('resumes a saved run without transcribing the windows it already has', async () => {
+    const first = recordedGateway(replies(), balanced.roles);
+    const saves: LectureJob[] = [];
+    await runLectureSet(lectureSet, first, { save: async (j) => void saves.push(j), fetch: oembed });
+    const afterOneWindow = saves.find((j) => j.windowsDone === 1)!;
+
+    const again = recordedGateway({ 'lecture.transcribe': [replies()['lecture.transcribe'][1]!], 'lecture.analyze': [analysis] }, balanced.roles);
+    const result = await runLectureSet(lectureSet, again, { saved: afterOneWindow, save: async () => {}, fetch: oembed });
+    expect(again.calls.map((c) => c.task)).toEqual(['lecture.transcribe', 'lecture.analyze']);
+    expect(result.score.rows[0]!.found).toBeDefined();
+  });
+});
+
+describe('connections from the environment', () => {
+  it('takes the keys that are set and points Ollama at its OpenAI-compatible API', () => {
+    expect(connectionsFromEnv({ ANTHROPIC_API_KEY: ' sk-ant ', GEMINI_API_KEY: '', OLLAMA_BASE_URL: 'http://localhost:11434/' })).toEqual({
+      anthropic: { apiKey: 'sk-ant' },
+      local: { baseURL: 'http://localhost:11434/v1' },
+    });
+    expect(connectionsFromEnv({ OLLAMA_BASE_URL: 'http://pc.local:11434/v1' }).local).toEqual({ baseURL: 'http://pc.local:11434/v1' });
+  });
+});
