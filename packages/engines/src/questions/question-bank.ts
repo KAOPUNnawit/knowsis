@@ -19,7 +19,8 @@ function row(category: string, item: ItemView): string[] | string {
   const options = item.options ?? [];
   if (options.length < 2) return 'it has no answer options';
   if (options.length > 4) return `it has ${options.length} options and the game shows four`;
-  const correct = 'ABCD'.indexOf(item.answer.trim());
+  const letter = item.answer.trim();
+  const correct = /^[A-D]$/.test(letter) ? 'ABCD'.indexOf(letter) : -1;
   if (correct < 0 || correct >= options.length) return 'its answer is not one of the options';
   const text = item.gloss ? `${item.stem} (${item.gloss.replace(/^\(|\)$/g, '')})` : item.stem;
   const choices = [0, 1, 2, 3].map((i) => options[i] ?? '');

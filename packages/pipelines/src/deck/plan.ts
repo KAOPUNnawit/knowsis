@@ -81,5 +81,22 @@ export async function planSections(
     problems = checkSectionPlan(plan, input.sources);
     if (problems.length === 0) break;
   }
-  return { plan: plan!, problems, answers };
+  const unique = uniqueIds(plan!);
+  return { plan: unique, problems: unique === plan ? problems : checkSectionPlan(unique, input.sources), answers };
+}
+
+/** A section letter still repeated after the repairs moves to the first letter no section uses, so each id names one section. */
+function uniqueIds(plan: SectionPlan): SectionPlan {
+  const taken = new Set(plan.sections.map((s) => s.id));
+  const seen = new Set<string>();
+  let renamed = false;
+  const sections = plan.sections.map((s) => {
+    const free = seen.has(s.id) ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find((l) => !taken.has(l)) : undefined;
+    seen.add(s.id);
+    if (!free) return s;
+    taken.add(free);
+    renamed = true;
+    return { ...s, id: free };
+  });
+  return renamed ? { ...plan, sections } : plan;
 }

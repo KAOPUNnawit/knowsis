@@ -36,7 +36,7 @@ const studentDeck = (job: DeckJob) => renderDeck(deckDoc(job, (s, p) => `img/${s
 
 describe('Thai and tutor layers', () => {
   it('numbers the questions the way the deck shows them', () => {
-    expect(sectionQuestions(answered(), 0).map((q) => [q.id, q.card])).toEqual([['R1', 'R-C1']]);
+    expect(sectionQuestions(answered(), 0).map((q) => [q.id, q.card])).toEqual([['R1', 0]]);
   });
 
   it('names each broken layer rule', () => {

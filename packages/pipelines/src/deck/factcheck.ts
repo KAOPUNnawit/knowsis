@@ -72,7 +72,7 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
       const ask = `${q.item.stem}${q.item.options ? ` Options: ${letters(q.item.options)}.` : ''}`;
       const settled = q.answer && q.answer.basis !== 'uncertain';
       const outside = !settled || q.answer!.basis === 'textbook';
-      const onCard = cite(pagesOf(cards.filter((c) => c.id === q.card)));
+      const onCard = cite(pagesOf([cards[q.card]!]));
       if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard);
       layers?.questions.find((x) => x.id === q.id)?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)} (question ${q.id}: “${ask}”)`, `${at}, Thai answer bullet ${n + 1}`, outside, onCard));
     }
