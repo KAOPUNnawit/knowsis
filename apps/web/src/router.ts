@@ -32,10 +32,6 @@ export const router = createRouter({
       component: PlaceholderView,
       props: { title: 'Review', screen: 'Review', note: 'Every Flag beside its cited slide, with the verifier’s Verdict.' },
     },
-    {
-      path: '/connections',
-      component: PlaceholderView,
-      props: { title: 'AI connections', screen: 'Connections', note: 'Presets, Roles and Connections; keys stay on this device.' },
-    },
+    { path: '/connections', name: 'connections', component: () => import('./views/ConnectionsView.vue') },
   ],
 });

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { describeChoice } from '@synapse/ai/catalog';
 import { RouterLink, RouterView } from 'vue-router';
+import { anyConnection, preset, roles } from './ai.ts';
 
 const main = [
   { to: '/', label: 'Library' },
@@ -29,8 +31,15 @@ const main = [
         <RouterLink v-for="item in main" :key="item.to" :to="item.to">{{ item.label }}</RouterLink>
       </nav>
       <div class="model">
-        <span class="eyebrow">No AI connected yet</span>
-        <span>Add a key or a local model to start.</span>
+        <template v-if="anyConnection">
+          <span class="eyebrow">Preset · {{ preset.name }}</span>
+          <span>{{ describeChoice(roles.writer) }} writes</span>
+          <span>{{ describeChoice(roles.verifier) }} checks</span>
+        </template>
+        <template v-else>
+          <span class="eyebrow">No AI connected yet</span>
+          <span>Add a key or a local model to start.</span>
+        </template>
         <RouterLink to="/connections">AI connections</RouterLink>
       </div>
     </aside>

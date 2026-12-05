@@ -1,0 +1,68 @@
+import { expect, test } from '@playwright/test';
+
+const KEY = 'sk-ant-e2e-test-Z9Y8';
+
+test('adds an Anthropic key, tests it and keeps the key out of URLs and the console', async ({ page }) => {
+  const printed: string[] = [];
+  page.on('console', (message) => printed.push(message.text()));
+  const keySentTo = new Set<string>();
+  page.on('request', (request) => {
+    expect(request.url()).not.toContain(KEY);
+    if (Object.values(request.headers()).some((v) => v.includes(KEY))) keySentTo.add(new URL(request.url()).host);
+  });
+  await page.route('https://api.anthropic.com/**', (route) =>
+    route.fulfill({
+      json: {
+        id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5',
+        content: [{ type: 'text', text: 'OK' }], stop_reason: 'end_turn', stop_details: null,
+        usage: { input_tokens: 9, output_tokens: 1 },
+      },
+      headers: { 'access-control-allow-origin': '*' },
+    }),
+  );
+
+  await page.goto('#/connections');
+  await expect(page.getByRole('heading', { name: 'AI connections' })).toBeVisible();
+  const anthropic = page.locator('.row', { hasText: 'Anthropic' });
+  await anthropic.getByRole('button', { name: 'Add key' }).click();
+  await anthropic.getByLabel('Anthropic API key').fill(KEY);
+  await anthropic.getByRole('button', { name: 'Save and test' }).click();
+
+  await expect(anthropic.getByText('Connected')).toBeVisible();
+  await expect(anthropic.getByText(/claude-haiku-5-5 answered in/)).toBeVisible();
+  await expect(anthropic.getByText('····Z9Y8')).toBeVisible();
+  expect([...keySentTo]).toEqual(['api.anthropic.com']);
+  expect(printed.join('\n')).not.toContain(KEY);
+  expect(page.url()).not.toContain(KEY);
+});
+
+test('shows the Roles of each Preset and warns when writer and verifier share a family', async ({ page }) => {
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Balanced' }).click();
+  await expect(page.getByLabel('Writer model')).toHaveValue('anthropic|claude-sonnet-5-5');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('google|gemini-4-hydrogen');
+  await expect(page.getByText('Other family')).toBeVisible();
+
+  await page.getByLabel('Verifier model').selectOption('anthropic|claude-opus-5-5');
+  await expect(page.getByText('Same family as the writer')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'same model family' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByLabel('Verifier model')).toHaveValue('anthropic|claude-opus-5-5');
+  await page.getByRole('button', { name: 'Balanced' }).click();
+  await expect(page.getByText('Other family')).toBeVisible();
+});
+
+test('says a local server is not running in plain language', async ({ page }) => {
+  await page.route('http://localhost:11434/**', (route) => route.abort('connectionrefused'));
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Save and test' }).click();
+  await expect(page.getByText(/No model server answered at that address/)).toBeVisible();
+});
+
+test('fits the screen without sideways scrolling', async ({ page }) => {
+  await page.goto('#/connections');
+  await expect(page.getByRole('heading', { name: 'Providers' })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
