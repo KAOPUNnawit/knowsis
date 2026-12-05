@@ -62,8 +62,8 @@ export async function jobFile(job: HandoutJob): Promise<string> {
   return JSON.stringify({ version: 1, job, images } satisfies JobFile);
 }
 
-/** Prints the handout from a hidden frame once the template has fitted every page to A4. */
-export async function printHandout(html: string): Promise<void> {
+/** Prints a document from a hidden frame, once its template (the handout's) has fitted every `.page` to A4. */
+export async function printDocument(html: string): Promise<void> {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';

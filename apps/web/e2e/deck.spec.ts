@@ -47,6 +47,6 @@ test('renders the student and tutor decks from deck data, and the tutor deck fol
   await expect(page.locator('#present')).toBeVisible();
   await expect(page.locator('#coreOnly')).not.toBeChecked();
   expect(await page.evaluate(() => [localStorage.getItem('cvs1-fixture:deck:core'), localStorage.getItem('cvs1-fixture:deck:view')])).toEqual([null, '"present"']);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-  expect(await tutor.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await tutor.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
