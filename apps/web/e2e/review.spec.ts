@@ -1,0 +1,69 @@
+import { readFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+import { DECK, anthropicRouter, connect, deckPdf, geminiRouter } from './fixtures.ts';
+
+test.setTimeout(90_000);
+
+test('reviews flags by keyboard, re-renders the page and unlocks publishing', async ({ page, browser }) => {
+  await connect(page);
+  await page.route('https://generativelanguage.googleapis.com/**', geminiRouter(DECK));
+  await page.route('https://api.anthropic.com/**', anthropicRouter({
+    2: 'Lead inhibits [[⟨ALA synthase⟩]] (contradict).',
+    3: 'Barbiturates induce [[ALAS2]] in the liver (unsupported-claim).',
+  }));
+
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  await page.getByRole('link', { name: 'Review 2 flags' }).click({ timeout: 60_000 });
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme metabolism');
+  await expect(page.getByRole('status').filter({ hasText: 'Publishing stays locked until the high-severity flag is approved, edited or rejected.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Print to PDF' })).toBeDisabled();
+  await expect(page.locator('nav .count')).toHaveText('2');
+
+  // The high flag comes first, with the verifier's rationale and its suggested fix.
+  const flags = page.locator('.flag');
+  await expect(flags.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(flags.first()).toContainText('Contradicted');
+  await expect(page.getByText('The cited page says the opposite.')).toBeVisible();
+  await expect(page.getByText('The corrected wording from the page.')).toBeVisible();
+  await expect(page.getByAltText('Lecture page 4')).toBeVisible();
+
+  await page.getByLabel('Your name, for the review log').fill('Tutor Ploy');
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('e');
+  await page.getByLabel('Your wording').fill('Lead inhibits [[⟨ALA dehydratase⟩]] and ⟨ferrochelatase⟩.');
+  await page.getByRole('button', { name: 'Save edit' }).click();
+
+  const handoutPage = page.frameLocator('iframe.preview').locator('section.page').nth(2);
+  await expect(handoutPage).toContainText('Lead inhibits ⟨ALA dehydratase⟩ and ⟨ferrochelatase⟩.');
+  await expect(handoutPage.locator('.k', { hasText: '⟨ALA dehydratase⟩' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish' })).toBeEnabled();
+
+  // J moved to the next open flag; R rejects it.
+  await expect(flags.filter({ hasText: 'Unsupported' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('r');
+  await expect(flags.filter({ hasText: 'Rejected' })).toHaveCount(1);
+  await expect(flags.filter({ hasText: 'Edited' })).toHaveCount(1);
+
+  const downloads: string[] = [];
+  page.on('download', async (d) => downloads.push(readFileSync((await d.path())!, 'utf8')));
+  const report = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report' }).click();
+  const md = readFileSync((await (await report).path())!, 'utf8');
+  expect(md).toContain('Publish gate: open.');
+  expect(md).toMatch(/\| high \| contradicted \| Topic 2, “Part 2” \| .* \| Edited \| Tutor Ploy \|/);
+  expect(md).toMatch(/\| medium \| unsupported \| Topic 3, “Part 3” \| .* \| Rejected the flag \| Tutor Ploy \|/);
+
+  const studyPage = page.waitForEvent('download', (d) => d.suggestedFilename().endsWith('-handout.html'));
+  await page.getByRole('button', { name: 'Publish' }).click();
+  const html = readFileSync((await (await studyPage).path())!, 'utf8');
+  expect(html).toContain('Reveal next');
+  expect(html).toContain('Lead inhibits <span class="k">⟨ALA dehydratase⟩</span> and ⟨ferrochelatase⟩.');
+  expect(html).toContain('src="data:image/jpeg;base64,');
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});

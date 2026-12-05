@@ -93,10 +93,44 @@ export function geminiRouter(deck: Array<{ printed: string | null }>) {
       const claims = [...all.matchAll(/^- claim ([\w.-]+)[^:]*: (.*)$/gm)].map((m) => ({ id: m[1]!, text: m[2]! }));
       const verdicts = claims.map((c) => c.text.includes('contradict')
         ? { claim: c.id, verdict: 'contradicted', rationale: 'The cited page says the opposite.', quote: null, fix: 'The corrected wording from the page.' }
-        : { claim: c.id, verdict: 'supported', rationale: 'The cited page states it.', quote: null, fix: null });
+        : c.text.includes('unsupported-claim')
+          ? { claim: c.id, verdict: 'unsupported', rationale: 'The cited page does not say this.', quote: null, fix: null }
+          : { claim: c.id, verdict: 'supported', rationale: 'The cited page states it.', quote: null, fix: null });
       return route.fulfill({ json: geminiJson({ verdicts }), headers: CORS });
     }
     const asked = texts.flatMap((t) => [...t.matchAll(/^PDF page (\d+):$/gm)].map((m) => Number(m[1])));
     return route.fulfill({ json: geminiJson({ pages: asked.map((n) => ({ page: n, printed: deck[n - 1]!.printed })) }), headers: CORS });
+  };
+}
+
+/** Answers the planner and writer for the 8-page heme DECK, with bullets the tests can steer through `bullets`. */
+export function anthropicRouter(bullets: Record<number, string> = {}) {
+  const plan = {
+    lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
+    topics: [
+      { title: 'Heme structure and roles', from: 2, to: 3 },
+      { title: 'Synthesis and its rate-limiting step', from: 4, to: 5 },
+      { title: 'Porphyrias and lead poisoning', from: 6, to: 7 },
+    ],
+    skipped: [{ page: 1, reason: 'Title page' }, { page: 8, reason: 'References' }],
+  };
+  const page = (n: number) => ({
+    sections: [{ heading: `Part ${n}`, bullets: [{ text: bullets[n] ?? `Point ${n} with [[term ${n}]] and [[cue ${n}]].`, contrast: null, pages: [plan.topics[n - 1]!.from] }] }],
+    mnemonic: null, lookalike: null, usmle: null, diagram: null,
+    checks: [{ stem: `Check ${n}?`, options: null, answer: `Answer ${n}`, explanation: 'From the slide.', pages: [plan.topics[n - 1]!.from] }],
+    acKey: [],
+  });
+  return async (route: import('@playwright/test').Route) => {
+    const raw = route.request().postData() ?? '';
+    let reply: unknown;
+    if (raw.includes('planning a follow-along lecture handout')) reply = plan;
+    else if (raw.includes('writing the Summary pages')) {
+      reply = { pages: [{ title: 'Summary', sections: page(1).sections, quiz: [
+        { stem: 'Quiz: One?', options: null, answer: 'One', explanation: 'Slide.', pages: [2] },
+        { stem: 'Think: Two?', options: null, answer: 'Two', explanation: 'Slide.', pages: [3] },
+      ] }] };
+    } else if (raw.includes('Netflix-based learning')) reply = { hooks: [] };
+    else reply = page(Number(/Write the page for topic (\d+)/.exec(raw)?.[1] ?? 1));
+    return route.fulfill({ json: claudeJson(reply), headers: CORS });
   };
 }

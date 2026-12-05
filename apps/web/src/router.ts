@@ -23,11 +23,7 @@ export const router = createRouter({
       component: PlaceholderView,
       props: { title: 'Playground', note: 'An idea in plain English, published to GitHub Pages. Phase 2.' },
     },
-    {
-      path: '/review',
-      component: PlaceholderView,
-      props: { title: 'Review', screen: 'Review', note: 'Every Flag beside its cited slide, with the verifier’s Verdict.' },
-    },
+    { path: '/review', name: 'review', component: () => import('./views/ReviewView.vue') },
     { path: '/connections', name: 'connections', component: () => import('./views/ConnectionsView.vue') },
   ],
 });
