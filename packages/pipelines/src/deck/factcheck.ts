@@ -22,11 +22,19 @@ export interface DeckClaim {
 const plain = (text: string) => text.replace(/<br\s*\/?>/g, ' ').replace(/<\/?(b|i|sub|sup)>/g, '').replace(/\{\{|\}\}/g, '');
 const cells = (row: string) => plain(row).replace(/^\|\s*|\s*\|\s*$/g, '').split(/\s*\|\s*/);
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
-const letters = (options: string[]) => options.map((o, i) => `${'ABCDEFGH'[i]}. ${o}`).join('; ');
-// Claims carry their card, question or section in a closing parenthesis; a fix that repeats it is trimmed back.
-const CONTEXT = /\s*\((?:card “|question [^:]*: “|section “)[\s\S]*$/;
+const LETTERS = 'ABCDEFGH';
+const letters = (options: string[]) => options.map((o, i) => `${LETTERS[i]}. ${o}`).join('; ');
+// Claims carry their card, question or section in a closing parenthesis; a fix that repeats it, in any quote marks, is trimmed back.
+const CONTEXT = /\s*\((?:card |question [^:]*: |section )["“'‘][\s\S]*$/;
+// The marks a deck text can carry. The verifier sees the text without them, so a fix gets each back where its word survives.
+const MARKS = [['{{', '}}'], ['<b>', '</b>'], ['<i>', '</i>'], ['<sub>', '</sub>'], ['<sup>', '</sup>']] as const;
+const pagesOf = (cards: Array<{ figures: Array<{ page: number }> }>) => cards.flatMap((c) => c.figures.map((f) => f.page));
 
-/** Every checkable statement of the deck. Tutor notes and textbook answers are outside knowledge; the rest cite the section's slides. */
+/**
+ * Every checkable statement of the deck. Tutor notes and textbook answers are outside knowledge; the rest cite the
+ * section's slides, the figures of their own card first (a question's card is the one it follows), so a Flag never
+ * points at the section's title slide when a slide with the content exists.
+ */
 export function deckClaims(job: DeckJob): DeckClaim[] {
   const out: DeckClaim[] = [];
   (job.plan?.sections ?? []).forEach((section, i) => {
@@ -35,9 +43,10 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
     const add = (id: string, text: string, label: string, outside: boolean, citations = cite(), tableRow = false) =>
       out.push({ claim: { id, text, citations: outside ? [] : citations, outsideKnowledge: outside }, label, section: i, ...(tableRow ? { tableRow } : {}) });
     const layers = job.layers[i];
-    for (const card of job.cards[i] ?? []) {
+    const cards = job.cards[i] ?? [];
+    for (const card of cards) {
       const at = `Section ${section.id}, card ${card.id} “${card.title}”`;
-      const onCard = cite(card.figures.map((f) => f.page));
+      const onCard = cite(pagesOf([card]));
       let heading = '';
       card.lines.forEach((line, k) => {
         if (PLACEMENT.test(line.trim())) return;
@@ -63,13 +72,15 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
       const ask = `${q.item.stem}${q.item.options ? ` Options: ${letters(q.item.options)}.` : ''}`;
       const settled = q.answer && q.answer.basis !== 'uncertain';
       const outside = !settled || q.answer!.basis === 'textbook';
-      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside);
-      layers?.questions.find((x) => x.id === q.id)?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)} (question ${q.id}: “${ask}”)`, `${at}, Thai answer bullet ${n + 1}`, outside));
+      const onCard = cite(pagesOf([cards[q.card]!]));
+      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard);
+      layers?.questions.find((x) => x.id === q.id)?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)} (question ${q.id}: “${ask}”)`, `${at}, Thai answer bullet ${n + 1}`, outside, onCard));
     }
     if (layers) {
       const at = `Section ${section.id} “${section.short}”`;
-      add(`${section.id}.big`, `${plain(layers.big)} (section “${section.title}”)`, `${at}, Thai big picture`, false);
-      layers.traps.forEach((t, n) => add(`${section.id}.t${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, exam trap ${n + 1}`, false));
+      const onCards = cite(pagesOf(cards));
+      add(`${section.id}.big`, `${plain(layers.big)} (section “${section.title}”)`, `${at}, Thai big picture`, false, onCards);
+      layers.traps.forEach((t, n) => add(`${section.id}.t${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, exam trap ${n + 1}`, false, onCards));
     }
   });
   return out;
@@ -133,6 +144,22 @@ interface Place { text: string; write: (text: string) => DeckJob }
 const ID = /^(.+)\.(big|a|[lkxnbt])(\d*)$/;
 const swap = <T>(list: T[], at: number, change: (old: T) => T) => list.map((x, k) => (k === at ? change(x) : x));
 
+/**
+ * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>"; an open
+ * one gives the words up to the first full stop after "Answer:". Undefined otherwise, so a fix never moves the key by a guess.
+ */
+function readAnswer(text: string, options: string[] | null, old: string): { answer: string; explanation: string } | undefined {
+  if (options) {
+    const [, answer = '', explanation = ''] = /(?:^|\s)Answer: ([A-H])\. (\S[\s\S]*)$/.exec(text) ?? [];
+    return answer && LETTERS.indexOf(answer) < options.length ? { answer, explanation: explanation.trim() } : undefined;
+  }
+  const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
+  // The old answer stays whole when the fix repeats it, full stops and all.
+  const answer = said.startsWith(`${old}.`) ? old : /^(.+?)(?=\.\s|\.?$)/s.exec(said)?.[1];
+  const explanation = said.slice(answer?.length ?? 0).replace(/^[\s.]*/, '').trim();
+  return answer && explanation ? { answer, explanation } : undefined;
+}
+
 /** Where a Claim id points in the deck: the text there now, and how to write new text in its place. */
 function placeOf(job: DeckJob, claimId: string): Place | undefined {
   const m = ID.exec(claimId);
@@ -149,8 +176,7 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
       if (old === undefined) return undefined;
       const line = (text: string) => {
         if (old.startsWith('|')) return text.trim().startsWith('|') ? text.trim() : `| ${text.trim()} |`;
-        const prefix = PREFIX.exec(old)?.[0] ?? '';
-        return keepMarks(old, PREFIX.test(text) ? text : `${prefix}${text}`, '{{', '}}');
+        return PREFIX.test(text) ? text : `${PREFIX.exec(old)?.[0] ?? ''}${text}`;
       };
       return { text: old, write: (text) => ({ ...job, cards: swap(job.cards, i, (cards) => cards!.map((c) => (c.id === at ? { ...c, lines: swap(c.lines, n, () => line(text)) } : c))) }) };
     }
@@ -159,7 +185,7 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
     if (old === undefined) return undefined;
     const update = (text: string) => (c: NonNullable<typeof thai>) =>
       part === 'k' ? { ...c, keyPoints: swap(c.keyPoints, n, () => text) }
-      : part === 'x' ? { ...c, explain: swap(c.explain, n, () => keepMarks(old, text, '<b>', '</b>')) }
+      : part === 'x' ? { ...c, explain: swap(c.explain, n, () => text) }
       : { ...c, notes: swap(c.notes, n, (note) => ({ ...note, text })) };
     return { text: old, write: (text) => withLayers(i, (l) => ({ ...l, cards: l.cards.map((c) => (c.id === at ? update(text)(c) : c)) })) };
   }
@@ -173,13 +199,15 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
       return { text: old, write: (text) => withLayers(i, (l) => ({ ...l, questions: l.questions.map((x) => (x.id === at ? { ...x, bullets: swap(x.bullets, n, () => text) } : x)) })) };
     }
     const answer = q.answer;
+    const options = q.item.options;
     const write = (text: string) => {
-      const said = /Answer:\s*(.+?)\.\s+([\s\S]*)$/.exec(text);
-      const letter = said?.[1]?.trim() ?? answer.answer;
-      const option = /^[A-H]$/.test(letter) ? 'ABCDEFGH'.indexOf(letter) : -1;
-      const keyed = !q.item.options || (option >= 0 && option < q.item.options.length);
-      const next = { ...answer, answer: keyed ? letter : answer.answer, explanation: (said?.[2] ?? text).trim() };
-      return { ...job, answers: swap(job.answers, i, (list) => list!.map((a) => (a.id === answer.id ? next : a))) };
+      const said = readAnswer(text, options, answer.answer);
+      if (!said) throw new Error(`Question ${q.id}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}>` : '<short answer>'}. <why>" to change its answer.`);
+      const moved = said.answer !== answer.answer;
+      // The recall note, the Thai reasons and the SAY line argued for the old key; without them the deck shows the new explanation.
+      const answers = swap(job.answers, i, (list) => list!.map((a) => (a.id === answer.id ? { ...answer, ...said, ...(moved ? { recallNote: null } : {}) } : a)));
+      if (!moved) return { ...job, answers };
+      return { ...withLayers(i, (l) => ({ ...l, questions: l.questions.map((x) => (x.id === at ? { ...x, bullets: [], say: null } : x)) })), answers };
     };
     return { text: `Answer: ${answer.answer}. ${answer.explanation}`, write };
   }
@@ -193,12 +221,18 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
 /** The text a Claim id points at, with its blanks and bold, for the Edit box. */
 export const deckRawText = (job: DeckJob, claimId: string) => placeOf(job, claimId)?.text;
 
-/** Writes new text where a Claim id points; a card line keeps its block marker and its blanks wherever their words survive. */
+/**
+ * Writes new text where a Claim id points; a card line keeps its block marker, and every text keeps its blanks and
+ * marks wherever their words survive. Throws on an answer fix that names no option or gives no reason.
+ */
 export function writeDeckClaim(job: DeckJob, claimId: string, text: string): DeckJob {
-  return placeOf(job, claimId)?.write(text.replace(CONTEXT, '').trim()) ?? job;
+  const place = placeOf(job, claimId);
+  if (!place) return job;
+  const fixed = text.replace(CONTEXT, '').trim();
+  return place.write(MARKS.reduce((t, [open, close]) => keepMarks(place.text, t, open, close), fixed));
 }
 
-/** Records a Review and writes an approved fix or an edit into the deck; a rejection changes nothing in the deck. */
+/** Records a Review and writes an approved fix or an edit into the deck; a rejection changes nothing in the deck. Throws as writeDeckClaim does, so the caller keeps the Flag open. */
 export function applyDeckReview(job: DeckJob, review: Review): DeckJob {
   const flag = job.flags.find((f) => f.id === review.flagId);
   if (!flag) throw new Error(`No Flag ${review.flagId} on this deck.`);
