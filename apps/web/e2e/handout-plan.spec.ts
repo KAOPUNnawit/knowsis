@@ -28,7 +28,8 @@ test('plans topics from a lecture PDF, keeps hidden-slide gaps and resumes after
 
   await page.goto('#/handout');
   await page.getByLabel('Subject block').selectOption('cvs');
-  await page.locator('input[type=file]').setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
 
   // The gateway retries a server error twice with back-off before it gives up.
   await expect(page.getByRole('alert')).toContainText('Anthropic is busy or having problems', { timeout: 30_000 });
