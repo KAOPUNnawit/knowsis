@@ -27,7 +27,8 @@ test('reads past papers, merges a repeat across years and puts it on its page', 
     if (raw.includes('planning a follow-along lecture handout')) reply = PLAN;
     else if (raw.includes('You read one past-paper (AC) file')) {
       const number = raw.includes('mdcu72') ? '7' : '15';
-      reply = { items: [{ number, ...AIP, topic: 3, answer: null, gloss: null }] };
+      const miscopied = { number: '9', stem: 'A stem the paper does not have?', options: ['One', 'Two'], topic: 3, answer: null, gloss: null };
+      reply = { items: [{ number, ...AIP, topic: 3, answer: null, gloss: null }, ...(number === '7' ? [miscopied] : [])] };
     } else if (raw.includes('writing the Summary pages')) {
       reply = { pages: [{ title: 'Summary', sections: page(1).sections, quiz: [
         { stem: 'Quiz: One?', options: null, answer: 'One', explanation: 'Slide.', pages: [2] },
@@ -46,7 +47,7 @@ test('reads past papers, merges a repeat across years and puts it on its page', 
   await tab.goto('#/handout');
   await tab.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
   await tab.locator('input[type=file][multiple]').setInputFiles([
-    { name: 'AC Heme MCQs mdcu72.pdf', mimeType: 'application/pdf', buffer: await paperPdf(browser, 'AC Heme MCQs MDCU72', [{ n: 7, ...AIP }]) },
+    { name: 'AC_Heme_metabolism_MCQs_recalled_by_the_mdcu72_class_final_version.pdf', mimeType: 'application/pdf', buffer: await paperPdf(browser, 'AC Heme MCQs MDCU72', [{ n: 7, ...AIP }]) },
     { name: 'Heme-MCQ md70.pdf', mimeType: 'application/pdf', buffer: await paperPdf(browser, 'Heme MCQ MDCU70', [{ n: 15, ...AIP }]) },
     { name: 'Hematology recall.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('PK') },
   ]);
@@ -55,10 +56,12 @@ test('reads past papers, merges a repeat across years and puts it on its page', 
 
   await expect(tab.getByRole('button', { name: 'Preview pages' })).toBeVisible({ timeout: 60_000 });
   const report = tab.getByRole('region', { name: 'Past papers' });
-  await expect(report.locator('.row', { hasText: 'AC Heme MCQs mdcu72.pdf' })).toContainText('AC72 · past paper · 1 item on this lecture');
+  await expect(report.locator('.row', { hasText: 'AC_Heme_metabolism_MCQs_recalled_by_the_mdcu72_class_final_version.pdf' })).toContainText('AC72 · past paper · 1 item on this lecture');
   await expect(report.locator('.row', { hasText: 'Heme-MCQ md70.pdf' })).toContainText('AC70');
   await expect(report.locator('.row', { hasText: 'Hematology recall.docx' })).toContainText('Skipped');
-  await expect(tab.getByText('1 items kept, 1 merged across years')).toBeVisible();
+  await expect(report.getByText(/final_version\.pdf item 9 \(/)).toBeVisible();
+  expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(tab.getByText('1 item kept, 1 merged across years')).toBeVisible();
   await expect(tab.locator('table tbody tr').nth(2).locator('td').nth(3)).toHaveText('1');
 
   await tab.getByRole('button', { name: 'Preview pages' }).click();
