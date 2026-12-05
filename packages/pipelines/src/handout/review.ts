@@ -8,11 +8,22 @@ const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A letter, digit or combining mark in any script: what a word is made of. */
 export const LETTER = /[\p{L}\p{N}\p{M}]/u;
 
-/** Keeps the old text's marked spans (tape targets, blanks, bold) wherever their words survive in the new text. */
+/**
+ * Keeps the old text's marked spans (tape targets, blanks, bold, subscripts) where their word survives in the new
+ * text: whole, with any letters glued to it in the old text ("PaO<sub>2</sub>"), and only once, so a mark never
+ * lands inside a longer word or on another place that shares the word.
+ */
 export function keepMarks(oldText: string, newText: string, open: string, close: string): string {
   if (newText.includes(open)) return newText;
-  const marked = [...oldText.matchAll(new RegExp(`${literal(open)}(.+?)${literal(close)}`, 'g'))].map((m) => m[1]!);
-  return marked.reduce((text, inner) => (text.includes(inner) && !text.includes(`${open}${inner}${close}`) ? text.replace(inner, () => `${open}${inner}${close}`) : text), newText);
+  const marked = oldText.matchAll(new RegExp(`(${LETTER.source}*)${literal(open)}(.+?)${literal(close)}(${LETTER.source}*)`, 'gu'));
+  return [...marked].reduce((text, [, before = '', inner = '', after = '']) => {
+    const word = `${before}${inner}${after}`;
+    if (text.includes(`${before}${open}${inner}${close}${after}`)) return text;
+    const at = [...text.matchAll(new RegExp(literal(word), 'gu'))].map((m) => m.index).filter((k) => !LETTER.test(text.charAt(k - 1)) && !LETTER.test(text.charAt(k + word.length)));
+    if (at.length !== 1) return text;
+    const start = at[0]! + before.length;
+    return `${text.slice(0, start)}${open}${inner}${close}${text.slice(start + inner.length)}`;
+  }, newText);
 }
 
 export const keepTargets = (oldText: string, newText: string) => keepMarks(oldText, newText, '[[', ']]');

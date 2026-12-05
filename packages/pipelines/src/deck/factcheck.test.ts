@@ -199,4 +199,20 @@ describe('deck fact-check', () => {
     });
   });
 
+  it('writes a card fix back with its blanks and marks only where their words stand alone and once', () => {
+    const base = layered();
+    const job: DeckJob = {
+      ...base,
+      cards: [[{ ...card, lines: [...card.lines, '> BP ↑ → firing ↑ → HR {{↑}}', '> {{Na}} reabsorption → water follows', '- PaO<sub>2</sub> {{↓}} → chemoreceptor'] }]],
+      layers: [{ ...base.layers[0]!, cards: [{ ...base.layers[0]!.cards[0]!, keyPoints: ['<b>sinus</b> ใช้ CN IX'] }] }],
+    };
+    const written = (id: string, text: string) => deckRawText(writeDeckClaim(job, id, text), id);
+    expect(written('R-C1.l2', 'BP ↑ → carotid sinus (CN IX) → NTS → vagus ↑ (card "The pressure reflex arc", under "Afferent limb")')).toBe(
+      '> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}} → vagus ↑',
+    );
+    expect(written('R-C1.l8', 'BP ↑ → firing ↑ → HR ↓')).toBe('> BP ↑ → firing ↑ → HR ↓');
+    expect(written('R-C1.l9', 'Natriuretic peptide blocks Na reabsorption → water follows')).toBe('> Natriuretic peptide blocks {{Na}} reabsorption → water follows');
+    expect(written('R-C1.l10', 'PaO2 ↓ → peripheral chemoreceptor')).toBe('- PaO<sub>2</sub> {{↓}} → peripheral chemoreceptor');
+    expect(written('R-C1.k1', "sinus ใช้ CN IX ส่วน arch ใช้ CN X (card 'The pressure reflex arc')")).toBe('<b>sinus</b> ใช้ CN IX ส่วน arch ใช้ CN X');
+  });
 });

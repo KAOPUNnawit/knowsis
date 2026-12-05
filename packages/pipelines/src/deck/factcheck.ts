@@ -24,8 +24,10 @@ const cells = (row: string) => plain(row).replace(/^\|\s*|\s*\|\s*$/g, '').split
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const LETTERS = 'ABCDEFGH';
 const letters = (options: string[]) => options.map((o, i) => `${LETTERS[i]}. ${o}`).join('; ');
-// Claims carry their card, question or section in a closing parenthesis; a fix that repeats it is trimmed back.
-const CONTEXT = /\s*\((?:card “|question [^:]*: “|section “)[\s\S]*$/;
+// Claims carry their card, question or section in a closing parenthesis; a fix that repeats it, in any quote marks, is trimmed back.
+const CONTEXT = /\s*\((?:card |question [^:]*: |section )["“'‘][\s\S]*$/;
+// The marks a deck text can carry. The verifier sees the text without them, so a fix gets each back where its word survives.
+const MARKS = [['{{', '}}'], ['<b>', '</b>'], ['<i>', '</i>'], ['<sub>', '</sub>'], ['<sup>', '</sup>']] as const;
 const pagesOf = (cards: Array<{ figures: Array<{ page: number }> }>) => cards.flatMap((c) => c.figures.map((f) => f.page));
 
 /**
@@ -170,7 +172,6 @@ function readAnswer(text: string, options: string[] | null, old: string): { answ
   return answer && explanation ? { answer, explanation } : undefined;
 }
 
-
 /** Where a Claim id points in the deck: the text there now, and how to write new text in its place. */
 function placeOf(job: DeckJob, claimId: string): Place | undefined {
   const m = ID.exec(claimId);
@@ -187,8 +188,7 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
       if (old === undefined) return undefined;
       const line = (text: string) => {
         if (old.startsWith('|')) return text.trim().startsWith('|') ? text.trim() : `| ${text.trim()} |`;
-        const prefix = PREFIX.exec(old)?.[0] ?? '';
-        return keepMarks(old, PREFIX.test(text) ? text : `${prefix}${text}`, '{{', '}}');
+        return PREFIX.test(text) ? text : `${PREFIX.exec(old)?.[0] ?? ''}${text}`;
       };
       return { text: old, write: (text) => ({ ...job, cards: swap(job.cards, i, (cards) => cards!.map((c) => (c.id === at ? { ...c, lines: swap(c.lines, n, () => line(text)) } : c))) }) };
     }
@@ -197,7 +197,7 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
     if (old === undefined) return undefined;
     const update = (text: string) => (c: NonNullable<typeof thai>) =>
       part === 'k' ? { ...c, keyPoints: swap(c.keyPoints, n, () => text) }
-      : part === 'x' ? { ...c, explain: swap(c.explain, n, () => keepMarks(old, text, '<b>', '</b>')) }
+      : part === 'x' ? { ...c, explain: swap(c.explain, n, () => text) }
       : { ...c, notes: swap(c.notes, n, (note) => ({ ...note, text })) };
     return { text: old, write: (text) => withLayers(i, (l) => ({ ...l, cards: l.cards.map((c) => (c.id === at ? update(text)(c) : c)) })) };
   }
@@ -233,11 +233,14 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
 export const deckRawText = (job: DeckJob, claimId: string) => placeOf(job, claimId)?.text;
 
 /**
- * Writes new text where a Claim id points; a card line keeps its block marker and its blanks wherever their words
- * survive. Throws on an answer fix that names no option or gives no reason.
+ * Writes new text where a Claim id points; a card line keeps its block marker, and every text keeps its blanks and
+ * marks wherever their words survive. Throws on an answer fix that names no option or gives no reason.
  */
 export function writeDeckClaim(job: DeckJob, claimId: string, text: string): DeckJob {
-  return placeOf(job, claimId)?.write(text.replace(CONTEXT, '').trim()) ?? job;
+  const place = placeOf(job, claimId);
+  if (!place) return job;
+  const fixed = text.replace(CONTEXT, '').trim();
+  return place.write(MARKS.reduce((t, [open, close]) => keepMarks(place.text, t, open, close), fixed));
 }
 
 /** Records a Review and writes an approved fix or an edit into the deck; a rejection changes nothing in the deck. Throws as writeDeckClaim does, so the caller keeps the Flag open. */
