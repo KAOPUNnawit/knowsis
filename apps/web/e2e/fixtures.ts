@@ -67,3 +67,15 @@ h1{font-size:28pt;margin:0 0 8mm}p{font-size:18pt}.n{position:absolute;right:10m
   await page.close();
   return pdf;
 }
+
+/** A one-page recalled AC paper, typed the way the AC drive's MCQ files are. */
+export async function paperPdf(browser: Browser, heading: string, items: Array<{ n: number; stem: string; options: string[] }>): Promise<Buffer> {
+  const page = await browser.newPage();
+  const body = items
+    .map((i) => `<p>${i.n}. ${i.stem}</p>${i.options.map((o, k) => `<p>${'ABCDE'[k]}. ${o}</p>`).join('')}`)
+    .join('');
+  await page.setContent(`<style>body{font:12pt Arial,Thonburi,sans-serif;margin:20mm}p{margin:0 0 2mm}</style><h3>${heading}</h3>${body}`);
+  const pdf = await page.pdf({ format: 'A4' });
+  await page.close();
+  return pdf;
+}

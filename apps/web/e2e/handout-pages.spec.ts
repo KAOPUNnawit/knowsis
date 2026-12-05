@@ -50,7 +50,8 @@ test('turns a 40-slide lecture into A4 pages that print to PDF with Thai text in
 
   await page.goto('#/handout');
   await page.getByLabel('Subject block').selectOption('gi');
-  await page.locator('input[type=file]').setInputFiles({ name: '13 GI Secretion.pdf', mimeType: 'application/pdf', buffer: await longDeckPdf(browser) });
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: '13 GI Secretion.pdf', mimeType: 'application/pdf', buffer: await longDeckPdf(browser) });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
   await expect(page.getByRole('button', { name: 'Preview pages' })).toBeVisible({ timeout: 150_000 });
   await expect(page.getByText('Every page fits A4; diagrams and equations rendered')).toBeVisible();
   await expect(page.locator('table tbody tr')).toHaveCount(19);
