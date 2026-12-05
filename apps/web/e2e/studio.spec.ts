@@ -139,3 +139,57 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
   await expect(deck.locator('#stage .opt.isans')).toContainText('ALA synthase');
   await expect(deck.locator('#stage')).toContainText('เหตุผลของคำตอบ');
 });
+
+test('reviews the deck’s flags: the cited slide, an approved fix written into the deck, and the publish gate', async ({ page, browser }) => {
+  await connect(page);
+  // The verifier contradicts one card line and suggests the slide's wording; every other claim holds.
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const claims = [...(route.request().postData() ?? '').matchAll(/- claim ([^\s:\\]+)[^:]*: (.*?)(?=\\n|$)/g)].map((m) => ({ id: m[1]!, text: m[2]! }));
+    const verdicts = claims.map((c) => c.text.startsWith('needs vitamin')
+      ? { claim: c.id, verdict: 'contradicted', rationale: 'Slide 4 names the active form.', quote: null, fix: 'needs vitamin B6 as pyridoxal phosphate' }
+      : { claim: c.id, verdict: 'supported', rationale: 'The slide states it.', quote: null, fix: null });
+    await route.fulfill({ json: geminiJson({ verdicts }), headers: CORS });
+  });
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const raw = route.request().postData() ?? '';
+    const reply = raw.includes('You write the Thai layers') || raw.includes('You plan the recorded videos')
+      ? layerReply(raw)
+      : raw.includes('You plan a question-first peer-tutoring deck') ? { sections: [PLAN.sections[0]] } : CARDS.H;
+    await route.fulfill({ json: claudeJson(reply), headers: CORS });
+  });
+
+  await page.goto('#/tutoring');
+  await page.getByLabel('Course or block').fill('Heme I');
+  await page.getByLabel('Lecture handouts and lab manuals (PDF)').setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Build the deck' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
+  await expect(page.locator('.step.done').nth(5)).toContainText('1 flag, 1 high');
+  await page.getByRole('link', { name: 'Review 1 flag' }).click();
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme I');
+  await expect(page.getByRole('status')).toHaveText('Publishing stays locked until the high-severity flag is approved, edited or rejected.');
+  await expect(page.locator('.flag')).toHaveCount(1);
+  await expect(page.locator('.flag').first()).toContainText('Contradicted');
+  await expect(page.locator('#claim-h')).toHaveText('Claim · Section H, card H-C1 “The first step”, line 2');
+  await expect(page.locator('.claim').first()).toHaveText('- needs vitamin B6');
+  await expect(page.locator('.claim .k')).toHaveText('B6');
+  await expect(page.getByText('Slide 4 names the active form.')).toBeVisible();
+  await expect(page.getByAltText('Page 4 of Heme metabolism.pdf')).toBeVisible();
+  const deck = page.frameLocator('iframe.preview');
+  await expect(deck.locator('#pos')).toContainText('H-C1');
+  await expect(deck.locator('#stage')).not.toContainText('pyridoxal phosphate');
+
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('a');
+  await expect(page.locator('.flag').first()).toContainText('Approved');
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.locator('.lede')).toContainText('Every high-severity flag has a decision');
+  await expect(deck.locator('#stage')).toContainText('needs vitamin B6 as pyridoxal phosphate');
+
+  // The decision is saved with the deck: the Studio and a reload both see it.
+  await page.reload();
+  await expect(page.locator('.flag').first()).toContainText('Approved');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.locator('.crumbs').getByRole('link', { name: 'Peer Tutoring Studio' }).click();
+  await expect(page.getByRole('link', { name: 'See the Review' })).toBeVisible();
+});

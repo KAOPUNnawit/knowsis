@@ -59,7 +59,12 @@ watch(() => page.value?.key, async (key) => {
 }, { immediate: true });
 
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const markup = (text: string) => escapeHtml(text).replace(/\[\[(.+?)\]\]/g, '<span class="k">$1</span>').replace(/⟨[^⟩]+⟩/g, '<span class="enz">$&</span>');
+/** A handout's [[tape targets]] and a deck's {{blanks}} show as targets; a deck's <b>, <i>, <sub> and <sup> marks stay marks. */
+const markup = (text: string) =>
+  escapeHtml(text)
+    .replace(/\[\[(.+?)\]\]|\{\{(.+?)\}\}/g, (_, tape, blank) => `<span class="k">${tape ?? blank}</span>`)
+    .replace(/⟨[^⟩]+⟩/g, '<span class="enz">$&</span>')
+    .replace(/&lt;(\/?)(b|i|sub|sup)&gt;/g, '<$1$2>');
 
 /** The cited page's text layer with the verifier's quote highlighted. */
 const evidenceHtml = computed(() => {
