@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { CORS, LONG_DECK, claudeJson, connect, geminiJson, longDeckPdf } from './fixtures.ts';
+import { CORS, LONG_DECK, claudeJson, connect, geminiRouter, longDeckPdf } from './fixtures.ts';
 
 test.setTimeout(180_000);
 
@@ -16,7 +16,7 @@ const pageFor = (n: number) => {
   return {
     sections: [
       { heading: `Mechanism ${n}`, bullets: [
-        { text: `Gastrin from [[G cells]] → ↑ [[acid secretion]] (step ${n}).`, contrast: null, pages: [from] },
+        { text: `Gastrin from [[G cells]] → ↑ [[acid secretion]] (step ${n}${n === 5 ? ', contradict' : ''}).`, contrast: null, pages: [from] },
         { text: `[[Histamine]] acts on parietal [[H₂ receptors]].`, contrast: 'whereas somatostatin brakes acid release.', pages: [to] },
       ] },
       { heading: `Regulation ${n}`, bullets: [{ text: `Distension activates the [[vagus]] and the [[enteric nervous system]].`, contrast: null, pages: [from, to] }] },
@@ -33,11 +33,7 @@ const SUMMARY = { pages: [{ title: 'Summary', sections: [{ heading: 'Acid', bull
 
 test('turns a 40-slide lecture into A4 pages that print to PDF with Thai text intact', async ({ page, browser, context }) => {
   await connect(page);
-  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
-    const body = route.request().postDataJSON() as { contents: Array<{ parts: Array<{ text?: string }> }> };
-    const asked = body.contents.flatMap((c) => c.parts).flatMap((p) => [...(p.text ?? '').matchAll(/^PDF page (\d+):$/gm)].map((m) => Number(m[1])));
-    await route.fulfill({ json: geminiJson({ pages: asked.map((n) => ({ page: n, printed: LONG_DECK[n - 1]!.printed })) }), headers: CORS });
-  });
+  await page.route('https://generativelanguage.googleapis.com/**', geminiRouter(LONG_DECK));
   await page.route('https://api.anthropic.com/**', async (route) => {
     const raw = route.request().postData() ?? '';
     let reply: unknown;
@@ -54,6 +50,10 @@ test('turns a 40-slide lecture into A4 pages that print to PDF with Thai text in
   await page.getByRole('button', { name: 'Start the handout' }).click();
   await expect(page.getByRole('button', { name: 'Preview pages' })).toBeVisible({ timeout: 150_000 });
   await expect(page.getByText('Every page fits A4; diagrams and equations rendered')).toBeVisible();
+  const factcheck = page.locator('.row', { hasText: 'Fact-check' });
+  await expect(factcheck).toContainText('claims checked blind by google:gemini-4-carbon');
+  await expect(factcheck).toContainText('1 contradicted');
+  await expect(factcheck).toContainText('(1 high)');
   await expect(page.locator('table tbody tr')).toHaveCount(19);
   await expect(page.locator('table tbody .v-ok', { hasText: 'Written' })).toHaveCount(19);
 

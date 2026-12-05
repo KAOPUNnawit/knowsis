@@ -29,6 +29,9 @@ importers:
       '@synapse/engines':
         specifier: workspace:*
         version: link:../../packages/engines
+      '@synapse/factcheck':
+        specifier: workspace:*
+        version: link:../../packages/factcheck
       '@synapse/pipelines':
         specifier: workspace:*
         version: link:../../packages/pipelines

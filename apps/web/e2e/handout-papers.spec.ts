@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS, DECK, claudeJson, connect, deckPdf, geminiJson, paperPdf } from './fixtures.ts';
+import { CORS, DECK, claudeJson, connect, deckPdf, geminiRouter, paperPdf } from './fixtures.ts';
 
 const PLAN = {
   lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
@@ -20,11 +20,7 @@ const page = (n: number, acKey: unknown[] = []) => ({
 
 test('reads past papers, merges a repeat across years and puts it on its page', async ({ page: tab, browser }) => {
   await connect(tab);
-  await tab.route('https://generativelanguage.googleapis.com/**', async (route) => {
-    const body = route.request().postDataJSON() as { contents: Array<{ parts: Array<{ text?: string }> }> };
-    const asked = body.contents.flatMap((c) => c.parts).flatMap((p) => [...(p.text ?? '').matchAll(/^PDF page (\d+):$/gm)].map((m) => Number(m[1])));
-    await route.fulfill({ json: geminiJson({ pages: asked.map((n) => ({ page: n, printed: DECK[n - 1]!.printed })) }), headers: CORS });
-  });
+  await tab.route('https://generativelanguage.googleapis.com/**', geminiRouter(DECK));
   await tab.route('https://api.anthropic.com/**', async (route) => {
     const raw = route.request().postData() ?? '';
     let reply: unknown;

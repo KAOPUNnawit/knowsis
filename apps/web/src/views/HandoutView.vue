@@ -15,6 +15,7 @@ import {
   rangeLabel,
   runHandout,
 } from '@synapse/pipelines';
+import { factcheckReport } from '@synapse/factcheck';
 import { computed, onMounted, ref } from 'vue';
 import { gateway, preset } from '../ai.ts';
 import { DRAMAS } from '../dramas.ts';
@@ -81,6 +82,10 @@ function stageNote(stage: Stage): string {
   }
   if (j?.done.includes('pages') && stage === 'pages') {
     return `${j.pages.filter(Boolean).length} topic pages, ${j.summaries.length} summary, ${j.hooks.length} hooks`;
+  }
+  if (j?.done.includes('factcheck') && stage === 'factcheck') {
+    const r = factcheckReport(j.verdicts, j.flags, j.reviews);
+    return `${r.checked} claims checked; ${r.flags} Flags to review`;
   }
   if (j?.done.includes('build') && stage === 'build') {
     const long = issuesFor('build').length;
@@ -166,6 +171,10 @@ async function run() {
       paperImage: (fileId: string, page: number) => fileBytes(`paper:${id}:${fileId}:${page}`),
       measure: (html: string) => measureHandout(html),
       imageUrl: (page: number) => urls.get(page),
+      progress: (text: string, fraction: number) => {
+        busy.value = text;
+        progress.value = fraction;
+      },
       save: async (j: HandoutJob) => {
         job.value = j;
         await saveJob(j);
@@ -220,6 +229,7 @@ function printHandout() {
   frame.value?.contentWindow?.print();
 }
 const built = computed(() => job.value?.done.includes('build') ?? false);
+const report = computed(() => (job.value?.done.includes('factcheck') ? factcheckReport(job.value.verdicts, job.value.flags, job.value.reviews) : undefined));
 const issuesFor = (stage: Stage) => job.value?.issues.filter((i) => i.stage === stage) ?? [];
 
 const numberingLine = computed(() => {
@@ -398,6 +408,17 @@ const numberingLine = computed(() => {
               <div class="what">
                 <b>Hooks</b>
                 <span class="meta">{{ job.hooks.length ? job.hooks.map((h) => `${h.row.id} on topic ${h.topic}`).join('; ') + ', each a row of the drama list' : 'No drama list episode matches a topic of this lecture' }}</span>
+              </div>
+            </div>
+            <div v-if="report" class="row">
+              <span :class="report.openHigh ? 'v v-bad' : report.open ? 'v v-warn' : 'v v-ok'">{{ report.openHigh ? 'Review' : report.open ? 'Check' : 'Pass' }}</span>
+              <div class="what">
+                <b>Fact-check</b>
+                <span class="meta">
+                  {{ report.checked }} claims checked blind by {{ report.model || 'the verifier' }}: {{ report.supported }} supported,
+                  {{ report.contradicted }} contradicted, {{ report.unsupported + report.uncertain }} unsupported or uncertain.
+                </span>
+                <span class="meta">{{ report.flags }} Flags, {{ report.open }} still to review ({{ report.openHigh }} high).</span>
               </div>
             </div>
             <div v-if="built" class="row">
