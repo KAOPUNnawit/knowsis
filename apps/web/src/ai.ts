@@ -1,5 +1,5 @@
 import type { Gateway } from '@synapse/ai';
-import { Connections, ModelChoice, PRESETS, type Preset, type Roles } from '@synapse/ai/catalog';
+import { Connections, ModelChoice, PRESETS, type Preset, type Roles, findModel } from '@synapse/ai/catalog';
 import { Role } from '@synapse/core';
 import { computed, reactive, toRaw, watch } from 'vue';
 import { z } from 'zod';
@@ -33,6 +33,13 @@ watch(() => ai.choices, (value) => localStorage.setItem('synapse.ai', JSON.strin
 export const preset = computed<Preset>(() => PRESETS.find((p) => p.id === ai.choices.preset) ?? PRESETS[0]!);
 export const roles = computed<Roles>(() => ({ ...preset.value.roles, ...ai.choices.overrides }));
 export const anyConnection = computed(() => Object.values(ai.connections).some(Boolean));
+
+/** A Verdict's "provider:model" as the catalog names it. */
+export function modelLabel(model: string | undefined): string | undefined {
+  const [provider, ...rest] = (model ?? '').split(':');
+  const id = rest.join(':');
+  return provider && id ? (findModel({ provider: provider as never, model: id })?.label ?? id) : undefined;
+}
 
 export function choosePreset(id: string) {
   ai.choices.preset = id;

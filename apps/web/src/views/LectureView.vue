@@ -5,8 +5,11 @@ import {
   type LectureJob,
   checkLectureLink,
   fileLectureJob,
+  handoutTerms,
   lectureDescription,
   newLectureJob,
+  notesHtml,
+  notesMarkdown,
   reviewLectureFlag,
   runLecture,
   stamp,
@@ -14,9 +17,9 @@ import {
 } from '@synapse/pipelines';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { gateway, roles } from '../ai.ts';
-import { download } from '../files.ts';
+import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile } from '../companion.ts';
-import { listLectures, saveLecture } from '../jobs.ts';
+import { listJobs, listLectures, saveLecture } from '../jobs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
 const link = ref('');
@@ -25,12 +28,14 @@ const checked = ref<{ videoId: string; url: string; title?: string; channel?: st
 const error = ref<string>();
 const busy = ref<string>();
 const progress = ref(0);
-const tab = ref<'transcript' | 'summary' | 'quiz' | 'flags'>('transcript');
+const tab = ref<'transcript' | 'summary' | 'glossary' | 'quiz' | 'flags'>('transcript');
 const showDescription = ref(false);
 const quizAt = ref(0);
 const picked = ref<Record<string, string>>({});
 const playerEl = ref<HTMLElement>();
 const localFile = ref<File>();
+const handouts = ref<Array<{ id: string; title: string; terms: string[] }>>([]);
+const handoutId = ref('');
 let player: VideoPlayer | undefined;
 
 const lecture = computed(() => job.value?.lecture);
@@ -43,6 +48,9 @@ const t = (sec: number) => stamp(Math.floor(sec));
 
 onMounted(async () => {
   void detectCompanion();
+  handouts.value = (await listJobs())
+    .map((j) => ({ id: j.id, title: j.plan?.lecture?.title ?? j.title, terms: handoutTerms(j) }))
+    .filter((h) => h.terms.length);
   job.value = (await listLectures())[0];
   if (job.value?.videoId) await mountPlayer(job.value.videoId);
 });
@@ -119,6 +127,7 @@ async function start() {
     error.value = 'The player has not read the video’s length yet. Wait a moment and press Start again.';
     return;
   }
+  const handout = handouts.value.find((h) => h.id === handoutId.value);
   job.value = newLectureJob({
     id: `l-${Date.now().toString(36)}`,
     url: checked.value.url,
@@ -126,6 +135,7 @@ async function start() {
     title: checked.value.title ?? 'Lecture',
     ...(checked.value.channel ? { channel: checked.value.channel } : {}),
     durationSec,
+    ...(handout ? { handout } : {}),
   });
   checked.value = undefined;
   await saveLecture(job.value);
@@ -196,7 +206,8 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
           <template v-if="job.source === 'file'">{{ job.url }} · {{ t(job.durationSec) }} · transcribed on this computer by the Companion</template>
           <template v-else>
             {{ job.channel ? `${job.channel} on YouTube` : 'YouTube' }} · {{ t(job.durationSec) }} · Thai with English terms ·
-            transcribed by {{ describeChoice(roles.transcriber) }}
+            transcribed by {{ describeChoice(roles.transcriber) }}<template v-if="job.handout">
+              · {{ job.handout.terms.length }} key terms from “{{ job.handout.title }}” as spelling hints</template>
           </template>
         </template>
         <template v-else>Paste a public YouTube lecture to get a transcript, chapters, a summary, a quiz that jumps to its moment and flagged errors.</template>
@@ -206,6 +217,8 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
       <button class="btn" type="button" @click="download(`${job!.videoId ?? job!.id}.vtt`, toVtt(lecture.segments), 'text/vtt')">Download captions</button>
       <button class="btn" type="button" :aria-pressed="showDescription" @click="showDescription = !showDescription">YouTube description</button>
       <button class="btn" type="button" @click="download(`${job!.videoId ?? job!.id}.lecture.json`, JSON.stringify(lecture, null, 2), 'application/json')">Lecture Format</button>
+      <button class="btn" type="button" @click="download(`${job!.videoId ?? job!.id}.notes.md`, notesMarkdown(lecture), 'text/markdown')">Download notes (Markdown)</button>
+      <button class="btn" type="button" @click="printDocument(notesHtml(lecture))">Print notes to PDF</button>
     </div>
   </header>
 
@@ -213,6 +226,14 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
     <label class="field">
       <span>YouTube link</span>
       <input v-model="link" class="select" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" required />
+    </label>
+    <label v-if="handouts.length" class="field">
+      <span>Handout, for spelling hints (optional)</span>
+      <select v-model="handoutId" class="select">
+        <option value="">None</option>
+        <option v-for="h in handouts" :key="h.id" :value="h.id">{{ h.title }} · {{ h.terms.length }} key terms</option>
+      </select>
+      <span class="muted small">For a YouTube lecture, its key terms go to the transcriber, so English terms are spelled as the handout spells them. A file the Companion transcribes does not use them.</span>
     </label>
     <div class="actions">
       <button class="btn" type="submit">Check link</button>
@@ -295,6 +316,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
       <div class="tabs tx-tabs" role="group" aria-label="Lecture panels">
         <button type="button" :aria-pressed="tab === 'transcript'" @click="tab = 'transcript'">Transcript</button>
         <button type="button" :aria-pressed="tab === 'summary'" @click="tab = 'summary'">Summary</button>
+        <button v-if="lecture.glossary" type="button" :aria-pressed="tab === 'glossary'" @click="tab = 'glossary'">Glossary {{ lecture.glossary.length }}</button>
         <button type="button" :aria-pressed="tab === 'quiz'" @click="tab = 'quiz'">Quiz</button>
         <button type="button" :aria-pressed="tab === 'flags'" @click="tab = 'flags'">Flags {{ flags.length }}</button>
       </div>
@@ -320,6 +342,12 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
             <button v-if="b.start !== undefined" class="link mono" type="button" @click="seek(b.start)">{{ t(b.start) }}</button> <span lang="th">{{ b.text }}</span>
           </li>
         </ul>
+      </div>
+      <div v-else-if="tab === 'glossary'" class="pad stack">
+        <div v-for="g in lecture.glossary" :key="g.term" class="qrow">
+          <p><b>{{ g.term }}</b> <button class="link mono" type="button" @click="seek(g.start)">{{ t(g.start) }}</button></p>
+          <p lang="th" class="small">{{ g.definition }}</p>
+        </div>
       </div>
       <div v-else-if="tab === 'quiz'" class="pad stack">
         <div v-for="(q, i) in lecture.quiz" :key="q.item.id" class="qrow">

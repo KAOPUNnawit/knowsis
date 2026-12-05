@@ -1,4 +1,4 @@
-import type { DeckDoc } from './render.ts';
+import type { DeckConcept, DeckDoc, DeckFigure, DeckItem, DeckSection } from './render.ts';
 
 /** A one-section deck for the Engine's tests and the browser fixture page. */
 export const FIXTURE: DeckDoc = {
@@ -46,4 +46,40 @@ export const FIXTURE: DeckDoc = {
   },
   links: [{ href: 'https://example.github.io/cvs1-deck/', caption: 'Scan to open the interactive deck', label: 'example.github.io/cvs1-deck' }],
   pdfs: { acBased: 'cvs1-regulation-ac-based-learning.pdf', tutor: 'cvs1-regulation-tutor.pdf' },
+};
+
+const THAI = 'แรงดันเลือดที่สูงขึ้นกระตุ้น baroreceptor ที่ carotid sinus แล้วส่งสัญญาณผ่าน CN IX ไปยัง NTS ทำให้ vagus ทำงานมากขึ้นและ sympathetic ลดลง';
+const SLIDE = FIXTURE.sections[0]!.items[0] as DeckConcept;
+const figure = (n: number): DeckFigure => ({ ...SLIDE.figures[0]!, width: 1600, height: 900, caption: `Reflex arc ${n}`, source: `Regulation slides, p.${n}` });
+const card = (id: string, lines: string[], figures = [figure(1)]): DeckConcept => ({ t: 'c', id, title: `Card ${id}`, src: 'Regulation slides', figures, lines });
+const mcq = (id: string, n: number): DeckItem =>
+  n % 5 === 4
+    ? { t: 'open', id, src: 'AC75', core: false, q: `Question ${n}: why does standing up not drop blood pressure for long?`, ans: 'The baroreceptor reflex raises heart rate and vascular tone.' }
+    : { t: 'q', id, src: 'AC77 · AC78', core: n % 3 === 0, q: `Question ${n}: which nerve carries the afferent signal?`, o: ['Vagus nerve', 'Glossopharyngeal nerve', 'Facial nerve', 'Hypoglossal nerve'], a: n % 4, ex: 'The carotid sinus nerve is a branch of CN IX.' };
+const section = (id: string, items: DeckItem[]): DeckSection => ({ id, short: `Section ${id}`, title: `Regulation part ${id}`, kind: id === 'T' ? 'Lab' : 'Lecture', blurb: `The reflex, part ${id}.`, items });
+const questions = (prefix: string, count: number) => Array.from({ length: count }, (_, n) => mcq(`${prefix}${n + 1}`, n + 1));
+const wide = ['| Receptor | Stimulus | Afferent | Centre | Efferent | Effector | Response | Latency | Adaptation |', ...[1, 2].map((n) => `| Baroreceptor ${n} | Stretch ${n} | Glossopharyngeal | Nucleus tractus solitarius | Vagus | Sinoatrial node | Heart rate falls | Milliseconds | {{Rapid}} |`)];
+const spread = Array.from({ length: 16 }, (_, n) => section(`P${n + 1}`, [card(`P${n + 1}-C1`, [`> Step ${n + 1} → {{CN IX}} → {{NTS}}`, '- Carotid sinus = {{baroreceptor}}']), ...questions(`P${n + 1}Q`, 1)]));
+
+/** A long deck for the PDF's pagination: a quiz of 30 questions, a card too tall for one page, a wide table, a card without a quiz, 19 sections and a long Thai part. */
+export const LONG_FIXTURE: DeckDoc = {
+  ...FIXTURE,
+  key: 'cvs1-long',
+  title: 'CVS I: Regulation of blood pressure, the long deck',
+  sections: [
+    section('R', [card('R-C1', ['> BP ↑ → {{CN IX}} → {{NTS}}', '! Carotid sinus = {{baroreceptor}}']), ...questions('R', 30), card('R-C2', ['- {{Vagus}} slows the heart']), ...questions('RB', 2)]),
+    section('T', [card('T-C1', wide, [figure(2)]), ...questions('TQ', 6)]),
+    section('U', [
+      card('U-C1', Array.from({ length: 34 }, (_, n) => `- Step ${n + 1}: {{keyword ${n + 1}}} changes the heart rate through the reflex arc`), [figure(3), figure(4)]),
+      ...questions('UQ', 4),
+      card('U-C2', ['> No quiz here → {{blank}}']),
+    ]),
+    ...spread,
+  ],
+  thai: {
+    sec: {},
+    concept: {},
+    question: Object.fromEntries(questions('R', 30).map((q) => [q.id, [THAI, THAI, THAI]])),
+    explain: Object.fromEntries(['R-C1', 'R-C2', 'T-C1', 'U-C1', 'U-C2', ...spread.map((s) => s.items[0]!.id)].map((id) => [id, [THAI, THAI, THAI, THAI]])),
+  },
 };

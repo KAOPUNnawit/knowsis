@@ -1,0 +1,284 @@
+import { type GenerateRequest, recordedGateway } from '@synapse/ai';
+import { checkPublishGate, type Review } from '@synapse/core';
+import { describe, expect, it } from 'vitest';
+import type { LectureSource } from '../handout/source.ts';
+import { applyDeckReview, deckClaims, deckRawText, writeDeckClaim } from './factcheck.ts';
+import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
+
+const reg: LectureSource = {
+  id: 'reg', name: 'Regulation of BP.pdf', pageCount: 2,
+  pages: ['Regulation of blood pressure', 'Baroreceptor reflex: carotid sinus (CN IX), aortic arch (CN X) → NTS'].map((text, i) => ({ page: i + 1, text, landscape: true })),
+};
+const card = {
+  id: 'R-C1',
+  title: 'The pressure reflex arc',
+  lines: ['## Afferent limb', '> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}}', '! the sinus is a {{baroreceptor}}', '@F1', '| Site | Nerve |', '| carotid sinus | {{CN IX}} |', '| aortic arch | CN IX |'],
+  figures: [{ page: 2, caption: 'The arc' }],
+};
+const STEM = 'Which nerve carries the carotid sinus afferents?';
+const layered = (): DeckJob => ({
+  ...newDeckJob('f1', [reg], { course: 'CVS I', brand: 'Peer support 82' }),
+  done: ['plan', 'cards', 'papers', 'answers', 'layers'],
+  plan: { sections: [{ id: 'R', short: 'Regulation', title: 'Regulation of blood pressure', kind: 'Lecture', blurb: 'Reflexes.', source: 'reg', from: 1, to: 2 }] },
+  cards: [[card]],
+  pool: [
+    { id: 'ac-1', topic: 1, stem: STEM, options: ['Vagus', 'Glossopharyngeal'], gloss: null, years: ['AC70'], keyAnswer: null, sources: [{ file: 'p', number: '1' }] },
+    { id: 'ac-2', topic: 1, stem: 'Where does the reflex integrate?', options: null, gloss: null, years: ['AC71'], keyAnswer: null, sources: [{ file: 'p', number: '2' }] },
+  ],
+  answers: [[
+    { id: 'ac-1', answer: 'A', explanation: 'The vagus carries it.', basis: 'handout', recallNote: 'The recalled stem may have named the aortic arch.', core: true },
+    { id: 'ac-2', answer: 'answer uncertain', explanation: 'Not settled.', basis: 'uncertain', recallNote: null, core: false },
+  ]],
+  layers: [{
+    big: 'ความดันขึ้น → baroreceptor ส่งสัญญาณ → ปรับกลับ',
+    traps: ['carotid body ไม่ใช่ baroreceptor'],
+    open: 'Today we follow one reflex.',
+    summary: ['Stretch drives the reflex.'],
+    cards: [{
+      id: 'R-C1', keyPoints: ['sinus ใช้ CN IX'], explain: ['<b>Baroreflex</b> BP ↑ → vagus ↑ → HR ลดลง'],
+      notes: [{ text: 'เปรียบเหมือน thermostat', settled: true }, { text: 'อาจเป็นเพราะ vagal tone สูงขณะพัก', settled: false }, { text: 'atropine 0.5 mg IV เมื่อ HR ต่ำ', settled: true }],
+      diagram: null, say: 'Follow the arrows from stretch to heart rate.',
+    }],
+    questions: [{ id: 'R1', bullets: ['carotid sinus nerve มาจาก CN IX'], say: 'Which nerve is it?' }, { id: 'R2', bullets: ['ยังสรุปไม่ได้'], say: null }],
+  }],
+  issues: [{ stage: 'cards', section: 'R', message: 'Card R-C1 has 9 blanks; give it 3 to 8, on the key ideas only.' }],
+});
+
+type Verdict = { verdict: string; fix?: string };
+/** A verifier that answers every claim in the request: supported, unless the test says otherwise. */
+const verifier = (verdicts: Record<string, Verdict>) => (request: GenerateRequest<unknown>) => {
+  const text = request.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
+  const ids = [...text.matchAll(/^- claim ([^\s:]+)/gm)].map((m) => m[1]!);
+  return { verdicts: ids.map((id) => ({ claim: id, verdict: verdicts[id]?.verdict ?? 'supported', rationale: 'Checked against the slide.', quote: null, fix: verdicts[id]?.fix ?? null })) };
+};
+const VERDICTS: Record<string, Verdict> = {
+  'R-C1.l2': { verdict: 'contradicted', fix: 'BP ↑ → carotid sinus (CN IX) → NTS → vagus ↑ (card “The pressure reflex arc”, under “Afferent limb”)' },
+  'R-C1.l7': { verdict: 'contradicted', fix: 'Site: aortic arch; Nerve: CN X' },
+  'R1.a': { verdict: 'contradicted', fix: 'Answer: B. The carotid sinus nerve is a branch of the glossopharyngeal nerve (CN IX).' },
+};
+const checked = async (verdicts = VERDICTS, job = layered()) => {
+  const gateway = recordedGateway({ 'factcheck.evidence': verifier(verdicts), 'factcheck.outside': verifier({}) });
+  return { job: await runDeck(job, { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} }), gateway };
+};
+const review = (flagId: string, decision: 'approve' | 'reject'): Review => ({ flagId, decision, reviewer: 'Tutor', at: '2026-12-05T10:00:00.000Z' });
+const edit = (flagId: string, editedText: string): Review => ({ flagId, decision: 'edit', editedText, reviewer: 'Tutor', at: '2026-12-05T10:00:00.000Z' });
+/** What the student and the tutor see for question R1: the item, its Thai answer bullets and its SAY line. */
+const shown = (job: DeckJob) => {
+  const doc = deckDoc(job, () => 'img.jpg');
+  return { item: doc.sections[0]!.items.find((i) => i.id === 'R1'), thai: doc.thai?.question?.R1, say: doc.tutor?.sec?.R?.say?.R1 };
+};
+/** The verifier contradicts R1's answer and suggests `fix`; the tutor approves it, or saves `edited` instead. */
+const decideAnswer = async (fix: string, edited?: string, job = layered()) => {
+  const { job: checkedJob } = await checked({ 'R1.a': { verdict: 'contradicted', fix } }, job);
+  return applyDeckReview(checkedJob, edited === undefined ? review('flag-R1.a', 'approve') : edit('flag-R1.a', edited));
+};
+
+describe('deck fact-check', () => {
+  it('lists every checkable line with its place, its card or question, and whether it is outside knowledge', () => {
+    const claims = deckClaims(layered());
+    expect(claims.map((c) => [c.claim.id, c.claim.outsideKnowledge])).toEqual([
+      ['R-C1.l2', false], ['R-C1.l3', false], ['R-C1.l6', false], ['R-C1.l7', false],
+      ['R-C1.k1', false], ['R-C1.x1', false], ['R-C1.n1', true], ['R-C1.n2', true], ['R-C1.n3', true],
+      ['R1.a', false], ['R1.b1', false], ['R2.b1', true], ['R.big', false], ['R.t1', false],
+    ]);
+    const text = (id: string) => claims.find((c) => c.claim.id === id)!.claim.text;
+    expect(text('R-C1.l2')).toBe('BP ↑ → carotid sinus (CN IX) → NTS (card “The pressure reflex arc”, under “Afferent limb”)');
+    expect(text('R-C1.l7')).toBe('Site: aortic arch; Nerve: CN IX (card “The pressure reflex arc”, under “Afferent limb”)');
+    expect(text('R-C1.x1')).toBe('Baroreflex BP ↑ → vagus ↑ → HR ลดลง (card “The pressure reflex arc”)');
+    expect(text('R1.b1')).toBe(`carotid sinus nerve มาจาก CN IX (question R1: “${STEM} Options: A. Vagus; B. Glossopharyngeal.”)`);
+    expect(claims[0]!.claim.citations.map((c) => (c.locator.kind === 'page' ? c.locator.page : 0))).toEqual([2, 1]);
+  });
+
+  it('flags a contradiction high with its fix, an unsettled answer, a dose, and the rule checks; publishing stays locked', async () => {
+    const { job } = await checked();
+    expect(job.done.at(-1)).toBe('factcheck');
+    expect(job.flags.map((f) => [f.id, f.severity, f.kind])).toEqual([
+      ['flag-answer-ac-2', 'medium', 'answer-uncertain'],
+      ['flag-rule-cards-1', 'medium', 'layout'],
+      ['flag-dose-R-C1.n3', 'high', 'uncertain'],
+      ['flag-R-C1.l2', 'high', 'contradicted'],
+      ['flag-R-C1.l7', 'high', 'contradicted'],
+      ['flag-R1.a', 'high', 'contradicted'],
+    ]);
+    const row = job.flags.find((f) => f.id === 'flag-R-C1.l7')!;
+    expect(row.suggestion).toBeUndefined();
+    expect(row.message).toContain('Suggested wording: Site: aortic arch; Nerve: CN X');
+    expect(job.flags.find((f) => f.id === 'flag-R-C1.l2')!.locator).toEqual({ kind: 'page', sourceId: 'reg', page: 2 });
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('gives the verifier only the claims and their slides: no writer instructions, recall notes, SAY lines or tutor notes as evidence', async () => {
+    const { gateway } = await checked();
+    expect(gateway.calls.every((c) => c.role === 'verifier')).toBe(true);
+    const sent = JSON.stringify(gateway.calls.map((c) => [c.system, c.content.filter((p) => p.type === 'text')]));
+    for (const writerOnly of ['You write the concept cards', 'You write the Thai layers', 'You answer the past-paper', 'You plan a question-first', 'Your last', 'recalled stem', 'Follow the arrows', 'Which nerve is it?']) {
+      expect(sent).not.toContain(writerOnly);
+    }
+    const evidence = JSON.stringify(gateway.calls.filter((c) => c.task === 'factcheck.evidence').map((c) => c.content));
+    expect(evidence).not.toContain('thermostat');
+    expect(evidence).toContain('Baroreceptor reflex');
+    for (const call of gateway.calls) expect(call.system).toContain('"Answer: <capital letter>. <reason>"');
+    expect(gateway.calls.find((c) => c.task === 'factcheck.outside')!.system).toContain('Tutor notes from a peer-tutoring deck');
+  });
+
+  it('writes an approved fix into the deck, keeping block markers, blanks and bold; a rejection changes nothing', async () => {
+    let { job } = await checked();
+    job = applyDeckReview(job, review('flag-R-C1.l2', 'approve'));
+    expect(job.cards[0]![0]!.lines[1]).toBe('> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}} → vagus ↑');
+    job = applyDeckReview(job, review('flag-R1.a', 'approve'));
+    const asked = deckDoc(job, () => 'img.jpg').sections[0]!.items.find((i) => i.id === 'R1');
+    expect(asked).toMatchObject({ t: 'q', a: 1, ex: 'The carotid sinus nerve is a branch of the glossopharyngeal nerve (CN IX).' });
+    job = applyDeckReview(job, review('flag-R-C1.l7', 'reject'));
+    expect(job.cards[0]![0]!.lines[6]).toBe('| aortic arch | CN IX |');
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+    job = applyDeckReview(job, { flagId: 'flag-dose-R-C1.n3', decision: 'edit', editedText: 'atropine เมื่อ HR ต่ำ', reviewer: 'Tutor', at: '2026-12-05T10:01:00.000Z' });
+    expect(job.layers[0]!.cards[0]!.notes[2]!.text).toBe('atropine เมื่อ HR ต่ำ');
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(true);
+    expect(deckRawText(job, 'R-C1.x1')).toBe('<b>Baroreflex</b> BP ↑ → vagus ↑ → HR ลดลง');
+  });
+
+  const WHY = 'The carotid sinus nerve is a branch of CN IX.';
+  it.each([
+    ['the verifier echoes the whole claim', `Question: ${STEM} Options: A. Vagus; B. Glossopharyngeal. Answer: B. ${WHY}`, undefined],
+    ['the tutor edits the fix into "Answer: B. <why>"', `Answer: B (Glossopharyngeal). ${WHY}`, `Answer: B. ${WHY}`],
+  ])('moves the key when %s, and drops the Thai reasons, SAY line and recall note that argued for the old key', async (_, fix, edited) => {
+    const after = shown(await decideAnswer(fix, edited));
+    expect(after.item).toMatchObject({ t: 'q', a: 1, ex: WHY });
+    expect(after.item).not.toHaveProperty('flag');
+    expect(after.thai).toBeUndefined();
+    expect(after.say).toBeUndefined();
+  });
+
+  it('keeps the recall note when a fix rewrites the reason but keeps the key', async () => {
+    const after = shown(await decideAnswer(`Answer: A. The vagus carries the aortic arch afferents.`));
+    expect(after.item).toMatchObject({ t: 'q', a: 0, ex: 'The vagus carries the aortic arch afferents.', flag: 'The recalled stem may have named the aortic arch.' });
+  });
+
+  it.each([
+    ['prose that names no option', 'The glossopharyngeal nerve (CN IX), not the vagus, carries the carotid sinus afferents.'],
+    ['prose that opens with the article "a"', 'Answer: a branch of the glossopharyngeal nerve carries them.'],
+    ['a letter the question does not have', `Answer: C. ${WHY}`],
+    ['a key with no reason', 'Answer: B.'],
+    ['a letter whose bracket names the other option', `Answer: B (Vagus). ${WHY}`],
+    ['a letter with the option in brackets', `Answer: B (Glossopharyngeal). ${WHY}`],
+    ['the option’s own words', `Answer: Glossopharyngeal. ${WHY}`],
+    ['a lower-case letter', `Answer: b. ${WHY}`],
+    ['a letter and a bracket "B)"', `Answer: B) ${WHY}`],
+    ['a bracketed letter "(b)"', `Answer: (b) ${WHY}`],
+    ['two "Answer:" lines', `Answer: B. ${WHY}\nAnswer: A. The vagus carries them.`],
+  ])('refuses an answer fix written as %s, so the flag stays open for an edit', async (_, fix) => {
+    await expect(decideAnswer(fix)).rejects.toThrow(/Answer: /);
+  });
+
+  it.each([
+    ['after a space', `Answer: A. The vagus carries it. Answer: B. ${WHY}`],
+    ['in brackets', `Answer: A. The vagus carries it. (Answer: B. ${WHY})`],
+    ['in quotes', `Answer: A. The vagus carries it. "Answer: B. ${WHY}"`],
+    ['after a dash', `Answer: A. The vagus carries it. -Answer: B. ${WHY}`],
+    ['after a full stop with no space', `Answer: A. The vagus carries it.Answer: B. ${WHY}`],
+    ['in brackets before the old answer', `(Answer: B. ${WHY}) Answer: A. The vagus carries it.`],
+  ])('refuses a tutor edit that adds "Answer: B. …" %s, rather than keeping key A', async (_, edited) => {
+    await expect(decideAnswer(`Answer: B. ${WHY}`, edited)).rejects.toThrow(/Answer: /);
+  });
+
+  it('keeps an open item’s marked answer, recall note and Thai reasons when a fix repeats the answer without its marks', async () => {
+    const base = layered();
+    const open: DeckJob = {
+      ...base,
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, options: null } : item)),
+      answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'CN <b>X</b>' } : a))],
+    };
+    const before = shown(open);
+    const after = shown(await decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', undefined, open));
+    expect((after.item as { ans: string }).ans).toContain('CN <b>X</b>');
+    expect(after.item).toMatchObject({ flag: 'The recalled stem may have named the aortic arch.' });
+    expect(before.thai).toBeDefined();
+    expect(after.thai).toEqual(before.thai);
+  });
+
+  it('moves the key on a fix in the right form when the old explanation bolds a word spelled like the new letter', async () => {
+    const base = layered();
+    const bold: DeckJob = { ...base, answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, explanation: 'The <b>B</b> fibres of the vagus carry it.' } : a))] };
+    const after = shown(await decideAnswer(`Answer: B. B fibres do not; ${WHY}`, undefined, bold));
+    expect(after.item).toMatchObject({ t: 'q', a: 1, ex: `<b>B</b> fibres do not; ${WHY}` });
+  });
+
+  it('refuses "Answer: e.g. …" on a question with five options, rather than keying E', async () => {
+    const base = layered();
+    const five: DeckJob = { ...base, pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, options: ['Vagus', 'Glossopharyngeal', 'Facial', 'Trigeminal', 'Hypoglossal'] } : item)) };
+    await expect(decideAnswer('Answer: e.g. the glossopharyngeal nerve, CN IX.', undefined, five)).rejects.toThrow(/Answer: /);
+  });
+
+  it('writes an open item’s new answer in place of the old one, and refuses one that does not say the answer', async () => {
+    const base = layered();
+    const open: DeckJob = {
+      ...base,
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, options: null } : item)),
+      answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'Vagus nerve' } : a))],
+    };
+    await expect(decideAnswer('The glossopharyngeal nerve (CN IX) carries the carotid sinus afferents.', undefined, open)).rejects.toThrow(/Answer: /);
+    const after = shown(await decideAnswer('Answer: Glossopharyngeal nerve. It carries the carotid sinus afferents.', undefined, open));
+    expect(after.item).toMatchObject({ t: 'open', ans: expect.stringContaining('Glossopharyngeal nerve. It carries the carotid sinus afferents.') });
+    expect((after.item as { ans: string }).ans).not.toContain('Vagus');
+    expect((after.item as { ans: string }).ans).not.toContain('The recalled stem may have named the aortic arch.');
+    expect(after.thai).toBeUndefined();
+  });
+
+  it('writing every claim’s own text back changes nothing in the deck', () => {
+    const job = layered();
+    for (const { claim } of deckClaims(job)) expect(writeDeckClaim(job, claim.id, deckRawText(job, claim.id)!)).toEqual(job);
+  });
+
+  it('cites the slide of the card a question follows, and a section note its first card’s slide, never the title slide', () => {
+    const base = layered();
+    const efferent = { id: 'R-C2', title: 'The efferent limb', lines: ['> vagus → {{SA node}} → HR ↓'], figures: [{ page: 3, caption: 'Efferent limb' }] };
+    const job: DeckJob = {
+      ...base,
+      sources: [{ ...reg, pageCount: 3, pages: [...reg.pages, { page: 3, text: 'Efferent limb: vagus → SA node', landscape: true }] }],
+      plan: { sections: [{ ...base.plan!.sections[0]!, to: 3 }] },
+      cards: [[card, efferent]],
+      // ac-1 now tests the second card, so it is R2; the unsettled ac-2 on the first card is R1.
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, topic: 2 } : item)),
+      layers: [{ ...base.layers[0]!, questions: [{ id: 'R1', bullets: [], say: null }, { id: 'R2', bullets: ['carotid sinus nerve มาจาก CN IX'], say: 'Which nerve is it?' }] }],
+    };
+    const claims = deckClaims(job);
+    const first = (id: string) => claims.find((c) => c.claim.id === id)?.claim.citations[0]?.locator;
+    expect(Object.fromEntries(['R2.a', 'R2.b1', 'R.big', 'R.t1'].map((id) => [id, first(id)]))).toEqual({
+      'R2.a': { kind: 'page', sourceId: 'reg', page: 3 },
+      'R2.b1': { kind: 'page', sourceId: 'reg', page: 3 },
+      'R.big': { kind: 'page', sourceId: 'reg', page: 2 },
+      'R.t1': { kind: 'page', sourceId: 'reg', page: 2 },
+    });
+  });
+
+  it('writes a card fix back with each blank and mark on the same occurrence of its word, or drops it', () => {
+    const base = layered();
+    const job: DeckJob = {
+      ...base,
+      cards: [[{ ...card, lines: [...card.lines, '> BP ↑ → firing ↑ → HR {{↑}}', '> {{Na}} reabsorption → water follows', '- PaO<sub>2</sub> {{↓}} → chemoreceptor'] }]],
+      layers: [{ ...base.layers[0]!, cards: [{ ...base.layers[0]!.cards[0]!, keyPoints: ['<b>sinus</b> ใช้ CN IX', 'ความดัน<b>เพิ่ม</b>ขึ้นเมื่อยืน'] }] }],
+    };
+    const written = (id: string, text: string) => deckRawText(writeDeckClaim(job, id, text), id);
+    expect(written('R-C1.l2', 'BP ↑ → carotid sinus (CN IX) → NTS → vagus ↑ (card "The pressure reflex arc", under "Afferent limb")')).toBe(
+      '> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}} → vagus ↑',
+    );
+    expect(written('R-C1.l8', 'BP ↑ → firing ↑ → HR ↓')).toBe('> BP ↑ → firing ↑ → HR ↓');
+    expect(written('R-C1.l9', 'Natriuretic peptide blocks Na reabsorption → water follows')).toBe('> Natriuretic peptide blocks {{Na}} reabsorption → water follows');
+    expect(written('R-C1.l10', 'PaO2 ↓ → peripheral chemoreceptor')).toBe('- PaO<sub>2</sub> {{↓}} → peripheral chemoreceptor');
+    expect(written('R-C1.k1', "sinus ใช้ CN IX ส่วน arch ใช้ CN X (card 'The pressure reflex arc')")).toBe('<b>sinus</b> ใช้ CN IX ส่วน arch ใช้ CN X');
+    expect(written('R-C1.l2', 'BP ↑ → carotid sinus (CN IX) → NTS; NTS → vagus')).toBe('> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}}; NTS → vagus');
+    expect(written('R-C1.k2', 'ความดันเพิ่มขึ้นเมื่อยืนนาน')).toBe('ความดัน<b>เพิ่ม</b>ขึ้นเมื่อยืนนาน');
+  });
+
+  it.each([
+    ['a number changed before cmH2O', '> Normal CVP is 2-8 cmH<sub>2</sub>O.', 'Normal CVP is 2-12 cmH2O.', '> Normal CVP is 2-12 cmH<sub>2</sub>O.'],
+    ['a dose added before H2O', '> Give free H<sub>2</sub>O.', 'Give 2 L of free H2O.', '> Give 2 L of free H<sub>2</sub>O.'],
+    ['a word with the same letters added before hypokalemia', '> hypo<b>kal</b>emia raises the risk', 'In alkalosis, hypokalemia raises the risk', '> In alkalosis, hypo<b>kal</b>emia raises the risk'],
+    ['words added before SaO2', '> Low S<sub>a</sub>O<sub>2</sub> → cyanosis', 'At altitude, low SaO2 → cyanosis', '> At altitude, low SaO2 → cyanosis'],
+    ['words added before FiO2', '> Raise F<sub>i</sub>O<sub>2</sub> first', 'In hypoxia, raise FiO2 first', '> In hypoxia, raise FiO2 first'],
+    ['a number added after PaCO2', '> P<sub>a</sub>CO<sub>2</sub> ↑ → {{NTS}}', 'PaCO2 ↑ by 2 mmHg → NTS', '> PaCO2 ↑ by 2 mmHg → {{NTS}}'],
+  ])('keeps a mark inside an English word on that word or drops it, never moving it into a word or number the fix adds: %s', (_, line, fix, after) => {
+    const job: DeckJob = { ...layered(), cards: [[{ ...card, lines: ['## Afferent limb', line] }]] };
+    expect(writeDeckClaim(job, 'R-C1.l2', fix).cards[0]![0]!.lines[1]).toBe(after);
+  });
+});

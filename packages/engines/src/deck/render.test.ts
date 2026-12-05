@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE } from './deck.fixture.ts';
-import { type DeckDoc, renderDeck } from './render.ts';
+import { type DeckDoc, deckSlug, renderDeck, renderDeckPdf } from './render.ts';
 
 const student = renderDeck(FIXTURE, 'student');
 const tutor = renderDeck(FIXTURE, 'tutor');
@@ -28,6 +28,14 @@ describe('deck Engine', () => {
     expect(tutor).toContain('"say":{"R-C1":"Follow the arrows.","R1":"Which nerve is it?"}');
     expect(tutor).toContain('href=\\"cvs1-regulation-tutor.pdf\\" download>Tutor PDF<\\/a>');
     expect(student).not.toContain('TUTOR_SCRIPT');
+  });
+
+  it('keeps a tutor diagram from ending or swallowing the page script', () => {
+    const hostile: DeckDoc = structuredClone(FIXTURE);
+    hostile.tutor!.notes!['R-C1']!.d = 'A <!-- B\n<script> C\n</script> D';
+    const html = renderDeck(hostile, 'tutor');
+    expect(script(html)).not.toMatch(/<!--|<\/script/);
+    expect(html).toContain('"d":["A <\\!-- B","<script> C","<\\/script> D"]');
   });
 
   it('keeps each card line’s block syntax and escapes the text after it', () => {
@@ -66,9 +74,52 @@ describe('deck Engine', () => {
       'notes-app.js': 'e12f58e9f6b4de0fbac57e8c9ff3894662ea5d2c7079831694bb710f26f9534d',
       'notes-body.html': 'de744a93ccab3cad5f3bb11dc6d61064610446e77a771bcb01298c8467de11a4',
       'notes.css': 'cde520975b04b5fecad2eaaf8f8a7ef4e89aa6f82adbff962286bf33f82f992b',
+      'print.css': 'eb9f831b428592dec56e05094b01926ab6a7906e3a9354fd8c02fd703afd501d',
     };
     const dir = new URL('../../../../prompts/peer-tutoring/engine/', import.meta.url);
     const actual = Object.fromEntries(Object.keys(pinned).map((f) => [f, createHash('sha256').update(readFileSync(new URL(f, dir))).digest('hex')]));
     expect(actual).toEqual(pinned);
+  });
+});
+
+describe('AC-based learning PDF page', () => {
+  const pdf = renderDeckPdf(FIXTURE, 'ac', { links: FIXTURE.links });
+  const withTitle = (title: string) => renderDeckPdf({ ...FIXTURE, title }, 'ac');
+
+  it('is named after the deck, so Chrome offers that file name, and prints the deck title in the page footer', () => {
+    expect(pdf).toContain('<title>cvs-i-regulation-of-blood-pressure-ac-based-learning</title>');
+    expect(pdf).toContain('@bottom-left { content: "CVS I: Regulation of blood pressure · AC-based learning";');
+    for (const theirs of ['NS I', 'nsdeck', 'nstutor', 'ns-peer-82', 'kaopunnawit.github.io', 'ns1-anatomy', 'Anatomy, Physiology']) expect(pdf).not.toContain(theirs);
+  });
+
+  it('carries the deck’s data and the page builder, with no tutor layers', () => {
+    expect(pdf).toContain('window.DECK = {"key":"cvs1-fixture"');
+    expect(pdf).toContain('CVS.add({"id":"R"');
+    expect(pdf).toContain('S_("R-C1", ["> BP ↑ → wall stretch');
+    expect(pdf).toContain('window.THAI_EXPLAIN = {"R-C1":["<b>Baroreflex<\\/b>');
+    expect(pdf).toContain('window.PRINT = {"kind":"ac","label":"AC-based learning"};');
+    expect(pdf).toContain("document.documentElement.setAttribute('data-fitted', '1')");
+    expect(pdf).not.toContain('TUTOR_');
+    expect(pdf).not.toContain('deck-app');
+  });
+
+  it('draws a QR code for each link it is given and none without links', () => {
+    expect(pdf).toContain('"caption":"Scan to open the interactive deck"');
+    expect(pdf).toMatch(/"svg":"<svg xmlns=/);
+    expect(withTitle('x')).toContain('"links":[]');
+  });
+
+  it('keeps a hostile title inside the footer string, the file name and the page script', () => {
+    const html = withTitle('Heme </style><script>alert(1)</script> "x" \\');
+    expect(html.match(/<\/style/gi)).toHaveLength(1);
+    expect(html.match(/<\/script/gi)).toHaveLength(1);
+    expect(html).toContain('<title>heme-style-script-alert-1-script-x-ac-based-learning</title>');
+    expect(html).toContain('content: "Heme \\3c /style>\\3c script>alert(1)\\3c /script> \\22 x\\22  \\5c  · AC-based learning"');
+  });
+
+  it('names a Thai title by its letters and falls back when a title has none', () => {
+    expect(deckSlug('CVS I: Regulation of blood pressure')).toBe('cvs-i-regulation-of-blood-pressure');
+    expect(deckSlug('ระบบหัวใจ I · Café')).toBe('ระบบหัวใจ-i-cafe');
+    expect(withTitle('★')).toContain('<title>deck-ac-based-learning</title>');
   });
 });

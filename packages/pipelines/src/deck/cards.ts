@@ -20,8 +20,8 @@ export const ConceptCards = z.object({
 export type ConceptCard = z.infer<typeof ConceptCards>['cards'][number] & { id: string };
 
 const BLANK = /\{\{([\s\S]*?)\}\}/g;
-const PLACEMENT = /^(@F\d+|@row( \d+)+|@X\d+|@flow:\w+|---)$/;
-const PREFIX = /^(> |- |## |! |= |\| )/;
+export const PLACEMENT = /^(@F\d+|@row( \d+)+|@X\d+|@flow:\w+|---)$/;
+export const PREFIX = /^(> |- |## |! |= |\| )/;
 const MAX_WORDS = 90;
 
 const textLines = (lines: string[]) => lines.filter((l) => !PLACEMENT.test(l.trim())).map((l) => l.replace(PREFIX, ''));

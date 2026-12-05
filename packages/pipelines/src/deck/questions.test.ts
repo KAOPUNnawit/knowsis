@@ -186,6 +186,23 @@ describe('deck questions', () => {
     expect(shown.o[shown.a]).toBe('aa');
   });
 
+  it('shows a key of two letters, or none, as an open question, and keeps two cards that share an id apart', () => {
+    const base = newDeckJob('n', [reg], { course: 'CVS I', brand: 'Peer support 82' });
+    const item = (id: string, topic: number) => ({ id, topic, stem: STEM, options: OPTS, gloss: null, years: ['AC70'], keyAnswer: null, sources: [{ file: 'p', number: '1' }] });
+    const answer = (id: string, letters: string) => ({ id, answer: letters, explanation: 'From the key.', basis: 'key' as const, recallNote: null, core: true });
+    const card = { title: 'The arc', lines: ['> {{CN IX}} → {{NTS}} → {{vagus}}'], figures: [] };
+    const job: DeckJob = {
+      ...base,
+      plan: { sections: [plan.sections[0]!, { ...plan.sections[0]!, id: 'Q', short: 'Again' }] } as DeckJob['plan'],
+      cards: [[{ ...card, id: 'R-C1' }], [{ ...card, id: 'R-C1' }]],
+      pool: [item('ac-1', 1), item('ac-2', 2)],
+      answers: [[answer('ac-1', 'AB')], [answer('ac-2', '')]],
+    };
+    const [first, second] = deckDoc(job, () => 'img.jpg').sections;
+    expect(first!.items.map((i) => [i.t, i.id])).toEqual([['c', 'R-C1'], ['open', 'R1']]);
+    expect(second!.items.map((i) => [i.t, i.id])).toEqual([['c', 'R-C1'], ['open', 'Q1']]);
+  });
+
   it('puts each past-paper item after the card it tests, merged across years, answered with the key rules', async () => {
     const extracted = (extra: object[] = []) => ({ items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: null, gloss: null }, ...extra] });
     const gateway = recordedGateway({
