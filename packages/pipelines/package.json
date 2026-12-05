@@ -14,7 +14,8 @@
     "@synapse/ai": "workspace:*",
     "@synapse/core": "workspace:*",
     "zod": "^4.6.7",
-    "@synapse/engines": "workspace:*"
+    "@synapse/engines": "workspace:*",
+    "@synapse/factcheck": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

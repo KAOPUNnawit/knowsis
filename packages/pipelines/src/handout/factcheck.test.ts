@@ -1,0 +1,83 @@
+import { type GenerateRequest, PRESETS, familyOf, recordedGateway } from '@synapse/ai';
+import { describe, expect, it } from 'vitest';
+import { type HandoutJob, jobClaims, newHandoutJob, runHandout } from './job.ts';
+import { decideNumbering } from './numbering.ts';
+import type { TopicPage } from './pages.ts';
+import type { TopicPlan } from './plan.ts';
+import type { LectureSource } from './source.ts';
+
+const source: LectureSource = {
+  id: 'src', name: 'heme.pdf', pageCount: 4,
+  pages: ['Heme metabolism', 'AIP: PBG deaminase deficiency', 'Lead inhibits ALA dehydratase and ferrochelatase', 'References'].map((text, i) => ({ page: i + 1, text, landscape: true })),
+};
+const plan: TopicPlan = { lecture: null, topics: [{ title: 'The porphyrias', from: 2, to: 3 }], skipped: [{ page: 1, reason: 'Title' }, { page: 4, reason: 'References' }] };
+const page: TopicPage = {
+  sections: [{ heading: 'Porphyrias', bullets: [
+    { text: 'Deficiency of [[⟨PBG deaminase⟩]] → acute intermittent porphyria.', contrast: null, pages: [2] },
+    { text: 'Lead inhibits [[⟨ALA synthase⟩]].', contrast: null, pages: [3] },
+  ] }],
+  mnemonic: null,
+  lookalike: 'not porphyria cutanea tarda, which blisters sun-exposed skin.',
+  usmle: 'Treat attacks with hemin 4 mg/kg daily.',
+  diagram: null,
+  checks: [{ stem: 'Which enzyme does lead inhibit?', options: null, answer: 'ALA dehydratase', explanation: 'Page 3.', pages: [3] }],
+  acKey: [],
+};
+const written = (): HandoutJob => ({
+  ...newHandoutJob('job', source),
+  done: ['inventory', 'plan', 'papers', 'pages', 'build'],
+  numbering: decideNumbering(4, new Map([[1, null], [2, '2'], [3, '3'], [4, '4']])),
+  plan,
+  pages: [page],
+  issues: [{ stage: 'build', topic: 1, message: 'Topic 1 is still too long for one A4 page.' }],
+  flags: [{ id: 'flag-answer-ac-9', origin: 'rule', severity: 'medium', kind: 'answer-uncertain', message: 'Uncertain.' }],
+});
+const verdictsFor = (req: GenerateRequest<unknown>) => {
+  const ids = [...JSON.stringify(req.content).matchAll(/claim ([\w.-]+)/g)].map((m) => m[1]!);
+  return {
+    verdicts: ids.map((id) => ({
+      claim: id,
+      verdict: id === 't1.s1.b2' ? 'contradicted' : 'supported',
+      rationale: id === 't1.s1.b2' ? 'Page 3 names ALA dehydratase and ferrochelatase.' : 'The page states it.',
+      quote: null,
+      fix: id === 't1.s1.b2' ? 'Lead inhibits ⟨ALA dehydratase⟩ and ⟨ferrochelatase⟩.' : null,
+    })),
+  };
+};
+const deps = (roles = PRESETS[0]!.roles) => {
+  const gateway = recordedGateway({ 'factcheck.evidence': verdictsFor, 'factcheck.outside': verdictsFor }, roles);
+  return { gateway, deps: { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {} } };
+};
+
+describe('fact-check Stage', () => {
+  it('checks every claim and joins verifier, rule and answer Flags', async () => {
+    const { deps: d } = deps();
+    const job = await runHandout(written(), d, 'factcheck');
+    expect(job.verdicts).toHaveLength(jobClaims(job).length);
+    expect(job.verdicts.find((v) => v.claimId === 't1.s1.b2')).toMatchObject({ verdict: 'contradicted', model: 'google:gemini-4-carbon' });
+    expect(job.flags.map((f) => [f.id, f.severity])).toEqual([
+      ['flag-answer-ac-9', 'medium'],
+      ['flag-rule-build-1', 'low'],
+      ['flag-dose-t1.u', 'high'],
+      ['flag-t1.s1.b2', 'high'],
+    ]);
+    expect(job.flags.at(-1)?.suggestion).toBe('Lead inhibits ⟨ALA dehydratase⟩ and ⟨ferrochelatase⟩.');
+  });
+
+  it('gives the verifier no writer reasoning or draft notes', async () => {
+    const { gateway, deps: d } = deps();
+    await runHandout(written(), d, 'factcheck');
+    const sent = JSON.stringify(gateway.calls.map((c) => [c.system, c.content.filter((p) => p.type === 'text')]));
+    for (const writerOnly of ['writing one page', 'tape target', 'Your last page', 'Lecture outline']) expect(sent).not.toContain(writerOnly);
+    expect(sent).not.toMatch(/\[\[[^\]"]+\]\]/);
+    expect(gateway.calls.every((c) => c.role === 'verifier')).toBe(true);
+  });
+
+  it.each(PRESETS.filter((p) => p.id !== 'local').map((p) => [p.name, p] as const))('runs with the %s Preset, verifier from another family', async (_, preset) => {
+    const { deps: d } = deps(preset.roles);
+    const job = await runHandout(written(), d, 'factcheck');
+    const verifier = `${preset.roles.verifier.provider}:${preset.roles.verifier.model}`;
+    expect(new Set(job.verdicts.map((v) => v.model))).toEqual(new Set([verifier]));
+    expect(familyOf(preset.roles.verifier)).not.toBe(familyOf(preset.roles.writer));
+  });
+});

@@ -14,6 +14,7 @@
     "@synapse/ai": "workspace:*",
     "@synapse/core": "workspace:*",
     "@synapse/engines": "workspace:*",
+    "@synapse/factcheck": "workspace:*",
     "@synapse/pipelines": "workspace:*",
     "idb-keyval": "^6.3.0",
     "pdfjs-dist": "^6.5.438",

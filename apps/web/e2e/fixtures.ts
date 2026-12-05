@@ -79,3 +79,24 @@ export async function paperPdf(browser: Browser, heading: string, items: Array<{
   await page.close();
   return pdf;
 }
+
+/**
+ * Answers every Gemini call the handout makes: slide numbers from the deck, and the verifier's Verdicts.
+ * Claims whose text contains `contradict` come back contradicted with a suggested fix; the rest are supported.
+ */
+export function geminiRouter(deck: Array<{ printed: string | null }>) {
+  return async (route: import('@playwright/test').Route) => {
+    const body = route.request().postDataJSON() as { contents: Array<{ parts: Array<{ text?: string }> }> };
+    const texts = body.contents.flatMap((c) => c.parts).map((p) => p.text ?? '');
+    const all = texts.join('\n');
+    if (all.includes('Return one verdict for every claim')) {
+      const claims = [...all.matchAll(/^- claim ([\w.-]+)[^:]*: (.*)$/gm)].map((m) => ({ id: m[1]!, text: m[2]! }));
+      const verdicts = claims.map((c) => c.text.includes('contradict')
+        ? { claim: c.id, verdict: 'contradicted', rationale: 'The cited page says the opposite.', quote: null, fix: 'The corrected wording from the page.' }
+        : { claim: c.id, verdict: 'supported', rationale: 'The cited page states it.', quote: null, fix: null });
+      return route.fulfill({ json: geminiJson({ verdicts }), headers: CORS });
+    }
+    const asked = texts.flatMap((t) => [...t.matchAll(/^PDF page (\d+):$/gm)].map((m) => Number(m[1])));
+    return route.fulfill({ json: geminiJson({ pages: asked.map((n) => ({ page: n, printed: deck[n - 1]!.printed })) }), headers: CORS });
+  };
+}
