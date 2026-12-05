@@ -95,7 +95,7 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
       : raw.includes('You plan a question-first peer-tutoring deck')
       ? { sections: [PLAN.sections[0]] }
       : raw.includes('You read one past-paper (AC) file')
-        ? { items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: null, gloss: null }] }
+        ? { items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: null, gloss: null }, { number: '9', stem: 'A stem the paper does not have?', options: ['One', 'Two'], topic: 1, answer: null, gloss: null }] }
         : raw.includes('You answer the past-paper (AC) items')
           ? { answers: [{ id: 'ac-1', answer: 'A', explanation: 'The lecture names ALA synthase as the rate-limiting step.', basis: 'handout', recallNote: null, core: true }] }
           : CARDS.H;
@@ -113,6 +113,7 @@ test('reads a past paper into the deck: the item sits after the card it tests, w
   await expect(page.locator('.step.done')).toHaveCount(5, { timeout: 60_000 });
   await expect(page.locator('table tbody tr').first().locator('td').last()).toHaveText('1');
   await expect(page.getByText('AC70 · paper · 1 item kept')).toBeVisible();
+  await expect(page.getByText(/final_version\.pdf, item 9: left out because/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
   const opened = page.waitForEvent('popup');

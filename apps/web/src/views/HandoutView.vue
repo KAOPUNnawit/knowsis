@@ -350,7 +350,7 @@ const numberingLine = computed(() => {
               <span class="tag">Skipped</span>
             </div>
           </div>
-          <p v-if="job.paperReport.dropped.length" class="muted small">
+          <p v-if="job.paperReport.dropped.length" class="muted small dropped">
             Left out: <template v-for="(d, i) in job.paperReport.dropped" :key="i">{{ d.file }} item {{ d.number }} ({{ d.reason }})<template v-if="i < job.paperReport.dropped.length - 1">; </template></template>
           </p>
         </section>
@@ -430,6 +430,7 @@ const numberingLine = computed(() => {
 .now { display: flex; flex-direction: column; gap: 12px; }
 .err { color: var(--bad); }
 .small { font-size: 13.5px; }
+.dropped { overflow-wrap: anywhere; }
 .preview { width: 100%; height: 80vh; border: 1px solid var(--rule); border-radius: 10px; background: #ddd; }
 label.btn { position: relative; }
 </style>

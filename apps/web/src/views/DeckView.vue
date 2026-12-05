@@ -270,5 +270,5 @@ async function preview(view: 'student' | 'tutor') {
 .field { display: flex; flex-direction: column; gap: 6px; }
 .small { font-size: 13px; }
 .issues { margin: 0; padding-left: 36px; display: flex; flex-direction: column; gap: 6px; }
-.dropped { margin: 8px 0 0; padding-left: 20px; }
+.dropped { margin: 8px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
 </style>
