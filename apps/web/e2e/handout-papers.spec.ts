@@ -58,7 +58,7 @@ test('reads past papers, merges a repeat across years and puts it on its page', 
   await expect(report.locator('.row', { hasText: 'AC Heme MCQs mdcu72.pdf' })).toContainText('AC72 · past paper · 1 item on this lecture');
   await expect(report.locator('.row', { hasText: 'Heme-MCQ md70.pdf' })).toContainText('AC70');
   await expect(report.locator('.row', { hasText: 'Hematology recall.docx' })).toContainText('Skipped');
-  await expect(tab.getByText('1 items kept, 1 merged across years')).toBeVisible();
+  await expect(tab.getByText('1 item kept, 1 merged across years')).toBeVisible();
   await expect(tab.locator('table tbody tr').nth(2).locator('td').nth(3)).toHaveText('1');
 
   await tab.getByRole('button', { name: 'Preview pages' }).click();
