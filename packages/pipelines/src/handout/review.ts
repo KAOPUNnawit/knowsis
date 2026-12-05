@@ -1,0 +1,154 @@
+import { checkPublishGate, type Flag, type Review } from '@synapse/core';
+import { factcheckReport } from '@synapse/factcheck';
+import { type HandoutJob, jobClaims } from './job.ts';
+import type { TopicPage, WrittenSection } from './pages.ts';
+
+/** Keeps the old bullet's tape targets wherever their words survive in the new text. */
+export function keepTargets(oldText: string, newText: string): string {
+  if (newText.includes('[[')) return newText;
+  const targets = [...oldText.matchAll(/\[\[(.+?)\]\]/g)].map((m) => m[1]!);
+  return targets.reduce((text, target) => (text.includes(target) && !text.includes(`[[${target}]]`) ? text.replace(target, `[[${target}]]`) : text), newText);
+}
+
+const replaceBullet = (sections: WrittenSection[], s: number, b: number, text: string): WrittenSection[] =>
+  sections.map((section, i) =>
+    i !== s ? section : { ...section, bullets: section.bullets.map((bullet, j) => (j !== b ? bullet : { ...bullet, text: keepTargets(bullet.text, text), contrast: null })) },
+  );
+
+/** The text a Review puts in place of the Claim: the edit, the approved fix, or nothing for a rejection. */
+export function reviewedText(flag: Flag, review: Review): string | undefined {
+  if (review.decision === 'edit') return review.editedText.trim();
+  if (review.decision === 'approve') return flag.suggestion?.trim() || undefined;
+  return undefined;
+}
+
+/**
+ * Records a Review and, when it approves a fix or edits the text, writes the new text into the page data at the
+ * place the Claim id names, so the page re-renders with it. A rejection changes nothing on the page.
+ */
+export function applyReview(job: HandoutJob, review: Review): HandoutJob {
+  const flag = job.flags.find((f) => f.id === review.flagId);
+  if (!flag) throw new Error(`No Flag ${review.flagId} on this handout.`);
+  const reviews = [...job.reviews.filter((r) => r.flagId !== review.flagId), review];
+  const text = reviewedText(flag, review);
+  let next: HandoutJob = { ...job, reviews };
+  if (text && flag.claimId) next = writeAt(next, flag.claimId, text);
+  const gate = checkPublishGate(next.flags, next.reviews);
+  const done = gate.ok ? [...new Set([...next.done, 'review' as const])] : next.done.filter((s) => s !== 'review' && s !== 'export');
+  return { ...next, done };
+}
+
+function writeAt(job: HandoutJob, claimId: string, text: string): HandoutJob {
+  const topic = /^t(\d+)\.(.+)$/.exec(claimId);
+  if (topic) {
+    const index = Number(topic[1]) - 1;
+    const page = job.pages[index];
+    if (!page) return job;
+    const rest = topic[2]!;
+    let updated: TopicPage = page;
+    const bullet = /^s(\d+)\.b(\d+)$/.exec(rest);
+    if (bullet) updated = { ...page, sections: replaceBullet(page.sections, Number(bullet[1]) - 1, Number(bullet[2]) - 1, text) };
+    else if (rest === 'm') updated = { ...page, mnemonic: text };
+    else if (rest === 'x') updated = { ...page, lookalike: text };
+    else if (rest === 'u') updated = { ...page, usmle: text };
+    else if (rest.startsWith('ac.')) {
+      const id = rest.slice(3);
+      updated = { ...page, acKey: page.acKey.map((k) => (k.id === id ? { ...k, explanation: text } : k)) };
+    } else if (rest.startsWith('check.')) {
+      const i = Number(rest.slice(6)) - 1;
+      updated = { ...page, checks: page.checks.map((c, k) => (k === i ? { ...c, explanation: text } : c)) };
+    } else if (rest === 'hook') {
+      return { ...job, hooks: job.hooks.map((h) => (h.topic === index + 1 ? { ...h, summary: text } : h)) };
+    }
+    const pages = [...job.pages];
+    pages[index] = updated;
+    return { ...job, pages };
+  }
+  const summary = /^sum(\d+)\.s(\d+)\.b(\d+)$/.exec(claimId);
+  if (summary) {
+    const p = Number(summary[1]) - 1;
+    return {
+      ...job,
+      summaries: job.summaries.map((s, i) => (i !== p ? s : { ...s, sections: replaceBullet(s.sections, Number(summary[2]) - 1, Number(summary[3]) - 1, text) })),
+    };
+  }
+  return job;
+}
+
+/** The text a Claim id points at, with its tape-target markup, for the Edit box. */
+export function rawTextAt(job: HandoutJob, claimId: string): string | undefined {
+  const topic = /^t(\d+)\.(.+)$/.exec(claimId);
+  if (topic) {
+    const page = job.pages[Number(topic[1]) - 1];
+    const rest = topic[2]!;
+    const bullet = /^s(\d+)\.b(\d+)$/.exec(rest);
+    if (bullet) {
+      const b = page?.sections[Number(bullet[1]) - 1]?.bullets[Number(bullet[2]) - 1];
+      return b ? (b.contrast ? `${b.text} ${b.contrast}` : b.text) : undefined;
+    }
+    if (rest === 'm') return page?.mnemonic ?? undefined;
+    if (rest === 'x') return page?.lookalike ?? undefined;
+    if (rest === 'u') return page?.usmle ?? undefined;
+    if (rest.startsWith('ac.')) return page?.acKey.find((k) => k.id === rest.slice(3))?.explanation;
+    if (rest.startsWith('check.')) return page?.checks[Number(rest.slice(6)) - 1]?.explanation;
+    if (rest === 'hook') return job.hooks.find((h) => h.topic === Number(topic[1]))?.summary;
+  }
+  const summary = /^sum(\d+)\.s(\d+)\.b(\d+)$/.exec(claimId);
+  if (summary) return job.summaries[Number(summary[1]) - 1]?.sections[Number(summary[2]) - 1]?.bullets[Number(summary[3]) - 1]?.text;
+  return undefined;
+}
+
+/** Which printed handout page a Claim sits on: the cover is 0, then written topics, then summaries. */
+export function pageOfClaim(job: HandoutJob, claimId: string | undefined): number | undefined {
+  if (!claimId) return undefined;
+  const written = job.pages.flatMap((p, i) => (p ? [i] : []));
+  const topic = /^t(\d+)\./.exec(claimId);
+  if (topic) {
+    const at = written.indexOf(Number(topic[1]) - 1);
+    return at < 0 ? undefined : at + 1;
+  }
+  const summary = /^sum(\d+)\./.exec(claimId);
+  return summary ? written.length + Number(summary[1]) : undefined;
+}
+
+/** The Flags still waiting for a person, high severity first. */
+export function openFlags(job: HandoutJob): Flag[] {
+  const reviewed = new Set(job.reviews.map((r) => r.flagId));
+  const order = { high: 0, medium: 1, low: 2 };
+  return job.flags.filter((f) => !reviewed.has(f.id)).sort((a, b) => order[a.severity] - order[b.severity]);
+}
+
+const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+
+/** The fact-check report that goes out with the handout: what was checked, every Flag, and every Review's decision. */
+export function reviewReport(job: HandoutJob, models: { writer: string; verifier: string }): string {
+  const report = factcheckReport(job.verdicts, job.flags, job.reviews);
+  const claims = new Map(jobClaims(job).map((c) => [c.claim.id, c]));
+  const decision = (flag: Flag): [string, string, string] => {
+    const review = job.reviews.find((r) => r.flagId === flag.id);
+    if (!review) return ['Not reviewed', '', ''];
+    const what = review.decision === 'approve' ? (flag.suggestion ? 'Approved the fix' : 'Approved as is') : review.decision === 'edit' ? 'Edited' : 'Rejected the flag';
+    return [what, review.reviewer, review.at.slice(0, 16).replace('T', ' ')];
+  };
+  const rows = job.flags.map((flag, i) => {
+    const [what, who, when] = decision(flag);
+    const claim = flag.claimId ? claims.get(flag.claimId) : undefined;
+    const final = claim ? claim.claim.text : '';
+    return `| ${i + 1} | ${flag.severity} | ${flag.kind} | ${cell(claim?.label ?? flag.origin)} | ${cell(flag.message)} | ${what} | ${cell(who)} | ${when} | ${cell(final)} |`;
+  });
+  const gate = checkPublishGate(job.flags, job.reviews);
+  return [
+    `# Fact-check report: ${job.plan?.lecture?.title ?? job.title}`,
+    '',
+    `Source: ${job.source.name} (${job.source.pageCount} pages). Writer: ${models.writer}. Verifier: ${models.verifier}.`,
+    `Claims checked: ${report.checked}. Supported ${report.supported}, contradicted ${report.contradicted}, unsupported ${report.unsupported}, uncertain ${report.uncertain}.`,
+    `Flags: ${report.flags}, of which ${report.flags - report.open} reviewed. Publish gate: ${gate.ok ? 'open' : `closed (${gate.blocking.length} high-severity Flag${gate.blocking.length === 1 ? '' : 's'} without a Review)`}.`,
+    '',
+    'The verifier saw only each claim and the lecture pages it cites, never the writer’s instructions or notes. Outside-knowledge lines were checked as settled textbook fact.',
+    '',
+    '| # | Severity | Kind | Where | Flag | Decision | Reviewer | When | Text on the page now |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...rows,
+    '',
+  ].join('\n');
+}
