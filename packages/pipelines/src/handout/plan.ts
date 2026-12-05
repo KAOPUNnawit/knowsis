@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { type LectureSource, type Numbering, labelOf } from './source.ts';
 
 export const TopicPlan = z.object({
+  /** What the title page prints, for the cover; null when it prints nothing usable. */
+  lecture: z
+    .object({ title: z.string().min(1), course: z.string().nullable(), lecturer: z.string().nullable(), date: z.string().nullable() })
+    .nullable(),
   topics: z
     .array(z.object({ title: z.string().min(1), from: z.number().int(), to: z.number().int() }))
     .min(1),
@@ -56,7 +60,8 @@ Make the topic plan:
 - Never split a page between topics.
 - A handout page shows at most 4 landscape lecture pages (2 portrait). A topic with more pages becomes two topics, split at a subtopic boundary.
 - Give each topic a specific title in English. Never repeat the lecture title.
-- Refer to pages by their PDF page number (counting the first page as 1), not by the printed slide number.`;
+- Refer to pages by their PDF page number (counting the first page as 1), not by the printed slide number.
+- Also copy from the title page, exactly as printed, the lecture title, the course or block, the lecturer and the date. Use null for any it does not print.`;
 
 /** Stage 1: the planner Role returns the topic plan; code checks it and sends broken rules back, at most twice. */
 export async function planTopics(

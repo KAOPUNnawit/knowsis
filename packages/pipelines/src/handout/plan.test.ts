@@ -1,6 +1,6 @@
 import { type GenerateRequest, recordedGateway } from '@synapse/ai';
 import { describe, expect, it } from 'vitest';
-import { type HandoutJob, logAnswers, newHandoutJob, nextStage, runHandout } from './job.ts';
+import { HandoutJob, logAnswers, newHandoutJob, nextStage, runHandout } from './job.ts';
 import { decideNumbering, readNumbering } from './numbering.ts';
 import { type TopicPlan, checkTopicPlan, planTopics } from './plan.ts';
 import { type LectureSource, rangeLabel } from './source.ts';
@@ -20,6 +20,7 @@ const readings = (pages: number[]) => ({ pages: pages.map((page) => ({ page, pri
 const pagesAsked = (req: GenerateRequest<unknown>) =>
   req.content.flatMap((p) => (p.type === 'text' ? [...p.text.matchAll(/^PDF page (\d+):$/gm)].map((m) => Number(m[1])) : []));
 const goodPlan: TopicPlan = {
+  lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
   topics: [
     { title: 'Heme structure and roles', from: 2, to: 3 },
     { title: 'Synthesis and its rate-limiting step', from: 4, to: 5 },
@@ -76,7 +77,7 @@ describe('topic plan checks', () => {
     ['a page left out', { ...goodPlan, skipped: [{ page: 1, reason: 'Title page' }] }, /PDF pages 8 are in no topic/],
     ['a page in two places', { ...goodPlan, skipped: [...goodPlan.skipped, { page: 3, reason: 'Divider' }] }, /PDF page 3 is in both/],
     ['topics out of order', { ...goodPlan, topics: [goodPlan.topics[1]!, goodPlan.topics[0]!, goodPlan.topics[2]!] }, /before the previous topic ends/],
-    ['a topic too long for one page', { topics: [{ title: 'Everything', from: 2, to: 7 }], skipped: goodPlan.skipped }, /has 6 pages, but a handout page holds at most 4/],
+    ['a topic too long for one page', { lecture: null, topics: [{ title: 'Everything', from: 2, to: 7 }], skipped: goodPlan.skipped }, /has 6 pages, but a handout page holds at most 4/],
     ['a page past the end', { ...goodPlan, skipped: [...goodPlan.skipped, { page: 9, reason: 'Extra' }] }, /the PDF has 8 pages/],
   ])('catches %s', (_, plan, problem) => {
     expect(checkTopicPlan(plan as TopicPlan, deck).join('\n')).toMatch(problem);
@@ -85,7 +86,7 @@ describe('topic plan checks', () => {
   it('allows only two portrait pages on a handout page', () => {
     const portrait = { ...deck, pages: deck.pages.map((p) => ({ ...p, landscape: false })) };
     expect(checkTopicPlan(goodPlan, portrait)).toEqual([]);
-    const three = { topics: [{ title: 'Heme', from: 2, to: 4 }, { title: 'Disease', from: 5, to: 7 }], skipped: goodPlan.skipped };
+    const three = { lecture: null, topics: [{ title: 'Heme', from: 2, to: 4 }, { title: 'Disease', from: 5, to: 7 }], skipped: goodPlan.skipped };
     expect(checkTopicPlan(three, portrait).join('\n')).toMatch(/at most 2/);
   });
 });
@@ -126,7 +127,7 @@ describe('Job', () => {
       pdf,
       image,
       save: async (j) => void saved.push(j),
-    });
+    }, 'plan');
     expect(saved.map((j) => j.done)).toEqual([['inventory'], ['inventory', 'plan']]);
     expect(job.plan).toEqual(goodPlan);
     expect(job.log.filter((e) => e.kind === 'call').map((e) => e.stage)).toEqual(['inventory', 'plan']);
@@ -140,9 +141,15 @@ describe('Job', () => {
     expect(nextStage(stored!)).toBe('plan');
 
     const afterReload = recordedGateway(replies());
-    const job = await runHandout(stored!, { gateway: afterReload, pdf, image, save });
+    const job = await runHandout(stored!, { gateway: afterReload, pdf, image, save }, 'plan');
     expect(afterReload.calls.map((c) => c.task)).toEqual(['handout.plan']);
     expect(job.done).toEqual(['inventory', 'plan']);
+  });
+
+  it('reads back every Job it saved, at every Stage', async () => {
+    const saved: HandoutJob[] = [newHandoutJob('job-3', deck)];
+    await runHandout(saved[0]!, { gateway: recordedGateway(replies()), pdf, image, save: async (j) => void saved.push(j) }, 'plan');
+    for (const job of saved) expect(HandoutJob.parse(JSON.parse(JSON.stringify(job)))).toEqual(job);
   });
 
   it('logs a fallback when the Role’s model declined', () => {
