@@ -127,6 +127,12 @@ describe('Lecture Job', () => {
     expect(lecture.provenance.models.transcriber).toBe('companion:faster-whisper-cpu');
   });
 
+  it('names a fetched lecture by its title, and drops only a file extension', () => {
+    const segments = [{ start: 0, end: 4, text: 'สวัสดี' }];
+    const named = (name: string) => fileLectureJob({ id: 'f', name, durationSec: 4, segments, backend: 'fake' }).title;
+    expect([named('CVS EP.1.mp4'), named('Lecture 1.2 cardiac cycle'), named('NS_01'), named('week3.M4A')]).toEqual(['CVS EP.1', 'Lecture 1.2 cardiac cycle', 'NS_01', 'week3']);
+  });
+
   it('writes captions as WebVTT', () => {
     expect(toVtt([{ start: 905, end: 912, text: 'hypercalcemia' }])).toBe('WEBVTT\n\n00:15:05.000 --> 00:15:12.000\nhypercalcemia\n');
   });

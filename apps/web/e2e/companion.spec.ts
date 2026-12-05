@@ -51,3 +51,86 @@ test('switches to Synapse Local and transcribes a lecture file on this computer'
   await expect(page.locator('.chapters li')).toHaveCount(3);
   expect(polls).toBeGreaterThanOrEqual(2);
 });
+
+const BROWSERS = ['chrome', 'firefox', 'safari'];
+const DRIVE = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing';
+
+/** A Companion that can fetch links: `start` answers the POST, `poll` answers each progress request (1-based). */
+async function fakeCompanion(page: import('@playwright/test').Page, start: (body: string) => object | { status: number; detail: string }, poll: (n: number) => Promise<object>) {
+  const posted: string[] = [];
+  let polls = 0;
+  await page.route('http://127.0.0.1:8780/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'synapse-companion', version: '0.1.0', runMode: 'Synapse Local' }, headers: CORS });
+    if (url.pathname === '/capabilities') return route.fulfill({ json: { gpus: [], auto: 'faster-whisper-cpu', whisperCpp: [], cookieBrowsers: BROWSERS }, headers: CORS });
+    if (url.pathname === '/transcribe' && route.request().method() === 'POST') {
+      const body = route.request().postData() ?? '';
+      posted.push(body);
+      const answer = start(body);
+      return 'status' in answer ? route.fulfill({ status: answer.status, json: { detail: answer.detail }, headers: CORS }) : route.fulfill({ json: answer, headers: CORS });
+    }
+    return route.fulfill({ json: await poll(++polls), headers: CORS });
+  });
+  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS }));
+  return posted;
+}
+
+test('fetches a Google Drive link through the Companion, shows its progress, then analyses the transcript', async ({ page }) => {
+  await connect(page);
+  let release!: () => void;
+  const gate = new Promise<void>((done) => (release = done));
+  const posted = await fakeCompanion(page, () => ({ id: 'job1' }), async (n) => {
+    if (n === 1) return { status: 'running', progress: 0.5, message: 'Downloading from Google Drive: 50%', segments: [], title: null, durationSec: null };
+    await gate;
+    return {
+      status: 'done', progress: 1, message: 'Done', title: 'Week 1 Neuro.mp4', durationSec: 180,
+      segments: [{ start: 0, end: 4, text: 'สวัสดีครับ' }, { start: 60, end: 64, text: 'reflex arc มีห้าส่วน' }, { start: 120, end: 125, text: 'spinothalamic tract ส่ง pain' }],
+    };
+  });
+
+  await page.goto('#/lecture');
+  await expect(page.getByLabel('YouTube link')).toBeVisible();
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.bar i')).toHaveAttribute('style', /width: 40%/);
+  release();
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('NS I tutoring', { timeout: 20_000 });
+  await expect(page.getByText('Week 1 Neuro.mp4 · 3:00 · transcribed on this computer by the Companion')).toBeVisible();
+  await expect(page.locator('.tx-line')).toHaveCount(3);
+  await expect(page.locator('.chapters li')).toHaveCount(3);
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toContain(DRIVE);
+  expect(posted[0]).not.toContain('name="browser"');
+});
+
+test('shows the Companion’s plain message as it is when a link cannot be read', async ({ page }) => {
+  await connect(page);
+  const PRIVATE = 'That video is private. If your own account can watch it, choose the browser you are signed in with and try again.';
+  const NOT_A_FILE = 'That Google Drive link is not a single file. Open the video in Drive and copy its share link.';
+  const posted = await fakeCompanion(
+    page,
+    (body) => (body.includes('/drive/folders/') ? { status: 400, detail: NOT_A_FILE } : { id: 'job1' }),
+    async () => ({ status: 'error', progress: 0.05, message: PRIVATE, segments: [], title: null, durationSec: null }),
+  );
+
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Gemini reads only public YouTube links. To fetch this link, press “Start: fetch and transcribe on this computer”.');
+
+  await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=QYNaUkXtS-E');
+  await page.getByLabel('Sign-in to use').selectOption('firefox');
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('alert')).toHaveText(PRIVATE, { timeout: 10_000 });
+  expect(posted[0]).toContain('name="browser"');
+  expect(posted[0]).toContain('firefox');
+
+  await page.getByLabel('YouTube link').fill('https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456');
+  await page.getByLabel('Sign-in to use').selectOption('');
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('alert')).toHaveText(NOT_A_FILE);
+  await expect(page.locator('.tx-line')).toHaveCount(0);
+});
