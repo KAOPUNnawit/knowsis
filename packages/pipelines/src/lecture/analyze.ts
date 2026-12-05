@@ -76,8 +76,15 @@ export async function analyzeLecture(
 
 const fold = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** Whether folded text says a folded term as a whole word, maybe plural. Only a Latin letter or digit ends a word, so a term written against Thai counts. */
-const says = (text: string, term: string) => new RegExp(`(?<![a-z0-9])${escapeRe(term)}(?:e?s)?(?![a-z0-9])`, 'u').test(text);
+/**
+ * Whether text says a term as a whole word, maybe plural. Only a Latin letter or digit ends a word, so a term written
+ * against Thai counts. An acronym (up to five characters, no lower case) keeps its case, so NO is not "no" and RA is not RAS.
+ */
+function says(text: string, term: string): boolean {
+  const exact = term.trim().normalize('NFKC');
+  if (exact.length <= 5 && !/\p{Ll}/u.test(exact)) return new RegExp(`(?<![A-Za-z0-9])${escapeRe(exact)}s?(?![A-Za-z0-9])`, 'u').test(text.normalize('NFKC'));
+  return new RegExp(`(?<![a-z0-9])${escapeRe(fold(term))}(?:e?s)?(?![a-z0-9])`, 'u').test(fold(text));
+}
 // A lecturer names a term and explains it over about a minute, so a glossary entry needs the term said this close to its time.
 const NEAR = 60;
 
@@ -133,8 +140,8 @@ export function toLectureFormat(meta: LectureMeta, segments: Segment[], analysis
       const start = snap(g.time, segments);
       const key = fold(g.term);
       if (start === undefined || !key || seen.has(key)) return [];
-      const near = fold(segments.filter((s) => Math.abs(s.start - start) <= NEAR).map((s) => s.text).join(' '));
-      if (!says(near, key)) return [];
+      const near = segments.filter((s) => Math.abs(s.start - start) <= NEAR).map((s) => s.text).join(' ');
+      if (!says(near, g.term)) return [];
       seen.add(key);
       return [{ term: g.term.trim(), definition: g.definition, start }];
     })
