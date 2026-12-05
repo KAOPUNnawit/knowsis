@@ -116,6 +116,20 @@ describe('handout Engine', () => {
     expect(html).toContain('<p class="about" lang="th"><b>วิธีใช้:</b>');
   });
 
+  it('prints the published page and Drive folder as QR codes beside the title, and no QR block before publishing', () => {
+    const links = [
+      { href: 'https://tutor-ploy.github.io/heme-handouts/heme-metabolism-handout.html', label: 'Interactive handout' },
+      { href: 'https://drive.google.com/drive/folders/abc', label: 'All Hematology handouts · Google Drive' },
+    ];
+    const cover = renderHandout({ ...doc, links }).split('<section class="page cover">')[1]!.split('</section>')[0]!;
+    const masthead = cover.slice(cover.indexOf('<div class="masthead">'), cover.indexOf('<p class="about"'));
+    expect(masthead.match(/<a href="([^"]+)"><svg[^>]*>[\s\S]*?<\/svg><span>([^<]+)<\/span><\/a>/g)).toHaveLength(2);
+    expect(masthead).toContain(`<a href="${links[0]!.href}"><svg`);
+    expect(masthead).toContain('<span>All Hematology handouts · Google Drive</span></a>');
+    expect(masthead).not.toContain('<?xml');
+    expect(html).not.toContain('<div class="qr">');
+  });
+
   it('leaves slide boxes empty for the template’s PDF loader when no image is given', () => {
     expect(renderHandout(doc)).toContain('<figure class="slide" data-page="31"><figcaption>s31</figcaption></figure>');
   });

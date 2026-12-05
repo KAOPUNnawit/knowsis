@@ -1,3 +1,5 @@
+import { generate } from 'lean-qr';
+import { toSvgSource } from 'lean-qr/extras/svg';
 import { COVER_ABOUT_TH, COVER_GUIDE, TEMPLATE_CSS, TEMPLATE_SCRIPT } from './template.generated.ts';
 
 // The handout Engine (ADR 0003): models return page data, and this module alone writes the HTML, using the
@@ -44,6 +46,8 @@ export interface HandoutDoc {
   numbering: { source: 'slides' | 'pages'; labels: Record<string, string> };
   topics: TopicView[];
   summaries: SummaryView[];
+  /** Where the handout is published, printed beside the title as QR codes that are also links (the prompt's QR block). */
+  links?: Array<{ href: string; label: string }>;
 }
 export interface RenderOptions {
   /** URL of a lecture page's image; without one the slide box stays empty for the template's PDF loader. */
@@ -159,6 +163,15 @@ ${sectionsHtml(summary.sections, tag)}
 ${itemsHtml(summary.items, 'Quiz and think')}${keyHtml(summary.items)}</section>`;
 }
 
+// Each code is an inline SVG made here, never fetched from an online QR service.
+function qrBlock(links: Array<{ href: string; label: string }>): string {
+  if (!links.length) return '';
+  const codes = links.map(
+    (l) => `      <a href="${escapeHtml(l.href)}">${toSvgSource(generate(l.href), { on: '#18202c', off: '#ffffff', pad: 1 })}<span>${escapeHtml(l.label)}</span></a>`,
+  );
+  return `    <div class="qr">\n${codes.join('\n')}\n    </div>\n`;
+}
+
 function coverHtml(doc: HandoutDoc): string {
   const { range } = labels(doc);
   const items = doc.topics.flatMap((t) => t.items);
@@ -186,7 +199,7 @@ function coverHtml(doc: HandoutDoc): string {
 ${who ? `  <p class="meta">${escapeHtml(who)}</p>\n` : ''}  <p class="meta">Source: ${escapeHtml(doc.sourceName)} (${doc.pageCount} pages)</p>
   <p class="meta">${counts}</p>
   </div>
-  </div>
+${qrBlock(doc.links ?? [])}  </div>
   <p class="about" lang="th">${COVER_ABOUT_TH}</p>
   <table class="toc">
     <tr><th>#</th><th>Topic</th><th>${labels(doc).word}</th><th>Page</th></tr>

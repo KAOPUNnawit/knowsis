@@ -50,6 +50,8 @@ export const HandoutJob = z.object({
   log: z.array(JobEvent).default([]),
   flags: z.array(Flag).default([]),
   reviews: z.array(Review).default([]),
+  /** Where the study page went live, and the block's Drive folder if given: the cover's QR codes. */
+  published: z.object({ url: z.url(), drive: z.url().optional(), at: z.iso.datetime() }).optional(),
 });
 export type HandoutJob = z.infer<typeof HandoutJob>;
 
@@ -130,6 +132,7 @@ const docInput = (job: HandoutJob) => ({
   pages: job.pages,
   summaries: job.summaries,
   hooks: job.hooks,
+  published: job.published,
 });
 
 /** The rendered handout of a Job whose pages are written. */
