@@ -2,7 +2,7 @@ import { GatewayError, type GenerateRequest, recordedGateway } from '@synapse/ai
 import { LectureFormat } from '@synapse/core';
 import { describe, expect, it } from 'vitest';
 import type { LectureAnalysis } from './analyze.ts';
-import { type LectureJob, lectureDescription, newLectureJob, pinnedCorrections, reviewLectureFlag, runLecture, toVtt } from './job.ts';
+import { type LectureJob, fileLectureJob, lectureDescription, newLectureJob, pinnedCorrections, reviewLectureFlag, runLecture, toVtt } from './job.ts';
 import { checkLectureLink, youtubeId } from './link.ts';
 import { transcribeWindow, windows } from './transcribe.ts';
 
@@ -105,6 +105,17 @@ describe('Lecture Job', () => {
     expect(text.indexOf('Corrections')).toBeLessThan(text.indexOf('⏱️ Chapters'));
     expect(text).not.toMatch(/[<>]/);
     expect(lectureDescription(reviewLectureFlag(done, { flagId: 'issue-1', decision: 'reject', reviewer: 'Tutor', at: '2026-12-05T10:01:00.000Z' }))).not.toContain('Corrections');
+  });
+
+  it('analyses a file transcribed on this computer without calling the transcriber', async () => {
+    const segments = transcriptFor({ content: [{ type: 'video', url: URL_, start: 900 }] } as never).segments.map((s) => ({ ...s, start: s.start + 900, end: s.end + 900 }));
+    const gateway = recordedGateway({ 'lecture.analyze': [analysis] });
+    const job = fileLectureJob({ id: 'f1', name: 'CVS EP.1.mp4', durationSec: 1500, segments, backend: 'faster-whisper-cpu' });
+    const done = await runLecture(job, { gateway, save: async () => {} });
+    expect(gateway.calls.map((c) => c.task)).toEqual(['lecture.analyze']);
+    const lecture = LectureFormat.parse(done.lecture);
+    expect(lecture.source.url).toBeUndefined();
+    expect(lecture.provenance.models.transcriber).toBe('companion:faster-whisper-cpu');
   });
 
   it('writes captions as WebVTT', () => {

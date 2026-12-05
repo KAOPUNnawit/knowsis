@@ -35,6 +35,7 @@ pnpm build:skills       # Skill Pack into dist/skills/
 cd companion && uv sync --extra dev && uv run pytest && uv run ruff check
 uv run synapse-companion doctor          # GPU and backend report
 uv run synapse-companion transcribe <file> --backend auto
+uv run synapse-companion serve           # Synapse Local API on 127.0.0.1:8780
 ```
 
 ## Two machines

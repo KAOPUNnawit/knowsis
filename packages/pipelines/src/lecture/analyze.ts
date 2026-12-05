@@ -83,7 +83,8 @@ export function snap(time: string, segments: Segment[], slack = 30): number | un
 export interface LectureMeta {
   id: string;
   title: string;
-  url: string;
+  /** The YouTube link; absent for a file on this computer. */
+  url?: string;
   durationSec: number;
   models: Partial<Record<'transcriber' | 'writer', string>>;
   createdAt: string;
@@ -131,7 +132,7 @@ export function toLectureFormat(meta: LectureMeta, segments: Segment[], analysis
   });
   return {
     version: 1,
-    source: { title: analysis.title || meta.title, url: meta.url, durationSec: meta.durationSec, language: 'th' },
+    source: { title: analysis.title || meta.title, ...(meta.url ? { url: meta.url } : {}), durationSec: meta.durationSec, language: 'th' },
     segments,
     chapters: chapters.length ? chapters : [{ start: 0, title: analysis.title || meta.title }],
     summary: {
