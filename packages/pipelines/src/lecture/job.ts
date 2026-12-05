@@ -55,8 +55,11 @@ export function newLectureJob(input: {
   return LectureJob.parse({ ...rest, kind: 'lecture', createdAt: (now ?? new Date()).toISOString(), done: [] });
 }
 
-/** A lecture file, or a link the Companion fetched, already transcribed on this computer: only the analysis is left to run. */
-export function fileLectureJob(input: { id: string; name: string; durationSec: number; segments: Segment[]; backend: string; now?: Date }): LectureJob {
+/**
+ * A lecture file, or a link the Companion fetched, already transcribed on this computer: only the analysis is left to run.
+ * A fetched link passes its own title, kept as it is; without one, the title is the file's name less its extension.
+ */
+export function fileLectureJob(input: { id: string; name: string; title?: string; durationSec: number; segments: Segment[]; backend: string; now?: Date }): LectureJob {
   const at = (input.now ?? new Date()).toISOString();
   return LectureJob.parse({
     id: input.id,
@@ -64,7 +67,7 @@ export function fileLectureJob(input: { id: string; name: string; durationSec: n
     createdAt: at,
     source: 'file',
     url: input.name,
-    title: input.name.replace(/\.[a-z0-9]{2,4}$/i, ''),
+    title: input.title ?? input.name.replace(/\.[^.]+$/, ''),
     durationSec: input.durationSec,
     done: ['transcribe'],
     segments: input.segments,

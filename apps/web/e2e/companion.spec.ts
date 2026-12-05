@@ -83,9 +83,14 @@ test('fetches a Google Drive link through the Companion, shows its progress, the
     if (n === 1) return { status: 'running', progress: 0.5, message: 'Downloading from Google Drive: 50%', segments: [], title: null, durationSec: null };
     await gate;
     return {
-      status: 'done', progress: 1, message: 'Done', title: 'Week 1 Neuro.mp4', durationSec: 180,
+      status: 'done', progress: 1, message: 'Done', title: 'NS EP.10', durationSec: 180,
       segments: [{ start: 0, end: 4, text: 'สวัสดีครับ' }, { start: 60, end: 64, text: 'reflex arc มีห้าส่วน' }, { start: 120, end: 125, text: 'spinothalamic tract ส่ง pain' }],
     };
+  });
+  const asked: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => {
+    asked.push(route.request().postData() ?? '');
+    return route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS });
   });
 
   await page.goto('#/lecture');
@@ -98,7 +103,8 @@ test('fetches a Google Drive link through the Companion, shows its progress, the
   release();
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('NS I tutoring', { timeout: 20_000 });
-  await expect(page.getByText('Week 1 Neuro.mp4 · 3:00 · transcribed on this computer by the Companion')).toBeVisible();
+  await expect(page.getByText('NS EP.10 · 3:00 · transcribed on this computer by the Companion')).toBeVisible();
+  expect(asked.join()).toContain('File: NS EP.10\\n');
   await expect(page.locator('.tx-line')).toHaveCount(3);
   await expect(page.locator('.chapters li')).toHaveCount(3);
   expect(posted).toHaveLength(1);

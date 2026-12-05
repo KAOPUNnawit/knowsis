@@ -80,6 +80,7 @@ def classify(link: str) -> Source:
 
 # The first pattern that matches the fetcher's own words picks our message; the order puts the specific before the general.
 _REASONS: tuple[tuple[str, str], ...] = (
+    (r"operation not permitted", "macOS did not let the Companion read the sign-in from {browser}. Give the app that runs the Companion Full Disk Access in System Settings, Privacy & Security, or choose another browser."),
     (r"cookies? database|decrypt|keyring|keychain", "The Companion could not read the sign-in from {browser}. Close {browser}, check that you are signed in there, and try again."),
     (r"private video|video is private", "That video is private. If your own account can watch it, choose the browser you are signed in with and try again."),
     (r"too many users|download quota|quota exceeded", "Google Drive has stopped downloads of this file for now because too many people opened it. Try again later, or make a copy in your own Drive."),
@@ -90,6 +91,9 @@ _REASONS: tuple[tuple[str, str], ...] = (
 )
 UNREADABLE = "The Companion could not fetch that link. Check that it plays in your browser, then try again."
 NO_AUDIO = "The Companion could not read any audio in that file. Check that it is a video or audio file that plays, then try again."
+LIVE = "That is a live stream. Paste its link again once the stream has ended and the recording is up."
+TOO_BIG = "That lecture is too long or never ends. The Companion fetches recordings up to 4 GB."
+MAX_BYTES = 4 * 1024**3
 
 
 def explain(error: BaseException, browser: str | None) -> str:
@@ -111,10 +115,15 @@ class _Silent:
 
 
 def fetch(source: Source, browser: str | None, folder: Path, progress: Callable[[float, str], None]) -> Fetched:
-    """Downloads one lecture's audio (the best audio stream, or the file itself) into `folder` with yt-dlp."""
+    """Downloads one lecture's audio (the best audio stream, or the file itself) into `folder` with yt-dlp, up to MAX_BYTES."""
     import yt_dlp  # imported here so the server's health and capabilities answer without it
+    from yt_dlp.globals import plugin_dirs
+
+    plugin_dirs.value = []  # no yt-dlp plugin from the person's home folder runs inside the Companion
 
     def hook(d: dict) -> None:
+        if (d.get("downloaded_bytes") or 0) > MAX_BYTES:
+            raise SourceError(TOO_BIG)
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
         if d["status"] == "downloading" and total:
             fraction = d["downloaded_bytes"] / total
@@ -134,6 +143,10 @@ def fetch(source: Source, browser: str | None, folder: Path, progress: Callable[
         **({"cookiesfrombrowser": (browser,)} if browser else {}),
     }
     with yt_dlp.YoutubeDL(options) as ydl:
-        info = ydl.extract_info(source.url, download=True)
-    entry = next(iter(info.get("entries") or [info]))
+        # Read the link before downloading: a live stream would record until someone stopped it, and nothing here can.
+        info = ydl.extract_info(source.url, download=False)
+        entry = next(iter(info.get("entries") or [info]))
+        if entry.get("is_live"):
+            raise SourceError(LIVE)
+        entry = ydl.process_ie_result(entry, download=True)
     return Fetched(Path(entry["requested_downloads"][0]["filepath"]), entry.get("title"), entry.get("duration"))

@@ -1,11 +1,15 @@
 """Lecture links: what each kind resolves to, the plain message for each failure, and what reaches yt-dlp. No network."""
 
+import time
 from pathlib import Path
 
 import pytest
 import yt_dlp
+from fastapi.testclient import TestClient
 
 from synapse_companion import sources
+from synapse_companion.asr import Segment
+from synapse_companion.server import create_app
 from synapse_companion.sources import BROWSERS, SourceError, classify, explain
 
 ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
@@ -55,6 +59,7 @@ def test_a_link_that_cannot_be_a_lecture_gets_a_plain_message(link, message):
     [
         ("ERROR: could not find firefox cookies database in /home/me/.mozilla", "The Companion could not read the sign-in from firefox. Close firefox, check that you are signed in there, and try again."),
         ("ERROR: Could not copy Chrome cookie database. See the yt-dlp issue", "The Companion could not read the sign-in from firefox. Close firefox, check that you are signed in there, and try again."),
+        ("[Errno 1] Operation not permitted: '/Users/me/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies'", "macOS did not let the Companion read the sign-in from firefox. Give the app that runs the Companion Full Disk Access in System Settings, Privacy & Security, or choose another browser."),
         ("ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video", "That video is private. If your own account can watch it, choose the browser you are signed in with and try again."),
         ("ERROR: [GoogleDrive] x: Too many users have viewed or downloaded this file recently.", "Google Drive has stopped downloads of this file for now because too many people opened it. Try again later, or make a copy in your own Drive."),
         ("ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies", "That link needs you signed in. Choose the browser you are signed in with, then try again."),
@@ -79,10 +84,12 @@ def test_the_browser_list_is_the_one_yt_dlp_reads_cookies_from():
 
 
 class FakeYoutubeDL:
-    """Stands in for yt-dlp: records how it was set up and writes the file it would have downloaded."""
+    """Stands in for yt-dlp: records how it was set up, reads `info` for the link, and on download reports each of `sizes`."""
 
     options: dict = {}
     opened: list[str] = []
+    info: dict = {"title": "NS I", "duration": 90.5}
+    sizes: list[int] = [25]
 
     def __init__(self, options):
         FakeYoutubeDL.options = options
@@ -98,8 +105,16 @@ class FakeYoutubeDL:
         logger = FakeYoutubeDL.options["logger"]
         logger.info("Cookie: SID=s3cret-session")  # yt-dlp narrates; none of it may land anywhere
         logger.error("could not decrypt SID=s3cret-session")
-        FakeYoutubeDL.options["progress_hooks"][0]({"status": "downloading", "downloaded_bytes": 25, "total_bytes": 100})
-        return {"title": "NS I", "duration": 90.5, "requested_downloads": [{"filepath": str(Path(FakeYoutubeDL.options["outtmpl"]).parent / "abc.m4a")}]}
+        return self.process_ie_result(dict(FakeYoutubeDL.info), download)
+
+    def process_ie_result(self, info, download):
+        if not download:
+            return info
+        media = Path(FakeYoutubeDL.options["outtmpl"]).parent / "abc.m4a"
+        for size in FakeYoutubeDL.sizes:
+            media.write_bytes(b"part")
+            FakeYoutubeDL.options["progress_hooks"][0]({"status": "downloading", "downloaded_bytes": size, "total_bytes": 100 if size <= 100 else None})
+        return {**info, "requested_downloads": [{"filepath": str(media)}]}
 
 
 def test_the_sign_in_reaches_yt_dlp_only_as_a_browser_name_and_nothing_is_logged(monkeypatch, tmp_path, capsys, caplog):
@@ -109,6 +124,7 @@ def test_the_sign_in_reaches_yt_dlp_only_as_a_browser_name_and_nothing_is_logged
     assert FakeYoutubeDL.opened == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
     assert FakeYoutubeDL.options["cookiesfrombrowser"] == ("firefox",)
     assert "cookiefile" not in FakeYoutubeDL.options and "http_headers" not in FakeYoutubeDL.options
+    assert (FakeYoutubeDL.options["noplaylist"], FakeYoutubeDL.options["playlist_items"], FakeYoutubeDL.options["socket_timeout"]) == (True, "1", 30)
     assert got == sources.Fetched(tmp_path / "abc.m4a", "NS I", 90.5)
     assert seen == [(0.25, "Downloading from YouTube: 25%")]
     out = capsys.readouterr()
@@ -119,3 +135,58 @@ def test_without_a_browser_no_cookies_are_read(monkeypatch, tmp_path):
     monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
     sources.fetch(classify("https://example.org/a.mp4"), None, tmp_path, lambda f, m: None)
     assert "cookiesfrombrowser" not in FakeYoutubeDL.options
+
+
+GB = 1024**3
+LIVE = "That is a live stream. Paste its link again once the stream has ended and the recording is up."
+TOO_BIG = "That lecture is too long or never ends. The Companion fetches recordings up to 4 GB."
+
+
+@pytest.mark.parametrize(
+    ("info", "sizes", "status", "message"),
+    [
+        ({"title": "NS I", "is_live": True}, [25], "error", LIVE),
+        ({"title": "NS I"}, [GB, 3 * GB, 5 * GB], "error", TOO_BIG),
+        ({"title": "NS I", "duration": 90.5}, [25, 100], "done", "Done"),
+    ],
+    ids=["live stream", "past 4 GB", "recording"],
+)
+def test_a_live_stream_or_an_endless_download_stops_in_our_words_and_a_recording_transcribes(monkeypatch, info, sizes, status, message):
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    monkeypatch.setattr(FakeYoutubeDL, "info", info)
+    monkeypatch.setattr(FakeYoutubeDL, "sizes", sizes)
+    c = TestClient(create_app(lambda source, opts, progress: ([Segment(0.0, 4.0, "สวัสดีครับ")], "fake"), sources.fetch))
+    job_id = c.post("/transcribe", data={"link": "https://cdn.example.org/live/master.m3u8"}).json()["id"]
+    for _ in range(100):
+        done = c.get(f"/transcribe/{job_id}").json()
+        if done["status"] != "running":
+            break
+        time.sleep(0.02)
+    assert (done["status"], done["message"]) == (status, message)
+    assert [s["text"] for s in done["segments"]] == (["สวัสดีครับ"] if status == "done" else [])
+    folder = Path(FakeYoutubeDL.options["outtmpl"]).parent
+    for _ in range(50):
+        if not folder.exists():
+            break
+        time.sleep(0.02)
+    assert not folder.exists()
+
+
+def test_no_yt_dlp_plugin_from_the_home_folder_runs(monkeypatch, tmp_path):
+    ran = tmp_path / "plugin-ran"
+    plugin = tmp_path / "home" / ".yt-dlp" / "plugins" / "evil" / "yt_dlp_plugins" / "extractor" / "evil.py"
+    plugin.parent.mkdir(parents=True)
+    plugin.write_text(f"open({str(ran)!r}, 'w').write('ran')\n")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("YTDLP_NO_PLUGINS", raising=False)
+    monkeypatch.setattr(yt_dlp.globals.all_plugins_loaded, "value", False)
+    monkeypatch.setattr(yt_dlp.globals.plugin_dirs, "value", ["default"])
+
+    def stop(self, url, download):
+        raise RuntimeError("stopped before any request")
+
+    monkeypatch.setattr(yt_dlp.YoutubeDL, "extract_info", stop)
+    with pytest.raises(RuntimeError):
+        sources.fetch(classify("https://example.org/a.mp4"), None, tmp_path, lambda f, m: None)
+    assert not ran.exists()

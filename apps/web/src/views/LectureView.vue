@@ -89,7 +89,7 @@ async function startFile() {
     });
     const durationSec = player?.duration() || Math.max(1, ...segments.map((s) => s.end));
     localFile.value = undefined;
-    await analyseHere(file.name, durationSec, segments);
+    await analyseHere({ name: file.name }, durationSec, segments);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
     busy.value = undefined;
@@ -106,15 +106,16 @@ async function startLink() {
       busy.value = message;
       progress.value = fraction * 0.8;
     });
-    await analyseHere(got.title ?? 'Lecture', got.durationSec ?? Math.max(1, ...got.segments.map((s) => s.end)), got.segments);
+    const title = got.title ?? 'Lecture';
+    await analyseHere({ name: title, title }, got.durationSec ?? Math.max(1, ...got.segments.map((s) => s.end)), got.segments);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
     busy.value = undefined;
   }
 }
 
-async function analyseHere(name: string, durationSec: number, segments: Segment[]) {
-  job.value = fileLectureJob({ id: `l-${Date.now().toString(36)}`, name, durationSec, segments, backend: local.capabilities?.auto ?? 'local Whisper' });
+async function analyseHere(named: { name: string; title?: string }, durationSec: number, segments: Segment[]) {
+  job.value = fileLectureJob({ id: `l-${Date.now().toString(36)}`, ...named, durationSec, segments, backend: local.capabilities?.auto ?? 'local Whisper' });
   await saveLecture(job.value);
   await run();
 }

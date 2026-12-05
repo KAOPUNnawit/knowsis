@@ -127,10 +127,16 @@ describe('Lecture Job', () => {
     expect(lecture.provenance.models.transcriber).toBe('companion:faster-whisper-cpu');
   });
 
-  it('names a fetched lecture by its title, and drops only a file extension', () => {
+  it('keeps a fetched lecture’s title as it is, and drops the extension from a picked file’s name', () => {
     const segments = [{ start: 0, end: 4, text: 'สวัสดี' }];
-    const named = (name: string) => fileLectureJob({ id: 'f', name, durationSec: 4, segments, backend: 'fake' }).title;
-    expect([named('CVS EP.1.mp4'), named('Lecture 1.2 cardiac cycle'), named('NS_01'), named('week3.M4A')]).toEqual(['CVS EP.1', 'Lecture 1.2 cardiac cycle', 'NS_01', 'week3']);
+    const job = (named: { name: string; title?: string }) => fileLectureJob({ id: 'f', ...named, durationSec: 4, segments, backend: 'fake' });
+    const titles = ['CVS EP.10', 'CVS EP.11', 'Renal 2025.v2', 'Talk by Dr.Ann', 'Lecture 1.2 cardiac cycle'];
+    expect(titles.map((title) => job({ name: title, title }).title)).toEqual(titles);
+    expect([job({ name: 'lecture.mp4' }), job({ name: 'CVS EP.1.mp4' }), job({ name: 'week3.M4A' })].map((j) => [j.title, j.url])).toEqual([
+      ['lecture', 'lecture.mp4'],
+      ['CVS EP.1', 'CVS EP.1.mp4'],
+      ['week3', 'week3.M4A'],
+    ]);
   });
 
   it('writes captions as WebVTT', () => {
