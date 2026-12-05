@@ -73,6 +73,27 @@ describe('fact-check Stage', () => {
     expect(gateway.calls.every((c) => c.role === 'verifier')).toBe(true);
   });
 
+  it('gives the verifier the handout’s own rules, without the deck’s answer form or tutor notes', async () => {
+    const { gateway, deps: d } = deps();
+    await runHandout(written(), d, 'factcheck');
+    expect(new Set(gateway.calls.map((c) => c.system))).toEqual(new Set([
+      `You check claims from a medical study handout against the evidence each claim cites. You see only the claims and that evidence.
+For each claim, judged only against its own cited evidence:
+- supported: the evidence states it.
+- contradicted: the evidence states something different.
+- unsupported: the evidence does not state it, even if it may be true.
+- uncertain: the evidence is unreadable or ambiguous.
+Give a rationale of one or two sentences. When the evidence holds the words that settle it, quote them briefly (else null).
+For a contradicted or unsupported claim, give a corrected wording that the evidence supports (else null).`,
+      `You check short outside-knowledge lines from a medical study handout: mnemonics (m.), look-alike notes (x.), board notes ([USMLE]) and answers explained from textbook knowledge.
+For each line decide whether it states settled textbook fact that any standard source states the same way:
+- supported: settled and correct; a mnemonic is supported when its expansion is correct.
+- contradicted: wrong.
+- uncertain: contested, too specific to check, a single-study claim, or it gives a drug dose.
+Give a rationale of one or two sentences, quote null, and for a contradicted line a corrected wording (else null).`,
+    ]));
+  });
+
   it.each(PRESETS.filter((p) => p.id !== 'local').map((p) => [p.name, p] as const))('runs with the %s Preset, verifier from another family', async (_, preset) => {
     const { deps: d } = deps(preset.roles);
     const job = await runHandout(written(), d, 'factcheck');

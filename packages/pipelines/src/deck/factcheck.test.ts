@@ -117,6 +117,8 @@ describe('deck fact-check', () => {
     const evidence = JSON.stringify(gateway.calls.filter((c) => c.task === 'factcheck.evidence').map((c) => c.content));
     expect(evidence).not.toContain('thermostat');
     expect(evidence).toContain('Baroreceptor reflex');
+    for (const call of gateway.calls) expect(call.system).toContain('"Answer: <capital letter>. <reason>"');
+    expect(gateway.calls.find((c) => c.task === 'factcheck.outside')!.system).toContain('Tutor notes from a peer-tutoring deck');
   });
 
   it('writes an approved fix into the deck, keeping block markers, blanks and bold; a rejection changes nothing', async () => {
@@ -163,8 +165,20 @@ describe('deck fact-check', () => {
     ['a lower-case letter', `Answer: b. ${WHY}`],
     ['a letter and a bracket "B)"', `Answer: B) ${WHY}`],
     ['a bracketed letter "(b)"', `Answer: (b) ${WHY}`],
+    ['two "Answer:" lines', `Answer: B. ${WHY}\nAnswer: A. The vagus carries them.`],
   ])('refuses an answer fix written as %s, so the flag stays open for an edit', async (_, fix) => {
     await expect(decideAnswer(fix)).rejects.toThrow(/Answer: /);
+  });
+
+  it('refuses a tutor edit that adds "Answer: B. …" after the old answer, rather than keeping key A above it', async () => {
+    await expect(decideAnswer(`Answer: B. ${WHY}`, `Answer: A. The vagus carries it. Answer: B. ${WHY}`)).rejects.toThrow(/Answer: /);
+  });
+
+  it('moves the key on a fix in the right form when the old explanation bolds a word spelled like the new letter', async () => {
+    const base = layered();
+    const bold: DeckJob = { ...base, answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, explanation: 'The <b>B</b> fibres of the vagus carry it.' } : a))] };
+    const after = shown(await decideAnswer(`Answer: B. B fibres do not; ${WHY}`, undefined, bold));
+    expect(after.item).toMatchObject({ t: 'q', a: 1, ex: `<b>B</b> fibres do not; ${WHY}` });
   });
 
   it('refuses "Answer: e.g. …" on a question with five options, rather than keying E', async () => {
@@ -232,5 +246,17 @@ describe('deck fact-check', () => {
     expect(written('R-C1.k1', "sinus ใช้ CN IX ส่วน arch ใช้ CN X (card 'The pressure reflex arc')")).toBe('<b>sinus</b> ใช้ CN IX ส่วน arch ใช้ CN X');
     expect(written('R-C1.l2', 'BP ↑ → carotid sinus (CN IX) → NTS; NTS → vagus')).toBe('> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}}; NTS → vagus');
     expect(written('R-C1.k2', 'ความดันเพิ่มขึ้นเมื่อยืนนาน')).toBe('ความดัน<b>เพิ่ม</b>ขึ้นเมื่อยืนนาน');
+  });
+
+  it.each([
+    ['a number changed before cmH2O', '> Normal CVP is 2-8 cmH<sub>2</sub>O.', 'Normal CVP is 2-12 cmH2O.', '> Normal CVP is 2-12 cmH<sub>2</sub>O.'],
+    ['a dose added before H2O', '> Give free H<sub>2</sub>O.', 'Give 2 L of free H2O.', '> Give 2 L of free H<sub>2</sub>O.'],
+    ['a word with the same letters added before hypokalemia', '> hypo<b>kal</b>emia raises the risk', 'In alkalosis, hypokalemia raises the risk', '> In alkalosis, hypo<b>kal</b>emia raises the risk'],
+    ['words added before SaO2', '> Low S<sub>a</sub>O<sub>2</sub> → cyanosis', 'At altitude, low SaO2 → cyanosis', '> At altitude, low SaO2 → cyanosis'],
+    ['words added before FiO2', '> Raise F<sub>i</sub>O<sub>2</sub> first', 'In hypoxia, raise FiO2 first', '> In hypoxia, raise FiO2 first'],
+    ['a number added after PaCO2', '> P<sub>a</sub>CO<sub>2</sub> ↑ → {{NTS}}', 'PaCO2 ↑ by 2 mmHg → NTS', '> PaCO2 ↑ by 2 mmHg → {{NTS}}'],
+  ])('keeps a mark inside an English word on that word or drops it, never moving it into a word or number the fix adds: %s', (_, line, fix, after) => {
+    const job: DeckJob = { ...layered(), cards: [[{ ...card, lines: ['## Afferent limb', line] }]] };
+    expect(writeDeckClaim(job, 'R-C1.l2', fix).cards[0]![0]!.lines[1]).toBe(after);
   });
 });
