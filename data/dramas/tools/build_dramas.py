@@ -1,6 +1,6 @@
 """Rebuild dramas/episodes.tsv from its five sources.
 
-usage: python3 tools/build_dramas.py [--cache DIR]
+usage: python3 data/dramas/tools/build_dramas.py [--cache DIR]
 
 Downloads each source with curl into the cache folder, parses it, checks every row against
 the source text, and writes dramas/episodes.tsv. The reviewed choices live in tools/dramas/:
@@ -9,8 +9,9 @@ covers, and the Cells at Work! keywords. The build stops if any row fails its ch
 """
 import argparse, html, json, os, re, subprocess, sys, tempfile, time, urllib.parse
 
+# data/dramas/ holds the list; its tools/ folder holds this script and the reviewed TSV inputs.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REVIEWED = os.path.join(ROOT, 'tools', 'dramas')
+REVIEWED = os.path.join(ROOT, 'tools')
 SHOWS = ['House M.D.', "Grey's Anatomy", 'The Good Doctor', 'Cells at Work!', 'Cells at Work! Code Black']
 HOUSE_LIST = 'https://house.fandom.com/wiki/List_of_medical_diagnoses'
 GOOD_DOCTOR_API = 'https://the-good-doctor.fandom.com/api.php'
@@ -244,13 +245,14 @@ def good_doctor(cache, errors):
 
 
 def greys(cache, errors):
+    # The case line and summary are our own words, written from the post's facts; the post is fetched only to
+    # confirm that it names the topic. tools/check_greys_wording.py confirms no wording is ABC's.
     rows = []
-    for post, season, episode, title, topic, case in reviewed('greys-posts.tsv'):
+    for post, season, episode, title, topic, case, summary in reviewed('greys-posts.tsv'):
         url = f'https://abc.com/news/{post}/category/740480'
         page = html.unescape(fetch(cache, f'greys-{post[:8]}.html', url))
         if topic.lower() not in page.lower():
             errors.append(f"Grey's post {post}: {topic!r} not in the post")
-        summary = case if case.endswith(('.', '!', '?')) else case + '.'
         rows.append(["Grey's Anatomy", season, episode, title, topic, case, summary, url])
     return rows
 
@@ -276,9 +278,9 @@ def main():
         sys.exit('\n'.join(errors))
     number = lambda ep: int(re.match(r'\d+', ep).group(0)) if re.match(r'\d+', ep) else 999
     rows.sort(key=lambda r: (SHOWS.index(r[0]), int(r[1]), number(r[2]), r[2]))
-    with open(os.path.join(ROOT, 'dramas', 'episodes.tsv'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(ROOT, 'episodes.tsv'), 'w', encoding='utf-8') as f:
         f.write('show\tseason\tepisode\ttitle\ttopic\tcase\tsummary\tlink\n' + ''.join('\t'.join(r) + '\n' for r in rows))
-    print(f'{len(rows)} rows written to dramas/episodes.tsv (sources cached in {cache})')
+    print(f'{len(rows)} rows written to data/dramas/episodes.tsv (sources cached in {cache})')
     for show in SHOWS:
         print(f'  {show}: {sum(r[0] == show for r in rows)}')
 
