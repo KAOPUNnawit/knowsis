@@ -1,0 +1,18 @@
+{
+  "id": "mdcu-medicine",
+  "name": "MDCU medicine",
+  "subjects": [
+    { "id": "cvs", "name": "Cardiovascular, hematology", "accent": "#9e1f2f", "soft": "#faf1f2" },
+    { "id": "gi", "name": "Gastrointestinal, hepatobiliary", "accent": "#b84c14", "soft": "#fbf2ec" },
+    { "id": "resp", "name": "Respiratory", "accent": "#1e5288", "soft": "#eff4fa" },
+    { "id": "ns", "name": "Nervous system, special senses", "accent": "#54387d", "soft": "#f3f0f8" },
+    { "id": "renal", "name": "Renal, acid-base", "accent": "#12656e", "soft": "#edf6f7" },
+    { "id": "endo", "name": "Endocrine, metabolism, biochemistry", "accent": "#9a6308", "soft": "#faf5e9" },
+    { "id": "msk", "name": "Musculoskeletal, dermatology", "accent": "#246645", "soft": "#eef6f1" },
+    { "id": "repro", "name": "Reproductive, embryology", "accent": "#8c2f59", "soft": "#f9eff4" },
+    { "id": "immuno", "name": "Immunology, microbiology", "accent": "#2b5d5e", "soft": "#eef5f5" }
+  ],
+  "exam": { "label": "AC", "heading": "AC-based learning", "fileNames": ["AC", "MDCU", "md"] },
+  "hooks": { "heading": "Netflix-based learning" },
+  "boardNote": "[USMLE]"
+}
