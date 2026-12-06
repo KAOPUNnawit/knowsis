@@ -1,5 +1,6 @@
 import { type Claim, type Flag, type Review } from '@knowsis/core';
-import { type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import type { Answer } from '@knowsis/ai';
+import { type CheckedVerdict, type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { logAnswers } from '../handout/job.ts';
 import { keepMarks, reviewedText } from '../handout/review.ts';
 import { PLACEMENT, PREFIX } from './cards.ts';
@@ -8,8 +9,9 @@ import { sectionQuestions } from './order.ts';
 
 /**
  * A checkable statement of the deck. Its id names its place: a card's line (`H-C1.l2`), Thai key point (`.k1`),
- * Thai explanation (`.x1`) or tutor note (`.n1`); a question's answer (`H1.a`) or Thai answer bullet (`H1.b1`);
- * a section's Thai big picture (`H.big`) or exam trap (`H.t1`).
+ * Thai explanation (`.x1`), tutor note (`.n1`), SAY line (`.s`) or tutor diagram (`.d`); a question's answer (`H1.a`),
+ * Thai answer bullet (`H1.b1`), recall note (`H1.r`) or SAY line (`H1.s`); a section's Thai big picture (`H.big`), exam
+ * trap (`H.t1`), opening SAY line (`H.o`) or "Understand it" point (`H.u1`).
  */
 export interface DeckClaim {
   claim: Claim;
@@ -17,7 +19,11 @@ export interface DeckClaim {
   section: number;
   /** A table row is checked with its header; a fix cannot be written back cell by cell, so it goes in the message. */
   tableRow?: true;
+  /** What the Review tells the tutor before they decide on a Flag of this Claim. */
+  note?: string;
 }
+
+const OFFICIAL_KEY = 'This answer follows the official key. A fix that changes it moves the deck away from the key, so approve one only when the key itself is wrong.';
 
 const plain = (text: string) => text.replace(/<br\s*\/?>/g, ' ').replace(/<\/?(b|i|sub|sup)>/g, '').replace(/\{\{|\}\}/g, '');
 const cells = (row: string) => plain(row).replace(/^\|\s*|\s*\|\s*$/g, '').split(/\s*\|\s*/);
@@ -31,7 +37,7 @@ const MARKS = [['{{', '}}'], ['<b>', '</b>'], ['<i>', '</i>'], ['<sub>', '</sub>
 const pagesOf = (cards: Array<{ figures: Array<{ page: number }> }>) => cards.flatMap((c) => c.figures.map((f) => f.page));
 
 /**
- * Every checkable statement of the deck. Tutor notes and textbook answers are outside knowledge; the rest cite the
+ * Every checkable statement of the deck. Tutor notes, tutor diagrams and textbook answers are outside knowledge; the rest cite the
  * section's slides, the figures of their own card first (a question's card is the one it follows), so a Flag never
  * points at the section's title slide when a slide with the content exists.
  */
@@ -40,8 +46,8 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
   (job.plan?.sections ?? []).forEach((section, i) => {
     const pages = range(section.from, section.to);
     const cite = (first: number[] = []) => [...new Set([...first, ...pages])].map((page) => ({ locator: { kind: 'page' as const, sourceId: section.source, page } }));
-    const add = (id: string, text: string, label: string, outside: boolean, citations = cite(), tableRow = false) =>
-      out.push({ claim: { id, text, citations: outside ? [] : citations, outsideKnowledge: outside }, label, section: i, ...(tableRow ? { tableRow } : {}) });
+    const add = (id: string, text: string, label: string, outside: boolean, citations = cite(), extra: Pick<DeckClaim, 'tableRow' | 'note'> = {}) =>
+      out.push({ claim: { id, text, citations: outside ? [] : citations, outsideKnowledge: outside }, label, section: i, ...extra });
     const layers = job.layers[i];
     const cards = job.cards[i] ?? [];
     for (const card of cards) {
@@ -57,7 +63,7 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
           if (head === k) return;
           const header = cells(card.lines[head]!);
           const text = cells(line).map((c, n) => (header[n] ? `${header[n]}: ${c}` : c)).join('; ');
-          return add(`${card.id}.l${k + 1}`, `${text}${context}`, `${at}, table row`, false, onCard, true);
+          return add(`${card.id}.l${k + 1}`, `${text}${context}`, `${at}, table row`, false, onCard, { tableRow: true });
         }
         add(`${card.id}.l${k + 1}`, `${plain(line.replace(PREFIX, ''))}${context}`, `${at}, line ${k + 1}`, false, onCard);
       });
@@ -66,6 +72,8 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
       thai?.keyPoints.forEach((t, n) => add(`${card.id}.k${n + 1}`, `${plain(t)}${context}`, `${at}, Thai key point ${n + 1}`, false, onCard));
       thai?.explain.forEach((t, n) => add(`${card.id}.x${n + 1}`, `${plain(t)}${context}`, `${at}, Thai explanation ${n + 1}`, false, onCard));
       thai?.notes.forEach((note, n) => add(`${card.id}.n${n + 1}`, `${plain(note.text)}${context}`, `${at}, tutor note ${n + 1}`, true));
+      if (thai) add(`${card.id}.s`, `${plain(thai.say)}${context}`, `${at}, SAY line`, false, onCard);
+      if (thai?.diagram) add(`${card.id}.d`, `${plain(thai.diagram)}${context}`, `${at}, tutor diagram`, true);
     }
     for (const q of sectionQuestions(job, i)) {
       const at = `Section ${section.id}, question ${q.id} (${q.item.years.join(' · ')})`;
@@ -73,14 +81,20 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
       const settled = q.answer && q.answer.basis !== 'uncertain';
       const outside = !settled || q.answer!.basis === 'textbook';
       const onCard = cite(pagesOf([cards[q.card]!]));
-      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard);
-      layers?.questions.find((x) => x.id === q.id)?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)} (question ${q.id}: “${ask}”)`, `${at}, Thai answer bullet ${n + 1}`, outside, onCard));
+      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard, q.answer!.basis === 'key' ? { note: OFFICIAL_KEY } : {});
+      const asked = ` (question ${q.id}: “${ask}”)`;
+      const layer = layers?.questions.find((x) => x.id === q.id);
+      layer?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)}${asked}`, `${at}, Thai answer bullet ${n + 1}`, outside, onCard));
+      if (layer?.say) add(`${q.id}.s`, `${plain(layer.say)}${asked}`, `${at}, SAY line`, outside, onCard);
+      if (q.answer?.recallNote) add(`${q.id}.r`, `${plain(q.answer.recallNote)}${asked}`, `${at}, recall note`, outside, onCard);
     }
     if (layers) {
       const at = `Section ${section.id} “${section.short}”`;
       const onCards = cite(pagesOf(cards));
       add(`${section.id}.big`, `${plain(layers.big)} (section “${section.title}”)`, `${at}, Thai big picture`, false, onCards);
       layers.traps.forEach((t, n) => add(`${section.id}.t${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, exam trap ${n + 1}`, false, onCards));
+      add(`${section.id}.o`, `${plain(layers.open)} (section “${section.title}”)`, `${at}, opening SAY line`, false, onCards);
+      layers.summary.forEach((t, n) => add(`${section.id}.u${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, summary point ${n + 1}`, false, onCards));
     }
   });
   return out;
@@ -95,12 +109,17 @@ const issueFlag = (issue: DeckJob['issues'][number], index: number): Flag => ({
   message: `${issue.section ? `Section ${issue.section}: ` : ''}${issue.message}`,
 });
 
-/** The fact-check Stage: each section's Claims go to the verifier with only that section's slides (ADR 0004). */
+/**
+ * The fact-check Stage: each section's Claims go to the verifier with only that section's slides (ADR 0004). Each
+ * finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet.
+ */
 export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJob> {
   const claims = deckClaims(job);
+  const kept = job.verdicts.filter((v) => claims.some((c) => c.claim.id === v.claimId));
+  const todo = claims.filter((c) => !kept.some((v) => v.claimId === c.claim.id));
   const groups: ClaimGroup[] = [];
   for (const [i, section] of (job.plan?.sections ?? []).entries()) {
-    const mine = claims.filter((c) => c.section === i && !c.claim.outsideKnowledge).map((c) => c.claim);
+    const mine = todo.filter((c) => c.section === i && !c.claim.outsideKnowledge).map((c) => c.claim);
     if (!mine.length) continue;
     const source = job.sources.find((s) => s.id === section.source)!;
     const pages = await Promise.all(
@@ -108,10 +127,17 @@ export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJ
     );
     groups.push({ claims: mine, pages });
   }
-  const outside = claims.filter((c) => c.claim.outsideKnowledge).map((c) => c.claim);
-  const { verdicts, answers } = await verifyClaims(deps.gateway, { groups, outside, deck: true }, (done, total) =>
-    deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total),
-  );
+  const outside = todo.filter((c) => c.claim.outsideKnowledge).map((c) => c.claim);
+  const fresh: CheckedVerdict[] = [];
+  const paid: Answer<unknown>[] = [];
+  const checked = (): DeckJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
+  await verifyClaims(deps.gateway, { groups, outside, deck: true }, async (done, total, finished) => {
+    fresh.push(...finished.verdicts);
+    paid.push(finished.answer);
+    deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
+    await deps.save(checked());
+  });
+  const verdicts = [...kept, ...fresh];
   const byId = new Map(claims.map((c) => [c.claim.id, c]));
   const uncertain = (job.plan?.sections ?? []).flatMap((section, i) =>
     sectionQuestions(job, i)
@@ -136,12 +162,12 @@ export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJ
       return [{ ...rest, message: `${rest.message} Suggested wording: ${suggestion}` }];
     }),
   ];
-  return { ...job, verdicts, flags, log: [...job.log, ...logAnswers('factcheck', answers, deps.now?.() ?? new Date())] };
+  return { ...checked(), flags };
 }
 
 interface Place { text: string; write: (text: string) => DeckJob }
 
-const ID = /^(.+)\.(big|a|[lkxnbt])(\d*)$/;
+const ID = /^(.+)\.(big|[abdklnorstux])(\d*)$/;
 const swap = <T>(list: T[], at: number, change: (old: T) => T) => list.map((x, k) => (k === at ? change(x) : x));
 const withMarks = (old: string, text: string) => MARKS.reduce((t, [open, close]) => keepMarks(old, t, open, close), text);
 /** A place whose fix gets the old text's blanks and marks back wherever their words survive. */
@@ -172,7 +198,8 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
   const [, at = '', part = '', num = ''] = m;
   const n = Number(num) - 1;
   const withLayers = (i: number, change: (l: NonNullable<DeckJob['layers'][number]>) => DeckJob['layers'][number]) => ({ ...job, layers: swap(job.layers, i, (l) => (l ? change(l) : l)) });
-  if ('lkxn'.includes(part)) {
+  // A SAY line sits on a card or a question; the id says which.
+  if ('lkxnd'.includes(part) || (part === 's' && job.cards.some((cards) => cards?.some((c) => c.id === at)))) {
     const i = job.cards.findIndex((cards) => cards?.some((c) => c.id === at));
     const card = job.cards[i]?.find((c) => c.id === at);
     if (!card) return undefined;
@@ -186,18 +213,28 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
       return marked(old, (text) => ({ ...job, cards: swap(job.cards, i, (cards) => cards!.map((c) => (c.id === at ? { ...c, lines: swap(c.lines, n, () => line(text)) } : c))) }));
     }
     const thai = job.layers[i]?.cards.find((c) => c.id === at);
-    const old = part === 'k' ? thai?.keyPoints[n] : part === 'x' ? thai?.explain[n] : thai?.notes[n]?.text;
-    if (old === undefined) return undefined;
+    const old = part === 'k' ? thai?.keyPoints[n] : part === 'x' ? thai?.explain[n] : part === 's' ? thai?.say : part === 'd' ? thai?.diagram : thai?.notes[n]?.text;
+    if (old === undefined || old === null) return undefined;
     const update = (text: string) => (c: NonNullable<typeof thai>) =>
       part === 'k' ? { ...c, keyPoints: swap(c.keyPoints, n, () => text) }
       : part === 'x' ? { ...c, explain: swap(c.explain, n, () => text) }
+      : part === 's' ? { ...c, say: text }
+      : part === 'd' ? { ...c, diagram: text }
       : { ...c, notes: swap(c.notes, n, (note) => ({ ...note, text })) };
     return marked(old, (text) => withLayers(i, (l) => ({ ...l, cards: l.cards.map((c) => (c.id === at ? update(text)(c) : c)) })));
   }
-  if (part === 'a' || part === 'b') {
+  if ('abrs'.includes(part)) {
     const i = (job.plan?.sections ?? []).findIndex((_, k) => sectionQuestions(job, k).some((q) => q.id === at));
     const q = sectionQuestions(job, i).find((x) => x.id === at);
+    if (part === 's') {
+      const old = job.layers[i]?.questions.find((x) => x.id === at)?.say;
+      return old ? marked(old, (text) => withLayers(i, (l) => ({ ...l, questions: l.questions.map((x) => (x.id === at ? { ...x, say: text } : x)) }))) : undefined;
+    }
     if (!q?.answer) return undefined;
+    if (part === 'r') {
+      const { id, recallNote } = q.answer;
+      return recallNote ? marked(recallNote, (text) => ({ ...job, answers: swap(job.answers, i, (list) => list!.map((a) => (a.id === id ? { ...a, recallNote: text } : a))) })) : undefined;
+    }
     if (part === 'b') {
       const old = job.layers[i]?.questions.find((x) => x.id === at)?.bullets[n];
       if (old === undefined) return undefined;
@@ -222,9 +259,11 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
   }
   const i = (job.plan?.sections ?? []).findIndex((s) => s.id === at);
   const layers = job.layers[i];
-  const old = part === 'big' ? layers?.big : layers?.traps[n];
+  const old = part === 'big' ? layers?.big : part === 'o' ? layers?.open : part === 'u' ? layers?.summary[n] : layers?.traps[n];
   if (old === undefined) return undefined;
-  return marked(old, (text) => withLayers(i, (l) => (part === 'big' ? { ...l, big: text } : { ...l, traps: swap(l.traps, n, () => text) })));
+  return marked(old, (text) => withLayers(i, (l) =>
+    part === 'big' ? { ...l, big: text } : part === 'o' ? { ...l, open: text } : part === 'u' ? { ...l, summary: swap(l.summary, n, () => text) } : { ...l, traps: swap(l.traps, n, () => text) },
+  ));
 }
 
 /** The text a Claim id points at, with its blanks and bold, for the Edit box. */
