@@ -245,6 +245,12 @@ export type DeckPdfKind = keyof typeof PDFS;
 export const deckSlug = (title: string) =>
   title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ก-๙]+/g, '-').replace(/^-|-$/g, '');
 
+/** What Chrome offers to name a deck's PDF: the page's title, so the file is <course-topic>-ac-based-learning.pdf or <course-topic>-tutor.pdf. */
+export const deckPdfTitle = (title: string, kind: DeckPdfKind) => `${deckSlug(title) || 'deck'}-${PDFS[kind].file}`;
+
+/** The saved PDF's exact file name: `<course-topic>-ac-based-learning.pdf` or `<course-topic>-tutor.pdf`. */
+export const deckPdfFile = (title: string, kind: DeckPdfKind) => `${deckPdfTitle(title, kind)}.pdf`;
+
 // A CSS string that cannot end the <style> element or the string itself: backslash, quote, "<" and line breaks as hex escapes.
 const cssString = (text: string) => text.replace(/[\\"<\r\n]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `);
 
@@ -267,7 +273,7 @@ table.tplan td:first-child, .tsecpage .chip { white-space: normal; }`;
  * and none without them.
  */
 export function renderDeckPdf(doc: DeckDoc, kind: DeckPdfKind, options: { links?: DeckDoc['links'] } = {}): string {
-  const { label, file } = PDFS[kind];
+  const { label } = PDFS[kind];
   const { scripts } = deckScripts({ ...doc, links: options.links ?? [] }, kind === 'tutor');
   const css = patch('print.css', printCss, [['content: "NS I Anatomy, Physiology & Physics · Peer support 82 · AC-based learning"', `content: "${cssString(`${doc.title} · ${label}`)}"`]]);
   return `<!doctype html>
@@ -275,7 +281,7 @@ export function renderDeckPdf(doc: DeckDoc, kind: DeckPdfKind, options: { links?
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${deckSlug(doc.title) || 'deck'}-${file}</title>
+<title>${deckPdfTitle(doc.title, kind)}</title>
 ${FONTS}
 <style>
 ${baseCss}

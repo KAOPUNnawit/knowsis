@@ -17,6 +17,15 @@ export interface SiteFile {
 
 const bytes = ({ content }: SiteFile) => (typeof content === 'string' ? strToU8(content) : content);
 
+/** The hash GitHub gives a file's content (a git blob), so a file it already holds unchanged is not saved again. */
+async function blobSha(data: Uint8Array): Promise<string> {
+  const head = strToU8(`blob ${data.length}\0`);
+  const blob = new Uint8Array(head.length + data.length);
+  blob.set(head);
+  blob.set(data, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-1', blob))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function github(token: string, method: string, path: string, body?: unknown): Promise<Response> {
   let response: Response;
   try {
@@ -29,6 +38,12 @@ async function github(token: string, method: string, path: string, body?: unknow
     throw new Error('Could not reach GitHub. Check your internet connection and try again.');
   }
   if (response.status === 401) throw new Error('GitHub did not accept this token. Make a new fine-grained token and save it in AI connections.');
+  if (response.status === 429 || response.status === 403) {
+    const { message } = (await response.clone().json().catch(() => ({}))) as { message?: string };
+    if (response.status === 429 || /rate limit/i.test(message ?? '')) {
+      throw new Error('GitHub asked Knowsis to slow down after many files in a row. Wait a few minutes, then publish again.');
+    }
+  }
   if (response.status === 403) {
     throw new Error('This token may not do that. Give it Administration, Contents and Pages (read and write) on all repositories.');
   }
@@ -68,9 +83,11 @@ export async function publishToPages(
   const { default_branch: branch } = (await found.json()) as { default_branch: string };
   for (const file of files) {
     onStep(`Saving ${file.path}…`);
-    const earlier = await github(token, 'GET', `${at}/contents/${file.path}?ref=${branch}`);
+    const encoded = file.path.split('/').map(encodeURIComponent).join('/');
+    const earlier = await github(token, 'GET', `${at}/contents/${encoded}?ref=${branch}`);
     const sha = earlier.ok ? ((await earlier.json()) as { sha: string }).sha : undefined;
-    const saved = await github(token, 'PUT', `${at}/contents/${file.path}`, {
+    if (sha && sha === (await blobSha(bytes(file)))) continue;
+    const saved = await github(token, 'PUT', `${at}/contents/${encoded}`, {
       message: `Publish ${file.path}`,
       content: base64(bytes(file)),
       branch,
@@ -95,6 +112,7 @@ export async function publishToPages(
 
 const NOTES = {
   handout: "The handout shows the lecturer's slides. Publish it only with permission.",
+  deck: "The deck shows the lecturers' slides. Publish it only with permission.",
   site: `This site is exactly as you wrote it. Knowsis did not fact-check it, so check any medical content yourself before you share it.
 
 To try it on your computer first, unzip it, run \`python3 -m http.server\` in the folder and open http://localhost:8000. Double-clicking index.html does not work, because a browser will not let a page opened from a file load its libraries.`,
@@ -106,7 +124,7 @@ export function siteZip(files: SiteFile[], kind: keyof typeof NOTES): Uint8Array
   const readme = `# Put this ${kind} on GitHub Pages
 
 1. On github.com, make a new public repository.
-2. Choose Add file, then Upload files, and upload ${new Intl.ListFormat('en').format(files.map((f) => f.path))}.${files.some((f) => f.path.includes('/')) ? ' Keep each file in its folder.' : ''}
+2. Choose Add file, then Upload files, and upload ${files.length > 12 ? 'every file and folder in this ZIP except README.md (GitHub takes 100 files at a time, so upload a folder at a time)' : new Intl.ListFormat('en').format(files.map((f) => f.path))}.${files.some((f) => f.path.includes('/')) ? ' Keep each file in its folder.' : ''}
 3. In Settings, open Pages. Under Build and deployment, choose Deploy from a branch, then main and / (root), and Save.
 4. After a minute, open https://<your GitHub name>.github.io/<repository>/${start?.path ?? ''}.
 

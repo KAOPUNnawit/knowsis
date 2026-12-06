@@ -1,9 +1,9 @@
 import type { Gateway } from '@knowsis/ai';
 import { Flag, JobEvent, Review } from '@knowsis/core';
 import { CheckedVerdict } from '@knowsis/factcheck';
-import type { DeckDoc, DeckFigure, DeckItem } from '@knowsis/engines';
+import { type DeckDoc, type DeckFigure, type DeckItem, deckPdfFile } from '@knowsis/engines';
 import { z } from 'zod';
-import { logAnswers } from '../handout/job.ts';
+import { WebUrl, logAnswers } from '../handout/job.ts';
 import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../handout/papers.ts';
 import { LectureSource } from '../handout/source.ts';
 import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
@@ -47,6 +47,8 @@ export const DeckJob = z.object({
   reviews: z.array(Review).default([]),
   issues: z.array(DeckIssue).default([]),
   log: z.array(JobEvent).default([]),
+  /** Where the deck's site went live (its own address, with a trailing slash): the start card's QR codes. A ZIP from someone else can say anything, so an address that is not a web link is dropped, not the Job. */
+  published: z.object({ url: WebUrl, at: z.iso.datetime() }).optional().catch(undefined),
 });
 export type DeckJob = z.infer<typeof DeckJob>;
 
@@ -231,6 +233,23 @@ export async function runDeck(job: DeckJob, deps: DeckDeps, until?: DeckStage): 
   return current;
 }
 
+/** Where a slide sits on the published site, and in the pages that link to it. */
+export const deckImagePath = (sourceId: string, page: number) => `img/${sourceId}-${page}.jpg`;
+
+/** The links of a deck published at `site`: the start card's QR blocks for the deck and its AC-based learning PDF, and both PDFs from the tutor deck. */
+function publishedLinks(site: string, course: string): Pick<DeckDoc, 'links' | 'pdfs'> {
+  const base = site.endsWith('/') ? site : `${site}/`;
+  const ac = deckPdfFile(course, 'ac');
+  const at = (file: string) => new URL(file, base).href;
+  return {
+    links: [
+      { href: base, caption: 'Scan to open the interactive deck', label: base.replace(/^https?:\/\//, '').replace(/\/$/, '') },
+      { href: at(ac), caption: 'Scan to download AC-based learning (PDF)', label: ac, download: true },
+    ],
+    pdfs: { acBased: at(ac), tutor: at(deckPdfFile(course, 'tutor')) },
+  };
+}
+
 /**
  * The deck Engine's document for a Job: each written section with its concept cards, every figure the whole page it
  * names, captioned with its file and page. `image` gives the address of a page image in the browser or the published site.
@@ -288,5 +307,6 @@ export function deckDoc(job: DeckJob, image: (sourceId: string, page: number) =>
     title: job.course,
     subtitle: `${job.course} · ${sections.length} topic${sections.length === 1 ? '' : 's'}`,
     sections,
+    ...(job.published ? publishedLinks(job.published.url, job.course) : {}),
   };
 }
