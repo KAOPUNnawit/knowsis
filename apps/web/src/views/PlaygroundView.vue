@@ -95,8 +95,9 @@ function start() {
 
 // The published files are the workspace's own, with an import map in place of the preview's bridge and policy.
 const site = () => Object.entries(siteFiles(files.value)).map(([path, content]) => ({ path, content }));
-// A repository name takes ASCII letters, digits and dashes, which a title in Thai or with punctuation does not.
-const siteName = () => (ws.value?.title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'knowsis-site';
+// A repository name takes ASCII letters, digits and dashes. A title with none of them, such as a Thai one, gives way to
+// the site's own id, so two such sites never share a repository.
+const siteName = () => (ws.value?.title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || ws.value!.id;
 
 function openPublish() {
   repo.value = siteName();
@@ -105,16 +106,21 @@ function openPublish() {
 }
 
 async function publishPages() {
-  if (!repo.value) return;
+  // The person may close the dialog and open another site while this runs, so it keeps to the site it started on.
+  const name = repo.value;
+  const id = ws.value?.id;
+  const files = site();
+  if (!name) return;
   publishError.value = undefined;
   try {
     publishBusy.value = 'Signing in to GitHub…';
     const owner = await githubLogin(publishing.token);
-    const status = await publishToPages(publishing.token, { owner, repo: repo.value, description: 'A site made with Knowsis', files: site() }, (text) => (publishBusy.value = text));
-    published.value = { url: pagesUrl(owner, repo.value, ''), building: status === 'building' };
+    const status = await publishToPages(publishing.token, { owner, repo: name, description: 'A site made with Knowsis', files }, (text) => (publishBusy.value = text));
+    if (ws.value?.id !== id) return;
+    published.value = { url: pagesUrl(owner, name, ''), building: status === 'building' };
     dialog.value?.close();
   } catch (e) {
-    publishError.value = e instanceof Error ? e.message : String(e);
+    if (ws.value?.id === id) publishError.value = e instanceof Error ? e.message : String(e);
   } finally {
     publishBusy.value = undefined;
   }

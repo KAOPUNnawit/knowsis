@@ -193,7 +193,7 @@ describe('the published site', () => {
 
   it('keeps every file as written and points each vendored library at its own vendor/ path', () => {
     const site = siteFiles(files);
-    expect({ ...site, 'index.html': '' }).toEqual({ ...files, 'index.html': '' });
+    expect({ ...site, 'index.html': '' }).toEqual({ ...files, '.nojekyll': '', 'index.html': '' });
     expect(/<script type="importmap">(.*?)<\/script>/.exec(site['index.html']!)![1]).toBe('{"imports":{"three":"./vendor/three.js"}}');
     expect(site['index.html']!.endsWith(PAGE.replace('<!doctype html>', ''))).toBe(true);
   });
@@ -217,6 +217,10 @@ describe('the published site', () => {
     const doc = siteFiles({ ...files, 'index.html': page })['index.html']!;
     expect(doc.indexOf('<script type="importmap">')).toBeLessThan(doc.indexOf(page.replace('<!doctype html>', '')));
     expect(doc.match(/<!doctype/gi)).toHaveLength(1);
+  });
+
+  it('adds an empty .nojekyll, so GitHub Pages serves a file whose name starts with "_"', () => {
+    expect(siteFiles({ ...files, '_util.js': '' })).toMatchObject({ '.nojekyll': '', '_util.js': '' });
   });
 
   it('leaves a workspace with no index.html as it is', () => {

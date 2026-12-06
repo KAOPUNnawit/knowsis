@@ -321,8 +321,8 @@ test('publishing a site to GitHub Pages saves its files as written, the vendored
   await expect(page.getByRole('status').filter({ hasText: 'Published at' })).toContainText('https://tutor-ploy.github.io/a-maze-with-a-ball/');
   await expect(dialog).toBeHidden();
   expect(created).toEqual({ name: 'a-maze-with-a-ball', description: 'A site made with Knowsis', private: false, auto_init: true });
-  expect(calls.filter((c) => c.startsWith('PUT'))).toHaveLength(4);
-  expect([...saved.keys()].sort()).toEqual(['index.html', 'main.js', 'style.css', 'vendor/three.js']);
+  expect(calls.filter((c) => c.startsWith('PUT'))).toHaveLength(5);
+  expect([...saved.keys()].sort()).toEqual(['.nojekyll', 'index.html', 'main.js', 'style.css', 'vendor/three.js']);
   expect(saved.get('vendor/three.js')!.equals(THREE_JS)).toBe(true);
   expect(saved.get('main.js')!.toString('utf8')).toBe(MAZE[2]!.content);
   expect(saved.get('style.css')!.toString('utf8')).toBe(MAZE[1]!.content);
@@ -330,6 +330,66 @@ test('publishing a site to GitHub Pages saves its files as written, the vendored
   expect(html).toContain('<script type="importmap">{"imports":{"three":"./vendor/three.js"}}</script>');
   expect(html).toContain('<script type="module" src="main.js"></script>');
   expect(html).not.toMatch(/Content-Security-Policy|preview-error|data:/);
+});
+
+test('two sites titled in Thai get their own repositories, so publishing one never replaces the other', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('synapse.github', 'github_pat_e2e_0123456789'));
+  await connect(page);
+  await fakeCoder(page, [{ write: counter('Heart quiz'), summary: 'Made it.' }, { write: counter('Bone cards'), summary: 'Made it.' }]);
+  await page.goto('#/playground');
+  const names: string[] = [];
+  for (const [title, heading] of [['แบบทดสอบระบบหัวใจ', 'Heart quiz'], ['การ์ดทบทวนกระดูก', 'Bone cards']]) {
+    if (names.length) await page.getByRole('button', { name: 'New site' }).click();
+    await ask(page, title!);
+    await expect(frameOf(page).getByRole('heading', { name: heading })).toBeVisible();
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    names.push(await page.getByRole('dialog').getByLabel('Repository for this site').inputValue());
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  }
+  expect(names[0]).toMatch(/^p-[a-z0-9]+$/);
+  expect(names[1]).toMatch(/^p-[a-z0-9]+$/);
+  expect(names[0]).not.toBe(names[1]);
+});
+
+test('a publish left running while the person opens another site shows its link on neither', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('synapse.github', 'github_pat_e2e_0123456789'));
+  await connect(page);
+  await fakeCoder(page, [{ write: counter('One'), summary: 'Made it.' }, { write: counter('Two'), summary: 'Made it.' }]);
+  let build!: () => void;
+  const building = new Promise<void>((done) => (build = done));
+  let built = false;
+  await page.route('https://api.github.com/**', async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const reply = (status: number, json: unknown) => route.fulfill({ status, json, headers: CORS });
+    if (pathname === '/user') return reply(200, { login: 'Tutor-Ploy' });
+    if (pathname === '/repos/Tutor-Ploy/site-two') return reply(404, {});
+    if (pathname === '/user/repos') return reply(201, { default_branch: 'main' });
+    if (pathname.endsWith('/builds/latest')) {
+      await building;
+      built = true;
+      return reply(200, { status: 'built' });
+    }
+    return reply(request.method() === 'GET' ? 404 : 201, {});
+  });
+  await page.goto('#/playground');
+  await ask(page, 'Site one');
+  await expect(frameOf(page).getByRole('heading', { name: 'One' })).toBeVisible();
+  await page.getByRole('button', { name: 'New site' }).click();
+  await ask(page, 'Site two');
+  await expect(frameOf(page).getByRole('heading', { name: 'Two' })).toBeVisible();
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Publish to GitHub Pages' }).click();
+  await expect(dialog.getByRole('button', { name: /Waiting for GitHub Pages/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Saved sites').selectOption({ label: 'Site one' });
+  build();
+  await expect.poll(() => built).toBe(true);
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Publish to GitHub Pages' })).toBeEnabled();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Site one');
+  await expect(page.getByText('Published at')).toHaveCount(0);
 });
 
 test('the ZIP of a site runs from a plain static server as it does in the preview, with no console error', async ({ page, context }, info) => {
@@ -345,7 +405,7 @@ test('the ZIP of a site runs from a plain static server as it does in the previe
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog').getByRole('button', { name: 'Download ZIP' }).click()]);
   expect(download.suggestedFilename()).toBe('a-maze-with-a-ball.zip');
   const zip = unzipSync(new Uint8Array(readFileSync(await download.path())));
-  expect(Object.keys(zip).sort()).toEqual(['README.md', 'index.html', 'main.js', 'style.css', 'vendor/three.js']);
+  expect(Object.keys(zip).sort()).toEqual(['.nojekyll', 'README.md', 'index.html', 'main.js', 'style.css', 'vendor/three.js']);
 
   // The plainest static server there is: files from a folder, a type by extension, no charset, no headers.
   const dir = info.outputPath('site');
