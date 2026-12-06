@@ -1,26 +1,14 @@
 <script setup lang="ts">
-import {
-  type HandoutJob,
-  type LectureSource,
-  STAGES,
-  type Stage,
-  handoutHtml,
-  newHandoutJob,
-  nextStage,
-  rangeLabel,
-  runHandout,
-} from '@knowsis/pipelines';
+import { type HandoutJob, STAGES, type Stage, handoutHtml, nextStage, rangeLabel } from '@knowsis/pipelines';
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { gateway, preset } from '../ai.ts';
-import { DRAMAS } from '../dramas.ts';
-import { fileBytes, fileUrl, listJobs, opened, putFile, saveJob } from '../jobs.ts';
+import { preset } from '../ai.ts';
 import { fitPreview } from '../files.ts';
-import { measureHandout } from '../measure.ts';
-import { pickedPapers, readPaperFiles } from '../papers.ts';
-import { renderPdf } from '../pdf.ts';
+import { pageUrls, runStages, startHandout } from '../handouts.ts';
+import { listJobs, opened, saveJob } from '../jobs.ts';
+import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
 
 const STAGE_TEXT: Record<Stage, [string, string]> = {
@@ -91,28 +79,24 @@ function pickPapers(event: Event) {
   paperFiles.value = [...paperFiles.value, ...pickedPapers(event)];
 }
 
+const ui = {
+  progress: (text: string, fraction?: number) => {
+    busy.value = text;
+    if (fraction !== undefined) progress.value = fraction;
+  },
+  show: (j: HandoutJob) => {
+    job.value = j;
+    announce();
+  },
+};
+
 async function start() {
   const file = lecture.value;
   if (!file) return;
   error.value = undefined;
-  const id = `h-${Date.now().toString(36)}`;
-  // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
-  const chosen = profile.value;
   try {
-    busy.value = `Reading ${file.name}`;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const pages = await renderPdf(bytes, (done, total) => {
-      busy.value = `Rendering page ${done} of ${total}`;
-      progress.value = done / total;
-    });
-    await putFile(`pdf:${id}`, new Blob([bytes], { type: 'application/pdf' }));
-    for (const p of pages) {
-      await putFile(`full:${id}:${p.info.page}`, p.full);
-      await putFile(`view:${id}:${p.info.page}`, p.view);
-    }
-    const papers = await readPaperFiles(id, paperFiles.value, (text) => (busy.value = text), chosen.exam);
-    const source: LectureSource = { id, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) };
-    job.value = newHandoutJob(id, source, { ...(subject.value ? { subject: subject.value } : {}), profile: chosen, papers });
+    // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
+    job.value = await startHandout(file, { ...(subject.value ? { subject: subject.value } : {}), profile: profile.value, papers: paperFiles.value }, ui.progress);
     starting.value = false;
     lecture.value = undefined;
     paperFiles.value = [];
@@ -129,28 +113,8 @@ async function run() {
   if (!current) return;
   error.value = undefined;
   try {
-    const id = current.id;
-    const urls = await pageUrls(current);
-    const deps = {
-      gateway: await gateway(),
-      pdf: () => fileBytes(`pdf:${id}`),
-      image: (page: number, size: 'view' | 'full' = 'view') => fileBytes(`${size}:${id}:${page}`),
-      dramas: DRAMAS,
-      paperImage: (fileId: string, page: number) => fileBytes(`paper:${id}:${fileId}:${page}`),
-      measure: (html: string) => measureHandout(html),
-      imageUrl: (page: number) => urls.get(page),
-      progress: (text: string, fraction: number) => {
-        busy.value = text;
-        progress.value = fraction;
-      },
-      save: async (j: HandoutJob) => {
-        job.value = j;
-        await saveJob(j);
-        announce();
-      },
-    };
     announce();
-    job.value = await runHandout(current, deps);
+    job.value = await runStages(current, ui);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -170,20 +134,6 @@ function announce() {
   }
   busy.value = stage ? `${STAGE_TEXT[stage][0]}…` : undefined;
   progress.value = j ? j.done.length / STAGES.length : 0;
-}
-
-/** Blob URLs for the 1600 px page images, made once per run so the preview and the fit check share them. */
-const urlCache = new Map<string, Map<number, string>>();
-async function pageUrls(j: HandoutJob): Promise<Map<number, string>> {
-  const cached = urlCache.get(j.id);
-  if (cached) return cached;
-  const urls = new Map<number, string>();
-  for (const p of j.source.pages) {
-    const url = await fileUrl(`full:${j.id}:${p.page}`);
-    if (url) urls.set(p.page, url);
-  }
-  urlCache.set(j.id, urls);
-  return urls;
 }
 
 const preview = ref<string>();

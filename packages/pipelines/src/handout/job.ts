@@ -35,6 +35,8 @@ export const HandoutJob = z.object({
   createdAt: z.iso.datetime(),
   /** A subject id from the Job's profile, which sets the accent colour; none or an unknown id means neutral slate. */
   subject: z.string().optional(),
+  /** The id of the block of lectures queued together; none for a Job made on its own and for any Job saved before batches. */
+  batch: z.string().min(1).optional(),
   /** The Specialty profile this Job was made with, kept whole so the Job renders the same wherever it is opened. Older Jobs are MDCU medicine. */
   profile: SpecialtyProfile.default(MDCU_MEDICINE),
   source: LectureSource,

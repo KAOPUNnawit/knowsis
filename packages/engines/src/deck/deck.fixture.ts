@@ -30,6 +30,8 @@ export const FIXTURE: DeckDoc = {
         { t: 'q', id: 'R1', src: 'AC77', core: true, q: 'Which nerve carries the carotid sinus afferents?', o: ['Vagus nerve', 'Glossopharyngeal nerve', 'Facial nerve', 'Hypoglossal nerve'], a: 1, ex: 'The carotid sinus nerve is a branch of CN IX.' },
         { t: 'tf', id: 'R2', src: 'Lab quiz', core: false, q: 'The carotid body is a baroreceptor.', a: false, ex: 'It is a chemoreceptor.' },
         { t: 'open', id: 'R3', src: 'AC75', core: true, q: 'Why does standing up not drop blood pressure for long?', ans: 'The baroreceptor reflex raises heart rate and vascular tone within seconds.' },
+        // An item with no settled answer, as the deck builder writes it: the marker stands where the answer would be.
+        { t: 'open', id: 'R4', src: 'AC75', core: false, q: 'Which drug is first line?', ans: 'Answer uncertain. The recalled papers disagree.' },
       ],
     },
   ],
@@ -77,9 +79,20 @@ export const LONG_FIXTURE: DeckDoc = {
     ...spread,
   ],
   thai: {
-    sec: {},
+    // Only the Tutor PDF prints a section's big picture and traps, so the AC-based learning PDF's pages stay as they were.
+    sec: { U: { big: THAI, traps: Array.from({ length: 12 }, () => THAI) } },
     concept: {},
     question: Object.fromEntries(questions('R', 30).map((q) => [q.id, [THAI, THAI, THAI]])),
     explain: Object.fromEntries(['R-C1', 'R-C2', 'T-C1', 'U-C1', 'U-C2', ...spread.map((s) => s.items[0]!.id)].map((id) => [id, [THAI, THAI, THAI, THAI]])),
+  },
+  // The tutor layers the AC-based learning PDF never prints: a SAY line on every question of a 30-question quiz, five notes
+  // and a diagram on the card that already shrinks, and a section page too long for one page.
+  tutor: {
+    notes: { 'R-C1': FIXTURE.tutor!.notes!['R-C1']!, 'U-C1': { b: Array.from({ length: 5 }, () => THAI), d: 'A -> B\n  |\n  v\nC' } },
+    plan: [['Video 1', ['R', 'T'], 'The reflex and its table.', '20 min'], ['Video 2', ['U', 'P1', 'P2'], 'The rest.', '30 min']],
+    sec: {
+      R: { part: 'Video 1', time: '20 min', open: 'Today we follow one reflex.', u: ['Stretch drives the reflex.'], say: { 'R-C1': 'Follow the arrows.', ...Object.fromEntries(questions('R', 30).map((q) => [q.id, `Ask ${q.id}.`])) } },
+      U: { part: 'Video 2', time: '30 min', open: 'Now the long one.', u: Array.from({ length: 60 }, (_, n) => `Point ${n + 1}: ${THAI}`), say: {} },
+    },
   },
 };
