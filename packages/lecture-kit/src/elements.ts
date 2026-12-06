@@ -40,6 +40,13 @@ abstract class LectureElement extends HTMLElement {
   }
 
   connectedCallback() {
+    // A page that sets these before the kit loads sets them on a plain element, where they hide the setters above.
+    for (const key of ['lecture', 'player'] as const) {
+      if (!Object.hasOwn(this, key)) continue;
+      const value = this[key];
+      Reflect.deleteProperty(this, key);
+      Reflect.set(this, key, value);
+    }
     this.#listen();
   }
   disconnectedCallback() {
@@ -109,7 +116,7 @@ export class KnowsisQuiz extends LectureElement {
         const button = el('button', {
           type: 'button',
           onclick: () => {
-            button.className = right ? 'right' : 'wrong';
+            button.dataset.answer = right ? 'right' : 'wrong';
             if (!item.options) button.textContent = item.answer;
             if (right) explanation.hidden = false;
           },

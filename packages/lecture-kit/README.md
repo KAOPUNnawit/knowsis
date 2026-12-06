@@ -1,6 +1,6 @@
 # Lecture Kit
 
-Web components that show a Knowsis Lecture Format file beside any video player. They are native custom elements in one file with no dependencies, so they work in plain HTML, Vue, Angular or React.
+Web components that show a Knowsis Lecture Format file beside any video player. They are native custom elements in one file with no dependencies, so they work in plain HTML, Vue, Angular or React 19. In an older React, set `lecture` and `player` through a ref.
 
 | Component | Shows |
 | --- | --- |
@@ -37,4 +37,4 @@ For another player, pass an object with `currentTime()`, `seek(seconds)` and `on
 
 ## Style it
 
-The components have no shadow root, so your page's CSS reaches everything in them. The line or chapter being played has `aria-current`. A pressed answer gets the class `right` or `wrong`.
+The components have no shadow root, so your page's CSS reaches everything in them. The line or chapter being played has `aria-current`. A pressed answer gets `data-answer="right"` or `data-answer="wrong"`.
