@@ -202,7 +202,7 @@ function onKey(event: KeyboardEvent) {
 <style scoped>
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .small { font-size: 12.5px; }
-.claim { font-size: 17px; }
+.claim { font-size: 17px; white-space: pre-wrap; }
 .flag.done { opacity: 0.72; }
 .evidence { margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .page-img { width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
