@@ -79,11 +79,17 @@ test('turns a YouTube lecture into a transcript, chapters, quiz and flags that s
 
   const flagged = page.locator('.tx-line.flagged');
   await expect(flagged).toContainText('Factual error');
+  await expect(page.getByText('Amber marks: 1 flagged moment, 1 still to decide.')).toBeVisible();
   await flagged.getByRole('button', { name: 'Approve and pin' }).click();
   await expect(flagged).toContainText('Pinned to the description');
+  await expect(page.getByText('Amber marks: 1 flagged moment, 0 still to decide.')).toBeVisible();
 
   await page.getByRole('button', { name: 'YouTube description' }).click();
-  const text = await page.locator('#yt-text').inputValue();
+  const text = await page.getByRole('textbox', { name: 'YouTube description' }).inputValue();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
   expect(text).toContain('15:05 Ca²⁺ ทำให้ threshold potential สูงขึ้น');
   expect(text).toMatch(/^0:00 Intro$/m);
   expect(text).not.toMatch(/[<>]/);
@@ -107,7 +113,7 @@ test('explains that a private video needs the file or the Companion', async ({ p
 
   await page.getByLabel('YouTube link').fill('https://drive.google.com/file/d/1abcdefghijklmnopqrstuvwxyz/view');
   await page.getByRole('button', { name: 'Check link' }).click();
-  await expect(page.getByRole('alert')).toContainText('upload the video file, or use Knowsis Local');
+  await expect(page.getByRole('alert')).toContainText('or another site, use Knowsis Local');
 });
 
 test('spells the transcript from a linked handout, adds a glossary and exports the notes with their timestamps', async ({ page, context, browser }) => {

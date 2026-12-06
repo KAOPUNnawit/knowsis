@@ -5,7 +5,7 @@ import type { TopicPage } from '../handout/pages.ts';
 import { LectureAnalysis, toLectureFormat } from './analyze.ts';
 import { MAX_HINTS, handoutTerms } from './hints.ts';
 import { LectureJob, fileLectureJob, lectureDescription, newLectureJob, pinnedCorrections, reviewLectureFlag, runLecture, toVtt } from './job.ts';
-import { checkLectureLink, youtubeId } from './link.ts';
+import { NOT_PUBLIC, checkLectureLink, youtubeId } from './link.ts';
 import { type Segment, transcribeWindow, windows } from './transcribe.ts';
 
 const URL_ = 'https://www.youtube.com/watch?v=QYNaUkXtS-E';
@@ -58,6 +58,17 @@ describe('YouTube links', () => {
     const ok = (async () => new Response(JSON.stringify({ title: 'CVS EP.1', author_name: 'Academic MDCU82' }))) as unknown as typeof fetch;
     expect(await checkLectureLink(URL_, ok)).toEqual({ ok: true, videoId: 'QYNaUkXtS-E', url: URL_, title: 'CVS EP.1', channel: 'Academic MDCU82' });
   });
+
+  it.each([
+    ['a private video', URL_, 401],
+    ['a missing video', URL_, 404],
+    ['a link outside YouTube', 'https://drive.google.com/file/d/abc/view', 200],
+  ])('never tells a person to upload a file, which Knowsis Web cannot take: %s', async (_, link, code) => {
+    const result = await checkLectureLink(link, (async () => new Response('{}', { status: code })) as unknown as typeof fetch);
+    expect(result.ok ? '' : result.message).toMatch(/^(?!.*upload).*Companion/i);
+  });
+
+  it('says the same of a video Gemini could not open', () => expect(NOT_PUBLIC).toMatch(/^(?!.*upload).*Companion/i));
 });
 
 describe('transcription', () => {
