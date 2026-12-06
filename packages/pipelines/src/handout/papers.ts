@@ -50,7 +50,9 @@ export function paperYear(name: string, path = '', exam: SpecialtyProfile['exam'
   const prefix = exam.fileNames.join('|');
   const range = new RegExp(`(?:${prefix})\\s?(\\d{2})\\s?[-–]\\s?(\\d{2})\\b`, 'i').exec(text);
   if (range) return `${exam.label}${range[1]}–${range[2]}`;
-  const wordStart = exam.fileNames.map((n) => (n.length < 3 ? `\\b${n}` : n)).join('|');
+  // A short prefix (md) must start a word, or it matches inside other words; the exam's own label (AC) may follow
+  // anything, as in "GI_AC72".
+  const wordStart = exam.fileNames.map((n) => (n.length < 3 && n.toUpperCase() !== exam.label.toUpperCase() ? `\\b${n}` : n)).join('|');
   const single = new RegExp(`(?:${wordStart})\\s?-?(\\d{2})(?!\\d)`, 'i').exec(text);
   return single ? `${exam.label}${single[1]}` : null;
 }

@@ -96,6 +96,8 @@ async function start() {
   if (!file) return;
   error.value = undefined;
   const id = `h-${Date.now().toString(36)}`;
+  // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
+  const chosen = profile.value;
   try {
     busy.value = `Reading ${file.name}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -108,9 +110,9 @@ async function start() {
       await putFile(`full:${id}:${p.info.page}`, p.full);
       await putFile(`view:${id}:${p.info.page}`, p.view);
     }
-    const papers = await readPaperFiles(id, paperFiles.value, (text) => (busy.value = text), profile.value.exam);
+    const papers = await readPaperFiles(id, paperFiles.value, (text) => (busy.value = text), chosen.exam);
     const source: LectureSource = { id, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) };
-    job.value = newHandoutJob(id, source, { ...(subject.value ? { subject: subject.value } : {}), profile: profile.value, papers });
+    job.value = newHandoutJob(id, source, { ...(subject.value ? { subject: subject.value } : {}), profile: chosen, papers });
     starting.value = false;
     lecture.value = undefined;
     paperFiles.value = [];

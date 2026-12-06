@@ -74,3 +74,9 @@ test('names the specialty profile that new handouts are made with', async ({ pag
   await expect(picker).toHaveValue('mdcu-medicine');
   await expect(picker.locator('option', { hasText: 'MDCU medicine' })).toHaveCount(1);
 });
+
+test('a stored profile whose file was removed shows MDCU medicine, the profile new handouts use', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('knowsis.profile', 'removed-profile'));
+  await page.goto('#/connections');
+  await expect(page.getByRole('combobox', { name: 'Specialty profile' })).toHaveValue('mdcu-medicine');
+});

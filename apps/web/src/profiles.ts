@@ -6,6 +6,8 @@ const files = import.meta.glob<unknown>('../../../data/profiles/*.json', { eager
 export const PROFILES: SpecialtyProfile[] = Object.entries(files).map(([path, data]) => parseProfile(data, path.split('/').pop()!));
 
 /** The profile new handouts are made with; MDCU medicine until a person picks another. */
-export const profileId = ref(localStorage.getItem('knowsis.profile') ?? MDCU_MEDICINE.id);
+const stored = localStorage.getItem('knowsis.profile');
+// A stored choice whose file was removed falls back to MDCU medicine, so the picker shows what new handouts use.
+export const profileId = ref(PROFILES.some((p) => p.id === stored) ? stored! : MDCU_MEDICINE.id);
 watch(profileId, (id) => localStorage.setItem('knowsis.profile', id));
 export const profile = computed(() => PROFILES.find((p) => p.id === profileId.value) ?? MDCU_MEDICINE);
