@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import platform
@@ -36,6 +37,12 @@ BACKENDS = {
     "whisper.cpp-rocm": "whisper.cpp on ROCm (AMD Radeon, RDNA3/RDNA4 builds)",
     "whisper.cpp-cpu": "whisper.cpp on CPU",
 }
+
+
+NO_BACKEND = (
+    "No speech-to-text backend is installed. To install one, run this in the companion folder:\n"
+    "  uv sync --extra asr"
+)
 
 
 @dataclass
@@ -87,7 +94,8 @@ def _whisper_cpp_cli(kind: str) -> Path:
     )
 
 
-def resolve_backend(backend: str) -> str:
+def resolve_backend(backend: str) -> str | None:
+    """The backend to run, or None when `auto` finds none installed."""
     if backend != "auto":
         return backend
     if hardware.has_nvidia() and hardware.cuda_status()[0]:
@@ -97,12 +105,14 @@ def resolve_backend(backend: str) -> str:
         for kind in ("rocm", "vulkan"):
             if any(v.startswith(kind) for v in installed):
                 return f"whisper.cpp-{kind}"
-    return "faster-whisper-cpu"
+    return "faster-whisper-cpu" if importlib.util.find_spec("faster_whisper") else None
 
 
 def transcribe(wav_path: str | Path, opts: AsrOptions, progress: ProgressFn) -> tuple[list[Segment], str]:
     """Transcribe a 16 kHz mono WAV. Returns (segments, resolved backend name)."""
     backend = resolve_backend(opts.backend)
+    if backend is None:
+        raise RuntimeError(NO_BACKEND)
     if backend.startswith("faster-whisper"):
         segs = _faster_whisper(wav_path, opts, "cuda" if backend.endswith("cuda") else "cpu", progress)
     elif backend.startswith("whisper.cpp"):
