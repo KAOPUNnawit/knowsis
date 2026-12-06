@@ -13,7 +13,7 @@ defineProps<{
   error: string | undefined;
 }>();
 const repo = defineModel<string>('repo', { required: true });
-const emit = defineEmits<{ publish: []; zip: [] }>();
+const emit = defineEmits<{ publish: []; zip: []; close: [] }>();
 
 const el = ref<HTMLDialogElement>();
 const allowed = ref(false);
@@ -28,7 +28,7 @@ defineExpose({
 </script>
 
 <template>
-  <dialog ref="el" class="sheet pad publish" aria-labelledby="publish-h">
+  <dialog ref="el" class="sheet pad publish" aria-labelledby="publish-h" @close="emit('close')">
     <div class="stack">
       <h2 id="publish-h">{{ heading }}</h2>
       <form v-if="publishing.token" class="stack" @submit.prevent="emit('publish')">

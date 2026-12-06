@@ -459,3 +459,76 @@ test('the ZIP of a site runs from a plain static server as it does in the previe
     server.close();
   }
 });
+
+/** A GitHub that takes every site: the repository is new each time, and a save fails when `failSave` is set. */
+async function githubTakes(page: Page, failSave = false) {
+  await page.addInitScript(() => localStorage.setItem('synapse.github', 'github_pat_e2e_0123456789'));
+  await page.route('https://api.github.com/**', (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const reply = (status: number, json: unknown) => route.fulfill({ status, json, headers: CORS });
+    if (pathname === '/user') return reply(200, { login: 'Tutor-Ploy' });
+    if (pathname === '/user/repos') return reply(201, { default_branch: 'main' });
+    if (pathname.includes('/contents/') && request.method() === 'PUT') return failSave ? reply(500, {}) : reply(201, {});
+    if (pathname.endsWith('/builds/latest')) return reply(200, { status: 'built' });
+    return reply(request.method() === 'GET' ? 404 : 201, {});
+  });
+}
+
+test('a repository name the person typed is offered again by the next Publish, after leaving the Playground and after a reload, and the status line names the same one', async ({ page }) => {
+  await connect(page);
+  await githubTakes(page);
+  await fakeCoder(page, [{ write: counter('Cardiac'), summary: 'Made it.' }]);
+  await page.goto('#/playground');
+  await ask(page, 'Cardiac cycle cards');
+  await expect(frameOf(page).getByRole('heading', { name: 'Cardiac' })).toBeVisible();
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await dialog.getByLabel('Repository for this site').fill('cardiac');
+  await dialog.getByRole('button', { name: 'Publish to GitHub Pages' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Published at' })).toContainText('https://tutor-ploy.github.io/cardiac/');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(dialog.getByLabel('Repository for this site')).toHaveValue('cardiac');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  // Offering a new name here would publish a second repository, and the link the person shared would keep the old site.
+  await page.goto('#/');
+  await page.goto('#/playground');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(dialog.getByLabel('Repository for this site')).toHaveValue('cardiac');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(dialog.getByLabel('Repository for this site')).toHaveValue('cardiac');
+});
+
+test('a failed publish shows its error until the person has seen it, then the next Publish opens clean', async ({ page }) => {
+  await connect(page);
+  await githubTakes(page, true);
+  await fakeCoder(page, [{ write: counter('Murmurs'), summary: 'Made it.' }]);
+  await page.goto('#/playground');
+  await ask(page, 'Murmur quiz');
+  await expect(frameOf(page).getByRole('heading', { name: 'Murmurs' })).toBeVisible();
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Publish to GitHub Pages' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('GitHub could not save');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Publish to GitHub Pages' })).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
+
+test('a title that lowercases past 60 characters still gives a repository name with no double dash', async ({ page }) => {
+  await connect(page);
+  await githubTakes(page);
+  await fakeCoder(page, [{ write: counter('Dotted'), summary: 'Made it.' }]);
+  await page.goto('#/playground');
+  // "İ" lowercases to two characters, so the name is cut at 60 inside a run that ends in a dash.
+  await ask(page, 'İ'.repeat(60));
+  await expect(frameOf(page).getByRole('heading', { name: 'Dotted' })).toBeVisible();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const name = await page.getByRole('dialog').getByLabel('Repository for this site').inputValue();
+  expect(name).toMatch(/^i(?:-i)*-p-[a-z0-9]+$/);
+  expect(name).not.toContain('--');
+});

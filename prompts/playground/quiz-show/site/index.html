@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz show</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="show">
+  <header class="bar">
+    <h1>Quiz show</h1>
+    <p class="score" role="status">Score <b id="score">0</b><span id="streak" hidden> · streak ×2</span></p>
+  </header>
+
+  <section id="intro" class="stage">
+    <p>Answer before the clock runs out. A quick answer scores more, and three right in a row doubles your points.</p>
+    <button type="button" class="go" id="start">Start the show</button>
+  </section>
+
+  <section id="round" class="stage" hidden>
+    <p class="meta"><span id="category"></span><span id="count"></span></p>
+    <div class="clock" aria-hidden="true"><i id="clock"></i></div>
+    <h2 id="question"></h2>
+    <div class="options" id="options"></div>
+    <p id="feedback" class="feedback" role="status"></p>
+    <div class="row">
+      <button type="button" id="fifty">50:50</button>
+      <button type="button" class="go" id="next" hidden>Next question</button>
+    </div>
+  </section>
+
+  <section id="end" class="stage" hidden>
+    <h2>Final score <span id="final"></span></h2>
+    <p id="summary"></p>
+    <button type="button" class="go" id="again">Play again</button>
+  </section>
+</main>
+<script src="questions.js"></script>
+<script src="quiz.js"></script>
+</body>
+</html>

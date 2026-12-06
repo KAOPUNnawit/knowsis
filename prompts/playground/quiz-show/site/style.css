@@ -1,0 +1,23 @@
+:root { color-scheme: dark; --bg: #15122e; --panel: #231d52; --line: #3d3585; --ink: #f6f4ff; --muted: #b9b3e6; --gold: #ffc83d; --good: #2fbf71; --bad: #ef5b5b; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: radial-gradient(circle at 50% -10%, #3b2f8f, var(--bg) 60%); color: var(--ink); font: 17px/1.5 system-ui, sans-serif; }
+.show { max-width: 720px; margin: 0 auto; padding: 16px; }
+.bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+h1 { margin: 0; font-size: 1.5rem; color: var(--gold); letter-spacing: 0.02em; }
+h2 { margin: 8px 0 16px; font-size: 1.35rem; line-height: 1.3; overflow-wrap: anywhere; }
+.score { margin: 0; color: var(--muted); }
+.score b { color: var(--ink); font-size: 1.4rem; }
+.stage { margin-top: 16px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.meta { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 10px; color: var(--muted); font-size: 0.9rem; }
+.clock { height: 8px; border-radius: 4px; background: #00000055; overflow: hidden; }
+.clock i { display: block; height: 100%; width: 100%; background: var(--gold); transition: width 0.1s linear; }
+.options { display: grid; gap: 10px; }
+button { font: inherit; color: inherit; min-height: 48px; padding: 10px 16px; border: 2px solid var(--line); border-radius: 12px; background: #2f2870; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+button:hover:not(:disabled) { border-color: var(--gold); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.right { opacity: 1; background: var(--good); border-color: var(--good); color: #04210f; }
+button.wrong { opacity: 1; background: var(--bad); border-color: var(--bad); color: #2a0606; }
+.go { background: var(--gold); border-color: var(--gold); color: #261c00; font-weight: 700; text-align: center; }
+.feedback { min-height: 1.5em; margin: 14px 0 0; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+@media (prefers-reduced-motion: reduce) { .clock i { transition: none; } }
