@@ -184,6 +184,16 @@ describe('the preview document', () => {
     expect(new Function('document', `${element('<script>const end', 'script').slice('<script>'.length)}; return end;`)({})).toBe('</SCRIPT>');
     expect(element('<style>h1::after', 'style')).toContain('h1 { color: red }');
   });
+
+  it('keeps a comment closed before a later "<script" as written, so String.raw still reads it, and escapes one left open', () => {
+    const script = (js: string) => {
+      const doc = previewDoc({ ...files, 'game.js': js }, 'k');
+      return doc.slice(doc.indexOf('<script>const row') + '<script>'.length).split(/<\/script/i)[0]!;
+    };
+    const closed = script('const row = String.raw`<!-- row --><td>1</td>`; const tag = "<script";');
+    expect(new Function(`${closed}; return row;`)()).toBe('<!-- row --><td>1</td>');
+    expect(script('const row = "<!--"; const tag = "<script>";')).toContain('<\\!--');
+  });
 });
 
 describe('what the preview reports', () => {

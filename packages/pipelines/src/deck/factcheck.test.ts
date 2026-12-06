@@ -178,6 +178,8 @@ describe('deck fact-check', () => {
     ['after a dash', `Answer: A. The vagus carries it. -Answer: B. ${WHY}`],
     ['after a full stop with no space', `Answer: A. The vagus carries it.Answer: B. ${WHY}`],
     ['in brackets before the old answer', `(Answer: B. ${WHY}) Answer: A. The vagus carries it.`],
+    ['with a space before the colon', `Answer: A. The vagus carries it. (ANSWER : B. ${WHY})`],
+    ['with a full-width colon', `Answer: A. The vagus carries it. (Answer：B. ${WHY})`],
   ])('refuses a tutor edit that adds "Answer: B. …" %s, rather than keeping key A', async (_, edited) => {
     await expect(decideAnswer(`Answer: B. ${WHY}`, edited)).rejects.toThrow(/Answer: /);
   });
@@ -193,6 +195,20 @@ describe('deck fact-check', () => {
     const after = shown(await decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', undefined, open));
     expect((after.item as { ans: string }).ans).toContain('CN <b>X</b>');
     expect(after.item).toMatchObject({ flag: 'The recalled stem may have named the aortic arch.' });
+    expect(before.thai).toBeDefined();
+    expect(after.thai).toEqual(before.thai);
+  });
+
+  it('keeps an open item’s marked answer and Thai reasons when a fix repeats an answer with a full stop inside without its marks', async () => {
+    const base = layered();
+    const open: DeckJob = {
+      ...base,
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, options: null } : item)),
+      answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: '<i>N. vagus</i>' } : a))],
+    };
+    const before = shown(open);
+    const after = shown(await decideAnswer('Answer: N. vagus. The vagus carries the aortic arch afferents.', undefined, open));
+    expect((after.item as { ans: string }).ans).toContain('<i>N. vagus</i>. The vagus carries');
     expect(before.thai).toBeDefined();
     expect(after.thai).toEqual(before.thai);
   });

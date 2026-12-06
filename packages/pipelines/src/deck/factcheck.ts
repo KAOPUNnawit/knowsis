@@ -179,14 +179,14 @@ const marked = (old: string, write: (text: string) => DeckJob): Place => ({ text
  * more than once, so a fix never moves the key by a guess.
  */
 function readAnswer(text: string, options: string[] | null, old: string): { answer: string; explanation: string } | undefined {
-  if ((text.match(/answer:/gi) ?? []).length !== 1) return undefined;
+  if ((text.match(/answer\s*[:：]/gi) ?? []).length !== 1) return undefined;
   if (options) {
     const [, answer = '', explanation = ''] = /(?:^|\s)Answer: ([A-H])\. (\S[\s\S]*)$/.exec(text) ?? [];
     return answer && LETTERS.indexOf(answer) < options.length ? { answer, explanation: explanation.trim() } : undefined;
   }
   const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
   // The old answer stays whole when the fix repeats it, full stops and all.
-  const answer = said.startsWith(`${old}.`) ? old : /^(.+?)(?=\.\s|\.?$)/s.exec(said)?.[1];
+  const answer = [old, plain(old)].find((whole) => said.startsWith(`${whole}.`)) ?? /^(.+?)(?=\.\s|\.?$)/s.exec(said)?.[1];
   const explanation = said.slice(answer?.length ?? 0).replace(/^[\s.]*/, '').trim();
   return answer && explanation ? { answer, explanation } : undefined;
 }
