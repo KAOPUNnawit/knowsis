@@ -92,7 +92,7 @@ describe('a Job ZIP round trip', () => {
 describe('refusing a ZIP', () => {
   const good = () => packJob(handout(), stored(handout()));
   const withJson = (json: unknown) => zipSync({ 'job.json': strToU8(typeof json === 'string' ? json : JSON.stringify(json)) }, { level: 0 });
-  const envelope = (job: unknown, extra: object = {}) => ({ format: 'knowsis-job', version: 1, job, ...extra });
+  const envelope = (job: unknown, extra: object = {}) => ({ format: 'synapse-job', version: 1, job, ...extra });
 
   it('says a file that is not a ZIP, a ZIP without job.json and a ZIP of something else are not Knowsis ZIPs', () => {
     for (const zip of [strToU8('just some text'), zipSync({ 'notes.txt': strToU8('hi') }), withJson('{not json'), withJson({ hello: 'world' }), withJson(envelope(null, { format: 'other' }))]) {

@@ -96,7 +96,7 @@ test('a handout Job exported as a ZIP opens in a fresh browser at the same Stage
   expect(Buffer.from(zip[`files/paper/${id}/p1/1`]!).equals(PNG)).toBe(true);
   expect(Buffer.from(zip[`files/pdf/${id}`]!.subarray(0, 5)).toString()).toBe('%PDF-');
   const saved = JSON.parse(strFromU8(zip['job.json']!)) as { format: string; version: number; job: { kind: string; reviews: Array<{ decision: string }> } };
-  expect([saved.format, saved.version, saved.job.kind]).toEqual(['knowsis-job', 1, 'handout']);
+  expect([saved.format, saved.version, saved.job.kind]).toEqual(['synapse-job', 1, 'handout']);
   expect(saved.job.reviews.map((r) => r.decision)).toEqual(['edit', 'reject']);
 
   // A fresh browser refuses what is not a Knowsis ZIP or lacks a file, and stores nothing.

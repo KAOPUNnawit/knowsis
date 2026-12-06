@@ -14,7 +14,7 @@ export const AnyJob = z
 export type AnyJob = z.infer<typeof AnyJob>;
 
 // A Job ZIP holds job.json ({ format, version, job }) and one entry per stored file the Job refers to.
-const FORMAT = 'knowsis-job';
+const FORMAT = 'synapse-job';
 const VERSION = 1;
 const Envelope = z.object({ format: z.literal(FORMAT), version: z.number().int().positive(), job: z.unknown() });
 
