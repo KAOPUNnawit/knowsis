@@ -47,8 +47,8 @@ async function lecture(argv: string[], env: Env, injected?: Gateway): Promise<st
 
   // Fail on a missing key now, not after the Companion has spent an hour transcribing.
   const connections = connectionsFromEnv(env);
-  const roles = preset.roles;
-  if (!injected) for (const role of video ? (['transcriber', 'writer'] as const) : (['writer'] as const)) languageModel(roles[role], connections);
+  const { roles } = preset;
+  if (!injected) for (const choice of video ? [roles.transcriber, roles.writer] : [roles.writer]) languageModel(choice, connections);
   const gateway = injected ?? createGateway({ connections, roles, fallbacks: preset.fallbacks });
 
   const id = video ?? (isFile ? basename(input, extname(input)) : `link-${createHash('sha1').update(input).digest('hex').slice(0, 8)}`);
@@ -96,7 +96,10 @@ async function companionJob(input: string, isFile: boolean, id: string, browser:
   const form = new FormData();
   form.append(isFile ? 'path' : 'link', isFile ? resolve(input) : input);
   if (browser) form.append('browser', browser);
-  const got = await runCompanionJob(form, (_, message) => console.error(message));
+  let last = '';
+  const got = await runCompanionJob(form, (_, message) => {
+    if (message !== last) console.error((last = message));
+  });
   const title = got.title ?? undefined;
   return fileLectureJob({
     id,
