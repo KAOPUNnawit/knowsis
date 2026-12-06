@@ -1,16 +1,19 @@
 // Served by the dev server for the deck specs: renders the Engine's fixture deck on the app's own origin, so the
 // student and tutor pages share localStorage and BroadcastChannel as a published deck's pages do. ?view=ac-pdf gives
-// the AC-based learning PDF's page, and ?deck=long the larger deck.
+// the AC-based learning PDF's page, ?view=tutor-pdf the Tutor PDF's, and ?deck=long the larger deck.
 import { renderDeck, renderDeckPdf } from '@knowsis/engines';
 import { FIXTURE, LONG_FIXTURE } from '../../../../packages/engines/src/deck/deck.fixture.ts';
 
 const params = new URLSearchParams(location.search);
 const doc = params.get('deck') === 'long' ? LONG_FIXTURE : FIXTURE;
-const pdfLink = { href: 'https://example.github.io/cvs1-deck/cvs1-ac-based-learning.pdf', caption: 'Scan to download AC-based learning (PDF)', label: 'cvs1-ac-based-learning.pdf', download: true };
+const pdfLink = (name: string, caption: string) => ({ href: `https://example.github.io/cvs1-deck/${name}`, caption, label: name, download: true });
+const view = params.get('view');
 document.open();
 document.write(
-  params.get('view') === 'ac-pdf'
-    ? renderDeckPdf(doc, 'ac', { links: [...FIXTURE.links!, pdfLink] })
-    : renderDeck(doc, params.get('view') === 'tutor' ? 'tutor' : 'student'),
+  view === 'ac-pdf'
+    ? renderDeckPdf(doc, 'ac', { links: [...FIXTURE.links!, pdfLink('cvs1-ac-based-learning.pdf', 'Scan to download AC-based learning (PDF)')] })
+    : view === 'tutor-pdf'
+      ? renderDeckPdf(doc, 'tutor', { links: [{ ...FIXTURE.links![0]!, href: 'https://example.github.io/cvs1-deck/tutor.html', caption: 'Scan to open the tutor deck' }, pdfLink('cvs1-tutor.pdf', 'Scan to download Tutor PDF')] })
+      : renderDeck(doc, view === 'tutor' ? 'tutor' : 'student'),
 );
 document.close();

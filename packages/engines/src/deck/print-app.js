@@ -5,7 +5,11 @@
 (() => {
   const LET = 'ABCDEFGH';
   const S = CVS.sections.filter((s) => s.items.some((it) => it.t === 'c'));
-  const THAI_Q = window.THAI_Q, THAI_CONCEPT = window.THAI_CONCEPT, THAI_EXPLAIN = window.THAI_EXPLAIN;
+  const THAI_Q = window.THAI_Q, THAI_CONCEPT = window.THAI_CONCEPT, THAI_EXPLAIN = window.THAI_EXPLAIN, THAI_SEC = window.THAI_SEC;
+  /* The Tutor PDF shows every blank and answer in place, with the tutor layers; the deck holds none until its layers are written. */
+  const TUTOR = PRINT.kind === 'tutor';
+  const TUTOR_NOTES = window.TUTOR_NOTES || {}, SCRIPT = window.TUTOR_SCRIPT || { plan: [], sec: {} };
+  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const root = document.querySelector('.sheet');
 
   /* ---------- the deck as units: a concept page, then the quiz on that concept ---------- */
@@ -18,9 +22,9 @@
       else throw new Error(it.id + ' comes before any concept');
     });
   });
-  const nC = units.length, nQ = units.reduce((n, u) => n + u.qs.length, 0);
+  const nC = units.length, nQ = units.reduce((n, u) => n + u.qs.length, 0), nCore = units.reduce((n, u) => n + u.qs.filter((q) => q.core).length, 0);
 
-  /* Cloze blanks become numbered empty boxes sized to their answer; the answers go to the back. */
+  /* Cloze blanks become numbered empty boxes sized to their answer, and the answers go to the back. In the Tutor PDF they stay in the text. */
   const BLANKS = {};
   function blankify(h, id) {
     const open = '<span class="cz">', ans = [];
@@ -35,7 +39,7 @@
       ans.push(inner);
       const chars = inner.replace(/<[^>]+>/g, '').replace(/&[^;]+;/g, 'x').length;
       const w = Math.min(16, Math.max(2.4, 0.52 * chars + 1.3)).toFixed(1);
-      out += h.slice(i, k) + `<span class="czb" style="width:${w}em"><i>${ans.length}</i></span>`;
+      out += h.slice(i, k) + (TUTOR ? `<span class="czr">${inner}</span>` : `<span class="czb" style="width:${w}em"><i>${ans.length}</i></span>`);
       i = m.index + 7;
     }
     BLANKS[id] = ans;
@@ -54,33 +58,80 @@
     if (it.t === 'tf') return `<span class="alet">${it.a ? 'T' : 'F'}</span> <span class="atxt">${it.a ? 'True' : 'False'}</span>`;
     return '<span class="atxt">Model answer</span>';
   };
-  const qBlock = (it) => {
+  /* What explains an answer: a model answer, the Thai bullets (else the English explanation), and the recall note. */
+  const explain = (it) => {
+    const tb = THAI_Q[it.id];
+    return `${it.t === 'open' && it.ans ? `<p class="model">${it.ans}</p>` : ''}${tb && tb.length ? thaiList('', tb) : it.ex ? `<p>${it.ex}</p>` : ''}${it.flag ? `<div class="flag"><b>Recall note:</b> ${it.flag}</div>` : ''}`;
+  };
+  const sayLine = (sid, id) => SCRIPT.sec[sid]?.say?.[id] ?? '';
+  const sayBox = (text, label = 'พูดในวิดีโอ · SAY') => (text ? `<div class="tsay"><div class="tp-head">${label}</div><p>${text}</p></div>` : '');
+  const qBlock = (it, sid) => {
+    const key = (right) => (TUTOR && right ? ' class="isans"' : '');
     const body = it.t === 'q'
-      ? `<ol class="popt">${it.o.map((o, i) => `<li><span class="L">${LET[i]}</span><span>${o}</span></li>`).join('')}</ol>`
+      ? `<ol class="popt">${it.o.map((o, i) => `<li${key([].concat(it.a).includes(i))}><span class="L">${LET[i]}</span><span>${o}</span></li>`).join('')}</ol>`
       : it.t === 'tf'
-        ? '<div class="ptf"><span><span class="L">T</span>True</span><span><span class="L">F</span>False</span></div>'
-        : '<div class="plines"><i></i><i></i><i></i><i></i></div>';
-    return `<div class="pq"><div class="pqh"><b>${it.id}</b>${it.src ? `<span class="src">${it.src}</span>` : ''}${it.core ? '<span class="chip core">core</span>' : ''}${it.t === 'tf' ? '<span class="src">True / False</span>' : ''}</div><div class="pstem">${it.q}</div>${body}</div>`;
+        ? `<div class="ptf"><span${key(it.a === true)}><span class="L">T</span>True</span><span${key(it.a === false)}><span class="L">F</span>False</span></div>`
+        : TUTOR ? '' : '<div class="plines"><i></i><i></i><i></i><i></i></div>';
+    const revealed = TUTOR ? `<div class="tqa"><div class="tqans">${ansLine(it)}</div>${explain(it)}${sayBox(sayLine(sid, it.id))}</div>` : '';
+    return `<div class="pq"><div class="pqh"><b>${it.id}</b>${it.src ? `<span class="src">${it.src}</span>` : ''}${it.core ? '<span class="chip core">core</span>' : ''}${it.t === 'tf' ? '<span class="src">True / False</span>' : ''}</div><div class="pstem">${it.q}</div>${body}${revealed}</div>`;
   };
 
   /* ---------- the parts, each built from the page numbers known so far (pn) ---------- */
   const coverTop = () => {
     const qrs = DECK.links.map((l) => `<a class="qrlink" href="${l.href}"><small class="qrcap">${l.caption}</small><img src="data:image/svg+xml,${encodeURIComponent(l.svg)}" alt="QR code"><span>${l.label}</span></a>`).join('');
-    return `<section class="cover"><div class="eyebrow"><span class="chip kind">${DECK.brand}</span><span class="chip">${DECK.course}</span><span class="chip">${PRINT.label}</span></div><h1>${DECK.title}</h1><div class="coverline"><div class="counts"><div><b>${nC}</b><span>concepts</span></div><div><b>${nQ}</b><span>questions</span></div></div>${qrs ? `<div class="qrs">${qrs}</div>` : ''}</div></section>`;
+    const counts = [[nC, 'concepts'], [nQ, 'questions'], ...(TUTOR ? [[nCore, 'core']] : [])].map(([n, what]) => `<div><b>${n}</b><span>${what}</span></div>`).join('');
+    const kind = TUTOR ? `<span class="chip core">${PRINT.label} · all answers revealed</span>` : `<span class="chip">${PRINT.label}</span>`;
+    return `<section class="cover"><div class="eyebrow"><span class="chip kind">${DECK.brand}</span><span class="chip">${DECK.course}</span>${kind}</div><h1>${DECK.title}${TUTOR ? ' · Tutor' : ''}</h1><div class="coverline"><div class="counts">${counts}</div>${qrs ? `<div class="qrs">${qrs}</div>` : ''}</div></section>`;
   };
-  const contents = (pn) => ({
-    open: (more) => `<h3 class="minih">Contents${more ? ' · continued' : ''}</h3><table class="toc"><thead><tr><th>Section</th><th>Starts</th><th>Concepts · questions</th><th>Quiz answers</th><th>Blank answers</th><th>Thai concept explanations</th></tr></thead><tbody>`,
-    close: '</tbody></table><p class="legend"><span class="chip core">core</span> done in the video</p>',
-    items: S.map((s) => `<tr><td><span class="tid">${s.id}</span>${s.title}</td><td>p. ${pn('s-' + s.id)}</td><td>${s.items.filter((it) => it.t === 'c').length} · ${s.items.filter((it) => it.t !== 'c').length}</td><td>p. ${pn('a-' + s.id)}</td><td>p. ${pn('b-' + s.id)}</td><td>p. ${pn('x-' + s.id)}</td></tr>`),
-  });
+  /* The Tutor PDF's recording plan: one row per planned video, with the core questions of its sections. */
+  const plan = {
+    open: (more) => `<h3 class="minih">Recording plan${more ? ' · continued' : ''}</h3><table class="tplan"><thead><tr><th>Video</th><th>Sections</th><th>Core</th><th>Covers</th><th>Length</th></tr></thead><tbody>`,
+    close: '</tbody></table>',
+    items: SCRIPT.plan.map(([label, ids, covers, length]) => {
+      const secs = ids.map((id) => S.find((s) => s.id === id)).filter(Boolean);
+      const core = secs.reduce((n, s) => n + s.items.filter((it) => it.t !== 'c' && it.core).length, 0);
+      return `<tr><td>${label}</td><td>${secs.map((s) => `<b>${s.id}</b> ${s.short}`).join(', ')}</td><td>${core}</td><td>${covers}</td><td>${length}</td></tr>`;
+    }),
+  };
+  const contents = (pn) => {
+    const heads = TUTOR ? ['Section', 'Starts', 'Concepts · Qs (core)', 'Thai explanations'] : ['Section', 'Starts', 'Concepts · questions', 'Quiz answers', 'Blank answers', 'Thai concept explanations'];
+    return {
+      open: (more) => `<h3 class="minih">Contents${more ? ' · continued' : ''}</h3><table class="toc"><thead><tr>${heads.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>`,
+      close: `</tbody></table><p class="legend"><span class="chip core">core</span> done in the video${TUTOR ? ' · all blanks, answers, SAY lines and tutor notes revealed in place' : ''}</p>`,
+      items: S.map((s) => {
+        const cn = s.items.filter((it) => it.t === 'c').length, qn = s.items.length - cn, core = s.items.filter((it) => it.t !== 'c' && it.core).length;
+        const cells = TUTOR
+          ? [`p. ${pn('s-' + s.id)}`, `${cn} · ${qn} (${core} core)`, `p. ${pn('x-' + s.id)}`]
+          : [`p. ${pn('s-' + s.id)}`, `${cn} · ${qn}`, `p. ${pn('a-' + s.id)}`, `p. ${pn('b-' + s.id)}`, `p. ${pn('x-' + s.id)}`];
+        return `<tr><td><span class="tid">${s.id}</span>${s.title}</td>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
+      }),
+    };
+  };
+  /* The Tutor PDF opens each section with a page of its own: the Thai big picture, the opening SAY line, exam traps and the 80% summary. */
+  const sectionPage = (s) => {
+    const sc = SCRIPT.sec[s.id] || {}, ts = THAI_SEC[s.id] || {};
+    const part = [sc.part, sc.time].filter(Boolean).join(' · ');
+    const traps = thaiList('', ts.traps);
+    const summary = sc.u?.length ? `<div class="tu80"><div class="tp-head">Understand it: the 80%</div><ol>${sc.u.map((x) => `<li>${x}</li>`).join('')}</ol></div>` : '';
+    return `<section class="tsecpage" data-mark="s-${s.id}"><div><div class="eyebrow"><span class="chip kind">${s.kind}</span><span class="id">Section ${s.id}</span>${part ? `<span class="chip core">${part}</span>` : ''}</div><h2>${s.title}</h2><p class="lede">${ts.big || s.blurb}</p>${sayBox(sc.open, 'เปิด Section · SAY')}${traps ? `<div class="ttraps"><div class="tp-head">จุดหลอกข้อสอบที่พบบ่อย (Exam Traps)</div>${traps}</div>` : ''}${summary}</div></section>`;
+  };
+  const tutorNotes = (id) => {
+    const n = TUTOR_NOTES[id];
+    return n && (n.b.length || n.d)
+      ? `<div class="tnotes"><div class="tn-head">โน้ตผู้สอน · นอกเหนือจากสไลด์</div>${thaiList('', n.b)}${n.d ? `<pre class="tdiag">${n.d.map(esc).join('\n')}</pre>` : ''}</div>`
+      : '';
+  };
   const conceptPage = (u, pn) => {
     const { s, c } = u, n = BLANKS[c.id].length;
-    return `<section class="cpage" data-id="${c.id}" data-mark="k-${c.id}${u.first ? ' s-' + s.id : ''}"><div class="cfit concept">${u.first ? `<div class="secband"><span class="chip kind">${s.kind}</span><span class="id">Section ${s.id}</span><b>${s.title}</b><span class="muted">${s.blurb}</span></div>` : ''}<div class="eyebrow"><span class="id">${c.id}</span><span class="chip kind">Concept</span>${c.src ? `<span class="chip">${c.src}</span>` : ''}<span class="sp"></span><span>${s.title}</span></div><h2>${c.title}</h2><div class="cbody">${u.body}</div><p class="cfoot">${n ? `${n} blanks · answers p. ${pn('b-' + s.id)} · ` : ''}Thai explanation of this concept: p. ${pn('x-' + s.id)}</p></div></section>`;
+    const points = TUTOR ? thaiList('', THAI_CONCEPT[c.id]) : '';
+    const top = TUTOR ? `${points ? `<div class="tpoints"><div class="tp-head">สรุปประเด็นสำคัญ (Key Points)</div>${points}</div>` : ''}${sayBox(sayLine(s.id, c.id))}` : '';
+    const foot = `${TUTOR ? 'All blanks revealed · ' : n ? `${n} blanks · answers p. ${pn('b-' + s.id)} · ` : ''}Thai explanation of this concept: p. ${pn('x-' + s.id)}`;
+    return `<section class="cpage" data-id="${c.id}" data-mark="k-${c.id}${u.first && !TUTOR ? ' s-' + s.id : ''}"><div class="cfit concept">${u.first && !TUTOR ? `<div class="secband"><span class="chip kind">${s.kind}</span><span class="id">Section ${s.id}</span><b>${s.title}</b><span class="muted">${s.blurb}</span></div>` : ''}<div class="eyebrow"><span class="id">${c.id}</span><span class="chip kind">Concept</span>${c.src ? `<span class="chip">${c.src}</span>` : ''}<span class="sp"></span><span>${s.title}</span></div><h2>${c.title}</h2>${top}<div class="cbody">${u.body}</div>${TUTOR ? tutorNotes(c.id) : ''}<p class="cfoot">${foot}</p></div></section>`;
   };
   const quiz = (u, pn) => ({
-    open: (more) => `<section class="quiz" data-for="${u.c.id}"${more ? '' : ` data-mark="z-${u.c.id}"`}><header class="quizh"><span class="id">Quiz · ${u.c.id} ·</span><b>${u.c.title}</b><span class="sp"></span><span class="muted">${u.qs.length} ${u.qs.length === 1 ? 'question' : 'questions'} · answers p. ${pn('a-' + u.s.id)}${more ? ' · continued' : ''}</span></header><div class="qcols">`,
+    open: (more) => `<section class="quiz" data-for="${u.c.id}"${more ? '' : ` data-mark="z-${u.c.id}"`}><header class="quizh"><span class="id">Quiz · ${u.c.id} ·</span><b>${u.c.title}</b><span class="sp"></span><span class="muted">${u.qs.length} ${u.qs.length === 1 ? 'question' : 'questions'} · ${TUTOR ? 'answers revealed' : `answers p. ${pn('a-' + u.s.id)}`}${more ? ' · continued' : ''}</span></header><div class="qcols">`,
     close: '</div></section>',
-    items: u.qs.map(qBlock),
+    items: u.qs.map((q) => qBlock(q, u.s.id)),
   });
   /* A section of the back matter: a header over two columns of items. */
   const MARK = { aksec: 'a', bksec: 'b', xsec: 'x' };
@@ -98,8 +149,7 @@
         lead = units.find((u) => u.c === it).qs.length ? `<div class="akc"><b>${it.id}</b>${it.title} <span class="muted">· quiz p. ${pn('z-' + it.id)}</span></div>` : '';
         return;
       }
-      const tb = THAI_Q[it.id];
-      items.push(`${lead}<div class="ak"><div class="akq"><b>${it.id}</b>${ansLine(it)}</div>${it.t === 'open' && it.ans ? `<p class="model">${it.ans}</p>` : ''}${tb && tb.length ? thaiList('', tb) : it.ex ? `<p>${it.ex}</p>` : ''}${it.flag ? `<div class="flag"><b>Recall note:</b> ${it.flag}</div>` : ''}</div>`);
+      items.push(`${lead}<div class="ak"><div class="akq"><b>${it.id}</b>${ansLine(it)}</div>${explain(it)}</div>`);
       lead = '';
     });
     return backSection('aksec', s, 'Answer key', 'acols', items, `section starts p. ${pn('s-' + s.id)}`);
@@ -194,26 +244,35 @@
     }
   }
 
+  /* A page of its own for html, shrunk until it fits; gives the zoom it needed. */
+  const alone = (html) => {
+    newPage();
+    put(cur(), html);
+    return fit(cur().lastElementChild);
+  };
+
   function layout(pn) {
     root.textContent = '';
     pages = [];
     newPage();
     put(cur(), coverTop());
+    if (TUTOR && plan.items.length) flow(plan);
     flow(contents(pn));
     units.forEach((u) => {
-      newPage();
-      put(cur(), conceptPage(u, pn));
-      const zoom = fit(cur().lastElementChild);
+      if (TUTOR && u.first) alone(sectionPage(u.s));
+      const zoom = alone(conceptPage(u, pn));
       if (u.qs.length) {
         if (zoom < 1) newPage();
         flow(quiz(u, pn), true);
       }
     });
-    [
+    const back = [
       ['Answer key', 'เฉลยและคำอธิบาย', `Answers and Thai explanations for all ${nQ} questions, grouped by the concept quiz they belong to.`, answerKey],
       ['Concept blanks', 'เฉลยช่องว่างใน concept', `The ${nB} numbered blanks on the concept pages, concept by concept.`, blanks],
       ['Concepts in Thai', 'อธิบาย concept เป็นภาษาไทย', `The key points and Thai explanation of each of the ${nC} concept pages, in the same order.`, thai],
-    ].forEach(([chip, h1, lede, sections]) => {
+    ];
+    /* The Tutor PDF shows its blanks and answers in place, so only the Thai part goes to the back. */
+    (TUTOR ? back.slice(2) : back).forEach(([chip, h1, lede, sections]) => {
       newPage();
       put(cur(), partTitle(chip, h1, lede));
       sections(pn).forEach((f) => flow(f));
