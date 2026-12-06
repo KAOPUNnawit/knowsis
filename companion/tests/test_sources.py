@@ -172,6 +172,36 @@ def test_a_live_stream_or_an_endless_download_stops_in_our_words_and_a_recording
     assert not folder.exists()
 
 
+class KnownSizeYoutubeDL(FakeYoutubeDL):
+    """Reports a file whose full size is known from the first byte, as a Content-Length header gives it."""
+
+    def process_ie_result(self, info, download):
+        if not download:
+            return info
+        for size in FakeYoutubeDL.sizes:
+            FakeYoutubeDL.options["progress_hooks"][0]({"status": "downloading", "downloaded_bytes": size, "total_bytes": 5 * GB})
+        return {**info, "requested_downloads": [{"filepath": "never.m4a"}]}
+
+
+def test_a_file_known_to_be_over_4_gb_stops_at_its_first_byte_rather_than_after_4_gb(monkeypatch, tmp_path):
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", KnownSizeYoutubeDL)
+    monkeypatch.setattr(FakeYoutubeDL, "info", {"title": "NS I"})
+    monkeypatch.setattr(FakeYoutubeDL, "sizes", [1024])
+    with pytest.raises(sources.SourceError, match="up to 4 GB"):
+        sources.fetch(classify("https://example.org/a.mp4"), None, tmp_path, lambda f, m: None)
+
+
+@pytest.mark.parametrize(
+    ("fetched", "title"),
+    [("CVS EP.1.mp4", "CVS EP.1"), ("Heme v1.10.MOV", "Heme v1.10"), ("Week 2.10", "Week 2.10"), ("Renal.m4a", "Renal"), (".mp4", ".mp4"), ("Saving a lecture as .mp4", "Saving a lecture as .mp4")],
+)
+def test_a_drive_file_name_loses_only_a_media_extension(monkeypatch, tmp_path, fetched, title):
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    monkeypatch.setattr(FakeYoutubeDL, "info", {"title": fetched})
+    monkeypatch.setattr(FakeYoutubeDL, "sizes", [25])
+    assert sources.fetch(classify(f"https://drive.google.com/file/d/{ID}/view"), None, tmp_path, lambda f, m: None).title == title
+
+
 def test_no_yt_dlp_plugin_from_the_home_folder_runs(monkeypatch, tmp_path):
     ran = tmp_path / "plugin-ran"
     plugin = tmp_path / "home" / ".yt-dlp" / "plugins" / "evil" / "yt_dlp_plugins" / "extractor" / "evil.py"
