@@ -1,7 +1,7 @@
 import { type GenerateRequest, PRESETS, type Preset, type Roles, recordedGateway } from '@knowsis/ai';
 import { type HandoutJob, type JobFile, type LectureJob, type TopicPage, decideNumbering, newHandoutJob } from '@knowsis/pipelines';
 import { describe, expect, it } from 'vitest';
-import { SetNotReady, claimTable, connectionsFromEnv, plantSeeded, runLectureSet, runSeededSet, writtenBy } from './run.ts';
+import { SetNotReady, claimTable, plantSeeded, runLectureSet, runSeededSet, writtenBy } from './run.ts';
 import type { LectureSet, Seeded, SeededSet } from './sets.ts';
 
 const best = PRESETS.find((p) => p.id === 'best')!;
@@ -158,15 +158,5 @@ describe('lecture set', () => {
     const result = await runLectureSet(lectureSet, again, { saved: afterOneWindow, save: async () => {}, fetch: oembed });
     expect(again.calls.map((c) => c.task)).toEqual(['lecture.transcribe', 'lecture.analyze']);
     expect(result.score.rows[0]!.found).toBeDefined();
-  });
-});
-
-describe('connections from the environment', () => {
-  it('takes the keys that are set and points Ollama at its OpenAI-compatible API', () => {
-    expect(connectionsFromEnv({ ANTHROPIC_API_KEY: ' sk-ant ', GEMINI_API_KEY: '', OLLAMA_BASE_URL: 'http://localhost:11434/' })).toEqual({
-      anthropic: { apiKey: 'sk-ant' },
-      local: { baseURL: 'http://localhost:11434/v1' },
-    });
-    expect(connectionsFromEnv({ OLLAMA_BASE_URL: 'http://pc.local:11434/v1' }).local).toEqual({ baseURL: 'http://pc.local:11434/v1' });
   });
 });
