@@ -4,7 +4,7 @@ import { basename, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Gateway, GatewayError, PRESETS, connectionsFromEnv, createGateway, envName, languageModel } from '@knowsis/ai';
 import { LectureFormat } from '@knowsis/core';
-import { COMPANION, LectureJob, checkLectureLink, fileLectureJob, newLectureJob, runCompanionJob, runLecture, seconds, youtubeId } from '@knowsis/pipelines';
+import { COMPANION, LectureJob, checkLectureLink, fileLectureJob, newLectureJob, runCompanionJob, runLecture, seconds, stamp, youtubeId } from '@knowsis/pipelines';
 
 const USAGE = `Usage: pnpm lecture <YouTube link | link for the Companion | media file> [options]
 
@@ -51,7 +51,9 @@ async function lecture(argv: string[], env: Env, injected?: Gateway): Promise<st
   if (!injected) for (const choice of video ? [roles.transcriber, roles.writer] : [roles.writer]) languageModel(choice, connections);
   const gateway = injected ?? createGateway({ connections, roles, fallbacks: preset.fallbacks });
 
-  const id = video ?? (isFile ? basename(input, extname(input)) : `link-${createHash('sha1').update(input).digest('hex').slice(0, 8)}`);
+  // Two files may share a name in different folders, so a file's id carries a hash of its full path, as a link's does.
+  const hash = (text: string) => createHash('sha1').update(text).digest('hex').slice(0, 8);
+  const id = video ?? (isFile ? `${basename(input, extname(input))}-${hash(resolve(input))}` : `link-${hash(input)}`);
   const out = resolve(values.out);
   mkdirSync(out, { recursive: true });
   const jobPath = join(out, `${id}.job.json`);
@@ -62,6 +64,9 @@ async function lecture(argv: string[], env: Env, injected?: Gateway): Promise<st
   };
 
   let job = readJob(jobPath);
+  if (job && length && length !== job.durationSec) {
+    throw new Error(`${jobPath} was started with --duration ${stamp(job.durationSec)}. Delete it to start this lecture again with ${stamp(length)}.`);
+  }
   if (!job) {
     job = video ? await youtubeJob(input, id, length) : await companionJob(input, isFile, id, values.browser, length);
     await save(job);

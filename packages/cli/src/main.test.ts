@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Gateway, GatewayError, type GenerateRequest, recordedGateway } from '@knowsis/ai';
@@ -111,13 +111,52 @@ describe('a media file', () => {
     const gateway = recordedGateway({ 'lecture.analyze': [analysis] });
     expect(await main([file, '--out', out], KEYS, gateway)).toBe(0);
     expect(sent.map((form) => form.get('path'))).toEqual([file]);
-    const lecture = LectureFormat.parse(JSON.parse(readFileSync(join(out, 'CVS EP.1.lecture.json'), 'utf8')));
+    expect(said.at(-1)).toMatch(/CVS EP\.1-[0-9a-f]{8}\.lecture\.json$/);
+    const lecture = LectureFormat.parse(JSON.parse(readFileSync(said.at(-1)!, 'utf8')));
     expect(lecture).toMatchObject({ source: { title: 'CVS EP.1', durationSec: 912 }, provenance: { models: { transcriber: 'companion:faster-whisper-cpu' } } });
     expect(gateway.calls.map((c) => c.task)).toEqual(['lecture.analyze']);
 
     expect(await main([file, '--out', out], KEYS, gateway)).toBe(0);
     expect(gateway.calls).toHaveLength(1);
     expect(companion).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives two files of the same name in different folders a Lecture Format file each', async () => {
+    const files = ['week1', 'week2'].map((week) => {
+      mkdirSync(join(out, week));
+      writeFileSync(join(out, week, 'lecture.mp4'), week);
+      return join(out, week, 'lecture.mp4');
+    });
+    const sent: FormData[] = [];
+    vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
+      if (String(url).endsWith('/health')) return Response.json({ ok: true });
+      if (init?.method === 'POST') return sent.push(init.body as FormData), Response.json({ id: `j${sent.length}` });
+      return Response.json({ status: 'done', progress: 1, message: 'Done', backend: 'faster-whisper-cpu', segments, title: null, durationSec: null });
+    });
+    const gateway = recordedGateway({ 'lecture.analyze': [analysis, analysis] });
+    const written: string[] = [];
+    for (const file of files) {
+      expect(await main([file, '--out', out], KEYS, gateway)).toBe(0);
+      written.push(said.at(-1)!);
+    }
+    expect(sent.map((form) => form.get('path'))).toEqual(files);
+    expect(gateway.calls.map((c) => c.task)).toEqual(['lecture.analyze', 'lecture.analyze']);
+    expect(new Set(written).size).toBe(2);
+    for (const path of written) expect(LectureFormat.safeParse(JSON.parse(readFileSync(path, 'utf8'))).success).toBe(true);
+  });
+
+  it('stops with the Companion’s answer when the Companion no longer knows the job, instead of waiting forever', async () => {
+    const file = join(out, 'week1.mp4');
+    writeFileSync(file, 'not really a video');
+    vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
+      if (String(url).endsWith('/health')) return Response.json({ ok: true });
+      if (init?.method === 'POST') return Response.json({ id: 'j1' });
+      return Response.json({ detail: 'No such job.' }, { status: 404 });
+    });
+    const gateway = recorded();
+    expect(await main([file, '--out', out], KEYS, gateway)).toBe(1);
+    expect(said.at(-1)).toMatch(/No such job/);
+    expect(gateway.calls).toHaveLength(0);
   });
 });
 
@@ -139,6 +178,15 @@ describe('what it says when it cannot start', () => {
     expect(gateway.calls).toHaveLength(0);
   });
 
+  it('refuses a --duration that differs from the one its Job was started with, and calls no model', async () => {
+    await youtube(recorded());
+    const again = recorded();
+    expect(await run([LINK, '--duration', '1:00:00'], again)).toBe(1);
+    expect(said.at(-1)).toMatch(/QYNaUkXtS-E\.job\.json was started with --duration 25:00\. Delete it to start this lecture again with 1:00:00/);
+    expect(again.calls).toHaveLength(0);
+    expect(lectureFile().source.durationSec).toBe(1500);
+  });
+
   it('points at the Companion command when a file needs it and it is not running', async () => {
     const file = join(out, 'week1.mp4');
     writeFileSync(file, 'not really a video');
@@ -146,7 +194,7 @@ describe('what it says when it cannot start', () => {
     const gateway = recorded();
     expect(await main([file, '--out', out], KEYS, gateway)).toBe(1);
     expect(said.at(-1)).toMatch(/needs the Companion, and it is not running.*cd companion && uv run knowsis-companion serve/);
-    expect(existsSync(join(out, 'week1.job.json'))).toBe(false);
+    expect(readdirSync(out)).toEqual(['week1.mp4']);
   });
 
   it.each([

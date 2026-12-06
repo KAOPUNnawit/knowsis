@@ -20,7 +20,10 @@ export async function runCompanionJob(form: FormData, onProgress: (fraction: num
   const { id } = (await started.json()) as { id: string };
   for (;;) {
     await new Promise((done) => setTimeout(done, 1000));
-    const status = (await (await fetch(`${COMPANION}/transcribe/${id}`)).json()) as CompanionJob;
+    const polled = await fetch(`${COMPANION}/transcribe/${id}`);
+    // A Companion that restarted no longer knows the job; without this the poll would wait forever.
+    if (!polled.ok) throw new Error(`${said.fail}${(await polled.json()).detail ?? polled.status}`);
+    const status = (await polled.json()) as CompanionJob;
     onProgress(status.progress, status.message);
     if (status.status === 'done') return status;
     if (status.status === 'error') throw new Error(`${said.fail}${status.message}`);

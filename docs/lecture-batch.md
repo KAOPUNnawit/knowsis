@@ -38,7 +38,7 @@ A Job file the command cannot read stops the run with a message. Delete it to st
 
 ## A whole course
 
-Write one line per lecture, with the link and, for YouTube, its length.
+Write one line per lecture, with the link and, for YouTube, its length. A file path must have no spaces: the loop splits each line at its first space. Give a file with spaces in its name to `pnpm lecture` directly, in quotes.
 
 ```text
 https://youtu.be/QYNaUkXtS-E 1:38:05
@@ -50,7 +50,7 @@ https://youtu.be/XXXXXXXXXXX 58:20
 # ./course.sh links.txt lectures/cvs
 mkdir -p "$2"
 : > "$2/failed.txt"
-while read -r link length; do
+while read -r link length || [ -n "$link" ]; do
   [ -n "$link" ] || continue
   pnpm lecture "$link" ${length:+--duration "$length"} --preset balanced --out "$2" \
     || echo "$link" >> "$2/failed.txt"
