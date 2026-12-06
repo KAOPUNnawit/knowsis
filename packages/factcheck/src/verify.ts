@@ -54,8 +54,11 @@ const ANSWER_FORM = 'When a claim gives its answer as "Answer: <capital letter>.
 const SPOKEN = 'A SAY line is what the tutor says aloud, and a recall note says what is doubtful about a recalled exam item. Judge only the facts they state: a line that states no fact, such as a greeting, a question put to the students or a doubt about the recalled wording, is supported.';
 // A case presentation's lines are quiz answers, flowchart arrows and findings, checked against labelled evidence.
 const CASE = 'The evidence is labelled: a course file page, the case text or a web page. A claim may be a quiz question with its answer ("Question: ... Answer: ..."), one flowchart arrow ("A → B": A leads to B) or a finding ("“phrase” is one of the case\'s symptoms or signs"). Judge each only against the evidence it cites.';
+// A tutor's recorded session is checked against the tutor's own handout, so only its evidence rules are used.
+const RECORDING = `Here each claim is a statement a tutor said aloud in a recorded session, and the evidence is pages of the tutor's own handout. A tutor may say more than the handout does, so judge only whether the cited pages agree. A line that states no fact, such as a greeting, a question put to the students or a study tip, is supported. For a contradicted claim, write the corrected wording as a plain statement of what the pages say.`;
 const RULES = {
   handout: { evidence: EVIDENCE_RULES, outside: OUTSIDE_RULES },
+  lecture: { evidence: `${EVIDENCE_RULES}\n${RECORDING}`, outside: OUTSIDE_RULES },
   deck: {
     evidence: `${EVIDENCE_RULES}\n${SPOKEN}\n${ANSWER_FORM}`,
     outside: `${OUTSIDE_RULES}
@@ -108,7 +111,7 @@ const batches = (claims: Claim[]) => Array.from({ length: Math.ceil(claims.lengt
 /**
  * The blind check (ADR 0004): every Claim goes to the verifier Role with only its cited evidence, never the writer's
  * instructions, notes or other output. Outside-knowledge lines are checked as settled textbook fact, without evidence.
- * `rules` picks the rule set: a deck's or a case's Claims get their own rules. `onProgress` gets each request's own
+ * `rules` picks the rule set: a deck's Claims get its rules for tutor notes and answer fixes, a tutor's recorded session and a case presentation each get their own. `onProgress` gets each request's own
  * Verdicts and answer as it finishes, so a caller can keep them when a later request fails.
  */
 export async function verifyClaims(

@@ -152,6 +152,7 @@ async function publishPages() {
     job.value = exported(next);
     await saveJob(job.value);
     await renderPreview();
+    dialog.value?.close();
   } catch (error) {
     publishError.value = error instanceof Error ? error.message : String(error);
   } finally {
