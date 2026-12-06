@@ -95,7 +95,7 @@ test('queues 12 lecture PDFs, stops each Job at its plan and Review, keeps going
 
   // The Flags belong to their own Job: its Review has one Flag, and the other Jobs have none.
   await row(page, 'lecture-02').getByRole('link', { name: 'Open' }).click();
-  await expect(page.getByRole('link', { name: 'Review 1 flags' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Review 1 flag', exact: true })).toBeVisible();
 });
 
 test('a second tab does not run a batch the first tab holds', async ({ page, context }) => {
@@ -198,7 +198,7 @@ test('same tab: Continue on a waiting plan while the batch runner plans others p
 
   await row(page, 'lecture-01').getByRole('link', { name: 'Open' }).click();
   await page.getByRole('button', { name: /^Continue:/ }).click();
-  await expect(page.getByRole('link', { name: /^Review \d+ flags$/ })).toBeVisible({ timeout: 150_000 });
+  await expect(page.getByRole('link', { name: /^Review \d+ flags?$/ })).toBeVisible({ timeout: 150_000 });
   await page.evaluate(() => (location.hash = '#/'));
   await expect(row(page, 'lecture-03')).toContainText('Waiting for you to approve the topic plan', { timeout: 150_000 });
   await settle(calls);
@@ -250,7 +250,7 @@ test('two tabs: stale Approve plan after Review makes zero calls and keeps the R
   await page.getByRole('button', { name: 'Approve the topic plan of lecture-01' }).click();
   await expect(row(page, 'lecture-01')).toContainText('Waiting for you to review 1 flag', { timeout: 90_000 });
   await row(page, 'lecture-01').getByRole('link', { name: 'Open' }).click();
-  await page.getByRole('link', { name: 'Review 1 flags' }).click();
+  await page.getByRole('link', { name: 'Review 1 flag', exact: true }).click();
   await page.getByLabel('Your name, for the review log').fill('Tutor Ploy');
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('r');

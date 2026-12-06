@@ -63,7 +63,7 @@ function stageNote(stage: Stage): string {
   }
   if (j?.done.includes('factcheck') && stage === 'factcheck') {
     const r = factcheckReport(j.verdicts, j.flags, j.reviews);
-    return `${r.checked} claims checked; ${r.flags} Flags to review`;
+    return `${r.checked} claims checked; ${r.flags} ${r.flags === 1 ? 'Flag' : 'Flags'} to review`;
   }
   if (j?.done.includes('build') && stage === 'build') {
     const long = issuesFor('build').length;
@@ -194,7 +194,7 @@ const numberingLine = computed(() => {
         <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">
           Continue: {{ STAGE_TEXT[next][0] }}
         </button>
-        <RouterLink v-if="report && report.flags" class="btn" :to="{ path: '/review', query: { job: job!.id } }">Review {{ report.open }} flags</RouterLink>
+        <RouterLink v-if="report && report.flags" class="btn" :to="{ path: '/review', query: { job: job!.id } }">Review {{ report.open }} {{ report.open === 1 ? 'flag' : 'flags' }}</RouterLink>
         <button v-if="built && !preview" class="btn" type="button" @click="showPreview">Preview pages</button>
         <button v-if="preview" class="btn" type="button" :disabled="!gateOpen" :title="gateOpen ? '' : 'Review the high-severity flags first'" @click="printHandout">Print to PDF</button>
         <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New handout</button>
@@ -359,7 +359,7 @@ const numberingLine = computed(() => {
                   {{ report.checked }} claims checked blind by {{ report.model || 'the verifier' }}: {{ report.supported }} supported,
                   {{ report.contradicted }} contradicted, {{ report.unsupported + report.uncertain }} unsupported or uncertain.
                 </span>
-                <span class="meta">{{ report.flags }} Flags, {{ report.open }} still to review ({{ report.openHigh }} high).</span>
+                <span class="meta">{{ report.flags }} {{ report.flags === 1 ? 'Flag' : 'Flags' }}, {{ report.open }} still to review ({{ report.openHigh }} high).</span>
               </div>
             </div>
             <div v-if="built" class="row">
