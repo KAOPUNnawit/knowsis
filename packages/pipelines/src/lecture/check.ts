@@ -29,7 +29,7 @@ const Listing = z.object({
 
 const SYSTEM = `You prepare a tutor's recorded session to be checked against the tutor's own handout. You get the transcript, each line with its time, and the text of the handout's PDF pages.
 List, in order, each statement of medical fact the tutor makes. Leave out greetings, questions to the students, study tips, jokes and anything that states no fact. For each one:
-- time: the time of the transcript line where the tutor says it, as written there.
+- time: the time of the transcript line where the tutor says it, as MM:SS or HH:MM:SS without brackets.
 - quote: the tutor's words for it, copied exactly from that one line.
 - claim: the statement on its own, in the tutor's language, with anything the tutor left implied written out. State what the tutor said, even if it looks wrong. Never correct it and never add to it.
 - pages: the PDF pages that cover the same point, as few as settle it, usually one. Choose them by reading the page text only. Use an empty list when no page covers it.
@@ -37,7 +37,12 @@ You are not judging whether the tutor is right. Another reader does that, agains
 
 // A time the model wrote is only a hint to where the quote is; the line that says it fixes the Locator.
 const SLACK = 30;
+const TIME = /^\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?$/;
 const squash = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+const parseTime = (raw: string) => {
+  const match = TIME.exec(raw.trim());
+  return match ? seconds(match[1]!) : undefined;
+};
 
 /**
  * The tutor's statements, each kept only where the recording backs it: a quote that is not on a transcript line within
@@ -64,9 +69,11 @@ async function listStatements(
   });
   const known = new Set(source.pages.map((p) => p.page));
   const statements = answer.data.statements.flatMap((s, i): Statement[] => {
-    const at = seconds(s.time);
-    const line = at === undefined ? undefined : job.segments
-      .filter((x) => Math.abs(x.start - at) <= SLACK && squash(x.text).includes(squash(s.quote)))
+    const at = parseTime(s.time);
+    const needle = squash(s.quote);
+    if (at === undefined || !needle) return [];
+    const line = job.segments
+      .filter((x) => Math.abs(x.start - at) <= SLACK && squash(x.text).includes(needle))
       .sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at))[0];
     if (!line) return [];
     const cited = [...new Set(s.pages)].filter((p) => known.has(p)).sort((a, b) => a - b);
@@ -90,7 +97,7 @@ const claimOf = (s: Statement, sourceId: string): Claim => ({
 function flagsOf(job: LectureJob, source: LectureSource, check: LectureCheck): Flag[] {
   return check.verdicts.flatMap((v): Flag[] => {
     const s = check.statements.find((x) => x.id === v.claimId);
-    if (!s || v.verdict === 'unsupported') return [];
+    if (!s || !s.pages.length || v.verdict === 'unsupported') return [];
     const flag = verdictFlag(v, claimOf(s, source.id), `“${s.quote}”`);
     if (!flag) return [];
     const quote = v.quote ? squash(v.quote) : undefined;

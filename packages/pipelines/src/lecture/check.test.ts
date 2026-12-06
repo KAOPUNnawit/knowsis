@@ -135,6 +135,62 @@ describe('tutor check against the linked handout', () => {
     const { lecture: _, ...bare } = session();
     await expect(checkAgainstHandout(bare, handout, { gateway: recordedGateway({}), save: async () => {} })).rejects.toThrow('analysis');
   });
+
+  it('accepts bracketed timestamps copied from the transcript and emits the Flag with exact Locators', async () => {
+    const gateway = recordedGateway({
+      'lecture.check': [{ statements: [{ time: '[0:20]', quote: spoken, claim: 'Lead inhibits ALA synthase and ferrochelatase', pages: [3] }] }],
+      'factcheck.evidence': verify,
+    });
+    const done = await checkAgainstHandout(session(), handout, { gateway, save: async () => {} });
+    expect(gateway.calls.map((c) => c.role)).toEqual(['writer', 'verifier']);
+    expect(done.lecture!.flags.filter((f) => f.origin === 'verifier')).toEqual([
+      expect.objectContaining({
+        id: 'flag-s1',
+        severity: 'high',
+        kind: 'contradicted',
+        locator: { kind: 'time', sourceId: 'l1', start: 20, end: 28 },
+        evidence: { kind: 'page', sourceId: 'src', page: 3 },
+      }),
+    ]);
+    expect(LectureJob.parse(done)).toEqual(done);
+  });
+
+  it('drops a whitespace-only quote without calling the verifier', async () => {
+    const gateway = recordedGateway({
+      'lecture.check': [{ statements: [{ time: '0:20', quote: '   ', claim: 'Lead inhibits ALA synthase and ferrochelatase', pages: [3] }] }],
+      'factcheck.evidence': verify,
+    });
+    const done = await checkAgainstHandout(session(), handout, { gateway, save: async () => {} });
+    expect(gateway.calls.map((c) => c.role)).toEqual(['writer']);
+    expect(done.check!.statements).toEqual([]);
+    expect(done.lecture!.flags.filter((f) => f.origin === 'verifier')).toEqual([]);
+  });
+
+  it('drops an empty timestamp without calling the verifier', async () => {
+    const gateway = recordedGateway({
+      'lecture.check': [{ statements: [{ time: '', quote: spoken, claim: 'Lead inhibits ALA synthase and ferrochelatase', pages: [3] }] }],
+      'factcheck.evidence': verify,
+    });
+    const done = await checkAgainstHandout(session(), handout, { gateway, save: async () => {} });
+    expect(gateway.calls.map((c) => c.role)).toEqual(['writer']);
+    expect(done.check!.statements).toEqual([]);
+    expect(done.lecture!.flags.filter((f) => f.origin === 'verifier')).toEqual([]);
+  });
+
+  it('ignores a Verdict on a resumed statement with no cited pages', async () => {
+    const resumed: LectureJob = {
+      ...session(),
+      check: {
+        statements: [{ id: 's1', start: 20, end: 28, quote: spoken, text: 'Lead inhibits ALA synthase and ferrochelatase', pages: [] }],
+        verdicts: [{ claimId: 's1', verdict: 'contradicted', model: 'google:gemini-4-carbon', rationale: 'Page 3 names ALA dehydratase.', quote: null, fix: null }],
+      },
+    };
+    const gateway = recordedGateway({});
+    const done = await checkAgainstHandout(resumed, handout, { gateway, save: async () => {} });
+    expect(gateway.calls).toEqual([]);
+    expect(done.lecture!.flags.filter((f) => f.origin === 'verifier')).toEqual([]);
+    expect(LectureJob.parse(done)).toEqual(done);
+  });
 });
 
 describe('files written before the tutor check', () => {
