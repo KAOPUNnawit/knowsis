@@ -1,9 +1,9 @@
 import { type Claim, type Flag, type Review } from '@knowsis/core';
 import type { Answer } from '@knowsis/ai';
-import { type CheckedVerdict, type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { type CheckedVerdict, type ClaimGroup, doseFlag, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { logAnswers } from '../handout/job.ts';
 import { keepMarks, reviewedText } from '../handout/review.ts';
-import { PLACEMENT, PREFIX } from './cards.ts';
+import { PLACEMENT, PREFIX, leakedBlanks } from './cards.ts';
 import type { DeckDeps, DeckJob } from './job.ts';
 import { sectionQuestions } from './order.ts';
 
@@ -11,7 +11,7 @@ import { sectionQuestions } from './order.ts';
  * A checkable statement of the deck. Its id names its place: a card's line (`H-C1.l2`), Thai key point (`.k1`),
  * Thai explanation (`.x1`), tutor note (`.n1`), SAY line (`.s`) or tutor diagram (`.d`); a question's answer (`H1.a`),
  * Thai answer bullet (`H1.b1`), recall note (`H1.r`) or SAY line (`H1.s`); a section's Thai big picture (`H.big`), exam
- * trap (`H.t1`), opening SAY line (`H.o`) or "Understand it" point (`H.u1`).
+ * trap (`H.t1`), opening SAY line (`H.o`), "Understand it" point (`H.u1`) or plan blurb (`H.p`).
  */
 export interface DeckClaim {
   claim: Claim;
@@ -81,16 +81,17 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
       const settled = q.answer && q.answer.basis !== 'uncertain';
       const outside = !settled || q.answer!.basis === 'textbook';
       const onCard = cite(pagesOf([cards[q.card]!]));
-      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard, q.answer!.basis === 'key' ? { note: OFFICIAL_KEY } : {});
+      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard, q.item.keyAnswer && q.answer!.answer.trim() === q.item.keyAnswer ? { note: OFFICIAL_KEY } : {});
       const asked = ` (question ${q.id}: “${ask}”)`;
       const layer = layers?.questions.find((x) => x.id === q.id);
       layer?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)}${asked}`, `${at}, Thai answer bullet ${n + 1}`, outside, onCard));
       if (layer?.say) add(`${q.id}.s`, `${plain(layer.say)}${asked}`, `${at}, SAY line`, outside, onCard);
       if (q.answer?.recallNote) add(`${q.id}.r`, `${plain(q.answer.recallNote)}${asked}`, `${at}, recall note`, outside, onCard);
     }
+    const at = `Section ${section.id} “${section.short}”`;
+    const onCards = cite(pagesOf(cards));
+    add(`${section.id}.p`, `${plain(section.blurb)} (section “${section.title}”)`, `${at}, section blurb`, false, onCards);
     if (layers) {
-      const at = `Section ${section.id} “${section.short}”`;
-      const onCards = cite(pagesOf(cards));
       add(`${section.id}.big`, `${plain(layers.big)} (section “${section.title}”)`, `${at}, Thai big picture`, false, onCards);
       layers.traps.forEach((t, n) => add(`${section.id}.t${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, exam trap ${n + 1}`, false, onCards));
       add(`${section.id}.o`, `${plain(layers.open)} (section “${section.title}”)`, `${at}, opening SAY line`, false, onCards);
@@ -111,11 +112,12 @@ const issueFlag = (issue: DeckJob['issues'][number], index: number): Flag => ({
 
 /**
  * The fact-check Stage: each section's Claims go to the verifier with only that section's slides (ADR 0004). Each
- * finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet.
+ * finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet; a stand-in
+ * for a Claim the verifier skipped counts as none.
  */
 export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJob> {
   const claims = deckClaims(job);
-  const kept = job.verdicts.filter((v) => claims.some((c) => c.claim.id === v.claimId));
+  const kept = job.verdicts.filter((v) => !isStandIn(v) && claims.some((c) => c.claim.id === v.claimId));
   const todo = claims.filter((c) => !kept.some((v) => v.claimId === c.claim.id));
   const groups: ClaimGroup[] = [];
   for (const [i, section] of (job.plan?.sections ?? []).entries()) {
@@ -147,6 +149,8 @@ export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJ
         origin: 'rule',
         severity: 'medium',
         kind: 'answer-uncertain',
+        // The Review opens the deck on this question; an unsettled answer has no Claim of its own.
+        claimId: q.id,
         message: `Section ${section.id}, question ${q.id} (${q.item.years.join(' · ')}): the answer could not be settled from a key, the lecture or a textbook, so the deck shows it as an open question.`,
       })),
   );
@@ -167,7 +171,7 @@ export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJ
 
 interface Place { text: string; write: (text: string) => DeckJob }
 
-const ID = /^(.+)\.(big|[abdklnorstux])(\d*)$/;
+const ID = /^(.+)\.(big|[abdklnoprstux])(\d*)$/;
 const swap = <T>(list: T[], at: number, change: (old: T) => T) => list.map((x, k) => (k === at ? change(x) : x));
 const withMarks = (old: string, text: string) => MARKS.reduce((t, [open, close]) => keepMarks(old, t, open, close), text);
 /** A place whose fix gets the old text's blanks and marks back wherever their words survive. */
@@ -210,7 +214,12 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
         if (old.startsWith('|')) return text.trim().startsWith('|') ? text.trim() : `| ${text.trim()} |`;
         return PREFIX.test(text) ? text : `${PREFIX.exec(old)?.[0] ?? ''}${text}`;
       };
-      return marked(old, (text) => ({ ...job, cards: swap(job.cards, i, (cards) => cards!.map((c) => (c.id === at ? { ...c, lines: swap(c.lines, n, () => line(text)) } : c))) }));
+      return marked(old, (text) => {
+        const fixed = { ...card, lines: swap(card.lines, n, () => line(text)) };
+        const leaked = leakedBlanks(fixed).filter((answer) => !leakedBlanks(card).includes(answer));
+        if (leaked.length) throw new Error(`Card ${card.id}: this fix repeats "${leaked[0]}", which is a blank on the card, so the card would print its answer. Reword the fix so the word appears once.`);
+        return { ...job, cards: swap(job.cards, i, (cards) => cards!.map((c) => (c.id === at ? fixed : c))) };
+      });
     }
     const thai = job.layers[i]?.cards.find((c) => c.id === at);
     const old = part === 'k' ? thai?.keyPoints[n] : part === 'x' ? thai?.explain[n] : part === 's' ? thai?.say : part === 'd' ? thai?.diagram : thai?.notes[n]?.text;
@@ -258,6 +267,10 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
     return { text: `Answer: ${answer.answer}. ${answer.explanation}`, write };
   }
   const i = (job.plan?.sections ?? []).findIndex((s) => s.id === at);
+  if (part === 'p') {
+    const old = job.plan?.sections[i]?.blurb;
+    return old === undefined ? undefined : marked(old, (text) => ({ ...job, plan: { sections: job.plan!.sections.map((s, k) => (k === i ? { ...s, blurb: text } : s)) } }));
+  }
   const layers = job.layers[i];
   const old = part === 'big' ? layers?.big : part === 'o' ? layers?.open : part === 'u' ? layers?.summary[n] : layers?.traps[n];
   if (old === undefined) return undefined;
@@ -272,7 +285,7 @@ export const deckRawText = (job: DeckJob, claimId: string) => placeOf(job, claim
 /**
  * Writes new text where a Claim id points; a card line keeps its block marker, and every text keeps its blanks and
  * marks wherever their words survive (an answer, inside its explanation). Throws on an answer fix that is not in the
- * "Answer: <key>. <why>" form.
+ * "Answer: <key>. <why>" form, and on a card line fix that shows a blank's answer unblanked.
  */
 export function writeDeckClaim(job: DeckJob, claimId: string, text: string): DeckJob {
   return placeOf(job, claimId)?.write(text.replace(CONTEXT, '').trim()) ?? job;

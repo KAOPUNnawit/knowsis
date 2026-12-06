@@ -2,7 +2,7 @@ import { recordedGateway } from '@knowsis/ai';
 import { renderDeck } from '@knowsis/engines';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
-import { checkCards } from './cards.ts';
+import { checkCards, writeCards } from './cards.ts';
 import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
 import { checkSectionPlan, planSections } from './plan.ts';
 
@@ -73,6 +73,39 @@ describe('card rules', () => {
       'card 4 ("Too long") places figure 3, but lists 1.',
       'card 4 ("Too long") has 98 words; keep it to about 40–70, cutting minor details.',
     ]);
+  });
+});
+
+describe('card rules the Engine needs', () => {
+  const section = goodPlan.sections[0] as never;
+  const bad = {
+    cards: [
+      card('Blank label', ['## The {{loop}}', '> {{A1}} → {{B1}} → {{C1}}']),
+      card('Blank header', ['| {{Organ}} | Nerve |', '| sinus | {{CN IX}} |', '| arch | {{CN X}} |', '- {{d1}}']),
+      card('Missing placements', ['> {{x1}} {{x2}} {{x3}}', '@row 1 2', '@F0', '@X1', '@flow:bp']),
+      card('Answer in its own line', ['> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}}; NTS → vagus', '- {{a1}}']),
+    ],
+  };
+
+  it('names a blank in a label or a table header, a placement with no figure or widget, and an answer shown in its own line', () => {
+    expect(checkCards(bad.cards, section)).toEqual([
+      'card 1 ("Blank label"): the label "The {{loop}}" has a blank. Never blank a "## " label.',
+      'card 2 ("Blank header"): the first row of a table has a blank. Never blank a table\'s header row.',
+      'card 3 ("Missing placements") places figure 2, but lists 1.',
+      'card 3 ("Missing placements") places figure 0, but lists 1.',
+      'card 3 ("Missing placements") places "@X1", but a card has no flow widget. Remove that line.',
+      'card 3 ("Missing placements") places "@flow:bp", but a card has no flow widget. Remove that line.',
+      'card 4 ("Answer in its own line"): the blank "NTS" also shows unblanked on the card. Reword the other place.',
+    ]);
+  });
+
+  it('sends such cards back to the writer, and the repaired cards are the deck’s', async () => {
+    const fixed = { cards: [card('The pressure reflex arc', ['## The loop', '> BP ↑ → sinus ({{CN IX}}) → {{NTS}} → vagus', '| Site | Nerve |', '| sinus | {{CN IX}} |', '@row 1'], [{ page: 2, caption: 'The arc' }]), ] };
+    const gateway = recordedGateway({ 'deck.cards': [{ cards: [bad.cards[0]!] }, fixed] });
+    const { cards, problems } = await writeCards(gateway, { section: section as never, source: reg, image: async () => new Uint8Array([2]) });
+    expect(JSON.stringify(gateway.calls[1]!.content)).toContain('the label \\"The {{loop}}\\" has a blank');
+    expect(problems).toEqual([]);
+    expect(cards.map((c) => c.lines[0])).toEqual(['## The loop']);
   });
 });
 
