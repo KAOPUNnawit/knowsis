@@ -199,10 +199,10 @@ function marked(answer: string, own: string[] | null, options: string[] | null):
   const asLetters = /^[A-H](\s*[,/&]?\s*[A-H])*$/.test(bare) ? bare.match(/[A-H]/g)! : /^[a-h]$/.test(bare) ? [bare.toUpperCase()] : [];
   const letters = letter ? [] : asLetters;
   const lettered = letter ? own?.['ABCDEFGH'.indexOf(letter)] : undefined;
-  // "AB" may be two letters or the option written "AB", and "A. E" with no list to check A against may be the letters A and E:
+  // "AB" may be two letters or the option written "AB", and "A. E" may be the letters A and E unless the list gives A as "E":
   // leave either off, with an empty list so that no later key places the item against what this one may say.
   if (letters.length && (named(options, answer) >= 0 || named(own, answer) >= 0)) return [];
-  if (letter && lettered === undefined && asLetters.length) return [];
+  if (letter && asLetters.length && !(lettered && same(lettered, rest!))) return [];
   if (letters.length) {
     const texts = letters.map((l) => own?.['ABCDEFGH'.indexOf(l)]);
     return texts.every((t) => t !== undefined) ? (texts as string[]) : null;

@@ -318,7 +318,7 @@ describe('pool', () => {
       expect(read('D. AB')).toEqual(['D']);
     });
 
-    it('lets no later key place what a key left off as letters or an option, and reads "A. E" as no option without a list for A', () => {
+    it('lets no later key place what a key left off as letters or an option, and reads "A. E" as no option unless its list gives A as "E"', () => {
       const blood = ['O', 'A', 'B', 'AB'];
       const key72 = (options: string[], answer: string) => ({ file: file({ id: 'k72', name: 'AC72 key.pdf', kind: 'key', year: 'AC72' }), items: [extracted({ number: '5', stem, options, answer })] });
       // The AC70 key's "A" is O or the option A; AC72 printed A, B, AB, O, but its key call lists AC70's order, so its D reads AB.
@@ -326,6 +326,9 @@ describe('pool', () => {
       // "A. E" is a typo for the letters A and E; AC72 printed the viruses otherwise, so the key's letters have no list.
       const hep = ['A', 'B', 'C', 'D', 'E'];
       expect(buildPool([paper('AC70', hep), paper('AC72', [...hep.slice(1), 'A']), key(hep, 'A. E')]).pool.map((p) => p.keyAnswer)).toEqual([null]);
+      // "A. C" is the letters A and C, or A written out as an option it is not; AC72 printed Lamotrigine first, so its "B, E" is
+      // Ethosuximide and Valproate, but its key call lists AC70's order.
+      expect(marks([paper('AC70'), key(printed, 'A. C'), key72(printed, 'B, E')])).toEqual([]);
     });
 
     it('still keys the item when the key repeats the printed options', () => {
