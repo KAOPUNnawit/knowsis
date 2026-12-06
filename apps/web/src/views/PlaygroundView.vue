@@ -78,6 +78,8 @@ const publishBusy = ref<string>();
 // A publish belongs to the site it started on: the person may close the dialog and open another site while it runs.
 const publishError = ref<{ id: string; message: string }>();
 const published = ref<{ id: string; url: string; building: boolean }>();
+// The repository each site last published to, so the next Publish offers that one and not a new repository.
+const publishedTo = new Map<string, string>();
 
 function open(id: string) {
   ws.value = saved.value.find((w) => w.id === id);
@@ -96,11 +98,20 @@ function start() {
 const site = () => Object.entries(siteFiles(files.value)).map(([path, content]) => ({ path, content }));
 // A repository name takes ASCII letters, digits and dashes. It ends with the site's own id, so two sites never share a
 // repository by default, whatever their titles.
-const siteName = () => [ws.value!.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60), ws.value!.id].filter(Boolean).join('-');
+const siteName = () => [ws.value!.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-|-$/g, ''), ws.value!.id].filter(Boolean).join('-');
+
+// The site the open dialog is for. The dialog's close event arrives after the click, by which time the person may have picked another site.
+let dialogSite = '';
 
 function openPublish() {
-  repo.value = siteName();
+  dialogSite = ws.value!.id;
+  repo.value = publishedTo.get(dialogSite) ?? siteName();
   dialog.value?.open();
+}
+
+// The dialog showed its site's error, so it is spent. Another site's error stays for when the person opens that site.
+function seenPublishError() {
+  if (publishError.value?.id === dialogSite) publishError.value = undefined;
 }
 
 async function publishPages() {
@@ -108,6 +119,7 @@ async function publishPages() {
   const id = ws.value!.id;
   const files = site();
   if (!name) return;
+  publishedTo.set(id, name);
   publishError.value = undefined;
   try {
     publishBusy.value = 'Signing in to GitHub…';
@@ -205,6 +217,7 @@ function downloadZip() {
     :error="publishError?.id === ws?.id ? publishError?.message : undefined"
     @publish="publishPages"
     @zip="downloadZip"
+    @close="seenPublishError"
   >
     <p class="inset">The site is published as you wrote it, in a public repository. Knowsis does not fact-check it, so check any medical content yourself before you share the link.</p>
   </PublishDialog>
