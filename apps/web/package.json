@@ -8,7 +8,8 @@
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test": "vitest run"
   },
   "dependencies": {
     "@synapse/ai": "workspace:*",
@@ -29,6 +30,7 @@
     "@vitejs/plugin-vue": "^6.1.1",
     "typescript": "^5.9.3",
     "vite": "^8.4.1",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.3.14"
   }
 }

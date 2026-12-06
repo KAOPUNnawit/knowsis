@@ -19,12 +19,14 @@ import {
   youtubeId,
 } from '@synapse/pipelines';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
-import { listJobs, listLectures, saveLecture } from '../jobs.ts';
+import { listJobs, listLectures, opened, saveLecture } from '../jobs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
+const route = useRoute();
 const link = ref('');
 const job = ref<LectureJob>();
 const checked = ref<{ videoId: string; url: string; title?: string; channel?: string }>();
@@ -57,7 +59,7 @@ onMounted(async () => {
   handouts.value = (await listJobs())
     .map((j) => ({ id: j.id, title: j.plan?.lecture?.title ?? j.title, terms: handoutTerms(j) }))
     .filter((h) => h.terms.length);
-  job.value = (await listLectures())[0];
+  job.value = opened(await listLectures(), route.query.job);
   if (job.value?.videoId) await mountPlayer(job.value.videoId);
 });
 

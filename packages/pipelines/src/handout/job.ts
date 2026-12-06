@@ -26,6 +26,13 @@ export type Subject = z.infer<typeof Subject>;
 export const Issue = z.object({ stage: z.enum(STAGES), topic: z.number().int().optional(), message: z.string().min(1) });
 export type Issue = z.infer<typeof Issue>;
 
+/**
+ * The study page's link and the Drive folder's open in a new tab, so only web links count (a ZIP from someone else can
+ * say anything). The Publish form once saved any Drive link the browser called a URL, so one that is not a web link is
+ * dropped, never a reason to lose the Job.
+ */
+const web = z.url({ protocol: /^https?$/ });
+
 export const HandoutJob = z.object({
   id: z.string().min(1),
   kind: z.literal('handout'),
@@ -51,7 +58,7 @@ export const HandoutJob = z.object({
   flags: z.array(Flag).default([]),
   reviews: z.array(Review).default([]),
   /** Where the study page went live, and the block's Drive folder if given: the cover's QR codes. */
-  published: z.object({ url: z.url(), drive: z.url().optional(), at: z.iso.datetime() }).optional(),
+  published: z.object({ url: web, drive: web.optional().catch(undefined), at: z.iso.datetime() }).optional(),
 });
 export type HandoutJob = z.infer<typeof HandoutJob>;
 

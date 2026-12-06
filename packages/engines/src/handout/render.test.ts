@@ -109,6 +109,13 @@ describe('handout Engine', () => {
     expect(hostile).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 
+  it('escapes a slide label, which an imported Job can set to anything', () => {
+    const hostile = renderHandout({ ...doc, numbering: { ...doc.numbering, labels: { ...doc.numbering.labels, '31': '<img src=x onerror=alert(1)>' } } });
+    expect(hostile).not.toContain('<img src=x');
+    expect(hostile).toContain('<figcaption>s&lt;img src=x onerror=alert(1)&gt;</figcaption>');
+    expect(hostile).toContain('<small>s&lt;img src=x onerror=alert(1)&gt;–32</small>');
+  });
+
   it('lists every page on the cover with its real page number', () => {
     expect(html).toContain('<tr><td>1</td><td>The porphyrias</td><td>31–34</td><td>2</td></tr>');
     expect(html).toContain('<tr><td></td><td>Summary</td><td>31–36</td><td>3</td></tr>');

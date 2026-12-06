@@ -2,10 +2,11 @@
 import { checkPublishGate } from '@synapse/core';
 import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, runDeck } from '@synapse/pipelines';
 import { computed, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { gateway } from '../ai.ts';
 import { deckPdfHtml, deckUrl } from '../decks.ts';
 import { printDeckPdf } from '../files.ts';
-import { fileBytes, listDecks, putFile, saveDeck } from '../jobs.ts';
+import { fileBytes, listDecks, opened, putFile, saveDeck } from '../jobs.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 
@@ -18,6 +19,7 @@ const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   factcheck: ['Fact-check', 'Every line checked blind against its slides'],
 };
 
+const route = useRoute();
 const job = ref<DeckJob>();
 const starting = ref(false);
 const files = ref<File[]>([]);
@@ -47,7 +49,7 @@ const questionsPerSection = computed(() => {
 });
 
 onMounted(async () => {
-  job.value = (await listDecks())[0];
+  job.value = opened(await listDecks(), route.query.job);
 });
 
 function stageClass(stage: DeckStage) {

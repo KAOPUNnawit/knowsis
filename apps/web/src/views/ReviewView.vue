@@ -293,7 +293,7 @@ async function downloadZip() {
             <input v-model.trim="repo" class="select mono" required pattern="[A-Za-z0-9._\-]+" spellcheck="false" />
           </label>
           <label class="field">Google Drive folder of the block (optional)
-            <input v-model.trim="drive" class="select" type="url" placeholder="https://drive.google.com/drive/folders/…" />
+            <input v-model.trim="drive" class="select" type="url" pattern="https?://.+" placeholder="https://drive.google.com/drive/folders/…" />
           </label>
           <p class="muted small">The cover gets a QR code for the published page{{ drive ? ' and one for the Drive folder' : '' }}.</p>
           <label class="check">

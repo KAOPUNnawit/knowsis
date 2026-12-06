@@ -1,11 +1,10 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
-import LibraryView from './views/LibraryView.vue';
 
 // Hash routes so the static build works on GitHub Pages without a server rewrite.
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', name: 'library', component: LibraryView },
+    { path: '/', name: 'library', component: () => import('./views/LibraryView.vue') },
     { path: '/lecture', name: 'lecture', component: () => import('./views/LectureView.vue') },
     { path: '/tutoring', name: 'tutoring', component: () => import('./views/DeckView.vue') },
     { path: '/tutoring/review', name: 'deck-review', component: () => import('./views/DeckReviewView.vue') },
