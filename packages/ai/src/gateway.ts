@@ -37,7 +37,11 @@ export interface Answer<T> {
 }
 
 /** A web page a provider's fetch tool returned the text of. A page cited later must be one of these. */
-export const OpenedPage = z.object({ url: z.url(), title: z.string(), text: z.string().min(1) });
+export const OpenedPage = z.object({
+  url: z.url({ protocol: /^https?$/ }),
+  title: z.string(),
+  text: z.string().refine((s) => s.trim().length > 0),
+});
 export type OpenedPage = z.infer<typeof OpenedPage>;
 
 export type BrowseRequest = Omit<GenerateRequest<never>, 'schema'>;
@@ -169,14 +173,18 @@ function webTools(choice: ModelChoice) {
   };
 }
 
-function openedPages(parts: ReadonlyArray<{ type: string; toolName?: string; output?: unknown }>): OpenedPage[] {
+export function openedPages(parts: ReadonlyArray<{ type: string; toolName?: string; output?: unknown }>): OpenedPage[] {
   const pages = new Map<string, OpenedPage>();
   for (const part of parts) {
     if (part.type !== 'tool-result' || part.toolName !== 'web_fetch') continue;
-    const fetched = part.output as { type: string; url: string; content: { title: string | null; source: { type: string; data: string } } };
+    const fetched = part.output as
+      | { type?: string; url?: string; content?: { title?: unknown; source?: { type?: string; data?: unknown } | null } | null }
+      | null
+      | undefined;
     // A failed fetch has no content, and a PDF comes back as base64 with no text to show a verifier.
-    if (fetched.type !== 'web_fetch_result' || fetched.content.source.type !== 'text') continue;
-    const page = OpenedPage.safeParse({ url: fetched.url, title: fetched.content.title ?? fetched.url, text: fetched.content.source.data });
+    if (fetched?.type !== 'web_fetch_result' || fetched.content?.source?.type !== 'text') continue;
+    const title = typeof fetched.content.title === 'string' ? fetched.content.title.trim() : '';
+    const page = OpenedPage.safeParse({ url: fetched.url, title: title || fetched.url, text: fetched.content.source.data });
     if (page.success && !pages.has(page.data.url)) pages.set(page.data.url, page.data);
   }
   return [...pages.values()];
