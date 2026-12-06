@@ -20,6 +20,42 @@ const reference = (tutor ? tutorHtml : indexHtml)
   .replace('<link rel="stylesheet" href="style.css">', () => `<style>${css}</style>`)
   .replace(/<script src="([^"]+)"><\/script>/g, (_, file: string) => (files[file] ? `<script>${files[file]}</script>` : ''));
 
+const edge = (): typeof FIXTURE => ({
+  ...FIXTURE,
+  title: 'SpO2 < 90% and HR > 100',
+  slides: [
+    {
+      id: 'c1',
+      kind: 'concept',
+      sec: 0,
+      t: 10,
+      tag: 'C',
+      say: 's',
+      title: 'Cloze in attr',
+      body: [
+        {
+          block: 'two',
+          figure: { file: 'cxr-ac81.jpg', caption: 'SpO2 < 90% and HR > 100 {{secret}}', source: 'Src' },
+          right: { block: 'note', text: 'Link <a>https://example.com/{{blank}}</a>' },
+        },
+      ],
+    },
+    {
+      id: 'tap1',
+      kind: 'tap',
+      sec: 0,
+      t: 10,
+      tag: 'T',
+      say: 's',
+      title: 'Tap in href',
+      text: 'See <a>https://example.com/[[+hit]]</a> and [[+ok]]',
+      why: ['Because.'],
+    },
+    ...FIXTURE.slides.filter((s) => s.kind === 'end'),
+  ],
+});
+
+const doc = params.has('hostile') ? hostile(FIXTURE) : params.has('edge') ? edge() : FIXTURE;
 document.open();
-document.write(params.has('reference') ? reference : renderCase(params.has('hostile') ? hostile(FIXTURE) : FIXTURE, tutor ? 'tutor' : 'student'));
+document.write(params.has('reference') ? reference : renderCase(doc, tutor ? 'tutor' : 'student'));
 document.close();

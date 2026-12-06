@@ -42,4 +42,59 @@ describe('CaseDoc', () => {
     const figure = { block: 'two', figure: { file: 'javascript:alert(1)', caption: 'c', source: 's' }, right: { block: 'note', text: 't' } };
     expect(problems({ ...base, slides: [{ id: 'c', kind: 'concept', sec: 0, t: 5, tag: 'C', say: 's', title: 't', body: [figure] }] })).toHaveLength(1);
   });
+
+  it('rejects unplaced flow nodes in reveals, trace paths and flow.order', () => {
+    const withUnplaced = {
+      ...base,
+      flow: {
+        ...base.flow,
+        nodes: { ...base.flow.nodes, extra: { t: 'Extra', col: '1 / 3' } },
+      },
+    };
+    expect(
+      problems({
+        ...withUnplaced,
+        slides: [{ id: 'fp', kind: 'flowpoll', sec: 0, t: 10, tag: 'F', say: 's', known: ['a'], reveals: ['extra'], q: 'Q?', o: ['x', 'y'], a: 0, why: ['w'] }],
+      }),
+    ).toEqual(['slides.0.reveals.0: flow node extra is not placed in flow.rows']);
+    expect(
+      problems({
+        ...withUnplaced,
+        slides: [{ id: 'tr', kind: 'trace', sec: 0, t: 10, tag: 'T', say: 's', title: 'Trace', traces: [{ t: 'x', path: ['extra'], line: 'a', note: 'b' }] }],
+      }),
+    ).toEqual(['slides.0.traces.0.path.0: flow node extra is not placed in flow.rows']);
+    expect(problems({ ...withUnplaced, flow: { ...withUnplaced.flow, order: ['a', 'extra'] } })).toEqual([
+      'flow.order.1: flow node extra is not placed in flow.rows',
+    ]);
+  });
+
+  it('requires flow.order to be non-empty when trace or recall slides exist', () => {
+    const emptyOrder = { ...base, flow: { ...base.flow, order: [] } };
+    expect(problems(emptyOrder)).toEqual(['flow.order: flow.order needs at least one node for trace and recall slides']);
+    expect(
+      problems({
+        ...emptyOrder,
+        slides: [{ id: 'rc', kind: 'recall', sec: 0, t: 10, tag: 'R', say: 's', title: 'Recall' }],
+      }),
+    ).toEqual(['flow.order: flow.order needs at least one node for trace and recall slides']);
+    expect(
+      problems({
+        ...base,
+        flow: { nodes: {}, rows: [], edges: [], order: [] },
+        slides: [base.slides[0]!],
+      }),
+    ).toEqual([]);
+  });
+
+  it('rejects Object.prototype property names in flow keys and slide ids', () => {
+    expect(problems({ ...base, flow: { ...base.flow, rows: [['constructor']] } }).length).toBeGreaterThan(0);
+    expect(problems({ ...base, flow: { ...base.flow, edges: [['a', 'toString']] } }).length).toBeGreaterThan(0);
+    expect(problems({ ...base, flow: { ...base.flow, order: ['valueOf'] } }).length).toBeGreaterThan(0);
+    expect(problems(withSlide({ id: '__proto__' })).length).toBeGreaterThan(0);
+    expect(problems(withSlide({ id: 'constructor' })).length).toBeGreaterThan(0);
+    const protoNodes = JSON.parse('{"__proto__": {"t": "X", "col": "1 / 3"}, "a": {"t": "A", "col": "1 / 3"}}');
+    expect(Object.hasOwn(CaseDoc.parse({ ...base, flow: { ...base.flow, nodes: protoNodes } }).flow.nodes, '__proto__')).toBe(false);
+    expect(problems({ ...base, flow: { ...base.flow, nodes: { ...base.flow.nodes, constructor: { t: 'X', col: '1 / 3' } } } }).length).toBeGreaterThan(0);
+    expect(problems({ ...base, flow: { ...base.flow, nodes: { ...base.flow.nodes, toString: { t: 'X', col: '1 / 3' } } } }).length).toBeGreaterThan(0);
+  });
 });

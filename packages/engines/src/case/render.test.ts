@@ -88,4 +88,82 @@ describe('case Engine', () => {
     link.slides[0]!.say = '<a>javascript:alert(1)</a> <a>https://example.com/"><script></a>';
     expect(renderCase(link, 'student')).not.toMatch(/href=\\"javascript|"><script/);
   });
+
+  it('encodes cloze and tap delimiters in alt and href attributes so the Engine never breaks out of them', () => {
+    const doc = structuredClone(FIXTURE);
+    doc.slides = [
+      {
+        id: 'c1',
+        kind: 'concept',
+        sec: 0,
+        t: 10,
+        tag: 'C',
+        say: 's',
+        title: 'Cloze in attr',
+        body: [
+          {
+            block: 'two',
+            figure: { file: 'cxr-ac81.jpg', caption: 'Cap {{secret}} end', source: 'Src' },
+            right: { block: 'note', text: 'Link <a>https://example.com/{{blank}}</a>' },
+          },
+        ],
+      },
+      {
+        id: 'tap1',
+        kind: 'tap',
+        sec: 0,
+        t: 10,
+        tag: 'T',
+        say: 's',
+        title: 'Tap in href',
+        text: 'See <a>https://example.com/[[+hit]]</a> and [[+ok]]',
+        why: ['Because.'],
+      },
+    ];
+    const html = renderCase(doc, 'student');
+    const ali = global<{ slides: Array<{ id: string; html?: string; text?: string }> }>(html, 'ALI');
+    const conceptHtml = ali.slides.find((s) => s.id === 'c1')!.html!;
+    expect(conceptHtml).toContain('alt="Cap &#123;&#123;secret&#125;&#125; end"');
+    expect(conceptHtml).toContain('<figcaption>Cap {{secret}} end');
+    expect(conceptHtml).toContain('href="https://example.com/&#123;&#123;blank&#125;&#125;"');
+    const tapText = ali.slides.find((s) => s.id === 'tap1')!.text!;
+    expect(tapText).toContain('href="https://example.com/&#91;&#91;+hit&#93;&#93;"');
+    expect(tapText).toContain('and [[+ok]]');
+  });
+
+  it('keeps medical inequalities intact in plain text while stripping allowed mark tags', () => {
+    const doc = structuredClone(FIXTURE);
+    doc.title = 'SpO2 < 90% and HR > 100';
+    doc.course = '<b>CVS</b> I';
+    doc.slides = [
+      {
+        id: 'c1',
+        kind: 'concept',
+        sec: 0,
+        t: 10,
+        tag: 'C',
+        say: 's',
+        title: 'Vitals',
+        body: [
+          {
+            block: 'two',
+            figure: { file: 'cxr-ac81.jpg', caption: 'SpO2 < 90% and HR > 100 with <b>hypoxia</b>', source: 'Src' },
+            right: { block: 'note', text: 'Note' },
+          },
+        ],
+      },
+    ];
+    const html = renderCase(doc, 'student');
+    expect(html).toContain('<title>SpO2 &lt; 90% and HR &gt; 100 · CVS I</title>');
+    const ali = global<{ slides: Array<{ id: string; html?: string }> }>(html, 'ALI');
+    expect(ali.slides.find((s) => s.id === 'c1')!.html).toContain('alt="SpO2 &lt; 90% and HR &gt; 100 with hypoxia"');
+  });
+
+  it('hides More practice when there are no bonus slides and guards empty flow.order', () => {
+    const noBonus = structuredClone(FIXTURE);
+    noBonus.slides = noBonus.slides.filter((s) => !s.bonus);
+    const html = renderCase(noBonus, 'student');
+    expect(html).toContain('S.length > FIRST_BONUS ?');
+    expect(html).toContain('FLOW.nodes[FLOW.order[0]] ?');
+  });
 });

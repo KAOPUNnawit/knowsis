@@ -92,3 +92,56 @@ test('the cover, a figure slide and the flowchart fit at this width', async ({ p
   await expect(page.locator('#stage .cxrlab')).toHaveCount(8);
   await expect(page.locator('#railqr svg, #qrthumb svg').first()).toBeAttached();
 });
+
+test('delimiters in attributes, medical inequalities and end slides without bonus slides render cleanly', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  for (const view of ['student', 'tutor'] as const) {
+    await page.goto(url(view, '&edge=1#c1'));
+    expect(await page.title()).toContain('SpO2 < 90% and HR > 100');
+    const c1 = await page.evaluate(() => {
+      const img = document.querySelector('#stage img')!;
+      const link = document.querySelector('#stage a')!;
+      const badAttrs = [...img.attributes, ...link.attributes].map((a) => a.name).filter((n) => /["<>]|^cz$|^ok$|^data-step$|^data-p$/.test(n));
+      return {
+        alt: img.getAttribute('alt'),
+        href: link.getAttribute('href'),
+        linkText: link.textContent,
+        cz: document.querySelector('#stage figcaption .cz')?.textContent,
+        badAttrs,
+      };
+    });
+    expect(c1).toEqual({
+      alt: 'SpO2 < 90% and HR > 100 {{secret}}',
+      href: 'https://example.com/{{blank}}',
+      linkText: 'https://example.com/{{blank}}',
+      cz: 'secret',
+      badAttrs: [],
+    });
+
+    await page.goto(url(view, '&edge=1#tap1'));
+    const tap1 = await page.evaluate(() => {
+      const link = document.querySelector('#stage a')!;
+      const badAttrs = [...link.attributes].map((a) => a.name).filter((n) => /["<>]|^ok$|^data-p$/.test(n));
+      return {
+        href: link.getAttribute('href'),
+        linkText: link.textContent,
+        okCount: document.querySelectorAll('#stage .ph.ok').length,
+        badAttrs,
+      };
+    });
+    expect(tap1).toEqual({
+      href: 'https://example.com/[[+hit]]',
+      linkText: 'https://example.com/[[+hit]]',
+      okCount: 1,
+      badAttrs: [],
+    });
+
+    await page.goto(url(view, '&edge=1#refs'));
+    await expect(page.locator('#morePractice')).toHaveCount(0);
+    await page.locator('#startOver').click();
+    await expect(page.locator('#stage h1')).toContainText('SpO2 < 90% and HR > 100');
+  }
+  expect(errors).toEqual([]);
+});

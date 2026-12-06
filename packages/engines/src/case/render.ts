@@ -19,12 +19,16 @@ type Occlusion = Extract<NonNullable<Extract<CaseSlide, { kind: 'poll' }>['figur
 type Lecture = NonNullable<Extract<CaseSlide, { kind: 'flowpoll' }>['lecture']>;
 
 // Text carries only the marks CaseDoc lists; every other tag is escaped, and a link must start with https://.
+const entity = (c: string) => `&#${c.charCodeAt(0)};`;
 const safe = (text: string) =>
   escapeHtml(text)
     .replace(/&lt;(\/?)(b|i|sub|sup|code)&gt;/g, '<$1$2>')
     .replace(/&lt;(\/?)(src|hl)&gt;/g, (_, close: string, mark: string) => (close ? '</span>' : `<span class="${mark}">`))
-    .replace(/&lt;a&gt;(https:\/\/[^\s<]+?)&lt;\/a&gt;/g, '<a href="$1">$1</a>');
-const plain = (text: string) => escapeHtml(text.replace(/<[^>]*>/g, ''));
+    .replace(/&lt;a&gt;(https:\/\/[^\s<]+?)&lt;\/a&gt;/g, (_, url: string) => {
+      const encoded = url.replace(/[{}[\]]/g, entity);
+      return `<a href="${encoded}">${encoded}</a>`;
+    });
+const plain = (text: string) => escapeHtml(text.replace(/<\/?(?:b|i|sub|sup|code|src|hl|a)>/g, '')).replace(/[{}]/g, entity);
 /** Every string of a value, made safe. Names, ids and file names are letters, digits and hyphens, so they pass through as they are. */
 const esc = <T>(value: T): T =>
   typeof value === 'string'
@@ -126,8 +130,12 @@ export function renderCase(input: CaseDoc, view: 'student' | 'tutor'): string {
       [/\['cxr-ac81\.jpg'[^\]]*\]/, JSON.stringify(images)],
       [/function qrSvg\(id\) \{[\s\S]*?\n  \}/, 'function qrSvg(id) { return window.ALI_QR[id] || window.ALI_QR.start; }'],
       ["e[1] === 'atp'", 'FLOW.nodes[e[1]].chip'],
-      ["known: ['occl']", 'known: [FLOW.order[0]]'],
-      ["arterial occlusion'", "' + FLOW.nodes[FLOW.order[0]].t.toLowerCase()"],
+      ["known: ['occl']", 'known: FLOW.order.length ? [FLOW.order[0]] : []'],
+      ["arterial occlusion'", "' + (FLOW.nodes[FLOW.order[0]] ? FLOW.nodes[FLOW.order[0]].t.toLowerCase() : '')"],
+      [
+        `'<div class="score"><span id="scoreTxt"></span><button type="button" class="btn primary" id="morePractice">More practice (' + (S.length - FIRST_BONUS) + ')</button>'`,
+        `'<div class="score"><span id="scoreTxt"></span>' + (S.length > FIRST_BONUS ? '<button type="button" class="btn primary" id="morePractice">More practice (' + (S.length - FIRST_BONUS) + ')</button>' : '')`,
+      ],
     ]),
   ].join('\n');
   const shared: Patch[] = [

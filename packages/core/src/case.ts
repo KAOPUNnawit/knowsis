@@ -5,7 +5,10 @@ import { z } from 'zod';
 // <a>https://…</a> (a link), {{blank}} (a blank to reveal) and, in a tap slide's text, [[phrase]] or [[+correct
 // phrase]]. The Engine escapes everything else.
 const text = z.string().min(1);
-const name = z.string().regex(/^[\w-]+$/, 'use letters, digits, hyphens and underscores');
+const name = z
+  .string()
+  .regex(/^[\w-]+$/, 'use letters, digits, hyphens and underscores')
+  .refine((s) => !Object.hasOwn(Object.prototype, s) && s !== '__proto__', 'reserved property name');
 const file = z.string().regex(/^[\w-][\w.-]*$/, 'give the name of a file in img/');
 const count = z.number().int().min(0);
 const nodes = z.array(name);
@@ -101,11 +104,18 @@ export const CaseDoc = z
   })
   .superRefine((doc, ctx) => {
     const fail = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });
-    const known = (keys: string[], path: (string | number)[]) =>
-      keys.forEach((key, i) => key in doc.flow.nodes || fail([...path, i], `there is no flow node ${key}`));
+    const placed = new Set(doc.flow.rows.flat());
+    const known = (keys: string[], path: (string | number)[], mustBePlaced = false) =>
+      keys.forEach((key, i) => {
+        if (!Object.hasOwn(doc.flow.nodes, key)) fail([...path, i], `there is no flow node ${key}`);
+        else if (mustBePlaced && !placed.has(key)) fail([...path, i], `flow node ${key} is not placed in flow.rows`);
+      });
     doc.flow.rows.forEach((row, i) => known(row, ['flow', 'rows', i]));
     doc.flow.edges.forEach((edge, i) => known(edge, ['flow', 'edges', i]));
-    known(doc.flow.order, ['flow', 'order']);
+    known(doc.flow.order, ['flow', 'order'], true);
+    if (doc.slides.some((s) => s.kind === 'trace' || s.kind === 'recall') && doc.flow.order.length === 0) {
+      fail(['flow', 'order'], 'flow.order needs at least one node for trace and recall slides');
+    }
     const ids = new Set(['start']);
     let bonus = false;
     doc.slides.forEach((s, i) => {
@@ -116,8 +126,11 @@ export const CaseDoc = z
       if (bonus && !s.bonus) fail([...at, 'bonus'], 'More practice slides come last');
       bonus ||= Boolean(s.bonus);
       if ('o' in s && s.a >= s.o.length) fail([...at, 'a'], 'the answer is not one of the options');
-      if ('known' in s) known([...s.known, ...s.reveals], at);
-      if (s.kind === 'trace') s.traces.forEach((t, j) => known(t.path, [...at, 'traces', j, 'path']));
+      if ('known' in s) {
+        known(s.known, [...at, 'known']);
+        known(s.reveals, [...at, 'reveals'], true);
+      }
+      if (s.kind === 'trace') s.traces.forEach((t, j) => known(t.path, [...at, 'traces', j, 'path'], true));
     });
   });
 export type CaseDoc = z.infer<typeof CaseDoc>;
