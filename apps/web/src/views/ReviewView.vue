@@ -224,7 +224,7 @@ async function downloadZip() {
         <p class="crumbs"><RouterLink to="/handout">Handout Pro Max</RouterLink><span>/</span><span>Review</span></p>
         <h1>{{ job.plan?.lecture?.title ?? job.title }}</h1>
         <p class="lede">
-          {{ job.flags.length }} flags, {{ open }} still to review.
+          {{ job.flags.length }} {{ job.flags.length === 1 ? 'flag' : 'flags' }}, {{ open }} still to review.
           <template v-if="!gate.ok">{{ lockReason }}</template>
           <template v-else>Every high-severity flag has a decision; the handout can be exported and published.</template>
         </p>

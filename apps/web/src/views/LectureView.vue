@@ -49,6 +49,7 @@ const lecture = computed(() => job.value?.lecture);
 const flags = computed(() => lecture.value?.flags ?? []);
 const reviewOf = (f: Flag) => job.value?.reviews.find((r) => r.flagId === f.id);
 const flagAt = (start: number) => flags.value.find((f) => f.locator?.kind === 'time' && f.locator.start === start);
+const undecided = computed(() => flags.value.filter((f) => !reviewOf(f)).length);
 const description = computed(() => (job.value ? lectureDescription(job.value) : ''));
 const question = computed(() => lecture.value?.quiz[quizAt.value]);
 const t = (sec: number) => stamp(Math.floor(sec));
@@ -225,9 +226,11 @@ function answer(option: number) {
   picked.value = { ...picked.value, [q.item.id]: 'ABCDE'[option]! };
 }
 
+const copied = ref<string>();
 async function copyDescription() {
   try {
     await navigator.clipboard.writeText(description.value);
+    copied.value = description.value;
   } catch {
     document.querySelector<HTMLTextAreaElement>('#yt-text')?.select();
   }
@@ -332,7 +335,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
           <span class="track"></span>
           <span v-for="f in flags" :key="f.id" class="mark" :style="{ left: `${((f.locator as { start: number }).start / lecture.source.durationSec) * 100}%` }"></span>
         </div>
-        <p v-if="lecture && flags.length" class="muted small">Amber marks are the {{ flags.length }} flagged moments; each waits for the tutor’s decision.</p>
+        <p v-if="lecture && flags.length" class="muted small">Amber marks: {{ flags.length }} flagged {{ flags.length === 1 ? 'moment' : 'moments' }}, {{ undecided }} still to decide.</p>
       </div>
 
       <section v-if="lecture" class="sheet pad stack" aria-labelledby="ch-h">
@@ -371,8 +374,8 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
 
       <section v-if="showDescription && lecture" class="sheet pad stack" aria-labelledby="yt-h">
         <div class="section-h"><h2 id="yt-h">YouTube description</h2><span class="muted">Starts at 0:00, no &lt; or &gt;, under 5,000 characters</span></div>
-        <textarea id="yt-text" class="select yt" readonly :value="description" rows="12"></textarea>
-        <div class="actions"><button class="btn" type="button" @click="copyDescription">Copy</button></div>
+        <textarea id="yt-text" aria-labelledby="yt-h" class="select yt" readonly :value="description" rows="12"></textarea>
+        <div class="actions"><button class="btn" type="button" @click="copyDescription">{{ copied === description ? 'Copied' : 'Copy' }}</button></div>
       </section>
     </div>
 

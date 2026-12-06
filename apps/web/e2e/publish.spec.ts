@@ -55,6 +55,7 @@ test('publishes the reviewed study page to GitHub Pages with QR codes on its cov
   await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
   await page.getByRole('button', { name: 'Start the handout' }).click();
   await page.getByRole('link', { name: 'Review 1 flag' }).click({ timeout: 60_000 });
+  await expect(page.getByText('1 flag, 1 still to review.')).toBeVisible();
   // The Review screen listens for A, E and R once it has picked the first Flag.
   await expect(page.locator('.flag').first()).toHaveAttribute('aria-pressed', 'true');
   await page.locator('body').click({ position: { x: 5, y: 5 } });
