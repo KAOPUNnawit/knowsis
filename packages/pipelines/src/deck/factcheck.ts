@@ -23,6 +23,7 @@ export interface DeckClaim {
   note?: string;
 }
 
+const bare = (answer: string) => answer.trim().replace(/\.$/, '');
 const OFFICIAL_KEY = 'This answer follows the official key. A fix that changes it moves the deck away from the key, so approve one only when the key itself is wrong.';
 
 const plain = (text: string) => text.replace(/<br\s*\/?>/g, ' ').replace(/<\/?(b|i|sub|sup)>/g, '').replace(/\{\{|\}\}/g, '');
@@ -81,7 +82,7 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
       const settled = q.answer && q.answer.basis !== 'uncertain';
       const outside = !settled || q.answer!.basis === 'textbook';
       const onCard = cite(pagesOf([cards[q.card]!]));
-      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard, q.item.keyAnswer && q.answer!.answer.trim() === q.item.keyAnswer ? { note: OFFICIAL_KEY } : {});
+      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard, q.item.keyAnswer && bare(q.answer!.answer) === bare(q.item.keyAnswer) ? { note: OFFICIAL_KEY } : {});
       const asked = ` (question ${q.id}: “${ask}”)`;
       const layer = layers?.questions.find((x) => x.id === q.id);
       layer?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)}${asked}`, `${at}, Thai answer bullet ${n + 1}`, outside, onCard));
