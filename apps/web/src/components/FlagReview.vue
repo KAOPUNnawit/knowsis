@@ -5,7 +5,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { modelLabel } from '../ai.ts';
 import { fileUrl } from '../jobs.ts';
 
-export interface ReviewedClaim { claim: Claim; label: string }
+export interface ReviewedClaim { claim: Claim; label: string; note?: string }
 /** The page a Flag cites: the stored image's key, its text layer, and how the screen names it. */
 export interface CitedPage { key: string; text: string; label: string; alt: string }
 
@@ -176,6 +176,7 @@ function onKey(event: KeyboardEvent) {
         <h2 id="fix-h">{{ flag.suggestion ? 'Suggested fix' : 'Decision' }}</h2>
         <p v-if="flag.suggestion && !editing" class="claim" v-html="markup(flag.suggestion)"></p>
         <p v-else-if="!editing" class="muted">No fix suggested. Approve the text as it stands, edit it, or reject the flag.</p>
+        <p v-if="claim?.note" class="inset" role="note">{{ claim.note }}</p>
         <div v-if="editing" class="stack">
           <label class="label" for="edit-text">Your wording ({{ editHint }})</label>
           <textarea id="edit-text" v-model="draft" class="select edit" rows="3" @keydown.enter.meta.prevent="decide('edit')"></textarea>
@@ -201,7 +202,7 @@ function onKey(event: KeyboardEvent) {
 <style scoped>
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .small { font-size: 12.5px; }
-.claim { font-size: 17px; }
+.claim { font-size: 17px; white-space: pre-wrap; }
 .flag.done { opacity: 0.72; }
 .evidence { margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .page-img { width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }

@@ -44,12 +44,14 @@ Give a rationale of one or two sentences, quote null, and for a contradicted lin
 
 // Rules only a deck needs: its tutor notes, and the one answer-fix form its Review applies, so a fix never moves a key by a guess.
 const ANSWER_FORM = 'When a claim gives its answer as "Answer: <capital letter>. <reason>", write the corrected wording in that form too: the letter, a full stop, a space, then the reason.';
+const SPOKEN = 'A SAY line is what the tutor says aloud, and a recall note says what is doubtful about a recalled exam item. Judge only the facts they state: a line that states no fact, such as a greeting, a question put to the students or a doubt about the recalled wording, is supported.';
 const RULES = {
   handout: { evidence: EVIDENCE_RULES, outside: OUTSIDE_RULES },
   deck: {
-    evidence: `${EVIDENCE_RULES}\n${ANSWER_FORM}`,
+    evidence: `${EVIDENCE_RULES}\n${SPOKEN}\n${ANSWER_FORM}`,
     outside: `${OUTSIDE_RULES}
-Tutor notes from a peer-tutoring deck follow the same rules: an analogy is supported when it states nothing false, and a note hedged with อาจเป็นเพราะ is supported when it is a commonly taught explanation.
+Tutor notes from a peer-tutoring deck follow the same rules: an analogy is supported when it states nothing false, and a note hedged with อาจเป็นเพราะ is supported when it is a commonly taught explanation. A tutor diagram is supported when each arrow and label states settled fact.
+${SPOKEN}
 ${ANSWER_FORM}`,
   },
 };
@@ -94,12 +96,13 @@ const batches = (claims: Claim[]) => Array.from({ length: Math.ceil(claims.lengt
 /**
  * The blind check (ADR 0004): every Claim goes to the verifier Role with only its cited evidence, never the writer's
  * instructions, notes or other output. Outside-knowledge lines are checked as settled textbook fact, without evidence.
- * A deck's Claims also get the deck's rules for tutor notes and answer fixes.
+ * A deck's Claims also get the deck's rules for tutor notes and answer fixes. `onProgress` gets each request's own
+ * Verdicts and answer as it finishes, so a caller can keep them when a later request fails.
  */
 export async function verifyClaims(
   gateway: Gateway,
   input: { groups: ClaimGroup[]; outside: Claim[]; deck?: boolean },
-  onProgress?: (done: number, total: number) => void,
+  onProgress?: (done: number, total: number, finished: { verdicts: CheckedVerdict[]; answer: Answer<unknown> }) => void | Promise<void>,
 ): Promise<{ verdicts: CheckedVerdict[]; answers: Answer<unknown>[] }> {
   const requests = [
     ...input.groups.flatMap((group) => batches(group.claims).map((claims) => ({ claims, group }))),
@@ -117,7 +120,7 @@ export async function verifyClaims(
     const result = await check(gateway, kind, RULES[input.deck ? 'deck' : 'handout'][kind], claims, evidence);
     verdicts.push(...result.verdicts);
     answers.push(result.answer);
-    onProgress?.(i + 1, requests.length);
+    await onProgress?.(i + 1, requests.length, result);
   }
   return { verdicts, answers };
 }

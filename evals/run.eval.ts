@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GatewayError, PRESETS, createGateway } from '@knowsis/ai';
+import { GatewayError, PRESETS, connectionsFromEnv, createGateway } from '@knowsis/ai';
 import { JobFile, LectureJob } from '@knowsis/pipelines';
 import { it } from 'vitest';
-import { connectionsFromEnv, runLectureSet, runSeededSet, writtenBy } from './run.ts';
+import { runLectureSet, runSeededSet, writtenBy } from './run.ts';
 import { lectureScorecard, seededScorecard } from './score.ts';
 import { EvalSet } from './sets.ts';
 

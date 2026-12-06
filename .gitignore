@@ -42,3 +42,6 @@ apps/web/playwright-report/
 # Evals: Job files hold a lecture's pages; .runs/ holds resumable live runs
 evals/jobs/
 evals/.runs/
+
+# Lecture command output: transcripts of course lectures
+lectures/

@@ -17,6 +17,7 @@ import {
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import FlagReview, { type ReviewedClaim } from '../components/FlagReview.vue';
+import PublishDialog from '../components/PublishDialog.vue';
 import { modelLabel, roles } from '../ai.ts';
 import { download, fileStem, fitPreview, jobFile, printDocument, studyPage } from '../files.ts';
 import { sendToAnki } from '../anki.ts';
@@ -104,10 +105,9 @@ async function exportPdf() {
   await printDocument(preview.value);
 }
 
-const dialog = ref<HTMLDialogElement>();
+const dialog = ref<InstanceType<typeof PublishDialog>>();
 const repo = ref('');
 const drive = ref('');
-const allowed = ref(false);
 const publishError = ref<string>();
 const stillBuilding = ref(false);
 
@@ -117,9 +117,8 @@ function openPublish() {
   // One repository per subject block, like gi-1-handouts; a handout published before keeps its repository.
   repo.value = current.published ? (new URL(current.published.url).pathname.split('/')[1] ?? '') : `${current.subject ?? 'lecture'}-handouts`;
   drive.value = current.published?.drive ?? '';
-  allowed.value = false;
   publishError.value = undefined;
-  dialog.value?.showModal();
+  dialog.value?.open();
 }
 
 const siteFiles = async (current: HandoutJob) => {
@@ -133,7 +132,7 @@ const exported = (current: HandoutJob): HandoutJob => ({ ...current, done: [...n
 
 async function publishPages() {
   const current = job.value;
-  if (!current || !gate.value.ok || !allowed.value || !repo.value) return;
+  if (!current || !gate.value.ok || !repo.value) return;
   publishError.value = undefined;
   try {
     busy.value = 'Signing in to GitHub…';
@@ -142,7 +141,7 @@ async function publishPages() {
     // The cover's QR codes point at the page's own address, so it is fixed before the page is built.
     const next: HandoutJob = { ...current, published };
     busy.value = 'Building the study page…';
-    const status = await publishToPages(publishing.token, { owner, repo: repo.value, files: await siteFiles(next) }, (text) => (busy.value = text));
+    const status = await publishToPages(publishing.token, { owner, repo: repo.value, description: 'Lecture handouts made with Knowsis', files: await siteFiles(next) }, (text) => (busy.value = text));
     stillBuilding.value = status === 'building';
     job.value = exported(next);
     await saveJob(job.value);
@@ -202,7 +201,7 @@ async function downloadZip() {
   if (!current || !gate.value.ok) return;
   busy.value = 'Building the study page…';
   try {
-    download(`${fileStem(current)}-handout.zip`, new Blob([siteZip(await siteFiles(current)).slice()], { type: 'application/zip' }));
+    download(`${fileStem(current)}-handout.zip`, new Blob([siteZip(await siteFiles(current), 'handout').slice()], { type: 'application/zip' }));
     job.value = exported(current);
     await saveJob(job.value);
   } finally {
@@ -284,34 +283,23 @@ async function downloadZip() {
       </div>
     </dialog>
 
-    <dialog ref="dialog" class="sheet pad publish" aria-labelledby="publish-h">
-      <div class="stack">
-        <h2 id="publish-h">Publish this handout</h2>
-        <form v-if="publishing.token" class="stack" @submit.prevent="publishPages">
-          <h3>GitHub Pages</h3>
-          <label class="field">Repository for this subject block
-            <input v-model.trim="repo" class="select mono" required pattern="[A-Za-z0-9._\-]+" spellcheck="false" />
-          </label>
-          <label class="field">Google Drive folder of the block (optional)
-            <input v-model.trim="drive" class="select" type="url" pattern="https?://.+" placeholder="https://drive.google.com/drive/folders/…" />
-          </label>
-          <p class="muted small">The cover gets a QR code for the published page{{ drive ? ' and one for the Drive folder' : '' }}.</p>
-          <label class="check">
-            <input v-model="allowed" type="checkbox" />
-            <span>These pages show the lecturer’s slides from {{ job.source.name }}. I have permission to put them on a public website.</span>
-          </label>
-          <button class="btn btn-primary" type="submit" :disabled="!allowed || !repo || Boolean(busy)">{{ busy ?? 'Publish to GitHub Pages' }}</button>
-        </form>
-        <p v-else class="inset">To publish a link, add a GitHub token in <RouterLink to="/connections">AI connections</RouterLink>.</p>
-        <p v-if="publishError" class="inset lock" role="alert">{{ publishError }}</p>
-        <h3>Or download</h3>
-        <p class="muted small">The study page, the fact-check report and the steps to publish them yourself, in one ZIP.</p>
-        <div class="actions">
-          <button class="btn" type="button" :disabled="Boolean(busy)" @click="downloadZip">Download ZIP</button>
-          <button class="btn btn-quiet" type="button" @click="dialog?.close()">Close</button>
-        </div>
-      </div>
-    </dialog>
+    <PublishDialog
+      ref="dialog"
+      v-model:repo="repo"
+      heading="Publish this handout"
+      repo-label="Repository for this subject block"
+      :confirm="`These pages show the lecturer’s slides from ${job.source.name}. I have permission to put them on a public website.`"
+      zip-note="The study page, the fact-check report and the steps to publish them yourself, in one ZIP."
+      :busy="busy"
+      :error="publishError"
+      @publish="publishPages"
+      @zip="downloadZip"
+    >
+      <label class="field">Google Drive folder of the block (optional)
+        <input v-model.trim="drive" class="select" type="url" pattern="https?://.+" placeholder="https://drive.google.com/drive/folders/…" />
+      </label>
+      <p class="muted small">The cover gets a QR code for the published page{{ drive ? ' and one for the Drive folder' : '' }}.</p>
+    </PublishDialog>
   </template>
   <section v-else class="sheet pad stack">
     <h1>Review</h1>
@@ -327,7 +315,5 @@ async function downloadZip() {
 .field { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .publish { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--rule); }
 .publish::backdrop { background: rgb(15 20 30 / 0.35); }
-.check { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }
-.check input { margin-top: 4px; }
 .preview { width: 100%; height: 70vh; border: 1px solid var(--rule); border-radius: 10px; background: #ddd; }
 </style>
