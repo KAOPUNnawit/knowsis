@@ -123,6 +123,11 @@ describe('the rules for a reply', () => {
   });
 });
 
+const decoded = (base64: string) => Buffer.from(base64, 'base64').toString('utf8');
+const SCRIPT_URL = /<script([^>]*) src="data:text\/javascript;charset=utf-8;base64,([^"]*)"><\/script>/g;
+/** The site's scripts as the preview hands them to the browser. */
+const scripts = (doc: string) => [...doc.matchAll(SCRIPT_URL)].map((m) => decoded(m[2]!));
+
 describe('the preview document', () => {
   const files = {
     'index.html': PAGE.replace('<canvas id="c"></canvas>', '<img src="logo.svg"><canvas id="c"></canvas>'),
@@ -134,9 +139,8 @@ describe('the preview document', () => {
   it('inlines the stylesheet and script, leaving no request for a file', () => {
     const doc = previewDoc(files, 'k');
     expect(doc).toContain('<style>body { background: url("data:image/svg+xml;base64,');
-    expect(doc).toContain('document.title = "ready";');
+    expect(scripts(doc)).toEqual([files['game.js']]);
     expect(doc).not.toMatch(/<link|src="game\.js"|href="style\.css"|logo\.svg/);
-    expect(doc.match(/<script>const end = "<\\\/script>"/)).not.toBeNull();
     expect(doc.startsWith('<!doctype html>')).toBe(true);
   });
 
@@ -187,26 +191,35 @@ describe('the preview document', () => {
     const head = doc.slice(0, doc.indexOf('</head>'));
     expect(head.slice(0, head.indexOf('<meta http-equiv="Content-Security-Policy"'))).toBe('<!doctype html><head>');
     expect(head).toContain("knowsis: 'preview-error'");
-    expect(doc.slice(head.length)).toBe(`</head>${page}`);
+    expect(doc.slice(head.length).replace(SCRIPT_URL, (_, attrs, js) => `<script${attrs}>${decoded(js)}</script>`)).toBe(`</head>${page}`);
   });
 
-  it('escapes a closing script or style tag in any case, so the browser reads each inlined file whole', () => {
-    const doc = previewDoc({ ...files, 'game.js': 'const end = "</SCRIPT>"; document.title = "ready";', 'style.css': 'h1::after { content: "</Style>" } h1 { color: red }' }, 'k');
-    // The browser ends a script or style element at the first closing tag, whatever its case.
-    const element = (start: string, tag: string) => doc.slice(doc.indexOf(start)).split(new RegExp(`</${tag}`, 'i'))[0]!;
-    expect(element('<script>const end', 'script')).toContain('document.title = "ready";');
-    expect(new Function('document', `${element('<script>const end', 'script').slice('<script>'.length)}; return end;`)({})).toBe('</SCRIPT>');
-    expect(element('<style>h1::after', 'style')).toContain('h1 { color: red }');
+  it('escapes a closing style tag in any case, so the browser reads the inlined file whole', () => {
+    const doc = previewDoc({ ...files, 'style.css': 'h1::after { content: "</Style>" } h1 { color: red }' }, 'k');
+    // The browser ends a style element at the first closing tag, whatever its case.
+    expect(doc.slice(doc.indexOf('<style>h1::after')).split(/<\/style/i)[0]).toContain('h1 { color: red }');
   });
 
-  it('keeps a comment closed before a later "<script" as written, so String.raw still reads it, and escapes one left open', () => {
-    const script = (js: string) => {
-      const doc = previewDoc({ ...files, 'game.js': js }, 'k');
-      return doc.slice(doc.indexOf('<script>const row') + '<script>'.length).split(/<\/script/i)[0]!;
-    };
-    const closed = script('const row = String.raw`<!-- row --><td>1</td>`; const tag = "<script";');
-    expect(new Function(`${closed}; return row;`)()).toBe('<!-- row --><td>1</td>');
-    expect(script('const row = "<!--"; const tag = "<script>";')).toContain('<\\!--');
+  it.each(['const end = "</SCRIPT>";', 'const row = "<!--"; const tag = "<script>";', 'const thai = "หัวใจ";', ''])('hands a script file to the browser as written: %s', (js) => {
+    expect(scripts(previewDoc({ ...files, 'game.js': js }, 'k'))).toEqual([js]);
+  });
+
+  it('hands an inline script over the same way, and leaves a script element that holds data', () => {
+    const doc = previewDoc({ 'index.html': '<script>let a = 1;</script><script type="module">let b = 2;</script><script type="application/json">{"c":3}</script>' }, 'k');
+    expect(scripts(doc)).toEqual(['let a = 1;', 'let b = 2;']);
+    expect(doc).toContain('<script type="module" src="data:');
+    expect(doc).toContain('<script type="application/json">{"c":3}</script>');
+  });
+
+  it('reads a comment that mentions a script tag as a comment', () => {
+    const doc = previewDoc({ 'index.html': '<h1>Quiz</h1><!-- The <script> below runs the quiz --><script>go()</script><h2>After</h2>' }, 'k');
+    expect(scripts(doc)).toEqual(['go()']);
+    expect(doc).toContain('<!-- The <script> below runs the quiz --><script src="data:');
+  });
+
+  it('shows an svg file that a script names', () => {
+    const [js] = scripts(previewDoc({ ...files, 'game.js': "new Image().src = 'logo.svg';" }, 'k'));
+    expect(decoded(/src = 'data:image\/svg\+xml;base64,([^']+)'/.exec(js!)?.[1] ?? '')).toBe(files['logo.svg']);
   });
 });
 

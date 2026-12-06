@@ -94,8 +94,9 @@ test('the sidebar opens the newest handout that still has a flag to review', asy
   await page.goto('#/handout');
   await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
   await page.getByRole('button', { name: 'Start the handout' }).click();
-  const reviewNewest = page.getByRole('link', { name: 'Review 1 flag' });
+  const reviewNewest = page.getByRole('link', { name: 'Review 1 flag', exact: true });
   await expect(reviewNewest).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('1 Flag, 1 still to review (1 high).')).toBeVisible();
   // An older handout whose flag nobody has reviewed yet.
   await page.evaluate(async () => {
     const { listJobs, saveJob } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');

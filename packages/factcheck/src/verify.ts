@@ -7,6 +7,8 @@ export interface EvidencePage {
   page: number;
   text: string;
   image?: Uint8Array;
+  /** Names the evidence when a group holds several files, the case or web pages; without it the header is "PDF page N". */
+  label?: string;
 }
 
 /** Claims that share their evidence, checked in one request. Text evidence (a drama-list row) has no pages. */
@@ -50,6 +52,8 @@ Give a rationale of one or two sentences, quote null, and for a contradicted lin
 // Rules only a deck needs: its tutor notes, and the one answer-fix form its Review applies, so a fix never moves a key by a guess.
 const ANSWER_FORM = 'When a claim gives its answer as "Answer: <capital letter>. <reason>", write the corrected wording in that form too: the letter, a full stop, a space, then the reason.';
 const SPOKEN = 'A SAY line is what the tutor says aloud, and a recall note says what is doubtful about a recalled exam item. Judge only the facts they state: a line that states no fact, such as a greeting, a question put to the students or a doubt about the recalled wording, is supported.';
+// A case presentation's lines are quiz answers, flowchart arrows and findings, checked against labelled evidence.
+const CASE = 'The evidence is labelled: a course file page, the case text or a web page. A claim may be a quiz question with its answer ("Question: ... Answer: ..."), one flowchart arrow ("A → B": A leads to B) or a finding ("“phrase” is one of the case\'s symptoms or signs"). Judge each only against the evidence it cites.';
 // A tutor's recorded session is checked against the tutor's own handout, so only its evidence rules are used.
 const RECORDING = `Here each claim is a statement a tutor said aloud in a recorded session, and the evidence is pages of the tutor's own handout. A tutor may say more than the handout does, so judge only whether the cited pages agree. A line that states no fact, such as a greeting, a question put to the students or a study tip, is supported. For a contradicted claim, write the corrected wording as a plain statement of what the pages say.`;
 const RULES = {
@@ -62,12 +66,14 @@ Tutor notes from a peer-tutoring deck follow the same rules: an analogy is suppo
 ${SPOKEN}
 ${ANSWER_FORM}`,
   },
+  case: { evidence: `${EVIDENCE_RULES}\n${SPOKEN}\n${CASE}`, outside: OUTSIDE_RULES },
 };
 
-function claimList(claims: Claim[]): string {
+/** The claims, each with the PDF pages it cites; labelled evidence names itself, so a group of labelled pages has no page hint. */
+function claimList(claims: Claim[], hint: boolean): string {
   return claims
     .map((c) => {
-      const pages = c.citations.flatMap((cite) => (cite.locator.kind === 'page' ? [cite.locator.page] : []));
+      const pages = hint ? c.citations.flatMap((cite) => (cite.locator.kind === 'page' ? [cite.locator.page] : [])) : [];
       return `- claim ${c.id}${pages.length ? ` (cites PDF page ${pages.join(', ')})` : ''}: ${c.text}`;
     })
     .join('\n');
@@ -79,13 +85,14 @@ async function check(
   system: string,
   claims: Claim[],
   evidence: Part[],
+  hint: boolean,
 ): Promise<{ verdicts: CheckedVerdict[]; answer: Answer<z.infer<typeof Verdicts>> }> {
   const answer = await gateway.generate({
     role: 'verifier',
     task: `factcheck.${kind}`,
     schema: Verdicts,
     system,
-    content: [...evidence, { type: 'text', text: `Claims:\n${claimList(claims)}\n\nReturn one verdict for every claim, by its id.` }],
+    content: [...evidence, { type: 'text', text: `Claims:\n${claimList(claims, hint)}\n\nReturn one verdict for every claim, by its id.` }],
   });
   const model = `${answer.model.provider}:${answer.model.model}`;
   const verdicts = claims.map((claim): CheckedVerdict => {
@@ -104,7 +111,7 @@ const batches = (claims: Claim[]) => Array.from({ length: Math.ceil(claims.lengt
 /**
  * The blind check (ADR 0004): every Claim goes to the verifier Role with only its cited evidence, never the writer's
  * instructions, notes or other output. Outside-knowledge lines are checked as settled textbook fact, without evidence.
- * `rules` picks the rule set: a deck's Claims get its rules for tutor notes and answer fixes, a tutor's recorded session its own. `onProgress` gets each request's own
+ * `rules` picks the rule set: a deck's Claims get its rules for tutor notes and answer fixes, a tutor's recorded session and a case presentation each get their own. `onProgress` gets each request's own
  * Verdicts and answer as it finishes, so a caller can keep them when a later request fails.
  */
 export async function verifyClaims(
@@ -120,12 +127,12 @@ export async function verifyClaims(
   const answers: Answer<unknown>[] = [];
   for (const [i, { claims, group }] of requests.entries()) {
     const evidence: Part[] = (group?.pages ?? []).flatMap((p): Part[] => [
-      { type: 'text', text: `Evidence: PDF page ${p.page}. Text layer: ${p.text || '(none)'}` },
+      { type: 'text', text: `Evidence: ${p.label ?? `PDF page ${p.page}`}. Text layer: ${p.text || '(none)'}` },
       ...(p.image ? [{ type: 'image' as const, data: p.image, mediaType: 'image/jpeg' as const }] : []),
     ]);
     if (group?.text) evidence.push({ type: 'text', text: `Evidence:\n${group.text}` });
     const kind = group ? 'evidence' : 'outside';
-    const result = await check(gateway, kind, RULES[input.rules ?? 'handout'][kind], claims, evidence);
+    const result = await check(gateway, kind, RULES[input.rules ?? 'handout'][kind], claims, evidence, !group?.pages.some((p) => p.label));
     verdicts.push(...result.verdicts);
     answers.push(result.answer);
     await onProgress?.(i + 1, requests.length, result);

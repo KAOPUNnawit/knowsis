@@ -282,7 +282,7 @@ async function downloadZip() {
         {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
       </RouterLink>
       <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
-      <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New deck</button>
+      <button v-if="job && !starting" class="btn" type="button" :disabled="running || Boolean(publishBusy)" @click="starting = true">New deck</button>
     </div>
   </header>
 

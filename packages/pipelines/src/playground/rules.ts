@@ -1,6 +1,7 @@
 import { LIBRARIES, type CoderReply, type Workspace, applyReply, libraryPath } from './workspace.ts';
 
-export const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+/** A script element, or a comment, which holds none: a match with no attributes group is a comment. */
+export const SCRIPT = /<!--[\s\S]*?-->|<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
 export const LINK = /<link\b([^>]*)>/gi;
 const IMPORT = /\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
 const PATH = /^(?:index\.html|(?:[\w-]+\/){0,2}[\w-]+(?:\.[\w-]+)*\.(?:css|js|svg))$/;
