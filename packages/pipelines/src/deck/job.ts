@@ -108,6 +108,10 @@ const RUNNERS: Record<DeckStage, Runner> = {
     const read: Array<{ file: PaperFile; items: Awaited<ReturnType<typeof readPaper>>['kept'] }> = [];
     let log = job.log;
     for (const file of job.papers) {
+      if (!file.pages.length) {
+        report.skipped.push({ file: file.name, reason: 'Not a PDF or a photo.' });
+        continue;
+      }
       if (!file.year) {
         report.skipped.push({ file: file.name, reason: 'No class year in its name or folder (the AC drive uses MDCU72 or AC72).' });
         continue;
@@ -129,7 +133,8 @@ const RUNNERS: Record<DeckStage, Runner> = {
       report.dropped.push(...dropped.map((d) => ({ file: file.name, number: d.number, reason: d.reason })));
       log = [...log, ...logAnswers('papers', answers, clock(deps)).map((e) => ({ ...e, stage: 'papers' }))];
     }
-    const { pool, merged } = buildPool(read);
+    // A section's cards share its slides, so a paper and its key may place one item on neighbouring cards.
+    const { pool, merged } = buildPool(read, (a, b) => cards[a - 1]?.section === cards[b - 1]?.section);
     return { ...job, pool, paperReport: { ...report, merged }, answers: (job.plan?.sections ?? []).map(() => null), log };
   },
   async answers(job, deps) {

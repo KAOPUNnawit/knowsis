@@ -86,6 +86,280 @@ describe('pool', () => {
     expect(merged).toBe(1);
   });
 
+  it('places a key by the option it marks, whatever order another year gives the options', () => {
+    const o70 = ['Vagus nerve', 'Glossopharyngeal nerve', 'Facial nerve'];
+    const o72 = ['Glossopharyngeal nerve', 'Vagus nerve', 'Facial nerve'];
+    const item = (options: string[] | null, answer: string | null = null) => extracted({ stem: 'Which nerve carries the carotid sinus afferents?', options, answer });
+    const shuffled = (answer: string) =>
+      buildPool([
+        { file: file({ year: 'AC70' }), items: [item(o70)] },
+        { file: file({ kind: 'key', year: 'AC72' }), items: [item(o72, answer)] },
+      ]).pool;
+    expect(shuffled('A. Glossopharyngeal nerve')).toMatchObject([{ options: o70, years: ['AC70', 'AC72'], keyAnswer: 'B' }]);
+    const longer = (answer: string) =>
+      buildPool([
+        { file: file({ year: 'AC70' }), items: [item(o70)] },
+        { file: file({ year: 'AC72' }), items: [item(['Hypoglossal nerve', ...o72])] },
+        { file: file({ kind: 'key', year: 'AC70' }), items: [item(null, answer)] },
+      ]).pool;
+    expect(longer('B. Glossopharyngeal nerve')).toMatchObject([{ options: ['Hypoglossal nerve', ...o72], keyAnswer: 'B' }]);
+    // A letter alone cannot tell another year's order from a drifted list: no key rather than a guess.
+    expect(shuffled('A')[0]!.keyAnswer).toBeNull();
+    expect(longer('B')[0]!.keyAnswer).toBeNull();
+    const unplaced = buildPool([
+      { file: file({ year: 'AC70' }), items: [item(o70)] },
+      { file: file({ kind: 'key', year: 'AC72' }), items: [item(null, 'A')] },
+    ]).pool;
+    expect(unplaced[0]!.keyAnswer).toBeNull();
+  });
+
+  it('places a key written out as its option, alone or after its own letter', () => {
+    const o70 = ['Vagus nerve', 'Glossopharyngeal nerve', 'Facial nerve'];
+    const item = (options: string[] | null, answer: string | null = null) => extracted({ stem: 'Which nerve carries the carotid sinus afferents?', options, answer });
+    const key = (year: string, options: string[] | null, answer: string) =>
+      buildPool([
+        { file: file({ year: 'AC70' }), items: [item(o70)] },
+        { file: file({ kind: 'key', year }), items: [item(options, answer)] },
+      ]).pool[0]!.keyAnswer;
+    // Written out, the answer names its option in any year's order, so a key from a year with no paper still places it.
+    expect(key('AC72', null, 'Glossopharyngeal nerve')).toBe('B');
+    expect(key('AC70', o70, 'B. Glossopharyngeal nerve')).toBe('B');
+    // The letter and the text name different options: no key rather than either guess.
+    expect(key('AC70', o70, 'A. Glossopharyngeal nerve')).toBeNull();
+  });
+
+  it('keeps apart items that share only a generic stem', () => {
+    const generic = (options: string[]) => extracted({ stem: 'Which of the following statements is true?', options });
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [generic(['Gastrin raises acid', 'Secretin raises acid', 'CCK raises acid'])] },
+      { file: file({ year: 'AC72' }), items: [generic(['Bile emulsifies fat', 'Lipase needs bile', 'Bile salts are recycled'])] },
+    ]);
+    expect(pool).toHaveLength(2);
+  });
+
+  it.each([
+    ['its options end with a full stop', extracted(), extracted({ options: OPTIONS.map((o) => `${o}.`) })],
+    ['one year types a curly apostrophe', extracted({ stem: "Which receptor raises the parietal cell's acid output?" }), extracted({ stem: 'Which receptor raises the parietal cell’s acid output?' })],
+  ])('merges a repeat when %s, so the copy keeps no other item off the page', (_, first, again) => {
+    const others = [
+      ['Which cell secretes gastrin?', 'G cell', 'D cell'],
+      ['What does somatostatin do to acid output?', 'Lowers it', 'Raises it'],
+      ['Where is intrinsic factor made?', 'Parietal cells', 'Chief cells'],
+      ['Which receptor does histamine use on parietal cells?', 'H2 receptor', 'H1 receptor'],
+    ].map(([stem, ...options], i) => extracted({ number: String(i + 4), stem, options }));
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [first, ...others] },
+      { file: file({ year: 'AC72' }), items: [again] },
+    ]);
+    expect(pool).toHaveLength(5);
+    expect(pool[0]!.years).toEqual(['AC70', 'AC72']);
+    expect(capPerTopic(pool).kept.map((p) => p.stem)).toEqual([first.stem, ...others.slice(0, 3).map((o) => o.stem)]);
+  });
+
+  const GENOTYPES = ['AA', 'Aa', 'aa', 'Cannot be determined'];
+  it.each([
+    ['its own year', 'AC70', GENOTYPES, 'C'],
+    ['a year that lists "aa" first', 'AC72', ['aa', 'Aa', 'AA', 'Cannot be determined'], 'A'],
+    ['a year that writes the answer out', 'AC72', null, 'aa'],
+  ])('places a key from %s on "aa", not on "AA"', (_, year, options, answer) => {
+    const genotype = (options: string[] | null, answer: string | null = null) => extracted({ stem: 'What is the genotype of the affected child?', options, answer });
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [genotype(GENOTYPES)] },
+      { file: file({ kind: 'key', year }), items: [genotype(options, answer)] },
+    ]);
+    expect(pool).toMatchObject([{ options: GENOTYPES, keyAnswer: 'C' }]);
+  });
+
+  it('places a key whose option has a straight apostrophe where the paper has a curly one', () => {
+    const consent = (apostrophe: string, answer: string | null = null) =>
+      extracted({ stem: 'Which is required before the procedure?', options: [`The patient${apostrophe}s written consent`, 'A chest X-ray', 'Fasting for 2 hours'], answer });
+    const { pool } = buildPool([
+      { file: file({ year: 'AC72' }), items: [consent('’')] },
+      { file: file({ kind: 'key', year: 'AC72' }), items: [consent("'", 'A')] },
+    ]);
+    expect(pool).toMatchObject([{ keyAnswer: 'A' }]);
+  });
+
+  it.each([
+    ['a space before the closing "?"', 'Which drug is first line for absence seizures ?', 'Which drug is first line for absence seizures?'],
+    ['spaces inside brackets and before a comma', 'A girl ( staring spells ) , 3 Hz spike-wave. Drug of choice?', 'A girl (staring spells), 3 Hz spike-wave. Drug of choice?'],
+  ])('merges a repeat across years that differs only by %s, and places its key', (_, spaced, tight) => {
+    const options = ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'];
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [extracted({ stem: spaced, options })] },
+      { file: file({ year: 'AC72' }), items: [extracted({ number: '8', stem: tight, options })] },
+      { file: file({ kind: 'key', year: 'AC70' }), items: [extracted({ stem: tight, options, answer: 'A' })] },
+    ]);
+    expect(pool).toMatchObject([{ years: ['AC70', 'AC72'], keyAnswer: 'A' }]);
+  });
+
+  it('puts no key on another card when two files of one year ask the same stem under the same number', () => {
+    const stem = 'Which of the following is the drug of choice for this patient?';
+    const midterm = extracted({ number: '5', stem, options: ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'], topic: 1 });
+    const final = extracted({ number: '5', stem, options: ['Valproate', 'Ethosuximide', 'Lamotrigine', 'Topiramate'], topic: 2 });
+    const { pool } = buildPool(
+      [
+        { file: file({ id: 'm', name: 'AC70 midterm.pdf', year: 'AC70' }), items: [midterm] },
+        { file: file({ id: 'f', name: 'AC70 final.pdf', year: 'AC70' }), items: [final] },
+        { file: file({ id: 'mk', name: 'AC70 midterm key.pdf', kind: 'key', year: 'AC70' }), items: [{ ...midterm, topic: 3, answer: 'A' }] },
+        { file: file({ id: 'fk', name: 'AC70 final key.pdf', kind: 'key', year: 'AC70' }), items: [{ ...final, topic: 3, answer: 'A' }] },
+      ],
+      () => true,
+    );
+    expect(pool.filter((p) => p.topic !== 3)).toMatchObject([
+      { topic: 1, keyAnswer: null },
+      { topic: 2, keyAnswer: null },
+    ]);
+  });
+
+  describe('when only the final of a year is uploaded and the midterm asks the same stem as item 5 on another card', () => {
+    const stem = 'Which of the following is the drug of choice for this patient?';
+    const absence = ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'];
+    const myoclonic = ['Valproate', 'Ethosuximide', 'Lamotrigine', 'Topiramate'];
+    const final = { file: file({ id: 'f', name: 'AC70 final.pdf', year: 'AC70' }), items: [extracted({ number: '5', stem, options: myoclonic, topic: 2 })] };
+    const key = (id: string, ...items: ReturnType<typeof extracted>[]) => ({ file: file({ id, name: `${id}.pdf`, kind: 'key', year: 'AC70' }), items });
+    const finalItem = (read: Parameters<typeof buildPool>[0]) => buildPool(read, () => true).pool.find((p) => p.sources.some((s) => s.file === 'AC70 final.pdf'));
+
+    it('leaves the final’s item unkeyed with the midterm key alone, whether it lists options or only letters', () => {
+      expect(finalItem([final, key('midterm key', extracted({ number: '5', stem, options: absence, topic: 1, answer: 'A' }))])?.keyAnswer).toBeNull();
+      expect(finalItem([final, key('midterm key', extracted({ number: '5', stem, options: null, topic: 1, answer: 'C' }))])?.keyAnswer).toBeNull();
+    });
+
+    it('leaves the final’s item unkeyed when the midterm key lands on the final’s own card', () => {
+      expect(finalItem([final, key('midterm key', extracted({ number: '5', stem, options: absence, topic: 2, answer: 'A' }))])?.keyAnswer).toBeNull();
+    });
+
+    it('keys the final’s item from its own key, in one key file or two, whichever comes first', () => {
+      const midtermKey = extracted({ number: '5', stem, options: absence, topic: 1, answer: 'A' });
+      const finalKey = extracted({ number: '5', stem, options: myoclonic, topic: 2, answer: 'A' });
+      expect(finalItem([final, key('key', midtermKey, finalKey)])?.keyAnswer).toBe('A');
+      expect(finalItem([final, key('midterm key', midtermKey), key('final key', finalKey)])?.keyAnswer).toBe('A');
+    });
+  });
+
+  describe('when the key lists the options differently from the printed paper and answers with the printed letter C', () => {
+    const stem = 'Which drug is first line for absence seizures?';
+    const printed = ['Valproate', 'Lamotrigine', 'Ethosuximide', 'Carbamazepine', 'Phenytoin'];
+    const without = (i: number) => printed.filter((_, j) => j !== i);
+    const paper = (year: string, options = printed) => ({ file: file({ id: year, name: `${year} paper.pdf`, year }), items: [extracted({ number: '5', stem, options })] });
+    const key = (options: string[] | null, answer = 'C') => ({ file: file({ id: 'k', name: 'AC70 key.pdf', kind: 'key', year: 'AC70' }), items: [extracted({ number: '5', stem, options, answer })] });
+    const marks = (read: Parameters<typeof buildPool>[0]) =>
+      buildPool(read).pool.flatMap((p) => [...(p.keyAnswer ?? '')].map((l) => p.options?.['ABCDEFGH'.indexOf(l)]));
+
+    it('marks no wrong option when the key dropped an option before C', () => {
+      expect(marks([paper('AC70'), key(without(1))])).not.toContain('Carbamazepine');
+    });
+
+    it('marks no wrong option when the key ran two options together', () => {
+      expect(marks([paper('AC70'), key(['Valproate B. Lamotrigine', ...printed.slice(2)])])).not.toContain('Carbamazepine');
+    });
+
+    it('marks no wrong option when only another year’s paper repeats the item', () => {
+      expect(marks([paper('AC72'), key(without(1))])).not.toContain('Carbamazepine');
+    });
+
+    it('marks no wrong option when the key drifts but keeps the count, against its own year’s paper', () => {
+      // Dropped B and split E; dropped B where the paper dropped E; kept every printed letter and dropped B.
+      expect(marks([paper('AC70'), key([...without(1).slice(0, 3), 'Pheny', 'toin'])])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70', without(4)), key(without(1))])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70'), key(without(1).map((o) => `${'ABCDE'[printed.indexOf(o)]}. ${o}`))]).join()).not.toContain('Carbamazepine');
+    });
+
+    it('marks no wrong option with letters alone read against a list another year writes otherwise', () => {
+      // Several letters from a key-only year whose drifted list keeps another year's count; a key that lists no options
+      // while its year's paper call dropped B.
+      expect(marks([paper('AC72', without(4)), key(without(1), 'A, C')])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70', without(1)), paper('AC72'), key(null)])).not.toContain('Carbamazepine');
+    });
+
+    it('marks no wrong option with letters alone when another file on the card lists the item longer', () => {
+      const firstLine = { file: file({ id: 'AC72', name: 'AC72 paper.pdf', year: 'AC72' }), items: [extracted({ number: '5', stem: stem.replace('first line', 'first-line'), options: printed })] };
+      const typed = { file: file({ id: 'AC70b', name: 'AC70 typed.pdf', year: 'AC70' }), items: [extracted({ number: '5', stem, options: printed })] };
+      const key72 = { file: file({ id: 'k72', name: 'AC72 key.pdf', kind: 'key', year: 'AC72' }), items: [extracted({ number: '5', stem, options: printed, answer: 'C' })] };
+      // The AC70 paper and key calls both dropped B; AC72 spells the stem "first-line"; the AC72 key is read after the AC70 key;
+      // a second AC70 file lists all five.
+      expect(marks([paper('AC70', without(1)), paper('AC72'), key(without(1))])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70', without(1)), firstLine, key(null)])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70', without(1)), key(null), key72])).not.toContain('Carbamazepine');
+      expect(marks([paper('AC70', without(1)), typed, key(null)])).not.toContain('Carbamazepine');
+    });
+
+    it('marks no wrong option with letters alone when stems link only through a third, a borrowed list is longer, or a later key lists options', () => {
+      const spelt = (id: string, year: string, kind: 'paper' | 'key', s: string, options: string[] | null, answer: string | null = null) =>
+        ({ file: file({ id, name: `${id}.pdf`, kind, year }), items: [extracted({ number: '5', stem: s, options, answer })] });
+      // "seizure" and "drugs" each differ from the stem by one word and from each other by two.
+      const seizure = stem.replace('seizures', 'seizure');
+      const drugs = stem.replace('drug', 'drugs');
+      // AC72 printed four; the AC70 paper call spells "seizure", and the AC70 key call spells "drugs" and drops B.
+      expect(marks([paper('AC72', without(1)), spelt('p70', 'AC70', 'paper', seizure, printed), spelt('k70', 'AC70', 'key', drugs, without(1), 'C')])).not.toContain('Carbamazepine');
+      // An AC70 scan call splits B and puts a stray space in the Thai stem; the typed copy lists all five; the key lists none.
+      const thai = 'ยาใดเป็นยาตัวแรกที่ใช้รักษาโรคลมชักชนิดเหม่อลอย';
+      const scan = spelt('scan', 'AC70', 'paper', thai.replace('โรคลม', 'โรคลม '), [printed[0]!, 'Lamot', 'rigine', ...printed.slice(2)]);
+      expect(marks([scan, spelt('typed', 'AC70', 'paper', thai, printed), spelt('k70', 'AC70', 'key', thai, null, 'C')])).not.toContain('rigine');
+      // The AC72 key lists none and is read before an AC70 key-only call that swaps B and C, both spelt "seizure".
+      const swapped = [printed[0]!, printed[2]!, printed[1]!, ...printed.slice(3)];
+      expect(marks([paper('AC72'), spelt('k72', 'AC72', 'key', seizure, null, 'C'), spelt('k70', 'AC70', 'key', seizure, swapped, 'C')])).not.toContain('Lamotrigine');
+    });
+
+    it('places a drifted key by the option it writes out after the letter', () => {
+      expect(marks([paper('AC70'), key(without(1), 'C. Ethosuximide')])).toEqual(['Ethosuximide']);
+    });
+
+    it('leaves off a key written with a full-width letter', () => {
+      const blood = ['O', 'A', 'B', 'AB'];
+      const read = (answer: string) => buildPool([{ ...paper('AC70', blood) }, key(blood, answer)]).pool.map((p) => p.keyAnswer);
+      expect(read('Ｂ')).toEqual([null]);
+    });
+
+    it('leaves off a key that reads both as letters and as an option it names', () => {
+      const blood = ['O', 'A', 'B', 'AB'];
+      const read = (answer: string) => buildPool([{ ...paper('AC70', blood) }, key(blood, answer)]).pool.map((p) => p.keyAnswer);
+      expect(read('AB')).toEqual([null]);
+      expect(read('D. AB')).toEqual(['D']);
+    });
+
+    it('lets no later key place what a key left off as letters or an option, and reads "A. E" as no option unless its list gives A as "E"', () => {
+      const blood = ['O', 'A', 'B', 'AB'];
+      const key72 = (options: string[], answer: string) => ({ file: file({ id: 'k72', name: 'AC72 key.pdf', kind: 'key', year: 'AC72' }), items: [extracted({ number: '5', stem, options, answer })] });
+      // The AC70 key's "A" is O or the option A; AC72 printed A, B, AB, O, but its key call lists AC70's order, so its D reads AB.
+      expect(buildPool([paper('AC70', blood), key(blood, 'A'), key72(blood, 'D')]).pool.map((p) => p.keyAnswer)).toEqual([null]);
+      // "A. E" is a typo for the letters A and E; AC72 printed the viruses otherwise, so the key's letters have no list.
+      const hep = ['A', 'B', 'C', 'D', 'E'];
+      expect(buildPool([paper('AC70', hep), paper('AC72', [...hep.slice(1), 'A']), key(hep, 'A. E')]).pool.map((p) => p.keyAnswer)).toEqual([null]);
+      // "A. C" is the letters A and C, or A written out as an option it is not; AC72 printed Lamotrigine first, so its "B, E" is
+      // Ethosuximide and Valproate, but its key call lists AC70's order.
+      expect(marks([paper('AC70'), key(printed, 'A. C'), key72(printed, 'B, E')])).toEqual([]);
+    });
+
+    it('still keys the item when the key repeats the printed options', () => {
+      expect(marks([paper('AC70'), key(printed)])).toEqual(['Ethosuximide']);
+      expect(marks([paper('AC72'), key(printed)])).toEqual(['Ethosuximide']);
+    });
+  });
+
+  it('merges a repeat whose stem ends in a full-width question mark', () => {
+    const options = ['Ethosuximide', 'Valproate', 'Carbamazepine', 'Phenytoin'];
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [extracted({ stem: 'Which drug is first line for absence seizures？', options })] },
+      { file: file({ year: 'AC72' }), items: [extracted({ number: '8', stem: 'Which drug is first line for absence seizures?', options })] },
+    ]);
+    expect(pool).toMatchObject([{ years: ['AC70', 'AC72'] }]);
+  });
+
+  it('keeps a key for an "atypical antipsychotic" item off "a typical antipsychotic"', () => {
+    const typical = extracted({ stem: 'Which of the following is a typical antipsychotic?', options: ['Haloperidol', 'Clozapine', 'Risperidone', 'Olanzapine'] });
+    const atypical = extracted({ number: '6', stem: 'Which of the following is atypical antipsychotic?', options: ['Clozapine', 'Haloperidol', 'Chlorpromazine', 'Fluphenazine'] });
+    const { pool } = buildPool([
+      { file: file({ year: 'AC70' }), items: [typical] },
+      { file: file({ year: 'AC72' }), items: [atypical] },
+      { file: file({ kind: 'key', year: 'AC72' }), items: [{ ...atypical, answer: 'A' }] },
+    ]);
+    expect(pool).toMatchObject([
+      { stem: typical.stem, years: ['AC70'], keyAnswer: null },
+      { stem: atypical.stem, years: ['AC72'], keyAnswer: 'A' },
+    ]);
+  });
+
   it('keeps four items a topic: those asked in more years, then the newest', () => {
     const item = (id: string, years: string[]): PoolItem => ({ id, topic: 1, stem: id, options: null, gloss: null, years, keyAnswer: null, sources: [{ file: 'f', number: id }] });
     const { kept, excluded } = capPerTopic([
@@ -107,7 +381,12 @@ describe('past-paper Stage in the Job', () => {
   const base: TopicPage = { sections, mnemonic: null, lookalike: null, usmle: null, diagram: null, checks: [], acKey: [] };
   const job = (): HandoutJob => ({
     ...newHandoutJob('job', source, {
-      papers: [file(), file({ id: 'f2', name: 'GI-MCQ.pdf', path: 'MDCU70', year: 'AC70' }), file({ id: 'f3', name: 'notes.pdf', path: '', year: null })],
+      papers: [
+        file(),
+        file({ id: 'f2', name: 'GI-MCQ.pdf', path: 'MDCU70', year: 'AC70' }),
+        file({ id: 'f3', name: 'notes.pdf', path: '', year: null }),
+        file({ id: 'f4', name: 'GI recall.docx', path: 'MDCU70', year: 'AC70', pages: [] }),
+      ],
     }),
     done: ['inventory', 'plan'],
     numbering: decideNumbering(5, new Map([[1, null], [2, '2'], [3, '3'], [4, '4'], [5, '5']])),
@@ -136,9 +415,10 @@ describe('past-paper Stage in the Job', () => {
     const done = await runHandout(job(), deps, 'pages');
     expect(done.paperReport).toMatchObject({
       read: [{ file: 'AC GI MCQs mdcu72.pdf', year: 'AC72', kept: 1 }, { file: 'GI-MCQ.pdf', year: 'AC70', kept: 1 }],
-      skipped: [{ file: 'notes.pdf', reason: expect.stringContaining('No class year') }],
+      skipped: [{ file: 'notes.pdf', reason: expect.stringContaining('No class year') }, { file: 'GI recall.docx', reason: 'Not a PDF or a photo.' }],
       merged: 1,
     });
+    expect(gateway.calls.filter((c) => c.task === 'handout.papers')).toHaveLength(2);
     expect(done.pool).toHaveLength(1);
     expect(done.pool[0]!.years).toEqual(['AC70', 'AC72']);
     // The first key line claimed an official key that does not exist, so it went back to the writer.
