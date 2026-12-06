@@ -66,3 +66,11 @@ test('fits the screen without sideways scrolling', async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test('names the specialty profile that new handouts are made with', async ({ page }) => {
+  await page.goto('#/connections');
+  await expect(page.getByRole('heading', { name: 'Specialty profile' })).toBeVisible();
+  const picker = page.getByRole('combobox', { name: 'Specialty profile' });
+  await expect(picker).toHaveValue('mdcu-medicine');
+  await expect(picker.locator('option', { hasText: 'MDCU medicine' })).toHaveCount(1);
+});

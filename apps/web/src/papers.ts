@@ -1,3 +1,4 @@
+import type { SpecialtyProfile } from '@knowsis/core';
 import { type PaperFile, paperKind, paperYear } from '@knowsis/pipelines';
 import { putFile } from './jobs.ts';
 import { renderPdf } from './pdf.ts';
@@ -9,12 +10,12 @@ export const pickedPapers = (event: Event) => [...((event.target as HTMLInputEle
  * Draws each past-paper file's pages and reads its text, storing each page image under `paper:<job>:<file>:<page>`.
  * Files of other types are kept with no pages, so the Job's report can name them as skipped.
  */
-export async function readPaperFiles(jobId: string, files: File[], onFile: (text: string) => void): Promise<PaperFile[]> {
+export async function readPaperFiles(jobId: string, files: File[], onFile: (text: string) => void, exam?: SpecialtyProfile['exam']): Promise<PaperFile[]> {
   const papers: PaperFile[] = [];
   for (const [i, file] of files.entries()) {
     const fileId = `p${i + 1}`;
     const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath?.replace(/\/[^/]*$/, '') ?? '';
-    const base = { id: fileId, name: file.name, path, year: paperYear(file.name, path), kind: paperKind(file.name) };
+    const base = { id: fileId, name: file.name, path, year: paperYear(file.name, path, exam), kind: paperKind(file.name) };
     onFile(`Reading past paper ${i + 1} of ${files.length}: ${file.name}`);
     if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
       const pages = await renderPdf(new Uint8Array(await file.arrayBuffer()), () => {});

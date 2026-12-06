@@ -1,4 +1,4 @@
-import type { Claim, Flag, Locator } from '@knowsis/core';
+import type { Claim, Flag, Locator, SpecialtyProfile } from '@knowsis/core';
 import type { Issue } from './job.ts';
 import type { TopicPage } from './pages.ts';
 import type { PoolItem } from './papers.ts';
@@ -33,7 +33,9 @@ export function handoutClaims(input: {
   summaries: SummaryPage[];
   pool: PoolItem[];
   hooks: PlacedHook[];
+  profile: SpecialtyProfile;
 }): HandoutClaim[] {
+  const { boardNote, exam, hooks: hookSource } = input.profile;
   const out: HandoutClaim[] = [];
   input.plan.topics.forEach((topic, t) => {
     const page = input.pages[t];
@@ -50,7 +52,7 @@ export function handoutClaims(input: {
         });
       }),
     );
-    for (const [key, line, name] of [['m', page.mnemonic, 'mnemonic'], ['x', page.lookalike, 'lookalike'], ['u', page.usmle, '[USMLE] line']] as const) {
+    for (const [key, line, name] of [['m', page.mnemonic, 'mnemonic'], ['x', page.lookalike, 'lookalike'], ['u', page.usmle, `${boardNote} line`]] as const) {
       if (line) out.push({ claim: { id: `t${n}.${key}`, text: plainText(line), citations: [], outsideKnowledge: true }, label: `Topic ${n}, ${name}`, kind: 'aid', topic: n });
     }
     for (const item of input.pool.filter((p) => p.topic === n)) {
@@ -61,7 +63,7 @@ export function handoutClaims(input: {
       const outside = key.basis === 'textbook';
       out.push({
         claim: { id: `t${n}.ac.${item.id}`, text, citations: outside ? [] : pageCites(input.sourceId, range(topic.from, topic.to)), outsideKnowledge: outside },
-        label: `Topic ${n}, AC item (${item.years.join(' · ')})`,
+        label: `Topic ${n}, ${exam.label} item (${item.years.join(' · ')})`,
         kind: 'answer',
         topic: n,
       });
@@ -84,7 +86,7 @@ export function handoutClaims(input: {
     if (hook) {
       out.push({
         claim: { id: `t${n}.hook`, text: hook.summary, citations: [{ locator: { kind: 'item', sourceId: 'dramas', itemId: hook.row.id } }], outsideKnowledge: false },
-        label: `Topic ${n}, Netflix-based learning (${hook.row.id})`,
+        label: `Topic ${n}, ${hookSource?.heading ?? 'Hook'} (${hook.row.id})`,
         kind: 'hook',
         topic: n,
         evidence: `Drama list row ${hook.row.id} “${hook.row.title}”. Topic: ${hook.row.topic}. Case: ${hook.row.case}. Summary: ${hook.row.summary}`,

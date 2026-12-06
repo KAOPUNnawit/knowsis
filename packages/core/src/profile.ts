@@ -7,7 +7,7 @@ const letters = z.string().regex(/^[A-Za-z]{1,8}$/, 'use one to eight letters');
 
 /**
  * A Specialty profile: the one data file that adapts the handout to a field or school. Adding a field adds a file
- * under data/profiles, never code. The handout Engine, the past-paper reader and the Studio read every value here.
+ * under data/profiles, never code. The handout Engine, the past-paper reader and the Studio read it.
  */
 export const SpecialtyProfile = z.object({
   id,

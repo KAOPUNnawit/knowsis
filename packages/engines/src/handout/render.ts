@@ -1,3 +1,4 @@
+import type { SpecialtyProfile } from '@knowsis/core';
 import { generate } from 'lean-qr';
 import { toSvgSource } from 'lean-qr/extras/svg';
 import { COVER_ABOUT_TH, COVER_GUIDE, TEMPLATE_CSS, TEMPLATE_SCRIPT } from './template.generated.ts';
@@ -50,6 +51,8 @@ export interface HandoutDoc {
   links?: Array<{ href: string; label: string }>;
 }
 export interface RenderOptions {
+  /** The Specialty profile: the template's subject colours and every exam, Hook and board-note label the handout prints. */
+  profile: SpecialtyProfile;
   /** URL of a lecture page's image; without one the slide box stays empty for the template's PDF loader. */
   image?: (page: number) => string | undefined;
   /** Inline the study layer (study.css and study.js) for the interactive web page. */
@@ -61,6 +64,8 @@ export const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ESCAP
 export const inline = (text: string) => escapeHtml(text.trim()).replace(/\[\[(.+?)\]\]/g, '<span class="k">$1</span>');
 
 const LETTERS = 'ABCDEFGH';
+/** The template's run of per-subject colour rules, which the Specialty profile's subjects replace. */
+const SUBJECT_RULES = /(?:^body\[data-subject="[^"]*"\] \{[^}]*\}\n)+/m;
 
 function labels(doc: HandoutDoc) {
   const label = (page: number) => escapeHtml(doc.numbering.labels[String(page)] ?? String(page));
@@ -116,6 +121,7 @@ function keyHtml(items: ItemView[]): string {
 
 function topicHtml(doc: HandoutDoc, topic: TopicView, n: number, pageNo: number, options: RenderOptions): string {
   const { range, tag, caption, word } = labels(doc);
+  const { boardNote, exam, hooks } = options.profile;
   const figures = topic.slides
     .map((page) => {
       const src = options.image?.(page);
@@ -128,11 +134,11 @@ function topicHtml(doc: HandoutDoc, topic: TopicView, n: number, pageNo: number,
   const aids = [
     topic.mnemonic && `m.) ${topic.mnemonic.replace(/^m\.\)\s*/, '')}`,
     topic.lookalike && `x.) ${topic.lookalike.replace(/^x\.\)\s*/, '')}`,
-    topic.usmle && `[USMLE] ${topic.usmle.replace(/^\[USMLE\]\s*/, '')}`,
+    topic.usmle && `${boardNote} ${topic.usmle.startsWith(boardNote) ? topic.usmle.slice(boardNote.length).trimStart() : topic.usmle}`,
   ].filter(Boolean) as string[];
   const aidHtml = aids.length ? `\n      <div class="aid">\n${aids.map((a) => `        <p>${inline(a)}</p>`).join('\n')}\n      </div>` : '';
-  const hook = topic.hook
-    ? `  <p class="screen"><b>Netflix-based learning</b> · ${escapeHtml(topic.hook.show)} S${topic.hook.season}E${topic.hook.episode} “${escapeHtml(topic.hook.title)}” (${escapeHtml(topic.hook.topic)}): ${escapeHtml(topic.hook.summary)}</p>\n`
+  const hook = topic.hook && hooks
+    ? `  <p class="screen"><b>${escapeHtml(hooks.heading)}</b> · ${escapeHtml(topic.hook.show)} S${topic.hook.season}E${topic.hook.episode} “${escapeHtml(topic.hook.title)}” (${escapeHtml(topic.hook.topic)}): ${escapeHtml(topic.hook.summary)}</p>\n`
     : '';
   return `<section class="page">
   <div class="top"><span>${escapeHtml(doc.title)} · Topic ${n} of ${doc.topics.length}</span><span><b>${word} ${range(topic.from, topic.to)}</b> · p. ${pageNo}</span></div>
@@ -146,7 +152,7 @@ ${sectionsHtml(topic.sections, tag)}${aidHtml}
     </div>
     <div class="notes">Notes</div>
   </div>
-${itemsHtml(topic.items, 'AC-based learning')}${hook}${keyHtml(topic.items)}</section>`;
+${itemsHtml(topic.items, escapeHtml(exam.heading))}${hook}${keyHtml(topic.items)}</section>`;
 }
 
 function summaryHtml(doc: HandoutDoc, summary: SummaryView, pageNo: number): string {
@@ -172,11 +178,11 @@ function qrBlock(links: Array<{ href: string; label: string }>): string {
   return `    <div class="qr">\n${codes.join('\n')}\n    </div>\n`;
 }
 
-function coverHtml(doc: HandoutDoc): string {
+function coverHtml(doc: HandoutDoc, { exam, cover }: SpecialtyProfile): string {
   const { range } = labels(doc);
   const items = doc.topics.flatMap((t) => t.items);
-  const ac = items.filter((i) => i.source.startsWith('AC'));
-  const years = [...new Set(ac.flatMap((i) => i.source.match(/AC\d{2}/g) ?? []))].sort();
+  const ac = items.filter((i) => i.source.startsWith(exam.label));
+  const years = [...new Set(ac.flatMap((i) => i.source.match(new RegExp(`${exam.label}\\d{2}`, 'g')) ?? []))].sort();
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const counts = [
     count(doc.topics.length, 'topic'),
@@ -200,7 +206,7 @@ ${who ? `  <p class="meta">${escapeHtml(who)}</p>\n` : ''}  <p class="meta">Sour
   <p class="meta">${counts}</p>
   </div>
 ${qrBlock(doc.links ?? [])}  </div>
-  <p class="about" lang="th">${COVER_ABOUT_TH}</p>
+  <p class="about" lang="${cover?.lang ?? 'th'}">${cover ? escapeHtml(cover.about) : COVER_ABOUT_TH}</p>
   <table class="toc">
     <tr><th>#</th><th>Topic</th><th>${labels(doc).word}</th><th>Page</th></tr>
 ${rows}
@@ -212,13 +218,16 @@ ${rows}
 }
 
 /** The whole handout as one HTML file: the template's CSS and script, a cover, one page per topic, then summaries. */
-export function renderHandout(doc: HandoutDoc, options: RenderOptions = {}): string {
+export function renderHandout(doc: HandoutDoc, options: RenderOptions): string {
   let pageNo = 1;
   const pages = [
-    coverHtml(doc),
+    coverHtml(doc, options.profile),
     ...doc.topics.map((t, i) => topicHtml(doc, t, i + 1, ++pageNo, options)),
     ...doc.summaries.map((s) => summaryHtml(doc, s, ++pageNo)),
   ];
+  const css = TEMPLATE_CSS.replace(SUBJECT_RULES, () =>
+    options.profile.subjects.map((s) => `body[data-subject="${s.id}"] { --accent: ${s.accent}; --accent-soft: ${s.soft} }\n`).join(''),
+  );
   const study = options.study ? `<style>\n${options.study.css}\n</style>\n` : '';
   const studyScript = options.study ? `<script>\n${options.study.js}\n</script>\n` : '';
   return `<!doctype html>
@@ -228,7 +237,7 @@ export function renderHandout(doc: HandoutDoc, options: RenderOptions = {}): str
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(doc.title)} · lecture handout</title>
 <style>
-${TEMPLATE_CSS}</style>
+${css}</style>
 ${study}</head>
 <body${doc.subject ? ` data-subject="${escapeHtml(doc.subject)}"` : ''}>
 <div class="loader" hidden>Choose the lecture PDF to place its pages: <input type="file" accept="application/pdf"> <span class="status"></span></div>

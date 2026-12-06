@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { MDCU_MEDICINE, SpecialtyProfile, parseProfile } from './profile.ts';
 
 const folder = new URL('../../../data/profiles/', import.meta.url);
-const mdcu = () => structuredClone(MDCU_MEDICINE) as Record<string, any>;
+type Draft = Record<string, any>;
+const mdcu = () => structuredClone(MDCU_MEDICINE) as Draft;
 
 describe('Specialty profiles', () => {
   it('loads every profile file under data/profiles', () => {
@@ -19,12 +20,12 @@ describe('Specialty profiles', () => {
   });
 
   it.each([
-    ['a colour that is not hex', (p: any) => (p.subjects[2].accent = 'blue'), 'subjects.2.accent: use a colour like #9e1f2f'],
-    ['an exam label with a digit', (p: any) => (p.exam.label = 'AC2'), 'exam.label: use one to eight letters'],
-    ['no file name prefix', (p: any) => (p.exam.fileNames = []), 'exam.fileNames: '],
-    ['two subjects with one id', (p: any) => (p.subjects[1].id = 'cvs'), 'subjects: give each subject its own id'],
-    ['no board note', (p: any) => delete p.boardNote, 'boardNote: '],
-    ['a cover with a bad language', (p: any) => (p.cover = { lang: 'Thai', about: 'x' }), 'cover.lang: use a language code like th'],
+    ['a colour that is not hex', (p: Draft) => (p.subjects[2].accent = 'blue'), 'subjects.2.accent: use a colour like #9e1f2f'],
+    ['an exam label with a digit', (p: Draft) => (p.exam.label = 'AC2'), 'exam.label: use one to eight letters'],
+    ['no file name prefix', (p: Draft) => (p.exam.fileNames = []), 'exam.fileNames: '],
+    ['two subjects with one id', (p: Draft) => (p.subjects[1].id = 'cvs'), 'subjects: give each subject its own id'],
+    ['no board note', (p: Draft) => delete p.boardNote, 'boardNote: '],
+    ['a cover with a bad language', (p: Draft) => (p.cover = { lang: 'Thai', about: 'x' }), 'cover.lang: use a language code like th'],
   ])('refuses %s and names the field', (_, damage, message) => {
     const profile = mdcu();
     damage(profile);

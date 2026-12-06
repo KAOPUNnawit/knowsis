@@ -14,6 +14,7 @@ import {
 import type { Role } from '@knowsis/core';
 import { computed, reactive, ref } from 'vue';
 import { ai, choosePreset, preset, roles } from '../ai.ts';
+import { PROFILES, profileId } from '../profiles.ts';
 import { TOKEN_URL, githubLogin, publishing } from '../publish.ts';
 
 const ROLE_ROWS: Array<{ role: Role; label: string; does: string }> = [
@@ -189,6 +190,16 @@ function status(provider: TestableProvider) {
         {{ p.name }}
       </button>
     </div>
+  </section>
+
+  <section class="section" aria-labelledby="profile-h">
+    <div class="section-h">
+      <h2 id="profile-h">Specialty profile</h2>
+      <span class="muted">Sets the subject colours, exam labels and Hook source of new handouts.</span>
+    </div>
+    <select v-model="profileId" class="select" aria-label="Specialty profile">
+      <option v-for="p in PROFILES" :key="p.id" :value="p.id">{{ p.name }}</option>
+    </select>
   </section>
 
   <section class="section" aria-labelledby="roles-h">
