@@ -1,5 +1,5 @@
 // Which lecture links Knowsis Web can read today. A public YouTube link goes straight to Gemini; anything else
-// needs the file itself or Knowsis Local's Companion, which downloads with the person's own sign-in.
+// needs Knowsis Local's Companion, which downloads with the person's own sign-in.
 
 const YOUTUBE = /^(?:https?:)?\/\/(?:(?:www|m|music)\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|embed\/|v\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/i;
 
@@ -12,7 +12,7 @@ export function youtubeId(link: string): string | undefined {
 }
 
 const ELSEWHERE =
-  'Knowsis Web reads public YouTube links. For Google Drive, MDCU E-Learning or another site, upload the video file, or use Knowsis Local: its Companion downloads with your own sign-in.';
+  'Knowsis Web reads public YouTube links. For Google Drive, MDCU E-Learning or another site, use Knowsis Local: its Companion downloads with your own sign-in.';
 
 /**
  * Checks a link before any model sees it. YouTube's oEmbed answers for public and unlisted videos and refuses private
@@ -25,9 +25,9 @@ export async function checkLectureLink(link: string, fetch: typeof globalThis.fe
   try {
     const response = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`);
     if (response.status === 401 || response.status === 403) {
-      return { ok: false, message: 'This video is private, so Gemini cannot read it. Upload the file instead, or use Knowsis Local’s Companion.' };
+      return { ok: false, message: 'This video is private, so Gemini cannot read it. Use a public link, or Knowsis Local’s Companion with your own sign-in.' };
     }
-    if (response.status === 404) return { ok: false, message: 'YouTube has no public video at that link. Check the link, or upload the file instead.' };
+    if (response.status === 404) return { ok: false, message: 'YouTube has no public video at that link. Check the link, or use Knowsis Local’s Companion for a video only you can open.' };
     if (!response.ok) return { ok: true, videoId, url };
     const meta = (await response.json()) as { title?: string; author_name?: string };
     return { ok: true, videoId, url, ...(meta.title ? { title: meta.title } : {}), ...(meta.author_name ? { channel: meta.author_name } : {}) };
@@ -41,4 +41,4 @@ export async function checkLectureLink(link: string, fetch: typeof globalThis.fe
 export const FETCH_ON_THIS_COMPUTER = 'Gemini reads only public YouTube links. To fetch this link, press “Start: fetch and transcribe on this computer”.';
 
 export const NOT_PUBLIC =
-  'Gemini reads only public YouTube videos. For an unlisted or private video, upload the file instead, or use Knowsis Local’s Companion.';
+  'Gemini reads only public YouTube videos. For an unlisted or private video, use Knowsis Local’s Companion.';
