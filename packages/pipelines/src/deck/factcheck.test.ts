@@ -341,6 +341,10 @@ describe('deck fact-check', () => {
     const note = (job: DeckJob) => deckClaims(job).find((c) => c.claim.id === 'R1.a')?.note;
     expect(note(keyed)).toContain('follows the official key');
     expect(note(base)).toBeUndefined();
+    // A full stop after the key or the answer changes neither.
+    const withKey = (keyAnswer: string) => ({ ...keyed, pool: keyed.pool.map((item) => (item.id === 'ac-1' ? { ...item, keyAnswer } : item)) });
+    expect(note(withKey('A.'))).toContain('follows the official key');
+    expect(note({ ...keyed, answers: [keyed.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'A. ' } : a))] })).toContain('follows the official key');
     // The writer's label is not the key: "key" on an item with no key says nothing, and an answer moved off the key no longer follows it.
     expect(note({ ...base, answers: keyed.answers })).toBeUndefined();
     expect(note({ ...keyed, answers: [keyed.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'B' } : a))] })).toBeUndefined();
