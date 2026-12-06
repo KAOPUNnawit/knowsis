@@ -2,7 +2,7 @@ import type { Answer, Gateway } from '@knowsis/ai';
 import { describeChoice } from '@knowsis/ai/catalog';
 import { Flag, JobEvent, MDCU_MEDICINE, Review, SpecialtyProfile } from '@knowsis/core';
 import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
-import { CheckedVerdict, type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
 import { handoutClaims, issueFlag } from './claims.ts';
@@ -92,11 +92,11 @@ export const jobClaims = (job: HandoutJob) =>
 export function newHandoutJob(
   id: string,
   source: LectureSource,
-  options: { subject?: string; profile?: SpecialtyProfile; now?: Date; papers?: PaperFile[] } = {},
+  options: { subject?: string; profile?: SpecialtyProfile; now?: Date; papers?: PaperFile[]; batch?: string } = {},
 ): HandoutJob {
   const title = source.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim() || 'Lecture';
   const createdAt = (options.now ?? new Date()).toISOString();
-  return HandoutJob.parse({ id, kind: 'handout', title, createdAt, subject: options.subject, profile: options.profile, source, papers: options.papers ?? [], done: [] });
+  return HandoutJob.parse({ id, kind: 'handout', title, createdAt, subject: options.subject, batch: options.batch, profile: options.profile, source, papers: options.papers ?? [], done: [] });
 }
 
 /** Turns gateway Answers into log lines, so the Job shows every model that answered and every fallback. */
@@ -358,6 +358,29 @@ RUNNERS.factcheck = async (job, deps) => {
 /** The next Stage to run, or undefined when every Stage that exists so far is done. */
 export function nextStage(job: HandoutJob): Stage | undefined {
   return STAGES.find((stage) => !job.done.includes(stage) && RUNNERS[stage]);
+}
+
+const PLAN_APPROVED = 'Topic plan approved by the tutor.';
+/** What `waitingFor` says of a Job whose topic plan nobody has approved yet. */
+export const PLAN_WAIT = 'approve the topic plan';
+const planApproved = (job: HandoutJob) => job.done.includes('papers') || job.log.some((e) => e.stage === 'plan' && e.message === PLAN_APPROVED);
+
+/** The Job with a log note that a person has looked at its topic plan and let the pages be written. */
+export const approvePlan = (job: HandoutJob, now = new Date()): HandoutJob => ({
+  ...job,
+  log: [...job.log, { at: now.toISOString(), stage: 'plan', kind: 'note', message: PLAN_APPROVED }],
+});
+
+/**
+ * What a Job waits for a person to do, or undefined when a runner can go on with it: the topic plan before any page is
+ * written, then the Review of its Flags. Each Job answers for itself, so a batch approves nothing as a whole.
+ */
+export function waitingFor(job: HandoutJob): string | undefined {
+  if (!nextStage(job)) {
+    const { open } = factcheckReport(job.verdicts, job.flags, job.reviews);
+    return open ? `review ${open} flag${open === 1 ? '' : 's'}` : 'publish it';
+  }
+  return job.done.includes('plan') && !planApproved(job) ? PLAN_WAIT : undefined;
 }
 
 /**

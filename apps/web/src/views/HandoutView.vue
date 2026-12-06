@@ -2,41 +2,41 @@
 import { type HandoutJob, STAGES, type Stage, handoutHtml, nextStage, rangeLabel } from '@knowsis/pipelines';
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
-import { computed, onMounted, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { preset } from '../ai.ts';
 import { fitPreview } from '../files.ts';
-import { pageUrls, runStages, startHandout } from '../handouts.ts';
-import { listJobs, opened, saveJob } from '../jobs.ts';
+import { STAGE_TEXT, current, live, lockedNotice, pageUrls, queueHandouts, runBatch, runJob, startHandout, turns, unread } from '../handouts.ts';
+import { listJobs, loadJob, opened, saveJob } from '../jobs.ts';
 import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
 
-const STAGE_TEXT: Record<Stage, [string, string]> = {
-  inventory: ['Inventory and numbering', 'Printed slide numbers read from page images'],
-  plan: ['Topic plan', 'Topics in the lecturer’s order, skipped pages with reasons'],
-  papers: ['Past-paper pool', 'Items on this lecture, repeats merged across years'],
-  pages: ['Pages', 'Cited bullets, tape targets, items and a hook'],
-  build: ['Build and check', 'Page fit, diagrams and equations'],
-  factcheck: ['Fact-check', 'A model from another family checks every claim blind'],
-  review: ['Review', 'You approve, edit or reject each flag'],
-  export: ['Export', 'GoodNotes PDF and study page'],
-};
-
 const route = useRoute();
-const job = ref<HandoutJob>();
+const router = useRouter();
+const saved = ref<HandoutJob>();
+const job = computed(() => (saved.value ? current(saved.value) : undefined));
+const active = computed(() => (saved.value ? live[saved.value.id] : undefined));
 const subject = ref('');
 const starting = ref(false);
-const lecture = ref<File>();
+const lectures = ref<File[]>([]);
 const paperFiles = ref<File[]>([]);
 const busy = ref<string>();
 const progress = ref(0);
 const error = ref<string>();
+const notice = ref<string>();
 
-const running = computed(() => Boolean(busy.value));
+const running = computed(() => Boolean(busy.value) || active.value?.step !== undefined);
 const next = computed(() => (job.value ? nextStage(job.value) : undefined));
+const nowText = computed(
+  () => busy.value ?? (active.value?.step !== undefined ? active.value.step || (next.value ? `${STAGE_TEXT[next.value][0]}…` : 'Running…') : undefined),
+);
+const nowProgress = computed(() => (busy.value ? progress.value : job.value ? job.value.done.length / STAGES.length : 0));
 
 onMounted(async () => {
-  job.value = opened(await listJobs(), route.query.job);
+  saved.value = opened(await listJobs(), route.query.job);
+});
+watch(turns, async () => {
+  if (saved.value) saved.value = (await loadJob(saved.value.id)) ?? saved.value;
 });
 
 function stageClass(stage: Stage) {
@@ -72,7 +72,7 @@ function stageNote(stage: Stage): string {
 }
 
 function pickLecture(event: Event) {
-  lecture.value = (event.target as HTMLInputElement).files?.[0];
+  lectures.value = [...((event.target as HTMLInputElement).files ?? [])];
 }
 
 function pickPapers(event: Event) {
@@ -85,22 +85,32 @@ const ui = {
     if (fraction !== undefined) progress.value = fraction;
   },
   show: (j: HandoutJob) => {
-    job.value = j;
+    saved.value = j;
     announce();
   },
 };
 
 async function start() {
-  const file = lecture.value;
+  const [file, ...more] = lectures.value;
   if (!file) return;
   error.value = undefined;
+  notice.value = undefined;
+  // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
+  const options = { ...(subject.value ? { subject: subject.value } : {}), profile: profile.value, papers: paperFiles.value };
   try {
-    // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
-    job.value = await startHandout(file, { ...(subject.value ? { subject: subject.value } : {}), profile: profile.value, papers: paperFiles.value }, ui.progress);
+    if (more.length) {
+      const batch = await queueHandouts(lectures.value, options, ui.progress);
+      busy.value = undefined;
+      if (unread.value.length === lectures.value.length) throw new Error(`No PDF could be read: ${unread.value.join('; ')}`);
+      void runBatch(batch);
+      await router.push('/');
+      return;
+    }
+    saved.value = await startHandout(file, options, ui.progress);
     starting.value = false;
-    lecture.value = undefined;
+    lectures.value = [];
     paperFiles.value = [];
-    await saveJob(job.value);
+    await saveJob(saved.value);
     await run();
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -109,12 +119,14 @@ async function start() {
 }
 
 async function run() {
-  const current = job.value;
-  if (!current) return;
+  const id = saved.value?.id;
+  if (!id) return;
   error.value = undefined;
+  notice.value = undefined;
   try {
-    announce();
-    job.value = await runStages(current, ui);
+    const res = await runJob(id, ui);
+    if (res.job) saved.value = res.job;
+    if (res.status === 'locked') notice.value = lockedNotice(id);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -190,8 +202,9 @@ const numberingLine = computed(() => {
       </p>
       <label class="field">
         <span>Lecture PDF</span>
-        <input type="file" accept="application/pdf" :disabled="running" @change="pickLecture" />
+        <input type="file" accept="application/pdf" multiple :disabled="running" @change="pickLecture" />
       </label>
+      <p class="muted small">Choose 10 to 20 PDFs to queue a block: one Job each, run one at a time, each checked and reviewed on its own.</p>
       <div class="field">
         <span id="papers-l">Past papers and answer keys (optional)</span>
         <p class="muted small">PDFs or photos. Choose files, or a course folder from the AC drive so its MDCU year folders give each paper its year.</p>
@@ -209,11 +222,12 @@ const numberingLine = computed(() => {
         </select>
       </label>
       <div class="actions">
-        <button class="btn btn-primary" type="button" :disabled="!lecture || running" @click="start">Start the handout</button>
+        <button class="btn btn-primary" type="button" :disabled="!lectures.length || running" @click="start">{{ lectures.length > 1 ? `Queue ${lectures.length} handouts` : 'Start the handout' }}</button>
         <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
       </div>
     </section>
 
+    <p v-if="notice" class="inset" role="status">{{ notice }}</p>
     <p v-if="error" class="inset err" role="alert">{{ error }}</p>
 
     <div v-if="job" class="cols">
@@ -227,10 +241,10 @@ const numberingLine = computed(() => {
       </section>
 
       <div class="col-wide">
-        <section v-if="busy" class="sheet pad now" aria-live="polite">
-          <h2>{{ busy }}</h2>
-          <div class="bar" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100">
-            <i :style="{ width: `${Math.round(progress * 100)}%` }"></i>
+        <section v-if="nowText" class="sheet pad now" aria-live="polite">
+          <h2>{{ nowText }}</h2>
+          <div class="bar" role="progressbar" :aria-valuenow="Math.round(nowProgress * 100)" aria-valuemin="0" aria-valuemax="100">
+            <i :style="{ width: `${Math.round(nowProgress * 100)}%` }"></i>
           </div>
         </section>
 

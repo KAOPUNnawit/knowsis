@@ -77,6 +77,9 @@ _Avoid_: step, phase
 One run of a Pipeline on one person's Sources.
 _Avoid_: task, run (in prose)
 
+**Batch**:
+The Jobs queued together from one block of lecture PDFs, one Job per PDF, run one at a time. Each Job keeps its own Flags, Reviews and publish gate.
+
 **Topic**:
 A run of consecutive slides that teaches one idea; it becomes one handout page.
 _Avoid_: section, chapter (a Chapter is a lecture timestamp)
