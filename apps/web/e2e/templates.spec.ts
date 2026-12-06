@@ -166,14 +166,16 @@ test('a second template opens as its own site beside the first, and the message 
   await page.getByRole('button', { name: 'Start with Flashcards' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Flashcards');
   await page.getByRole('button', { name: 'New site' }).click();
-  await expect(page.getByLabel('Describe the site or the change')).toHaveValue('');
+  const box = page.getByLabel('Describe the site or the change');
+  await expect(box).toHaveValue('');
+  // Notes typed before a template is picked stay, under the template's "My notes:".
+  await box.fill('The capital of France is Paris.');
   await page.getByRole('button', { name: 'Start with Quiz show' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Quiz show');
   await expect(page.getByLabel('Saved sites').locator('option')).toHaveText(['Quiz show', 'Flashcards']);
 
-  const box = page.getByLabel('Describe the site or the change');
   const prompt = await box.inputValue();
-  await box.fill(`${prompt}The capital of France is Paris.`);
+  expect(prompt).toMatch(/^Fill this quiz show with questions from my notes below\.[\s\S]*My notes:\n\nThe capital of France is Paris\.$/);
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('.turns')).toContainText('Wrote one question.');
   await expect(frameOf(page).getByRole('button', { name: 'Start the show' })).toBeVisible();

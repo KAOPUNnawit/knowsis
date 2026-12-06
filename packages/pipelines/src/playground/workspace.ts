@@ -11,7 +11,10 @@ export const libraryImports = (files: Record<string, string>, url: (path: string
 
 export const Turn = z.object({ from: z.enum(['person', 'coder']), text: z.string() });
 
-/** One site being built: its files, the chat, and the console errors its preview reported since the coder last looked. */
+/**
+ * One site being built: its files, the chat, the console errors its preview reported since the coder last looked, and
+ * the GitHub repository it last published to, which the next Publish offers.
+ */
 export const Workspace = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
@@ -19,6 +22,7 @@ export const Workspace = z.object({
   files: z.record(z.string(), z.string()),
   turns: z.array(Turn),
   errors: z.array(z.string()),
+  repo: z.string().optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
 

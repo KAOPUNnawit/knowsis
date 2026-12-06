@@ -86,7 +86,8 @@ async function useTemplate(card: TemplateCard) {
   busy.value = true;
   error.value = undefined;
   try {
-    await adopt(await openTemplate(await loadTemplate(card), newId(), library), card.prompt);
+    // Every template's message ends with "My notes:", so notes typed before picking it land there.
+    await adopt(await openTemplate(await loadTemplate(card), newId(), library), card.prompt + message.value.trim());
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -100,8 +101,6 @@ const publishBusy = ref<string>();
 // A publish belongs to the site it started on: the person may close the dialog and open another site while it runs.
 const publishError = ref<{ id: string; message: string }>();
 const published = ref<{ id: string; url: string; building: boolean }>();
-// The repository each site last published to, so the next Publish offers that one and not a new repository.
-const publishedTo = new Map<string, string>();
 
 function open(id: string) {
   ws.value = saved.value.find((w) => w.id === id);
@@ -127,7 +126,7 @@ let dialogSite = '';
 
 function openPublish() {
   dialogSite = ws.value!.id;
-  repo.value = publishedTo.get(dialogSite) ?? siteName();
+  repo.value = ws.value!.repo ?? siteName();
   dialog.value?.open();
 }
 
@@ -138,11 +137,15 @@ function seenPublishError() {
 
 async function publishPages() {
   const name = repo.value;
-  const id = ws.value!.id;
-  const files = site();
   if (!name) return;
-  publishedTo.set(id, name);
+  // The site keeps the repository, so the next Publish, after a reload too, offers it and not a new repository.
+  const current = { ...ws.value!, repo: name };
+  const id = current.id;
+  const files = site();
+  ws.value = current;
   publishError.value = undefined;
+  await saveWorkspace(current);
+  saved.value = await listWorkspaces();
   try {
     publishBusy.value = 'Signing in to GitHub…';
     const owner = await githubLogin(publishing.token);

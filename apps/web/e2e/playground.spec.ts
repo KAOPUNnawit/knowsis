@@ -475,7 +475,7 @@ async function githubTakes(page: Page, failSave = false) {
   });
 }
 
-test('a repository name the person typed is offered again by the next Publish, and the status line names the same one', async ({ page }) => {
+test('a repository name the person typed is offered again by the next Publish, after leaving the Playground and after a reload, and the status line names the same one', async ({ page }) => {
   await connect(page);
   await githubTakes(page);
   await fakeCoder(page, [{ write: counter('Cardiac'), summary: 'Made it.' }]);
@@ -487,6 +487,17 @@ test('a repository name the person typed is offered again by the next Publish, a
   await dialog.getByLabel('Repository for this site').fill('cardiac');
   await dialog.getByRole('button', { name: 'Publish to GitHub Pages' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Published at' })).toContainText('https://tutor-ploy.github.io/cardiac/');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(dialog.getByLabel('Repository for this site')).toHaveValue('cardiac');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  // Offering a new name here would publish a second repository, and the link the person shared would keep the old site.
+  await page.goto('#/');
+  await page.goto('#/playground');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(dialog.getByLabel('Repository for this site')).toHaveValue('cardiac');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.reload();
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(dialog.getByLabel('Repository for this site')).toHaveValue('cardiac');
 });

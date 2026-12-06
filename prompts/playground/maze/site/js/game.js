@@ -489,7 +489,7 @@ function drawItem() {
     $('#ovTitle').textContent = 'Map';
     tabs(['Summary flowchart']);
     body.innerHTML = mapSvg(G.open, G.visited, G.phase === 'end' ? null : G.node, { acc: PAL.label, panel: PAL.panel }) +
-      `<p class="mapnote">Yellow dot = you are here. Covered boxes open as you reach them; tap one to peek (resets your streak). Thresholds use &#8805;: a value exactly on the line goes the &#8805; way.</p>`;
+      `<p class="mapnote">Yellow dot = you are here. Covered boxes open as you reach them; tap one to peek (resets your streak). Thresholds use &#8805;: a value exactly on the line goes the &#8805; way. Note: at <i>Corrected %FVC</i>, slide 38 of the Pulmonary function test lecture (Sanguanwong, 2026) draws its Yes/No arrows the opposite way to the summary flowchart; the game follows the summary flowchart (&#8805; 80% = pure obstruction, &lt; 80% = combined).</p>`;
     $$('.mnode.covered', body).forEach(g => peekArmSvg(g));
   } else if (ovKind === 'ref') {
     $('#ovTitle').textContent = 'Reference';
