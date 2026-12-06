@@ -79,7 +79,7 @@ describe('deck fact-check', () => {
     expect(claims.map((c) => [c.claim.id, c.claim.outsideKnowledge])).toEqual([
       ['R-C1.l2', false], ['R-C1.l3', false], ['R-C1.l6', false], ['R-C1.l7', false],
       ['R-C1.k1', false], ['R-C1.x1', false], ['R-C1.n1', true], ['R-C1.n2', true], ['R-C1.n3', true], ['R-C1.s', false], ['R-C1.d', true],
-      ['R1.a', false], ['R1.b1', false], ['R1.s', false], ['R1.r', false], ['R2.b1', true], ['R.big', false], ['R.t1', false], ['R.o', false], ['R.u1', false],
+      ['R1.a', false], ['R1.b1', false], ['R1.s', false], ['R1.r', false], ['R2.b1', true], ['R.p', false], ['R.big', false], ['R.t1', false], ['R.o', false], ['R.u1', false],
     ]);
     const text = (id: string) => claims.find((c) => c.claim.id === id)!.claim.text;
     expect(text('R-C1.l2')).toBe('BP ↑ → carotid sinus (CN IX) → NTS (card “The pressure reflex arc”, under “Afferent limb”)');
@@ -100,6 +100,8 @@ describe('deck fact-check', () => {
       ['flag-R-C1.l7', 'high', 'contradicted'],
       ['flag-R1.a', 'high', 'contradicted'],
     ]);
+    // The Review opens the deck on the question an unsettled answer belongs to, not on its start page.
+    expect(job.flags.find((f) => f.id === 'flag-answer-ac-2')!.claimId).toBe('R2');
     const row = job.flags.find((f) => f.id === 'flag-R-C1.l7')!;
     expect(row.suggestion).toBeUndefined();
     expect(row.message).toContain('Suggested wording: Site: aortic arch; Nerve: CN X');
@@ -267,6 +269,20 @@ describe('deck fact-check', () => {
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
   });
 
+  it('checks the section blurb against the section’s slides, and an approved fix is what the student’s Browse view shows', async () => {
+    const fix = 'How the baroreceptor reflex steadies blood pressure.';
+    let { job, gateway } = await checked({ 'R.p': { verdict: 'contradicted', fix } });
+    expect(JSON.stringify(gateway.calls.map((c) => c.content))).toContain('Reflexes. (section');
+    const flag = job.flags.find((f) => f.claimId === 'R.p')!;
+    expect(flag).toMatchObject({ severity: 'high', locator: { kind: 'page', sourceId: 'reg', page: 2 } });
+    expect(deckRawText(job, 'R.p')).toBe('Reflexes.');
+    expect(deckDoc(job, () => 'img.jpg').sections[0]!.blurb).toBe('Reflexes.');
+    job = applyDeckReview(job, review(flag.id, 'approve'));
+    expect(deckDoc(job, () => 'img.jpg').sections[0]!.blurb).toBe(fix);
+    job = applyDeckReview(job, edit(flag.id, 'The reflex arc of blood pressure.'));
+    expect(job.plan!.sections[0]!.blurb).toBe('The reflex arc of blood pressure.');
+  });
+
   it('keeps the SAY lines, summary and diagram when the verifier supports them, and sends them to be checked', async () => {
     const { job, gateway } = await checked();
     const sent = JSON.stringify(gateway.calls.map((c) => c.content));
@@ -293,6 +309,28 @@ describe('deck fact-check', () => {
     expect(job.done.at(-1)).toBe('factcheck');
   });
 
+  it('refuses an approved fix that repeats a blanked word, so the card never prints its answer', async () => {
+    const { job } = await checked({ 'R-C1.l2': { verdict: 'contradicted', fix: 'BP ↑ → carotid sinus (CN IX) → NTS; NTS → vagus' } });
+    expect(() => applyDeckReview(job, review('flag-R-C1.l2', 'approve'))).toThrow('the card would print its answer');
+    expect(job.cards[0]![0]!.lines[1]).toBe('> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}}');
+  });
+
+  it('asks again for a claim the verifier skipped, where a retry would otherwise keep its "no verdict" stand-in', async () => {
+    const saved: DeckJob[] = [];
+    const deps = (gateway: ReturnType<typeof recordedGateway>) => ({ gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async (j: DeckJob) => void saved.push(j) });
+    const skipping = (request: GenerateRequest<unknown>) => ({ verdicts: verifier({})(request).verdicts.filter((v) => v.claim !== 'R-C1.l2') });
+    const busy = recordedGateway({ 'factcheck.evidence': skipping, 'factcheck.outside': () => { throw new Error('The verifier is busy.'); } });
+    await expect(runDeck(layered(), deps(busy))).rejects.toThrow('busy');
+    expect(saved.at(-1)!.verdicts.find((v) => v.claimId === 'R-C1.l2')!.rationale).toContain('returned no verdict');
+    const retry = recordedGateway({ 'factcheck.evidence': verifier({}), 'factcheck.outside': verifier({}) });
+    const job = await runDeck(saved.at(-1)!, deps(retry));
+    const asked = retry.calls.flatMap((c) => c.content.flatMap((p) => (p.type === 'text' ? [...p.text.matchAll(/^- claim (\S+?):? /gm)].map((m) => m[1]!) : [])));
+    expect(asked).toContain('R-C1.l2');
+    expect(asked).not.toContain('R-C1.l3');
+    expect(job.verdicts.find((v) => v.claimId === 'R-C1.l2')!.rationale).toBe('Checked against the slide.');
+    expect(job.flags.map((f) => f.message).join('\n')).not.toContain('returned no verdict');
+  });
+
   it('tells the Review which answers follow the official key, and no others', () => {
     const base = layered();
     const keyed: DeckJob = {
@@ -303,6 +341,9 @@ describe('deck fact-check', () => {
     const note = (job: DeckJob) => deckClaims(job).find((c) => c.claim.id === 'R1.a')?.note;
     expect(note(keyed)).toContain('follows the official key');
     expect(note(base)).toBeUndefined();
+    // The writer's label is not the key: "key" on an item with no key says nothing, and an answer moved off the key no longer follows it.
+    expect(note({ ...base, answers: keyed.answers })).toBeUndefined();
+    expect(note({ ...keyed, answers: [keyed.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'B' } : a))] })).toBeUndefined();
   });
 
   it('writing every claim’s own text back changes nothing in the deck', () => {
@@ -351,7 +392,8 @@ describe('deck fact-check', () => {
     expect(written('R-C1.l9', 'Natriuretic peptide blocks Na reabsorption → water follows')).toBe('> Natriuretic peptide blocks {{Na}} reabsorption → water follows');
     expect(written('R-C1.l10', 'PaO2 ↓ → peripheral chemoreceptor')).toBe('- PaO<sub>2</sub> {{↓}} → peripheral chemoreceptor');
     expect(written('R-C1.k1', "sinus ใช้ CN IX ส่วน arch ใช้ CN X (card 'The pressure reflex arc')")).toBe('<b>sinus</b> ใช้ CN IX ส่วน arch ใช้ CN X');
-    expect(written('R-C1.l2', 'BP ↑ → carotid sinus (CN IX) → NTS; NTS → vagus')).toBe('> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}}; NTS → vagus');
+    // A fix that shows a blank's answer unblanked would print it on the card: it is refused, and the deck keeps the old line.
+    expect(() => written('R-C1.l2', 'BP ↑ → carotid sinus (CN IX) → NTS; NTS → vagus')).toThrow('repeats "NTS", which is a blank');
     expect(written('R-C1.k2', 'ความดันเพิ่มขึ้นเมื่อยืนนาน')).toBe('ความดัน<b>เพิ่ม</b>ขึ้นเมื่อยืนนาน');
   });
 
@@ -359,9 +401,12 @@ describe('deck fact-check', () => {
     ['a number changed before cmH2O', '> Normal CVP is 2-8 cmH<sub>2</sub>O.', 'Normal CVP is 2-12 cmH2O.', '> Normal CVP is 2-12 cmH<sub>2</sub>O.'],
     ['a dose added before H2O', '> Give free H<sub>2</sub>O.', 'Give 2 L of free H2O.', '> Give 2 L of free H<sub>2</sub>O.'],
     ['a word with the same letters added before hypokalemia', '> hypo<b>kal</b>emia raises the risk', 'In alkalosis, hypokalemia raises the risk', '> In alkalosis, hypo<b>kal</b>emia raises the risk'],
-    ['words added before SaO2', '> Low S<sub>a</sub>O<sub>2</sub> → cyanosis', 'At altitude, low SaO2 → cyanosis', '> At altitude, low SaO2 → cyanosis'],
-    ['words added before FiO2', '> Raise F<sub>i</sub>O<sub>2</sub> first', 'In hypoxia, raise FiO2 first', '> In hypoxia, raise FiO2 first'],
-    ['a number added after PaCO2', '> P<sub>a</sub>CO<sub>2</sub> ↑ → {{NTS}}', 'PaCO2 ↑ by 2 mmHg → NTS', '> PaCO2 ↑ by 2 mmHg → {{NTS}}'],
+    ['words added before SaO2', '> Low S<sub>a</sub>O<sub>2</sub> → cyanosis', 'At altitude, low SaO2 → cyanosis', '> At altitude, low S<sub>a</sub>O<sub>2</sub> → cyanosis'],
+    ['words added before FiO2', '> Raise F<sub>i</sub>O<sub>2</sub> first', 'In hypoxia, raise FiO2 first', '> In hypoxia, raise F<sub>i</sub>O<sub>2</sub> first'],
+    ['a number added after PaCO2', '> P<sub>a</sub>CO<sub>2</sub> ↑ → {{NTS}}', 'PaCO2 ↑ by 2 mmHg → NTS', '> P<sub>a</sub>CO<sub>2</sub> ↑ by 2 mmHg → {{NTS}}'],
+    ['the same line, with two marks in one word', '> P<sub>a</sub>CO<sub>2</sub> ↑ → {{NTS}}', 'PaCO2 ↑ → NTS', '> P<sub>a</sub>CO<sub>2</sub> ↑ → {{NTS}}'],
+    ['the word changed, so neither of its marks has a place', '> P<sub>a</sub>CO<sub>2</sub> ↑ → {{NTS}}', 'PaO2 ↑ → NTS', '> PaO2 ↑ → {{NTS}}'],
+    ['the word repeated, so its marks stay on the first', '> P<sub>a</sub>CO<sub>2</sub> ↑, then PaCO2 ↓', 'PaCO2 ↑, then PaCO2 ↓ again', '> P<sub>a</sub>CO<sub>2</sub> ↑, then PaCO2 ↓ again'],
   ])('keeps a mark inside an English word on that word or drops it, never moving it into a word or number the fix adds: %s', (_, line, fix, after) => {
     const job: DeckJob = { ...layered(), cards: [[{ ...card, lines: ['## Afferent limb', line] }]] };
     expect(writeDeckClaim(job, 'R-C1.l2', fix).cards[0]![0]!.lines[1]).toBe(after);

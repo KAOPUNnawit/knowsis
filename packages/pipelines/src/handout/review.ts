@@ -10,22 +10,28 @@ const LETTER = /[\p{L}\p{N}\p{M}]/u;
 
 /**
  * Keeps the old text's marked spans (tape targets, blanks, bold, subscripts) on the same occurrence of their word in
- * the new text: the second "NTS" stays the second. A word is the marked text with any letters glued to it
- * ("PaO<sub>2</sub>") and counts only where it stands whole; a mark glued to Thai letters on both sides counts the
- * marked text by itself. A mark whose occurrence is gone, or whose own place was not a whole word, is dropped.
+ * the new text: the second "NTS" stays the second. A word is the whole run of letters the marked text sits in, however
+ * many marks it holds ("P<sub>a</sub>CO<sub>2</sub>"), and counts only where it stands whole; a mark glued to Thai
+ * letters on both sides counts the marked text by itself. A mark whose occurrence is gone, or whose own place was not a
+ * whole word, is dropped.
  */
 export function keepMarks(oldText: string, newText: string, open: string, close: string): string {
   if (newText.includes(open)) return newText;
   const plain = (text: string) => text.replaceAll(open, '').replaceAll(close, '');
-  const marked = oldText.matchAll(new RegExp(`(${LETTER.source}*)${literal(open)}(.+?)${literal(close)}(${LETTER.source}*)`, 'gu'));
-  const spans = [...marked].flatMap(({ 1: before = '', 2: inner = '', 3: after = '', index }) => {
-    const thai = /\p{Script=Thai}$/u.test(before) && /^\p{Script=Thai}/u.test(after);
-    const word = thai ? inner : `${before}${inner}${after}`;
+  const flat = plain(oldText);
+  const marked = oldText.matchAll(new RegExp(`${literal(open)}(.+?)${literal(close)}`, 'gu'));
+  const spans = [...marked].flatMap(({ 1: inner = '', index }) => {
+    const start = plain(oldText.slice(0, index)).length;
+    let from = start;
+    let to = start + inner.length;
+    while (LETTER.test(flat.charAt(from - 1))) from--;
+    while (LETTER.test(flat.charAt(to))) to++;
+    const thai = /\p{Script=Thai}$/u.test(flat.slice(from, start)) && /^\p{Script=Thai}/u.test(flat.slice(start + inner.length, to));
+    const word = thai ? inner : flat.slice(from, to);
     const places = (text: string) =>
       [...text.matchAll(new RegExp(literal(word), 'gu'))].map((m) => m.index).filter((k) => thai || (!LETTER.test(text.charAt(k - 1)) && !LETTER.test(text.charAt(k + word.length))));
-    const from = plain(oldText.slice(0, index)).length + (thai ? before.length : 0);
-    const at = places(newText)[places(plain(oldText)).indexOf(from)];
-    return at === undefined ? [] : [{ start: at + (thai ? 0 : before.length), inner }];
+    const at = places(newText)[places(flat).indexOf(thai ? start : from)];
+    return at === undefined ? [] : [{ start: at + (thai ? 0 : start - from), inner }];
   });
   return spans.sort((a, b) => b.start - a.start).reduce((text, { start, inner }) => `${text.slice(0, start)}${open}${inner}${close}${text.slice(start + inner.length)}`, newText);
 }

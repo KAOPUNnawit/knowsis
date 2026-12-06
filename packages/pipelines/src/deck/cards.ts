@@ -28,6 +28,15 @@ const textLines = (lines: string[]) => lines.filter((l) => !PLACEMENT.test(l.tri
 const wordCount = (lines: string[]) => textLines(lines).join(' ').replace(/[{}|]/g, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The blanks of a card whose answer also shows unblanked on it: a word that shows gives its blank away; arrows and symbols may repeat. */
+export function leakedBlanks(card: Pick<ConceptCard, 'title' | 'lines' | 'figures'>): string[] {
+  const answers = [...card.lines.join('\n').matchAll(BLANK)].map((m) => m[1]!.trim());
+  const visible = [card.title, ...textLines(card.lines).map((l) => l.replace(BLANK, ' ')), ...card.figures.map((f) => f.caption)].join('\n');
+  return [...new Set(answers.filter((a) => /[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(a)))].filter((answer) =>
+    new RegExp(`(^|[^\\p{L}\\p{N}])${escape(answer)}([^\\p{L}\\p{N}]|$)`, 'iu').test(visible),
+  );
+}
+
 /** The deck prompt's card rules as code. Each broken rule is a sentence the writer can act on; empty means the cards hold. */
 export function checkCards(cards: Array<Omit<ConceptCard, 'id'>>, section: Section): string[] {
   const problems: string[] = [];
@@ -40,19 +49,19 @@ export function checkCards(cards: Array<Omit<ConceptCard, 'id'>>, section: Secti
       if (f.caption.includes('{{')) problems.push(`${who}: figure ${k + 1}'s caption has a blank. Never blank a caption.`);
       if (f.page < section.from || f.page > section.to) problems.push(`${who}: figure ${k + 1} shows PDF page ${f.page}, outside this section's pages ${section.from}–${section.to}.`);
     });
-    for (const line of card.lines) {
-      const placed = /^@F(\d+)$/.exec(line.trim());
-      if (placed && Number(placed[1]) > card.figures.length) problems.push(`${who} places figure ${placed[1]}, but lists ${card.figures.length}.`);
-    }
+    card.lines.forEach((line, k) => {
+      const placed = /^@(?:F(\d+)|row((?: \d+)+))$/.exec(line.trim());
+      for (const n of (placed?.[1] ?? placed?.[2] ?? '').split(' ').filter(Boolean).map(Number)) {
+        if (n < 1 || n > card.figures.length) problems.push(`${who} places figure ${n}, but lists ${card.figures.length}.`);
+      }
+      if (/^@(X\d+|flow:\w+)$/.test(line.trim())) problems.push(`${who} places "${line.trim()}", but a card has no flow widget. Remove that line.`);
+      // The Engine prints a label and a table's header row as written, so a blank there shows its answer.
+      if (line.startsWith('## ') && line.includes('{{')) problems.push(`${who}: the label "${line.slice(3)}" has a blank. Never blank a "## " label.`);
+      if (line.startsWith('|') && !card.lines[k - 1]?.startsWith('|') && line.includes('{{')) problems.push(`${who}: the first row of a table has a blank. Never blank a table's header row.`);
+    });
     const words = wordCount(card.lines);
     if (words > MAX_WORDS) problems.push(`${who} has ${words} words; keep it to about 40–70, cutting minor details.`);
-    // A word that also shows unblanked gives its blank away; arrows and symbols may repeat.
-    const visible = [card.title, ...textLines(card.lines).map((l) => l.replace(BLANK, ' ')), ...card.figures.map((f) => f.caption)].join('\n');
-    for (const answer of new Set(answers.filter((a) => /[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(a)))) {
-      if (new RegExp(`(^|[^\\p{L}\\p{N}])${escape(answer)}([^\\p{L}\\p{N}]|$)`, 'iu').test(visible)) {
-        problems.push(`${who}: the blank "${answer}" also shows unblanked on the card. Reword the other place.`);
-      }
-    }
+    for (const answer of leakedBlanks(card)) problems.push(`${who}: the blank "${answer}" also shows unblanked on the card. Reword the other place.`);
   });
   return problems;
 }
@@ -68,7 +77,7 @@ Write about 5 to 12 cards. Each explains one idea that its questions test. Keep 
   '| a | b |' for a table row when comparing three or more things (the first row is the header);
   '! text' for a one-line exam trap; '## Label' for a small group label; '= formula' for a short centred equation.
 - Cut the minor details. Keep only the numbers a rule or calculation needs: cut-offs, normal ranges, formulas.
-- Blanks: 3 to 8 per card, written {{like this}}, only on the key idea a question tests: a mechanism word, a direction, a structure, a cut-off a rule depends on. Never blank a minor number. Never blank inside the title or a figure caption. Never blank a word that also appears unblanked anywhere on the card, captions included; reword the other place instead.
+- Blanks: 3 to 8 per card, written {{like this}}, only on the key idea a question tests: a mechanism word, a direction, a structure, a cut-off a rule depends on. Never blank a minor number. Never blank inside the title, a figure caption, a '## ' label or a table's first row. Never blank a word that also appears unblanked anywhere on the card, captions included; reword the other place instead.
 - Figures are real slides, always the whole slide: list each as the PDF page it shows, with a short caption. Never draw or invent a figure. A line '@F1' places figure 1 inline; otherwise figures sit beside the text. A line '---' sends what follows full width under the text.
 - Write in English, and keep each technical term exactly as the slides print it.`;
 
