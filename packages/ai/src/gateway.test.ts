@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { type Connections, PRESETS, type Roles, familyOf, familyWarning } from './catalog.ts';
-import { GatewayError, createGateway } from './gateway.ts';
+import { GatewayError, OpenedPage, createGateway, openedPages } from './gateway.ts';
 import { testConnection } from './probe.ts';
 import { recordedGateway } from './recorded.ts';
 
@@ -186,7 +186,7 @@ describe('gateway', () => {
 });
 
 describe('web tools', () => {
-  const fetched = (url: string, title: string, source: object) => [
+  const fetched = (url: string, title: string | null, source: object) => [
     { type: 'server_tool_use', id: `srv_${url}`, name: 'web_fetch', input: { url } },
     { type: 'web_fetch_tool_result', tool_use_id: `srv_${url}`, content: { type: 'web_fetch_result', url, retrieved_at: '2026-12-06T00:00:00Z', content: { type: 'document', title, source } } },
   ];
@@ -223,6 +223,72 @@ describe('web tools', () => {
     expect((await gateway.browse(browse)).data).toEqual([page]);
     await expect(gateway.browse(browse)).rejects.toThrow();
     expect(gateway.browsed).toHaveLength(2);
+  });
+
+  it('rejects non-http(s) URLs in OpenedPage, browse, and recordedGateway', async () => {
+    const badUrls = [
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'file:///etc/passwd',
+      'ftp://example.org/doc.txt',
+    ];
+    for (const url of badUrls) {
+      expect(OpenedPage.safeParse({ url, title: 'Bad', text: 'Body' }).success, url).toBe(false);
+      await expect(recordedGateway({ 'test.browse': [[{ url, title: 'Bad', text: 'Body' }]] }).browse(browse), url).rejects.toThrow();
+    }
+    const blocks = [
+      ...badUrls.flatMap((url) => fetched(url, 'Bad', text('Body'))),
+      ...fetched('https://example.org/ok', 'Valid HTTPS', text('HTTPS body')),
+      ...fetched('http://example.org/http-ok', 'Valid HTTP', text('HTTP body')),
+    ];
+    const { fetch } = fakeFetch(() => ({ json: claude('', { content: blocks }) }));
+    const answer = await createGateway({ connections, roles: best.roles, fetch }).browse!(browse);
+    expect(answer.data).toEqual([
+      { url: 'https://example.org/ok', title: 'Valid HTTPS', text: 'HTTPS body' },
+      { url: 'http://example.org/http-ok', title: 'Valid HTTP', text: 'HTTP body' },
+    ]);
+  });
+
+  it('drops whitespace-only fetched text', async () => {
+    expect(OpenedPage.safeParse({ url: 'https://example.org/ws', title: 'Blank', text: '   \n\t  ' }).success).toBe(false);
+    await expect(
+      recordedGateway({ 'test.browse': [[{ url: 'https://example.org/ws', title: 'Blank', text: '   \n\t  ' }]] }).browse(browse),
+    ).rejects.toThrow();
+
+    const blocks = [
+      ...fetched('https://example.org/ws', 'Whitespace', text('   \n\t  ')),
+      ...fetched('https://example.org/ok', 'Valid', text('  Kept formatting.\n')),
+    ];
+    const { fetch } = fakeFetch(() => ({ json: claude('', { content: blocks }) }));
+    const answer = await createGateway({ connections, roles: best.roles, fetch }).browse!(browse);
+    expect(answer.data).toEqual([{ url: 'https://example.org/ok', title: 'Valid', text: '  Kept formatting.\n' }]);
+  });
+
+  it('falls back to the URL when fetched title is empty or blank', async () => {
+    const blocks = [
+      ...fetched('https://example.org/empty-title', '', text('Has text')),
+      ...fetched('https://example.org/blank-title', '   ', text('Has text 2')),
+      ...fetched('https://example.org/null-title', null, text('Has text 3')),
+    ];
+    const { fetch } = fakeFetch(() => ({ json: claude('', { content: blocks }) }));
+    const answer = await createGateway({ connections, roles: best.roles, fetch }).browse!(browse);
+    expect(answer.data).toEqual([
+      { url: 'https://example.org/empty-title', title: 'https://example.org/empty-title', text: 'Has text' },
+      { url: 'https://example.org/blank-title', title: 'https://example.org/blank-title', text: 'Has text 2' },
+      { url: 'https://example.org/null-title', title: 'https://example.org/null-title', text: 'Has text 3' },
+    ]);
+  });
+
+  it('ignores malformed or nullish tool outputs without throwing', () => {
+    const pages = openedPages([
+      { type: 'tool-result', toolName: 'web_fetch', output: null },
+      { type: 'tool-result', toolName: 'web_fetch', output: undefined },
+      { type: 'tool-result', toolName: 'web_fetch', output: { type: 'web_fetch_result' } },
+      { type: 'tool-result', toolName: 'web_fetch', output: { type: 'web_fetch_result', content: null } },
+      { type: 'tool-result', toolName: 'web_fetch', output: { type: 'web_fetch_result', content: { source: null } } },
+      { type: 'tool-result', toolName: 'web_fetch', output: { type: 'web_fetch_result', url: 'https://example.org/ok', content: { title: 42, source: { type: 'text', data: 'Body' } } } },
+    ]);
+    expect(pages).toEqual([{ url: 'https://example.org/ok', title: 'https://example.org/ok', text: 'Body' }]);
   });
 });
 
