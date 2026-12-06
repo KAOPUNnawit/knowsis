@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { MDCU_MEDICINE, type SpecialtyProfile } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import { type HandoutDoc, renderHandout } from './render.ts';
 
@@ -69,7 +70,8 @@ const doc: HandoutDoc = {
   ],
 };
 
-const html = renderHandout(doc, { image: (page) => `slides/${String(page).padStart(3, '0')}.jpg` });
+const image = (page: number) => `slides/${String(page).padStart(3, '0')}.jpg`;
+const html = renderHandout(doc, { profile: MDCU_MEDICINE, image });
 
 describe('handout Engine', () => {
   it('uses the template from PROMPT.md unchanged', () => {
@@ -104,13 +106,13 @@ describe('handout Engine', () => {
 
   it('escapes model text so it can never add markup of its own', () => {
     expect(html).toContain('Blood lead &lt;5 µg/dL &amp; falling');
-    const hostile = renderHandout({ ...doc, topics: [{ ...doc.topics[0]!, title: '<img src=x onerror=alert(1)>' }] });
+    const hostile = renderHandout({ ...doc, topics: [{ ...doc.topics[0]!, title: '<img src=x onerror=alert(1)>' }] }, { profile: MDCU_MEDICINE });
     expect(hostile).not.toContain('<img src=x');
     expect(hostile).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 
   it('escapes a slide label, which an imported Job can set to anything', () => {
-    const hostile = renderHandout({ ...doc, numbering: { ...doc.numbering, labels: { ...doc.numbering.labels, '31': '<img src=x onerror=alert(1)>' } } });
+    const hostile = renderHandout({ ...doc, numbering: { ...doc.numbering, labels: { ...doc.numbering.labels, '31': '<img src=x onerror=alert(1)>' } } }, { profile: MDCU_MEDICINE });
     expect(hostile).not.toContain('<img src=x');
     expect(hostile).toContain('<figcaption>s&lt;img src=x onerror=alert(1)&gt;</figcaption>');
     expect(hostile).toContain('<small>s&lt;img src=x onerror=alert(1)&gt;–32</small>');
@@ -128,7 +130,7 @@ describe('handout Engine', () => {
       { href: 'https://tutor-ploy.github.io/heme-handouts/heme-metabolism-handout.html', label: 'Interactive handout' },
       { href: 'https://drive.google.com/drive/folders/abc', label: 'All Hematology handouts · Google Drive' },
     ];
-    const cover = renderHandout({ ...doc, links }).split('<section class="page cover">')[1]!.split('</section>')[0]!;
+    const cover = renderHandout({ ...doc, links }, { profile: MDCU_MEDICINE }).split('<section class="page cover">')[1]!.split('</section>')[0]!;
     const masthead = cover.slice(cover.indexOf('<div class="masthead">'), cover.indexOf('<p class="about"'));
     expect(masthead.match(/<a href="([^"]+)"><svg[^>]*>[\s\S]*?<\/svg><span>([^<]+)<\/span><\/a>/g)).toHaveLength(2);
     expect(masthead).toContain(`<a href="${links[0]!.href}"><svg`);
@@ -138,6 +140,58 @@ describe('handout Engine', () => {
   });
 
   it('leaves slide boxes empty for the template’s PDF loader when no image is given', () => {
-    expect(renderHandout(doc)).toContain('<figure class="slide" data-page="31"><figcaption>s31</figcaption></figure>');
+    expect(renderHandout(doc, { profile: MDCU_MEDICINE })).toContain('<figure class="slide" data-page="31"><figcaption>s31</figcaption></figure>');
+  });
+});
+
+// A test-only profile with placeholder labels: switching to it must change the colours and labels the handout prints.
+const other: SpecialtyProfile = {
+  id: 'test-field',
+  name: 'Test field',
+  subjects: [{ id: 'alpha', name: 'Alpha block', accent: '#112233', soft: '#f1f2f3' }],
+  exam: { label: 'PBL', heading: 'PBL practice', fileNames: ['PBL'] },
+  hooks: { heading: 'Case stories' },
+  boardNote: '[BOARD]',
+  cover: { lang: 'en', about: 'How to use: slides first, then <the> practice.' },
+};
+const inOther = (over: Partial<SpecialtyProfile> = {}) => {
+  const base = { ...doc, subject: 'alpha', topics: [{ ...doc.topics[0]!, usmle: 'Board line.', items: doc.topics[0]!.items.map((i) => ({ ...i, source: i.source.replace(/AC/g, 'PBL') })) }] };
+  return renderHandout(base, { profile: { ...other, ...over } });
+};
+
+describe('Specialty profiles in the handout', () => {
+  it('draws the profile’s subject colours instead of the template’s, and keeps the rest of the template', () => {
+    const page = inOther();
+    expect(page).toContain('body[data-subject="alpha"] { --accent: #112233; --accent-soft: #f1f2f3 }');
+    expect(page).toContain('<body data-subject="alpha">');
+    expect(page).not.toContain('data-subject="cvs"] {');
+    expect(page).toContain('.page { --lh: 1.45;');
+  });
+
+  it('prints the profile’s exam, Hook and board labels on the pages and the cover', () => {
+    const page = inOther();
+    const topics = page.slice(page.indexOf('<section class="page">'));
+    expect(topics).toContain('<h3>PBL practice</h3>');
+    expect(topics).toContain('<span class="src">PBL70 · PBL74 · PBL81</span>');
+    expect(topics).toContain('<b>Case stories</b> · House M.D. S1E22');
+    expect(topics).toContain('<p>[BOARD] Board line.</p>');
+    for (const mdcu of ['AC-based learning', 'Netflix-based learning', '[USMLE]']) expect(topics).not.toContain(mdcu);
+    expect(page).toContain('2 past-paper items from PBL70–PBL81');
+    expect(page).toContain('<p class="about" lang="en">How to use: slides first, then &lt;the&gt; practice.</p>');
+  });
+
+  it('prints no Hook line for a field with no Hook source, and the template’s cover text without a cover paragraph', () => {
+    const page = inOther({ hooks: null });
+    expect(page).not.toContain('Case stories');
+    expect(page).not.toContain('class="screen"');
+    const { cover: _, ...withoutCover } = other;
+    expect(renderHandout(doc, { profile: withoutCover })).toContain('<p class="about" lang="th"><b>วิธีใช้:</b>');
+  });
+
+  it('escapes every label a profile file sets', () => {
+    const page = inOther({ exam: { ...other.exam, heading: '<i>x</i>' }, hooks: { heading: '<u>y</u>' }, boardNote: '[<b>]' });
+    expect(page).toContain('<h3>&lt;i&gt;x&lt;/i&gt;</h3>');
+    expect(page).toContain('<b>&lt;u&gt;y&lt;/u&gt;</b>');
+    expect(page).toContain('<p>[&lt;b&gt;] Board line.</p>');
   });
 });

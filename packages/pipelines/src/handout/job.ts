@@ -1,6 +1,6 @@
 import type { Answer, Gateway } from '@knowsis/ai';
 import { describeChoice } from '@knowsis/ai/catalog';
-import { Flag, JobEvent, Review } from '@knowsis/core';
+import { Flag, JobEvent, MDCU_MEDICINE, Review, SpecialtyProfile } from '@knowsis/core';
 import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
 import { CheckedVerdict, type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { z } from 'zod';
@@ -16,11 +16,6 @@ import { LectureSource, Numbering } from './source.ts';
 /** The eight Stages of Handout Pro Max, in order. A Stage runs only when every Stage before it is done. */
 export const STAGES = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck', 'review', 'export'] as const;
 export type Stage = (typeof STAGES)[number];
-
-/** The handout template's nine subject accents; no subject means neutral slate. */
-export const SUBJECTS = ['cvs', 'gi', 'resp', 'ns', 'renal', 'endo', 'msk', 'repro', 'immuno'] as const;
-export const Subject = z.enum(SUBJECTS);
-export type Subject = z.infer<typeof Subject>;
 
 /** A rule check that still fails after the model's repairs. Each becomes a Flag for the person to review (#6). */
 export const Issue = z.object({ stage: z.enum(STAGES), topic: z.number().int().optional(), message: z.string().min(1) });
@@ -38,7 +33,10 @@ export const HandoutJob = z.object({
   kind: z.literal('handout'),
   title: z.string().min(1),
   createdAt: z.iso.datetime(),
-  subject: Subject.optional(),
+  /** A subject id from the Job's profile, which sets the accent colour; none or an unknown id means neutral slate. */
+  subject: z.string().optional(),
+  /** The Specialty profile this Job was made with, kept whole so the Job renders the same wherever it is opened. Older Jobs are MDCU medicine. */
+  profile: SpecialtyProfile.default(MDCU_MEDICINE),
   source: LectureSource,
   done: z.array(z.enum(STAGES)),
   numbering: Numbering.optional(),
@@ -86,17 +84,17 @@ export interface HandoutDeps {
 /** The handout's Claims, from the Job's current page data. */
 export const jobClaims = (job: HandoutJob) =>
   job.plan
-    ? handoutClaims({ sourceId: job.source.id, plan: job.plan, pages: job.pages, summaries: job.summaries, pool: job.pool, hooks: job.hooks })
+    ? handoutClaims({ sourceId: job.source.id, plan: job.plan, pages: job.pages, summaries: job.summaries, pool: job.pool, hooks: job.hooks, profile: job.profile })
     : [];
 
 export function newHandoutJob(
   id: string,
   source: LectureSource,
-  options: { subject?: Subject; now?: Date; papers?: PaperFile[] } = {},
+  options: { subject?: string; profile?: SpecialtyProfile; now?: Date; papers?: PaperFile[] } = {},
 ): HandoutJob {
   const title = source.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim() || 'Lecture';
   const createdAt = (options.now ?? new Date()).toISOString();
-  return HandoutJob.parse({ id, kind: 'handout', title, createdAt, subject: options.subject, source, papers: options.papers ?? [], done: [] });
+  return HandoutJob.parse({ id, kind: 'handout', title, createdAt, subject: options.subject, profile: options.profile, source, papers: options.papers ?? [], done: [] });
 }
 
 /** Turns gateway Answers into log lines, so the Job shows every model that answered and every fallback. */
@@ -144,7 +142,7 @@ const docInput = (job: HandoutJob) => ({
 
 /** The rendered handout of a Job whose pages are written. */
 export function handoutHtml(job: HandoutJob, image?: (page: number) => string | undefined, study?: { css: string; js: string }): string {
-  return renderHandout(toHandoutDoc(docInput(job)), { ...(image ? { image } : {}), ...(study ? { study } : {}) });
+  return renderHandout(toHandoutDoc(docInput(job)), { profile: job.profile, ...(image ? { image } : {}), ...(study ? { study } : {}) });
 }
 
 /** The handout as an Anki deck in the Anki prompt's card format; with images, each back ends with its slides. */
@@ -264,7 +262,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       current = { ...current, summaries, log: [...current.log, ...logAnswers('pages', answers, clock(deps))] };
       await deps.save(current);
     }
-    if (deps.dramas?.length && current.hooks.length === 0) {
+    if (job.profile.hooks && deps.dramas?.length && current.hooks.length === 0) {
       const texts = plan.topics.map((t, i) => {
         const slides = job.source.pages.filter((p) => p.page >= t.from && p.page <= t.to).map((p) => p.text);
         const bullets = current.pages[i]?.sections.flatMap((s) => [s.heading, ...s.bullets.map((b) => b.text)]) ?? [];

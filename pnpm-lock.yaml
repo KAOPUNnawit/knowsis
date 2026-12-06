@@ -172,6 +172,9 @@ importers:
 
   packages/engines:
     dependencies:
+      '@knowsis/core':
+        specifier: workspace:*
+        version: link:../core
       lean-qr:
         specifier: ^2.7.4
         version: 2.7.4
