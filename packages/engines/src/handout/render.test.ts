@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { MDCU_MEDICINE, type SpecialtyProfile } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
-import { type HandoutDoc, renderHandout } from './render.ts';
+import { type HandoutDoc, type StationView, renderHandout } from './render.ts';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -141,6 +141,67 @@ describe('handout Engine', () => {
 
   it('leaves slide boxes empty for the template’s PDF loader when no image is given', () => {
     expect(renderHandout(doc, { profile: MDCU_MEDICINE })).toContain('<figure class="slide" data-page="31"><figcaption>s31</figcaption></figure>');
+  });
+});
+
+describe('spot stations', () => {
+  const station = (n: number, over: Partial<StationView> = {}): StationView => ({
+    id: `ac79-s${n}`,
+    name: `Spot ${n}`,
+    years: ['AC79'],
+    items: [
+      { stem: `Identify structure A of station ${n}`, options: ['First', 'B. Second'], answer: 'B', explanation: `Second, at station ${n}.` },
+      { stem: 'Identify structure B', answer: `Structure B${n}`, explanation: '' },
+    ],
+    pages: [31, 32],
+    ...over,
+  });
+  const photo = (id: string) => `photos/${id}.jpg`;
+  const sections = (d: HandoutDoc) => renderHandout(d, { profile: MDCU_MEDICINE, image, station: photo }).split('<section class="page').slice(1).map((s) => s.split('<script>')[0]!);
+
+  it('follow the page’s own items, with one photo each and a key line per item', () => {
+    const topic = sections({ ...doc, topics: [{ ...doc.topics[0]!, stations: [station(13, { years: ['AC79', 'AC81', 'AC77'] })] }] })[1]!;
+    const items = topic.slice(topic.indexOf('<ol class="qs">'), topic.indexOf('</ol>'));
+    expect(items.match(/<li/g)).toHaveLength(4);
+    expect(items).toContain('<li class="spotq first" data-spot="ac79-s13"><span class="spot"><img src="photos/ac79-s13.jpg" alt="Spot 13"><b>Spot</b></span>Identify structure A of station 13 <span class="src">AC79 · Spot 13 · also AC81 · AC77</span>');
+    expect(items).toContain('<li class="spotq" data-spot="ac79-s13">Identify structure B <span class="src">');
+    expect(items).toContain('<span>A. First</span><span>B. Second</span>');
+    expect(topic).toContain('<p><b>3. B</b> Second, at station 13.</p>');
+    expect(topic).toContain('<p><b>4.</b> Structure B13</p>');
+  });
+
+  it('that do not fit fill Spot review pages of eight, after the summaries', () => {
+    const review = Array.from({ length: 9 }, (_, i) => station(i + 1, i === 8 ? { pages: [35] } : {}));
+    const pages = sections({ ...doc, spotReview: [{ ...review[0]!, years: ['AC79', 'AC77'] }, ...review.slice(1)] });
+    expect(pages).toHaveLength(5);
+    const [first, second] = [pages[3]!, pages[4]!];
+    expect(first.match(/class="spotq first"/g)).toHaveLength(8);
+    expect(first).toContain('<span>Heme metabolism · Spot review 1 of 2</span><span><b>Slides 31–32</b> · p. 4</span>');
+    expect(first).toContain('<h2>Asked in more than one year <small>AC77–AC79</small></h2>');
+    expect(first).toContain('<li>Second; Structure B1: AC77 · AC79 (s31–32)</li>');
+    expect(first).toContain('<p><b>1. B</b> Second, at station 1. (s31–32)</p>');
+    expect(second.match(/class="spotq first"/g)).toHaveLength(1);
+    expect(second).toContain('<h1>Spot review 2 of 2</h1>');
+    expect(second).not.toContain('Asked in more than one year');
+    expect(second).toContain('<h2>Stations that did not fit on their topic page</h2>');
+    expect(second).toContain('<p><b>2.</b> Structure B9 (s36)</p>');
+    // The contents list all of them in one row, and the cover's counts add them.
+    expect(pages[0]).toContain('<tr><td></td><td>Spot review</td><td>31–36</td><td>4–5</td></tr>');
+    expect(pages[0]).toContain('1 summary page · 2 spot review pages');
+  });
+
+  it('on a single Spot review page need no numbering', () => {
+    const pages = sections({ ...doc, spotReview: [station(1)] });
+    expect(pages[3]).toContain('<h1>Spot review</h1>');
+    expect(pages[0]).toContain('<td>Spot review</td><td>31–32</td><td>4</td>');
+    expect(pages[0]).toContain('· 1 spot review page<');
+  });
+
+  it('never add markup of their own', () => {
+    const hostile = '"><img src=x onerror=alert(1)>';
+    const bad = station(1, { id: hostile, name: hostile, years: [hostile, hostile], items: [{ stem: hostile, options: [hostile], answer: 'A', explanation: hostile }] });
+    const out = sections({ ...doc, topics: [{ ...doc.topics[0]!, stations: [bad] }], spotReview: [bad] }).join('');
+    expect(out).not.toContain('<img src=x');
   });
 });
 
