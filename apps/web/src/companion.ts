@@ -3,7 +3,8 @@ import { reactive } from 'vue';
 
 export interface Capabilities {
   gpus: string[];
-  auto: string;
+  /** null when no speech-to-text backend is installed. */
+  auto: string | null;
   whisperCpp: string[];
   /** Browsers whose sign-in the Companion can borrow to fetch a link; absent on a Companion that cannot fetch links. */
   cookieBrowsers?: string[];
