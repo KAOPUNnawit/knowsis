@@ -180,6 +180,7 @@ test('reviews the deck’s flags: the cited slide, an approved fix written into 
   await expect(page.locator('.claim').first()).toHaveText('- needs vitamin B6');
   await expect(page.locator('.claim .k')).toHaveText('B6');
   await expect(page.getByText('Slide 4 names the active form.')).toBeVisible();
+  await expect(page.getByRole('note')).toHaveCount(0);
   await expect(page.getByAltText('Page 4 of Heme metabolism.pdf')).toBeVisible();
   const deck = page.frameLocator('iframe.preview');
   await expect(deck.locator('#pos')).toContainText('H-C1');
@@ -211,7 +212,7 @@ test('reviews the deck’s flags: the cited slide, an approved fix written into 
   expect(await page.locator('iframe[aria-hidden="true"]').evaluate((f) => (f as HTMLIFrameElement).contentDocument!.title)).toBe('heme-i-ac-based-learning');
 });
 
-test('refuses an answer fix that names no option, then writes the tutor’s edited key into the deck', async ({ page, browser }) => {
+test('says an answer follows the official key, refuses a fix that names no option, then writes the tutor’s edited key into the deck', async ({ page, browser }) => {
   const STEM = 'Which enzyme does lead inhibit?';
   const OPTS = ['ALA synthase', 'ALA dehydratase', 'Ferrochelatase'];
   await connect(page);
@@ -230,9 +231,9 @@ test('refuses an answer fix that names no option, then writes the tutor’s edit
       : raw.includes('You plan a question-first peer-tutoring deck')
       ? { sections: [PLAN.sections[0]] }
       : raw.includes('You read one past-paper (AC) file')
-        ? { items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: null, gloss: null }] }
+        ? { items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: raw.includes('(answer key)') ? 'A' : null, gloss: null }] }
         : raw.includes('You answer the past-paper (AC) items')
-          ? { answers: [{ id: 'ac-1', answer: 'A', explanation: 'Lead inhibits ALA synthase.', basis: 'handout', recallNote: null, core: true }] }
+          ? { answers: [{ id: 'ac-1', answer: 'A', explanation: 'Lead inhibits ALA synthase.', basis: 'key', recallNote: null, core: true }] }
           : CARDS.H;
     await route.fulfill({ json: claudeJson(reply), headers: CORS });
   });
@@ -240,9 +241,10 @@ test('refuses an answer fix that names no option, then writes the tutor’s edit
   await page.goto('#/tutoring');
   await page.getByLabel('Course or block').fill('Heme I');
   await page.getByLabel('Lecture handouts and lab manuals (PDF)').setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
-  await page.locator('input[aria-describedby="deck-papers-l"][multiple]').setInputFiles({
-    name: 'AC70 Heme MCQ.pdf', mimeType: 'application/pdf', buffer: await paperPdf(browser, 'AC70 Heme', [{ n: 1, stem: STEM, options: OPTS }]),
-  });
+  const paper = await paperPdf(browser, 'AC70 Heme', [{ n: 1, stem: STEM, options: OPTS }]);
+  await page.locator('input[aria-describedby="deck-papers-l"][multiple]').setInputFiles(
+    ['AC70 Heme MCQ.pdf', 'AC70 Heme key.pdf'].map((name) => ({ name, mimeType: 'application/pdf', buffer: paper })),
+  );
   await page.getByRole('button', { name: 'Build the deck' }).click();
   await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
   await page.getByRole('link', { name: /Review \d+ flags?/ }).click();
@@ -250,6 +252,7 @@ test('refuses an answer fix that names no option, then writes the tutor’s edit
   // Approving prose that names no option is refused: the reason shows and the Flag stays open.
   const answer = page.locator('.flag', { hasText: `Question: ${STEM}` });
   await answer.click();
+  await expect(page.getByRole('note')).toContainText('This answer follows the official key.');
   await page.getByRole('button', { name: 'Approve fix', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('write the fix as "Answer: <letter A to C>. <why>"');
   await expect(answer).not.toContainText('Approved');
@@ -272,6 +275,85 @@ test('refuses an answer fix that names no option, then writes the tutor’s edit
   await expect(deck.locator('#stage .opt.isans')).toContainText('ALA dehydratase');
   await expect(deck.locator('#stage')).toContainText('Lead inhibits ALA dehydratase, not ALA synthase.');
   await expect(deck.locator('#stage')).not.toContainText('เหตุผลของคำตอบ');
+});
+
+test('checks the summary and the tutor diagram: the diagram is outside knowledge, and an approved fix shows in the tutor deck', async ({ page, browser }) => {
+  await connect(page);
+  const fixes: Record<string, string> = { 'H.u1': 'Heme starts from glycine and succinyl-CoA.', 'H-C1.d': 'ALA\n  |\n  v\nheme' };
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const ids = [...(route.request().postData() ?? '').matchAll(/- claim ([^\s:\\]+)/g)].map((m) => m[1]!);
+    const verdicts = ids.map((claim) => claim in fixes
+      ? { claim, verdict: 'contradicted', rationale: 'This is not what the textbook says.', quote: null, fix: fixes[claim] }
+      : { claim, verdict: 'supported', rationale: 'The slide states it.', quote: null, fix: null });
+    await route.fulfill({ json: geminiJson({ verdicts }), headers: CORS });
+  });
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const raw = route.request().postData() ?? '';
+    const reply = raw.includes('You write the Thai layers') || raw.includes('You plan the recorded videos')
+      ? layerReply(raw)
+      : raw.includes('You plan a question-first peer-tutoring deck') ? { sections: [PLAN.sections[0]] } : CARDS.H;
+    await route.fulfill({ json: claudeJson(reply), headers: CORS });
+  });
+
+  await page.goto('#/tutoring');
+  await page.getByLabel('Course or block').fill('Heme I');
+  await page.getByLabel('Lecture handouts and lab manuals (PDF)').setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Build the deck' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
+  await page.getByRole('link', { name: 'Review 2 flags' }).click();
+
+  await page.locator('.flag', { hasText: 'H-C1 -> step' }).click();
+  await expect(page.locator('#claim-h')).toContainText('tutor diagram');
+  await expect(page.getByText('· outside knowledge')).toBeVisible();
+  await page.getByRole('button', { name: 'Approve fix', exact: true }).click();
+  await page.locator('.flag', { hasText: 'One.' }).click();
+  await expect(page.locator('#claim-h')).toContainText('summary point 1');
+  await page.getByRole('button', { name: 'Approve fix', exact: true }).click();
+  await expect(page.locator('.flag', { hasText: 'Approved' })).toHaveCount(2);
+
+  // The tutor deck shows both fixes where the tutor reads them: the diagram on its card, the summary on the section.
+  const deck = page.frameLocator('iframe.preview');
+  await page.locator('.flag', { hasText: 'ALA' }).click();
+  await expect(deck.locator('#stage pre.tdiag')).toHaveText('ALA\n  |\n  v\nheme');
+  await page.locator('.flag', { hasText: 'glycine' }).click();
+  await expect(deck.locator('.u80 li').first()).toHaveText('Heme starts from glycine and succinyl-CoA.');
+});
+
+test('continues a failed fact-check by sending only the claims it has no verdict for', async ({ page, browser }) => {
+  await connect(page);
+  const asked: string[] = [];
+  let busy = true;
+  // The verifier answers every claim; the textbook check fails until `busy` is cleared.
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const raw = route.request().postData() ?? '';
+    const textbook = raw.includes('settled textbook fact');
+    asked.push(textbook ? 'textbook' : 'slides');
+    if (textbook && busy) return route.fulfill({ status: 503, json: { error: { message: 'The model is busy.' } }, headers: CORS });
+    const ids = [...raw.matchAll(/- claim ([^\s:\\]+)/g)].map((m) => m[1]!);
+    const verdicts = ids.map((claim) => ({ claim, verdict: 'supported', rationale: 'The slide states it.', quote: null, fix: null }));
+    await route.fulfill({ json: geminiJson({ verdicts }), headers: CORS });
+  });
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const raw = route.request().postData() ?? '';
+    const reply = raw.includes('You write the Thai layers') || raw.includes('You plan the recorded videos')
+      ? layerReply(raw)
+      : raw.includes('You plan a question-first peer-tutoring deck') ? { sections: [PLAN.sections[0]] } : CARDS.H;
+    await route.fulfill({ json: claudeJson(reply), headers: CORS });
+  });
+
+  await page.goto('#/tutoring');
+  await page.getByLabel('Course or block').fill('Heme I');
+  await page.getByLabel('Lecture handouts and lab manuals (PDF)').setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Build the deck' }).click();
+  await expect(page.getByRole('alert')).toContainText('busy', { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(5);
+  expect(asked.filter((a) => a === 'slides')).toHaveLength(1);
+
+  busy = false;
+  asked.length = 0;
+  await page.getByRole('button', { name: 'Continue: Fact-check' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
+  expect(asked).toEqual(['textbook']);
 });
 
 test('shows keyboard focus on a file picker, whose input is visually hidden', async ({ page }) => {

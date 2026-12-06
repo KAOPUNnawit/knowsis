@@ -37,7 +37,7 @@ const layered = (): DeckJob => ({
     cards: [{
       id: 'R-C1', keyPoints: ['sinus ใช้ CN IX'], explain: ['<b>Baroreflex</b> BP ↑ → vagus ↑ → HR ลดลง'],
       notes: [{ text: 'เปรียบเหมือน thermostat', settled: true }, { text: 'อาจเป็นเพราะ vagal tone สูงขณะพัก', settled: false }, { text: 'atropine 0.5 mg IV เมื่อ HR ต่ำ', settled: true }],
-      diagram: null, say: 'Follow the arrows from stretch to heart rate.',
+      diagram: 'stretch\n  |\n  v\nHR', say: 'Follow the arrows from stretch to heart rate.',
     }],
     questions: [{ id: 'R1', bullets: ['carotid sinus nerve มาจาก CN IX'], say: 'Which nerve is it?' }, { id: 'R2', bullets: ['ยังสรุปไม่ได้'], say: null }],
   }],
@@ -56,8 +56,8 @@ const VERDICTS: Record<string, Verdict> = {
   'R-C1.l7': { verdict: 'contradicted', fix: 'Site: aortic arch; Nerve: CN X' },
   'R1.a': { verdict: 'contradicted', fix: 'Answer: B. The carotid sinus nerve is a branch of the glossopharyngeal nerve (CN IX).' },
 };
-const checked = async (verdicts = VERDICTS, job = layered()) => {
-  const gateway = recordedGateway({ 'factcheck.evidence': verifier(verdicts), 'factcheck.outside': verifier({}) });
+const checked = async (verdicts = VERDICTS, job = layered(), outside: Record<string, Verdict> = {}) => {
+  const gateway = recordedGateway({ 'factcheck.evidence': verifier(verdicts), 'factcheck.outside': verifier(outside) });
   return { job: await runDeck(job, { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} }), gateway };
 };
 const review = (flagId: string, decision: 'approve' | 'reject'): Review => ({ flagId, decision, reviewer: 'Tutor', at: '2026-12-05T10:00:00.000Z' });
@@ -78,8 +78,8 @@ describe('deck fact-check', () => {
     const claims = deckClaims(layered());
     expect(claims.map((c) => [c.claim.id, c.claim.outsideKnowledge])).toEqual([
       ['R-C1.l2', false], ['R-C1.l3', false], ['R-C1.l6', false], ['R-C1.l7', false],
-      ['R-C1.k1', false], ['R-C1.x1', false], ['R-C1.n1', true], ['R-C1.n2', true], ['R-C1.n3', true],
-      ['R1.a', false], ['R1.b1', false], ['R2.b1', true], ['R.big', false], ['R.t1', false],
+      ['R-C1.k1', false], ['R-C1.x1', false], ['R-C1.n1', true], ['R-C1.n2', true], ['R-C1.n3', true], ['R-C1.s', false], ['R-C1.d', true],
+      ['R1.a', false], ['R1.b1', false], ['R1.s', false], ['R1.r', false], ['R2.b1', true], ['R.big', false], ['R.t1', false], ['R.o', false], ['R.u1', false],
     ]);
     const text = (id: string) => claims.find((c) => c.claim.id === id)!.claim.text;
     expect(text('R-C1.l2')).toBe('BP ↑ → carotid sinus (CN IX) → NTS (card “The pressure reflex arc”, under “Afferent limb”)');
@@ -111,11 +111,12 @@ describe('deck fact-check', () => {
     const { gateway } = await checked();
     expect(gateway.calls.every((c) => c.role === 'verifier')).toBe(true);
     const sent = JSON.stringify(gateway.calls.map((c) => [c.system, c.content.filter((p) => p.type === 'text')]));
-    for (const writerOnly of ['You write the concept cards', 'You write the Thai layers', 'You answer the past-paper', 'You plan a question-first', 'Your last', 'recalled stem', 'Follow the arrows', 'Which nerve is it?']) {
+    for (const writerOnly of ['You write the concept cards', 'You write the Thai layers', 'You answer the past-paper', 'You plan a question-first', 'Your last']) {
       expect(sent).not.toContain(writerOnly);
     }
-    const evidence = JSON.stringify(gateway.calls.filter((c) => c.task === 'factcheck.evidence').map((c) => c.content));
-    expect(evidence).not.toContain('thermostat');
+    // The SAY lines and recall notes are claims to check, never evidence for another claim.
+    const evidence = JSON.stringify(gateway.calls.filter((c) => c.task === 'factcheck.evidence').flatMap((c) => c.content.filter((p) => p.type === 'text' && p.text.startsWith('Evidence:'))));
+    for (const claimed of ['thermostat', 'recalled stem', 'Follow the arrows', 'Which nerve is it?']) expect(evidence).not.toContain(claimed);
     expect(evidence).toContain('Baroreceptor reflex');
     for (const call of gateway.calls) expect(call.system).toContain('"Answer: <capital letter>. <reason>"');
     expect(gateway.calls.find((c) => c.task === 'factcheck.outside')!.system).toContain('Tutor notes from a peer-tutoring deck');
@@ -240,6 +241,70 @@ describe('deck fact-check', () => {
     expect(after.thai).toBeUndefined();
   });
 
+  const SAID = 'Follow the arrows from stretch to heart rate.';
+  it('checks the summary, the opening, the SAY lines, a recall note and the tutor diagram, and an approved fix lands where it is read', async () => {
+    const verdicts: Record<string, Verdict> = {
+      'R.u1': { verdict: 'contradicted', fix: 'Stretch of the carotid sinus drives the reflex.' },
+      'R.o': { verdict: 'contradicted', fix: 'Today we follow the baroreflex.' },
+      'R-C1.s': { verdict: 'contradicted', fix: 'Follow the arrows from stretch to vagal tone.' },
+      'R1.s': { verdict: 'contradicted', fix: 'Which nerve carries it?' },
+      'R1.r': { verdict: 'contradicted', fix: 'The recalled stem may have named the carotid body.' },
+    };
+    const diagram = 'sinus -> NTS\n  |\n  v\nvagal nucleus';
+    let { job } = await checked(verdicts, layered(), { 'R-C1.d': { verdict: 'contradicted', fix: diagram } });
+    const flagged = job.flags.filter((f) => f.origin === 'verifier');
+    expect(flagged.map((f) => f.id).sort()).toEqual([...Object.keys(verdicts), 'R-C1.d'].map((id) => `flag-${id}`).sort());
+    expect(flagged.every((f) => f.severity === 'high')).toBe(true);
+    // The diagram is checked as outside knowledge, not against the slides; the others cite their slide.
+    expect(flagged.find((f) => f.claimId === 'R-C1.d')!.locator).toBeUndefined();
+    expect(flagged.find((f) => f.claimId === 'R.u1')!.locator).toEqual({ kind: 'page', sourceId: 'reg', page: 2 });
+    expect(deckClaims(job).find((c) => c.claim.id === 'R-C1.d')).toMatchObject({ label: expect.stringContaining('tutor diagram'), claim: { outsideKnowledge: true } });
+    for (const f of flagged) job = applyDeckReview(job, review(f.id, 'approve'));
+    const doc = deckDoc(job, () => 'img.jpg');
+    expect(doc.tutor?.sec?.R).toMatchObject({ open: 'Today we follow the baroreflex.', u: ['Stretch of the carotid sinus drives the reflex.'], say: { 'R-C1': 'Follow the arrows from stretch to vagal tone.', R1: 'Which nerve carries it?' } });
+    expect(doc.tutor?.notes?.['R-C1']?.d).toBe(diagram);
+    expect(shown(job).item).toMatchObject({ flag: 'The recalled stem may have named the carotid body.' });
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('keeps the SAY lines, summary and diagram when the verifier supports them, and sends them to be checked', async () => {
+    const { job, gateway } = await checked();
+    const sent = JSON.stringify(gateway.calls.map((c) => c.content));
+    for (const line of [SAID, 'Today we follow one reflex.', 'Stretch drives the reflex.', 'The recalled stem may have named the aortic arch.', 'stretch\\n  |\\n  v\\nHR']) expect(sent).toContain(line);
+    expect(job.flags.filter((f) => f.origin === 'verifier' && /\.(s|o|u1|r|d)$/.test(f.claimId!))).toEqual([]);
+    expect(gateway.calls.find((c) => c.task === 'factcheck.evidence')!.system).toContain('A SAY line is what the tutor says aloud');
+  });
+
+  it('retries a failed fact-check by sending only the claims without a verdict, and keeps the verdicts and the log of the finished request', async () => {
+    const saved: DeckJob[] = [];
+    const deps = (gateway: ReturnType<typeof recordedGateway>) => ({ gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async (j: DeckJob) => void saved.push(j) });
+    const busy = recordedGateway({ 'factcheck.evidence': verifier(VERDICTS), 'factcheck.outside': () => { throw new Error('The verifier is busy.'); } });
+    await expect(runDeck(layered(), deps(busy))).rejects.toThrow('busy');
+    const partial = saved.at(-1)!;
+    expect(partial.done).not.toContain('factcheck');
+    expect(partial.verdicts.map((v) => v.claimId)).toContain('R1.a');
+    const retry = recordedGateway({ 'factcheck.evidence': verifier(VERDICTS), 'factcheck.outside': verifier({}) });
+    const job = await runDeck(partial, deps(retry));
+    expect(retry.calls.map((c) => c.task)).toEqual(['factcheck.outside']);
+    const clean = (await checked()).job;
+    expect(job.verdicts.map((v) => v.claimId).sort()).toEqual(clean.verdicts.map((v) => v.claimId).sort());
+    expect(job.flags.map((f) => f.id).sort()).toEqual(clean.flags.map((f) => f.id).sort());
+    expect(job.log.filter((e) => e.stage === 'factcheck' && e.kind === 'call')).toHaveLength(2);
+    expect(job.done.at(-1)).toBe('factcheck');
+  });
+
+  it('tells the Review which answers follow the official key, and no others', () => {
+    const base = layered();
+    const keyed: DeckJob = {
+      ...base,
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, keyAnswer: 'A' } : item)),
+      answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, basis: 'key' as const } : a))],
+    };
+    const note = (job: DeckJob) => deckClaims(job).find((c) => c.claim.id === 'R1.a')?.note;
+    expect(note(keyed)).toContain('follows the official key');
+    expect(note(base)).toBeUndefined();
+  });
+
   it('writing every claim’s own text back changes nothing in the deck', () => {
     const job = layered();
     for (const { claim } of deckClaims(job)) expect(writeDeckClaim(job, claim.id, deckRawText(job, claim.id)!)).toEqual(job);
@@ -259,11 +324,15 @@ describe('deck fact-check', () => {
     };
     const claims = deckClaims(job);
     const first = (id: string) => claims.find((c) => c.claim.id === id)?.claim.citations[0]?.locator;
-    expect(Object.fromEntries(['R2.a', 'R2.b1', 'R.big', 'R.t1'].map((id) => [id, first(id)]))).toEqual({
+    expect(Object.fromEntries(['R2.a', 'R2.b1', 'R2.s', 'R2.r', 'R.big', 'R.t1', 'R.o', 'R.u1'].map((id) => [id, first(id)]))).toEqual({
       'R2.a': { kind: 'page', sourceId: 'reg', page: 3 },
       'R2.b1': { kind: 'page', sourceId: 'reg', page: 3 },
+      'R2.s': { kind: 'page', sourceId: 'reg', page: 3 },
+      'R2.r': { kind: 'page', sourceId: 'reg', page: 3 },
       'R.big': { kind: 'page', sourceId: 'reg', page: 2 },
       'R.t1': { kind: 'page', sourceId: 'reg', page: 2 },
+      'R.o': { kind: 'page', sourceId: 'reg', page: 2 },
+      'R.u1': { kind: 'page', sourceId: 'reg', page: 2 },
     });
   });
 
