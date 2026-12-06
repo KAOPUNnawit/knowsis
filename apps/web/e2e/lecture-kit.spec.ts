@@ -7,11 +7,32 @@ import { build } from 'vite';
 
 // The Lecture Kit as a player developer gets it: the built file, on a page with no bundler.
 const KIT = fileURLToPath(new URL('../../../packages/lecture-kit/', import.meta.url));
-let dist: string;
+let built: string;
 test.beforeAll(async () => {
-  dist = mkdtempSync(join(tmpdir(), 'lecture-kit-'));
-  await build({ root: KIT, logLevel: 'error', build: { outDir: dist } });
+  built = mkdtempSync(join(tmpdir(), 'lecture-kit-'));
+  await build({ root: KIT, logLevel: 'error', build: { outDir: join(built, 'dist') } });
+  await build({ root: join(KIT, 'examples/vue'), logLevel: 'error', build: { outDir: join(built, 'vue') } });
 });
+
+/** Forty silent seconds as a WAV, which a video element plays and seeks in. */
+function silence(): Buffer {
+  const rate = 8000;
+  const data = Buffer.alloc(40 * rate, 128);
+  const head = Buffer.alloc(44);
+  head.write('RIFF');
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate, 28);
+  head.writeUInt16LE(1, 32);
+  head.writeUInt16LE(8, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
 
 const LATE = `<knowsis-chapters></knowsis-chapters><script>
 const chapters = document.querySelector('knowsis-chapters');
@@ -23,7 +44,12 @@ async function openStarter(page: Page, path = '/examples/html/index.html') {
   await page.route('http://lecture-kit.test/**', (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/late.html') return route.fulfill({ contentType: 'text/html', body: LATE });
-    const file = pathname.startsWith('/dist/') ? join(dist, pathname.slice('/dist/'.length)) : join(KIT, pathname);
+    if (pathname === '/vue/lecture.mp4') {
+      const all = silence();
+      const from = Number(/bytes=(\d+)-/.exec(route.request().headers()['range'] ?? '')?.[1] ?? 0);
+      return route.fulfill({ status: 206, contentType: 'audio/wav', headers: { 'content-range': `bytes ${from}-${all.length - 1}/${all.length}`, 'accept-ranges': 'bytes' }, body: all.subarray(from) });
+    }
+    const file = /^\/(dist|vue)\//.test(pathname) ? join(built, pathname) : join(KIT, pathname);
     return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
   });
   await page.goto(`http://lecture-kit.test${path}`);
@@ -96,4 +122,18 @@ test('a component whose lecture and player were set before the kit loaded shows 
   await expect(chapter).toHaveAttribute('aria-current', 'true');
   await chapter.click();
   await expect(page).toHaveTitle('at 5');
+});
+
+test('the Vue starter drives a real video.js player', async ({ page }) => {
+  await openStarter(page, '/vue/index.html');
+  await expect(page.locator('.video-js .vjs-control-bar')).toBeAttached();
+  const current = page.locator('knowsis-transcript [aria-current]');
+  await page.locator('knowsis-transcript button', { hasText: 'Press a line' }).click();
+  await expect.poll(() => time(page)).toBeGreaterThanOrEqual(8);
+  await expect(current).toContainText('Press a line');
+  // It plays from there, and the chapter follows the player's own time updates.
+  await expect.poll(() => time(page)).toBeGreaterThan(8.2);
+  await page.locator('video').evaluate((video: HTMLVideoElement) => (video.currentTime = 31));
+  await expect(current).toContainText('Answer a question');
+  await expect(page.locator('knowsis-chapters [aria-current]')).toHaveText('0:18 Following along');
 });
