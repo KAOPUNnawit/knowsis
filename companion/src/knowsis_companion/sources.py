@@ -94,6 +94,8 @@ NO_AUDIO = "The Companion could not read any audio in that file. Check that it i
 LIVE = "That is a live stream. Paste its link again once the stream has ended and the recording is up."
 TOO_BIG = "That lecture is too long or never ends. The Companion fetches recordings up to 4 GB."
 MAX_BYTES = 4 * 1024**3
+# A Drive title is the file name; only a media extension after a name comes off, so "Heme v1.10" keeps its ".10" and ".mp4" stays a title.
+_MEDIA_EXTENSION = re.compile(r"(?<=\S)\.(?:mp4|m4v|mov|mkv|webm|avi|wmv|flv|mp3|m4a|aac|wav|flac|ogg|oga|opus)$", re.I)
 
 
 def explain(error: BaseException, browser: str | None) -> str:
@@ -122,7 +124,8 @@ def fetch(source: Source, browser: str | None, folder: Path, progress: Callable[
     plugin_dirs.value = []  # no yt-dlp plugin from the person's home folder runs inside the Companion
 
     def hook(d: dict) -> None:
-        if (d.get("downloaded_bytes") or 0) > MAX_BYTES:
+        # A size known up front (Content-Length) stops the download at its first byte, not after 4 GB.
+        if max(d.get("downloaded_bytes") or 0, d.get("total_bytes") or 0) > MAX_BYTES:
             raise SourceError(TOO_BIG)
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
         if d["status"] == "downloading" and total:
@@ -149,4 +152,5 @@ def fetch(source: Source, browser: str | None, folder: Path, progress: Callable[
         if entry.get("is_live"):
             raise SourceError(LIVE)
         entry = ydl.process_ie_result(entry, download=True)
-    return Fetched(Path(entry["requested_downloads"][0]["filepath"]), entry.get("title"), entry.get("duration"))
+    title = entry.get("title")
+    return Fetched(Path(entry["requested_downloads"][0]["filepath"]), title and _MEDIA_EXTENSION.sub("", title), entry.get("duration"))
