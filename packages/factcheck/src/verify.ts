@@ -19,6 +19,11 @@ export interface ClaimGroup {
 export const CheckedVerdict = Verdict.extend({ quote: z.string().nullable(), fix: z.string().nullable() });
 export type CheckedVerdict = z.infer<typeof CheckedVerdict>;
 
+/** The rationale of the stand-in Verdict a Claim gets when the verifier skips it. */
+const NO_VERDICT = 'The verifier returned no verdict for this claim.';
+/** A stand-in is no judgement of the Claim, so a retry asks for it again. */
+export const isStandIn = (verdict: CheckedVerdict) => verdict.rationale === NO_VERDICT;
+
 // Field names avoid "reasoning": Claude declines to put its reasoning in structured output.
 const Verdicts = z.object({
   verdicts: z.array(
@@ -84,7 +89,7 @@ async function check(
     const v = answer.data.verdicts.find((x) => x.claim.trim() === claim.id);
     return v
       ? { claimId: claim.id, verdict: v.verdict, model, rationale: v.rationale, quote: v.quote, fix: v.fix }
-      : { claimId: claim.id, verdict: 'uncertain', model, rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null };
+      : { claimId: claim.id, verdict: 'uncertain', model, rationale: NO_VERDICT, quote: null, fix: null };
   });
   return { verdicts, answer };
 }

@@ -179,7 +179,7 @@ function onKey(event: KeyboardEvent) {
         <p v-if="claim?.note" class="inset" role="note">{{ claim.note }}</p>
         <div v-if="editing" class="stack">
           <label class="label" for="edit-text">Your wording ({{ editHint }})</label>
-          <textarea id="edit-text" v-model="draft" class="select edit" rows="3" @keydown.enter.meta.prevent="decide('edit')"></textarea>
+          <textarea id="edit-text" v-model="draft" class="select edit" rows="3" @keydown.enter.meta.prevent="decide('edit')" @keydown.enter.ctrl.prevent="decide('edit')"></textarea>
           <div class="actions">
             <button class="btn btn-primary" type="button" :disabled="!draft.trim()" @click="decide('edit')">Save edit</button>
             <button class="btn" type="button" @click="editing = false">Cancel</button>

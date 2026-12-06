@@ -215,6 +215,7 @@ test('reviews the deck’s flags: the cited slide, an approved fix written into 
 test('says an answer follows the official key, refuses a fix that names no option, then writes the tutor’s edited key into the deck', async ({ page, browser }) => {
   const STEM = 'Which enzyme does lead inhibit?';
   const OPTS = ['ALA synthase', 'ALA dehydratase', 'Ferrochelatase'];
+  const OPEN = 'Where is the first step of heme synthesis?';
   await connect(page);
   // The verifier contradicts the keyed answer with prose that names no option; every other claim holds.
   await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
@@ -231,9 +232,15 @@ test('says an answer follows the official key, refuses a fix that names no optio
       : raw.includes('You plan a question-first peer-tutoring deck')
       ? { sections: [PLAN.sections[0]] }
       : raw.includes('You read one past-paper (AC) file')
-        ? { items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: raw.includes('(answer key)') ? 'A' : null, gloss: null }] }
+        ? { items: [
+          { number: '1', stem: STEM, options: OPTS, topic: 1, answer: raw.includes('(answer key)') ? 'A' : null, gloss: null },
+          { number: '2', stem: OPEN, options: null, topic: 1, answer: null, gloss: null },
+        ] }
         : raw.includes('You answer the past-paper (AC) items')
-          ? { answers: [{ id: 'ac-1', answer: 'A', explanation: 'Lead inhibits ALA synthase.', basis: 'key', recallNote: null, core: true }] }
+          ? { answers: [
+            { id: 'ac-1', answer: 'A', explanation: 'Lead inhibits ALA synthase.', basis: 'key', recallNote: null, core: true },
+            { id: 'ac-2', answer: 'answer uncertain', explanation: 'Not settled.', basis: 'uncertain', recallNote: null, core: false },
+          ] }
           : CARDS.H;
     await route.fulfill({ json: claudeJson(reply), headers: CORS });
   });
@@ -241,13 +248,17 @@ test('says an answer follows the official key, refuses a fix that names no optio
   await page.goto('#/tutoring');
   await page.getByLabel('Course or block').fill('Heme I');
   await page.getByLabel('Lecture handouts and lab manuals (PDF)').setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
-  const paper = await paperPdf(browser, 'AC70 Heme', [{ n: 1, stem: STEM, options: OPTS }]);
+  const paper = await paperPdf(browser, 'AC70 Heme', [{ n: 1, stem: STEM, options: OPTS }, { n: 2, stem: OPEN, options: [] }]);
   await page.locator('input[aria-describedby="deck-papers-l"][multiple]').setInputFiles(
     ['AC70 Heme MCQ.pdf', 'AC70 Heme key.pdf'].map((name) => ({ name, mimeType: 'application/pdf', buffer: paper })),
   );
   await page.getByRole('button', { name: 'Build the deck' }).click();
   await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
   await page.getByRole('link', { name: /Review \d+ flags?/ }).click();
+
+  // An answer the deck could not settle opens the tutor deck on its question, not on the start page.
+  await page.locator('.flag', { hasText: 'Answer uncertain' }).click();
+  await expect(page.frameLocator('iframe.preview').locator('#pos')).toContainText('H2');
 
   // Approving prose that names no option is refused: the reason shows and the Flag stays open.
   const answer = page.locator('.flag', { hasText: `Question: ${STEM}` });
@@ -259,7 +270,7 @@ test('says an answer follows the official key, refuses a fix that names no optio
 
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.locator('#edit-text').fill('Answer: B. Lead inhibits ALA dehydratase, not ALA synthase.');
-  await page.getByRole('button', { name: 'Save edit' }).click();
+  await page.locator('#edit-text').press('Control+Enter');
   await expect(answer).toContainText('Edited');
   await expect(page.getByRole('alert')).toHaveCount(0);
 
