@@ -20,7 +20,7 @@ Each skill adds the Knowsis rules (cite everything, an independent second check,
 pnpm build:skills
 ```
 
-This writes one folder per skill to `dist/skills/`, each holding `SKILL.md` and a `references/` folder with its prompt and data, plus a `.zip` of each when the `zip` command exists.
+This writes one folder per skill to `dist/skills/`, each holding `SKILL.md` and a `references/` folder with its prompt and data, plus a `.zip` of each when the `zip` command exists. Each built `SKILL.md` ends with the repository and commit its prompt came from, read from [../prompts/PROVENANCE.md](../prompts/PROVENANCE.md); the build stops when a skill's prompt has no row there.
 
 ## Install
 
