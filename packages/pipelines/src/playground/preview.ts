@@ -54,29 +54,28 @@ const rootUrls = (css: string, path: string) =>
     /^(?:[a-z][\w+.-]*:|[\\/#])/i.test(ref) ? whole : `url("${new URL(ref, `http://site/${path}`).pathname.slice(1)}")`);
 
 /**
- * The preview's document, built from the workspace files: styles and scripts inlined, svg files as data: URLs,
+ * The preview's document, built from the workspace files: styles inlined, scripts and svg files as data: URLs,
  * a Content-Security-Policy first, the bridge, and an import map that points each vendored library's bare name at its own copy.
  */
 export function previewDoc(files: Record<string, string>, key: string): string {
-  let doc = (files['index.html'] ?? '')
+  const images = Object.entries(files).filter(([path]) => path.endsWith('.svg')).map(([path, svg]) => ({
+    at: new RegExp(`(["'(])(?:\\./)?${escapeRegExp(path)}(?=["')])`, 'g'),
+    url: dataUrl('image/svg+xml', svg),
+  }));
+  const withImages = (text: string) => images.reduce((t, { at, url }) => t.replace(at, (_, open: string) => open + url), text);
+  const doc = withImages((files['index.html'] ?? '')
     .replace(LINK, (tag, attrs: string) => {
       const path = local(attr(attrs, 'href') ?? '');
       const css = /stylesheet/i.test(attr(attrs, 'rel') ?? '') ? files[path] : undefined;
       return css === undefined ? tag : `<style>${rootUrls(css, path).replace(/<\/(style)/gi, '<\\/$1')}</style>`;
     })
-    .replace(SCRIPT, (tag, attrs: string) => {
+    .replace(SCRIPT, (tag, attrs: string, code: string) => {
       const src = attr(attrs, 'src');
-      const js = src === undefined ? undefined : files[local(src)];
+      const js = src !== undefined ? files[local(src)] : /^(?:module|(?:text|application)\/javascript)?$/i.test(attr(attrs, 'type') ?? '') ? code : undefined;
       if (js === undefined) return tag;
-      // The browser ends the element at a closing tag, and after "<!--" a later "<script" hides the rest of the page. Escaped, both read the same in a JS string.
-      // A "<!--" closed by "-->" before any later "<script" is harmless and stays as written, so String.raw and regexes keep it.
-      return `<script${attrs.replace(/(?:^|\s)src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')}>${js.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--(?=(?:(?!-->)[\s\S])*?<script)/gi, '<\\!--')}</script>`;
-    });
-  for (const [path, svg] of Object.entries(files)) {
-    if (!path.endsWith('.svg')) continue;
-    const url = dataUrl('image/svg+xml', svg);
-    doc = doc.replace(new RegExp(`(["'(])(?:\\./)?${escapeRegExp(path)}(?=["')])`, 'g'), (_, open: string) => open + url);
-  }
+      // WebKit hides an inline script's errors in a sandboxed frame ("Script error.") and shows those of a data: URL.
+      return `<script${attrs.replace(/(?:^|\s)src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')} src="${dataUrl('text/javascript;charset=utf-8', withImages(js))}"></script>`;
+    }));
   const imports = libraryImports(files, (_, text) => dataUrl('text/javascript', text));
   const head = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"><script>${bridge(key)}</script><script type="importmap">${JSON.stringify({ imports })}</script>`;
   // Before all of the site's markup, so nothing it writes can run first or swallow the policy. The parser folds the site's own head into this one.
