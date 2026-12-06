@@ -211,6 +211,12 @@ describe('the preview document', () => {
     expect(doc).toContain('<script type="application/json">{"c":3}</script>');
   });
 
+  it('reads a comment that mentions a script tag as a comment', () => {
+    const doc = previewDoc({ 'index.html': '<h1>Quiz</h1><!-- The <script> below runs the quiz --><script>go()</script><h2>After</h2>' }, 'k');
+    expect(scripts(doc)).toEqual(['go()']);
+    expect(doc).toContain('<!-- The <script> below runs the quiz --><script src="data:');
+  });
+
   it('shows an svg file that a script names', () => {
     const [js] = scripts(previewDoc({ ...files, 'game.js': "new Image().src = 'logo.svg';" }, 'k'));
     expect(decoded(/src = 'data:image\/svg\+xml;base64,([^']+)'/.exec(js!)?.[1] ?? '')).toBe(files['logo.svg']);

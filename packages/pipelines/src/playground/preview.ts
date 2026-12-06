@@ -68,7 +68,8 @@ export function previewDoc(files: Record<string, string>, key: string): string {
       const css = /stylesheet/i.test(attr(attrs, 'rel') ?? '') ? files[path] : undefined;
       return css === undefined ? tag : `<style>${rootUrls(css, path).replace(/<\/(style)/gi, '<\\/$1')}</style>`;
     })
-    .replace(SCRIPT, (tag, attrs: string, code: string) => {
+    .replace(SCRIPT, (tag, attrs: string | undefined, code: string) => {
+      if (attrs === undefined) return tag;
       const src = attr(attrs, 'src');
       const js = src !== undefined ? files[local(src)] : /^(?:module|(?:text|application)\/javascript)?$/i.test(attr(attrs, 'type') ?? '') ? code : undefined;
       if (js === undefined) return tag;
