@@ -1,4 +1,4 @@
-import type { Answer, Gateway, Part } from '@synapse/ai';
+import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { checkReply } from './rules.ts';
 import { CoderReply, LIBRARIES, type Library, type Workspace, applyReply, libraryPath } from './workspace.ts';
 

@@ -107,7 +107,7 @@ test('explains that a private video needs the file or the Companion', async ({ p
 
   await page.getByLabel('YouTube link').fill('https://drive.google.com/file/d/1abcdefghijklmnopqrstuvwxyz/view');
   await page.getByRole('button', { name: 'Check link' }).click();
-  await expect(page.getByRole('alert')).toContainText('upload the video file, or use Synapse Local');
+  await expect(page.getByRole('alert')).toContainText('upload the video file, or use Knowsis Local');
 });
 
 test('spells the transcript from a linked handout, adds a glossary and exports the notes with their timestamps', async ({ page, context, browser }) => {

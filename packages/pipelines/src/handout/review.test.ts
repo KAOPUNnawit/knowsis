@@ -1,4 +1,4 @@
-import type { Flag, Review } from '@synapse/core';
+import type { Flag, Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import { type HandoutJob, handoutHtml, newHandoutJob } from './job.ts';
 import { decideNumbering } from './numbering.ts';

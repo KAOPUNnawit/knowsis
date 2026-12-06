@@ -1,13 +1,13 @@
-# Synapse
+# Knowsis
 
-Synapse turns lectures, handouts and past papers into checked, interactive study material for medical students first and other fields later. This glossary fixes the words the code, issues and screens use.
+Knowsis turns lectures, handouts and past papers into checked, interactive study material for medical students first and other fields later. This glossary fixes the words the code, issues and screens use.
 
 ## Language
 
 ### Sources and evidence
 
 **Source**:
-A file or link a person gives Synapse to learn from: a lecture handout, a lecture video, a transcript, a past paper, an answer key, a textbook excerpt, an atlas or a gross-lab checklist.
+A file or link a person gives Knowsis to learn from: a lecture handout, a lecture video, a transcript, a past paper, an answer key, a textbook excerpt, an atlas or a gross-lab checklist.
 _Avoid_: input, upload, document
 
 **Locator**:
@@ -62,7 +62,7 @@ _Avoid_: report (the fact-check report goes out with a handout)
 ### Making material
 
 **Pillar**:
-One of Synapse's four product areas: Lecture, Peer Tutoring Studio, Handout Pro Max and Playground.
+One of Knowsis's four product areas: Lecture, Peer Tutoring Studio, Handout Pro Max and Playground.
 _Avoid_: module, feature (a Pillar holds several features)
 
 **Pipeline**:
@@ -105,7 +105,7 @@ The in-browser record of one Playground site: its files, the chat that shaped it
 _Avoid_: project, repo (a repo exists only after publishing)
 
 **Specialty profile**:
-A data file that adapts Synapse to one field or school: subject colours, exam labels, language layers and Hook sources.
+A data file that adapts Knowsis to one field or school: subject colours, exam labels, language layers and Hook sources.
 _Avoid_: theme, config
 
 ### AI and running it
@@ -127,7 +127,7 @@ The optional Python program on a person's computer that fetches video from any s
 _Avoid_: engine, backend, server
 
 **Run mode**:
-Synapse Web (the app on GitHub Pages, keys in the browser) or Synapse Local (the app on localhost with the Companion).
+Knowsis Web (the app on GitHub Pages, keys in the browser) or Knowsis Local (the app on localhost with the Companion).
 _Avoid_: deployment, edition
 
 **Skill Pack**:

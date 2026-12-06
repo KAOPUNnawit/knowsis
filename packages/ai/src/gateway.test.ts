@@ -157,7 +157,7 @@ describe('gateway', () => {
 
     expect(answer.data).toEqual(topic);
     expect(answer.model).toEqual(best.fallbacks.writer);
-    expect(answer.fellBack).toEqual({ from: best.roles.writer, by: 'synapse' });
+    expect(answer.fellBack).toEqual({ from: best.roles.writer, by: 'knowsis' });
     expect(seen.map((s) => new URL(s.url).host)).toEqual(['api.anthropic.com', 'generativelanguage.googleapis.com']);
   });
 

@@ -1,5 +1,5 @@
 {
-  "name": "synapse",
+  "name": "knowsis",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.18.0",
@@ -7,8 +7,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --filter @synapse/web dev",
-    "build": "pnpm --filter @synapse/web build",
+    "dev": "pnpm --filter @knowsis/web dev",
+    "build": "pnpm --filter @knowsis/web build",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "check": "pnpm typecheck && pnpm test",

@@ -1,4 +1,4 @@
-import type { AnkiDeck } from '@synapse/engines';
+import type { AnkiDeck } from '@knowsis/engines';
 import { base64 } from './files.ts';
 
 // AnkiConnect is the add-on's HTTP server inside the running Anki app (prompts/anki/PROMPT.md, stage 3.3).

@@ -1,4 +1,4 @@
-import { type GenerateRequest, recordedGateway } from '@synapse/ai';
+import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
 import { HandoutJob, logAnswers, newHandoutJob, nextStage, runHandout } from './job.ts';
 import { decideNumbering, readNumbering } from './numbering.ts';
@@ -157,11 +157,11 @@ describe('Job', () => {
       {
         data: {},
         model: { provider: 'google', model: 'gemini-4-carbon' },
-        fellBack: { from: { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'high' }, by: 'synapse' },
+        fellBack: { from: { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'high' }, by: 'knowsis' },
         usage: { input: 10, output: 5 },
       },
     ], new Date('2026-12-05T08:00:00Z'));
     expect(events.map((e) => e.kind)).toEqual(['fallback', 'call']);
-    expect(events[0]!.message).toBe('Claude Opus 5.5 · high effort declined; Synapse retried it on Gemini 4 Carbon.');
+    expect(events[0]!.message).toBe('Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon.');
   });
 });

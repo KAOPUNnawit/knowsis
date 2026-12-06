@@ -17,10 +17,10 @@ Also copied:
 - `handout/study/`: the reveal layer (study.css, study.js) of the published handouts.
 - `peer-tutoring/engine/`: the deck engine of KAOPUNnawit/ns-peer-tutoring at ff3df6e9840813fc9351288f71903627a58e7bb3 (2026-11-30), unchanged: `src/base.css`, `src/deck.css`, `src/notes.css`, `src/print.css`, `src/deck-app.js`, `src/notes-app.js`, `src/deck-body.html`, `src/notes-body.html`, `data/lib.js`, and `data/lite.js` up to its first card spec, as `lite-engine.js`. That deck's content (its data, Thai layers and figures) stays in its repository. `packages/engines/src/deck/render.ts` changes only the course names, links, storage keys and the print page's footer, and a test pins each file's SHA-256. `packages/engines/src/deck/print-app.js` is that repository's `print.js` ported to run in the browser.
 - `../data/dramas/`: the drama list and the tools that rebuild it, from lecture-handout-prompt at the commit above.
-- `../companion/src/synapse_companion/`: audio, speech-to-text, model presets, hardware detection, transcript formats and YouTube description rules from KAOPUNnawit/video-transcription-misconcept-detector at c98ff473bb6e866e919231f28a020802eb092ecd (2026-12-02).
+- `../companion/src/knowsis_companion/`: audio, speech-to-text, model presets, hardware detection, transcript formats and YouTube description rules from KAOPUNnawit/video-transcription-misconcept-detector at c98ff473bb6e866e919231f28a020802eb092ecd (2026-12-02).
 
 Deliberately not copied:
 
-- `past-papers/index.tsv` from lecture-handout-prompt: it maps the AC exam-recall drive. In Synapse, people upload their own past papers; the index stays private.
+- `past-papers/index.tsv` from lecture-handout-prompt: it maps the AC exam-recall drive. In Knowsis, people upload their own past papers; the index stays private.
 - The Demo Spot I question PDF and its item explanations: the exam pictures belong to the Demo Spot organisers.
 - pft-labyrinth-escape and the deck and case engines: they arrive with the Playground and engine tickets.

@@ -1,4 +1,4 @@
-"""Synapse Companion command line: check this machine, transcribe a lecture."""
+"""Knowsis Companion command line: check this machine, transcribe a lecture."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def run_transcribe(args: argparse.Namespace) -> int:
     def progress(fraction: float, message: str) -> None:
         print(f"{fraction:5.0%}  {message}", file=sys.stderr)
 
-    with tempfile.TemporaryDirectory(prefix="synapse-companion-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="knowsis-companion-") as tmp:
         wav = Path(tmp) / "audio.wav"
         progress(0.0, "Extracting audio")
         extract_wav(src, wav)
@@ -53,10 +53,10 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
-    parser = argparse.ArgumentParser(prog="synapse-companion", description=__doc__)
+    parser = argparse.ArgumentParser(prog="knowsis-companion", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="show detected GPUs and usable speech-to-text backends")
-    s = commands.add_parser("serve", help="serve the local API that Synapse Studio uses (Synapse Local)")
+    s = commands.add_parser("serve", help="serve the local API that Knowsis Studio uses (Knowsis Local)")
     s.add_argument("--port", type=int, default=8780)
     t = commands.add_parser("transcribe", help="transcribe a video or audio file into JSON, SRT and text")
     t.add_argument("input", help="video or audio file")

@@ -1,5 +1,5 @@
-import { type Claim, type Flag, type Review } from '@synapse/core';
-import { type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@synapse/factcheck';
+import { type Claim, type Flag, type Review } from '@knowsis/core';
+import { type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { logAnswers } from '../handout/job.ts';
 import { keepMarks, reviewedText } from '../handout/review.ts';
 import { PLACEMENT, PREFIX } from './cards.ts';

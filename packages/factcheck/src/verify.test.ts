@@ -1,5 +1,5 @@
-import { recordedGateway } from '@synapse/ai';
-import type { Claim, Review } from '@synapse/core';
+import { recordedGateway } from '@knowsis/ai';
+import type { Claim, Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import { type CheckedVerdict, doseFlag, factcheckReport, verdictFlag, verifyClaims } from './verify.ts';
 

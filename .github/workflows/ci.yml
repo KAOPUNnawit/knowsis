@@ -20,8 +20,8 @@ jobs:
       - run: pnpm check
       - run: pnpm build
       - run: pnpm build:skills
-      - run: pnpm --filter @synapse/web exec playwright install --with-deps chromium
-      - run: pnpm --filter @synapse/web test:e2e
+      - run: pnpm --filter @knowsis/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @knowsis/web test:e2e
 
   companion:
     name: Companion (ruff, pytest)

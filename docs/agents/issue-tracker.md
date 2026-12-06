@@ -47,6 +47,6 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 
 ## This repo
 
-- Repository: KAOPUNnawit/synapse.
+- Repository: KAOPUNnawit/knowsis.
 - Besides the triage labels, every ticket carries one machine label: `mac-ok` (no GPU needed) or `pc-only` (needs the RX 9070 XT PC).
 - Specs carry the `spec` label; the pitch work sits in the milestone "Pitch MVP (13 Dec)".

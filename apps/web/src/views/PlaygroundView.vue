@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { describeChoice } from '@synapse/ai/catalog';
-import { type Library, type Workspace, codeTurn, newWorkspace, previewDoc, previewError, recordError } from '@synapse/pipelines';
+import { describeChoice } from '@knowsis/ai/catalog';
+import { type Library, type Workspace, codeTurn, newWorkspace, previewDoc, previewError, recordError } from '@knowsis/pipelines';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { anyConnection, gateway, roles } from '../ai.ts';
 import { listWorkspaces, saveWorkspace } from '../jobs.ts';
@@ -40,7 +40,7 @@ function onPreviewMessage(event: MessageEvent) {
 
 async function library(name: Library): Promise<string> {
   const response = await fetch(`${import.meta.env.BASE_URL}vendor/${name}.js`);
-  if (!response.ok) throw new Error(`The ${name} library is missing from this copy of Synapse.`);
+  if (!response.ok) throw new Error(`The ${name} library is missing from this copy of Knowsis.`);
   return response.text();
 }
 

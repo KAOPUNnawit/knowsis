@@ -69,7 +69,7 @@ function quizLine(item: ItemView): string {
 export function ankiDeck(doc: HandoutDoc, options: { images?: boolean } = {}): AnkiDeck {
   const lecture = field(doc.title);
   const prefix = mediaPrefix(doc.title);
-  const tag = doc.title.toLowerCase().replace(/[^a-z0-9]/g, '') || 'synapse';
+  const tag = doc.title.toLowerCase().replace(/[^a-z0-9]/g, '') || 'knowsis';
   const word = doc.numbering.source === 'slides' ? 'slides' : 'pages';
   const cite = (from: number, to: number) => `${lecture} lecture, ${word} ${slideNumber(doc, from)}${to === from ? '' : `–${slideNumber(doc, to)}`}`;
   const media: AnkiDeck['media'] = [];

@@ -1,5 +1,5 @@
-import { GatewayError, type GenerateRequest, recordedGateway } from '@synapse/ai';
-import { LectureFormat } from '@synapse/core';
+import { GatewayError, type GenerateRequest, recordedGateway } from '@knowsis/ai';
+import { LectureFormat } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import type { TopicPage } from '../handout/pages.ts';
 import { LectureAnalysis, toLectureFormat } from './analyze.ts';

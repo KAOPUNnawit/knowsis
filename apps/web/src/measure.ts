@@ -1,4 +1,4 @@
-import type { Measure } from '@synapse/pipelines';
+import type { Measure } from '@knowsis/pipelines';
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 

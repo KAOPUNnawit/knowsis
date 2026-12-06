@@ -25,7 +25,7 @@ export const PREVIEW_CSP = [
  */
 const bridge = (key: string) => `(() => {
   let sent = 0;
-  const send = (m) => { if (sent++ < 50) parent.postMessage({ synapse: 'preview-error', key: ${JSON.stringify(key)}, message: String(m).slice(0, 500) }, '*'); };
+  const send = (m) => { if (sent++ < 50) parent.postMessage({ knowsis: 'preview-error', key: ${JSON.stringify(key)}, message: String(m).slice(0, 500) }, '*'); };
   const show = (a) => { try { return a instanceof Error ? a.message : typeof a === 'string' ? a : JSON.stringify(a); } catch { return String(a); } };
   addEventListener('error', (e) => send(e.target && e.target !== window ? 'Failed to load ' + (e.target.src || e.target.href || e.target.tagName) : e.message), true);
   addEventListener('unhandledrejection', (e) => send('Unhandled promise rejection: ' + show(e.reason)));
@@ -34,7 +34,7 @@ const bridge = (key: string) => `(() => {
   console.error = (...args) => { send(args.map(show).join(' ')); log.apply(console, args); };
 })();`;
 
-const Bridged = z.object({ synapse: z.literal('preview-error'), key: z.string(), message: z.string() });
+const Bridged = z.object({ knowsis: z.literal('preview-error'), key: z.string(), message: z.string() });
 
 /** The error text in a message from the preview document built with this key, or undefined when the message is anything else. */
 export function previewError(data: unknown, key: string): string | undefined {

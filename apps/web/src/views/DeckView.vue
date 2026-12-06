@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { checkPublishGate } from '@synapse/core';
-import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, runDeck } from '@synapse/pipelines';
+import { checkPublishGate } from '@knowsis/core';
+import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, runDeck } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { gateway } from '../ai.ts';

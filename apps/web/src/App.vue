@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { describeChoice } from '@synapse/ai/catalog';
+import { describeChoice } from '@knowsis/ai/catalog';
 import { ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
 import { anyConnection, preset, roles } from './ai.ts';
@@ -31,7 +31,7 @@ const main = [
 
 <template>
   <div class="app">
-    <aside class="side" aria-label="Synapse">
+    <aside class="side" aria-label="Knowsis">
       <div class="brand">
         <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
           <path d="M1.5 11h4" />
@@ -40,7 +40,7 @@ const main = [
           <path d="M16.5 11h4" />
           <circle cx="11" cy="11" r="0.9" fill="currentColor" stroke="none" />
         </svg>
-        Synapse
+        Knowsis
       </div>
       <RouterLink class="btn btn-primary" to="/handout">New material</RouterLink>
       <nav class="nav" aria-label="Main">
@@ -58,7 +58,7 @@ const main = [
           <span class="eyebrow">No AI connected yet</span>
           <span>Add a key or a local model to start.</span>
         </template>
-        <span class="mode" :class="{ on: local.version }">{{ local.version ? `Synapse Local · Companion ${local.version}` : 'Synapse Web' }}</span>
+        <span class="mode" :class="{ on: local.version }">{{ local.version ? `Knowsis Local · Companion ${local.version}` : 'Knowsis Web' }}</span>
         <RouterLink to="/connections">AI connections</RouterLink>
       </div>
     </aside>

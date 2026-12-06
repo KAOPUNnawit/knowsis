@@ -1,6 +1,6 @@
 # Design system
 
-Synapse looks like the material it makes: a quiet clinical-paper workspace with cool paper, white sheets and slate ink. The only colour is the course's subject accent, the same nine presets as the handout template. The stylesheet is [apps/web/src/styles/synapse.css](../apps/web/src/styles/synapse.css); the screens are drawn on the design canvas (private link, owner only until shared): https://claude.ai/artifact/TQV53YECydMAPnooTmX6Ss. Static copies of the five screens are in [design/screens](design/screens), and they open in any browser.
+Knowsis looks like the material it makes: a quiet clinical-paper workspace with cool paper, white sheets and slate ink. The only colour is the course's subject accent, the same nine presets as the handout template. The stylesheet is [apps/web/src/styles/knowsis.css](../apps/web/src/styles/knowsis.css); the screens are drawn on the design canvas (private link, owner only until shared): https://claude.ai/artifact/TQV53YECydMAPnooTmX6Ss. Static copies of the five screens are in [design/screens](design/screens), and they open in any browser.
 
 ## Rules
 

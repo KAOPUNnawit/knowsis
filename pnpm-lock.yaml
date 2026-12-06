@@ -20,19 +20,19 @@ importers:
 
   apps/web:
     dependencies:
-      '@synapse/ai':
+      '@knowsis/ai':
         specifier: workspace:*
         version: link:../../packages/ai
-      '@synapse/core':
+      '@knowsis/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@synapse/engines':
+      '@knowsis/engines':
         specifier: workspace:*
         version: link:../../packages/engines
-      '@synapse/factcheck':
+      '@knowsis/factcheck':
         specifier: workspace:*
         version: link:../../packages/factcheck
-      '@synapse/pipelines':
+      '@knowsis/pipelines':
         specifier: workspace:*
         version: link:../../packages/pipelines
       fflate:
@@ -78,13 +78,13 @@ importers:
 
   evals:
     dependencies:
-      '@synapse/ai':
+      '@knowsis/ai':
         specifier: workspace:*
         version: link:../packages/ai
-      '@synapse/core':
+      '@knowsis/core':
         specifier: workspace:*
         version: link:../packages/core
-      '@synapse/pipelines':
+      '@knowsis/pipelines':
         specifier: workspace:*
         version: link:../packages/pipelines
       zod:
@@ -115,7 +115,7 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: ^3.0.98
         version: 3.0.99(zod@4.6.7)
-      '@synapse/core':
+      '@knowsis/core':
         specifier: workspace:*
         version: link:../core
       ai:
@@ -160,10 +160,10 @@ importers:
 
   packages/factcheck:
     dependencies:
-      '@synapse/ai':
+      '@knowsis/ai':
         specifier: workspace:*
         version: link:../ai
-      '@synapse/core':
+      '@knowsis/core':
         specifier: workspace:*
         version: link:../core
       zod:
@@ -179,16 +179,16 @@ importers:
 
   packages/pipelines:
     dependencies:
-      '@synapse/ai':
+      '@knowsis/ai':
         specifier: workspace:*
         version: link:../ai
-      '@synapse/core':
+      '@knowsis/core':
         specifier: workspace:*
         version: link:../core
-      '@synapse/engines':
+      '@knowsis/engines':
         specifier: workspace:*
         version: link:../engines
-      '@synapse/factcheck':
+      '@knowsis/factcheck':
         specifier: workspace:*
         version: link:../factcheck
       zod:

@@ -1,4 +1,4 @@
-import { type HandoutJob, type JobFile, handoutHtml } from '@synapse/pipelines';
+import { type HandoutJob, type JobFile, handoutHtml } from '@knowsis/pipelines';
 import studyCss from '../../../prompts/handout/study/study.css?raw';
 import studyJs from '../../../prompts/handout/study/study.js?raw';
 import { fileUrl } from './jobs.ts';

@@ -1,5 +1,5 @@
-import { type GenerateRequest, PRESETS, type Preset, type Roles, recordedGateway } from '@synapse/ai';
-import { type HandoutJob, type JobFile, type LectureJob, type TopicPage, decideNumbering, newHandoutJob } from '@synapse/pipelines';
+import { type GenerateRequest, PRESETS, type Preset, type Roles, recordedGateway } from '@knowsis/ai';
+import { type HandoutJob, type JobFile, type LectureJob, type TopicPage, decideNumbering, newHandoutJob } from '@knowsis/pipelines';
 import { describe, expect, it } from 'vitest';
 import { SetNotReady, claimTable, connectionsFromEnv, plantSeeded, runLectureSet, runSeededSet, writtenBy } from './run.ts';
 import type { LectureSet, Seeded, SeededSet } from './sets.ts';

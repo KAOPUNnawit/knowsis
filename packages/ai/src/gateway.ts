@@ -2,7 +2,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import type { Role } from '@synapse/core';
+import type { Role } from '@knowsis/core';
 import { APICallError, NoObjectGeneratedError, Output, generateText, type LanguageModel, type UserContent } from 'ai';
 import type { z } from 'zod';
 import { type Connections, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice } from './catalog.ts';
@@ -32,7 +32,7 @@ export interface Answer<T> {
   /** The model that produced `data`. */
   model: ModelChoice;
   /** Set when the Role's model declined and another model answered; the Job log records it. */
-  fellBack?: { from: ModelChoice; by: 'provider' | 'synapse' };
+  fellBack?: { from: ModelChoice; by: 'provider' | 'knowsis' };
   usage: { input: number; output: number };
 }
 
@@ -121,7 +121,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
         const fallback = fallbacks[request.role];
         if (!(error instanceof GatewayError && error.problem === 'refused') || !fallback) throw error;
         const answer = await call(fallback, request);
-        return { ...answer, fellBack: { from: primary, by: 'synapse' } };
+        return { ...answer, fellBack: { from: primary, by: 'knowsis' } };
       }
     },
   };
@@ -171,7 +171,7 @@ export function languageModel(choice: ModelChoice, connections: Connections, fet
       return createOpenAICompatible({ name: 'local', baseURL, supportsStructuredOutputs: true, ...withFetch })(choice.model);
     }
     case 'companion':
-      throw new GatewayError('needs-local', `${describeChoice(choice)} runs in Synapse Local, through the Companion.`, 'companion');
+      throw new GatewayError('needs-local', `${describeChoice(choice)} runs in Knowsis Local, through the Companion.`, 'companion');
   }
 }
 

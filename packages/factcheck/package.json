@@ -1,5 +1,5 @@
 {
-  "name": "@synapse/factcheck",
+  "name": "@knowsis/factcheck",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,8 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@synapse/ai": "workspace:*",
-    "@synapse/core": "workspace:*",
+    "@knowsis/ai": "workspace:*",
+    "@knowsis/core": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

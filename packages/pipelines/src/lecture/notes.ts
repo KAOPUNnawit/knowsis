@@ -1,4 +1,4 @@
-import type { LectureFormat } from '@synapse/core';
+import type { LectureFormat } from '@knowsis/core';
 import { youtubeId } from './link.ts';
 
 // The notes a student takes away from a lecture. One builder reads the Lecture Format and fixes what goes in, in what

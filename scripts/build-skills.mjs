@@ -4,13 +4,13 @@ import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 const pack = {
-  'synapse-handout': ['prompts/handout/PROMPT.md', 'data/dramas/episodes.tsv', 'prompts/handout/study'],
-  'synapse-peer-tutoring-deck': ['prompts/peer-tutoring/PROMPT.md'],
-  'synapse-lecture-review': ['prompts/lecture-review/PROMPT.md'],
-  'synapse-case-presentation': ['prompts/case-presentation/PROMPT.md'],
-  'synapse-anki-cards': ['prompts/anki/PROMPT.md'],
-  'synapse-spot-trainer': ['prompts/anatomy-spot-trainer/PROMPT.md'],
-  'synapse-spot-qa': ['prompts/spot-qa/PROMPT.md'],
+  'knowsis-handout': ['prompts/handout/PROMPT.md', 'data/dramas/episodes.tsv', 'prompts/handout/study'],
+  'knowsis-peer-tutoring-deck': ['prompts/peer-tutoring/PROMPT.md'],
+  'knowsis-lecture-review': ['prompts/lecture-review/PROMPT.md'],
+  'knowsis-case-presentation': ['prompts/case-presentation/PROMPT.md'],
+  'knowsis-anki-cards': ['prompts/anki/PROMPT.md'],
+  'knowsis-spot-trainer': ['prompts/anatomy-spot-trainer/PROMPT.md'],
+  'knowsis-spot-qa': ['prompts/spot-qa/PROMPT.md'],
 };
 
 const out = 'dist/skills';

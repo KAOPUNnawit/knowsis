@@ -1,4 +1,4 @@
-import { DeckJob, HandoutJob, LectureJob, Workspace } from '@synapse/pipelines';
+import { DeckJob, HandoutJob, LectureJob, Workspace } from '@knowsis/pipelines';
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import { type AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
 

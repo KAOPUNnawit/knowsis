@@ -1,5 +1,5 @@
 {
-  "name": "@synapse/pipelines",
+  "name": "@knowsis/pipelines",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,11 +11,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@synapse/ai": "workspace:*",
-    "@synapse/core": "workspace:*",
+    "@knowsis/ai": "workspace:*",
+    "@knowsis/core": "workspace:*",
     "zod": "^4.6.7",
-    "@synapse/engines": "workspace:*",
-    "@synapse/factcheck": "workspace:*"
+    "@knowsis/engines": "workspace:*",
+    "@knowsis/factcheck": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

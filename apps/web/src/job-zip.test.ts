@@ -1,5 +1,5 @@
-import type { Flag, Review } from '@synapse/core';
-import { HandoutJob, fileLectureJob, newDeckJob, newHandoutJob } from '@synapse/pipelines';
+import type { Flag, Review } from '@knowsis/core';
+import { HandoutJob, fileLectureJob, newDeckJob, newHandoutJob } from '@knowsis/pipelines';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { type AnyJob, fileKeys, packJob, unpackJob, zipName } from './job-zip.ts';
@@ -94,18 +94,18 @@ describe('refusing a ZIP', () => {
   const withJson = (json: unknown) => zipSync({ 'job.json': strToU8(typeof json === 'string' ? json : JSON.stringify(json)) }, { level: 0 });
   const envelope = (job: unknown, extra: object = {}) => ({ format: 'synapse-job', version: 1, job, ...extra });
 
-  it('says a file that is not a ZIP, a ZIP without job.json and a ZIP of something else are not Synapse ZIPs', () => {
+  it('says a file that is not a ZIP, a ZIP without job.json and a ZIP of something else are not Knowsis ZIPs', () => {
     for (const zip of [strToU8('just some text'), zipSync({ 'notes.txt': strToU8('hi') }), withJson('{not json'), withJson({ hello: 'world' }), withJson(envelope(null, { format: 'other' }))]) {
-      expect(refusal(zip)).toBe('This file is not a ZIP that Synapse exported. Choose a file made by Export ZIP. Nothing was imported.');
+      expect(refusal(zip)).toBe('This file is not a ZIP that Knowsis exported. Choose a file made by Export ZIP. Nothing was imported.');
     }
   });
 
   it('refuses a job.json with a text no Job holds, which would freeze every screen that shows it', () => {
-    expect(refusal(withJson(envelope({ ...handout(), title: 'A'.repeat(2 ** 20) })))).toMatch(/not a ZIP that Synapse exported/);
+    expect(refusal(withJson(envelope({ ...handout(), title: 'A'.repeat(2 ** 20) })))).toMatch(/not a ZIP that Knowsis exported/);
   });
 
-  it('refuses a ZIP from a newer Synapse', () => {
-    expect(refusal(withJson(envelope(handout(), { version: 2 })))).toMatch(/made by a newer version of Synapse/);
+  it('refuses a ZIP from a newer Knowsis', () => {
+    expect(refusal(withJson(envelope(handout(), { version: 2 })))).toMatch(/made by a newer version of Knowsis/);
   });
 
   it('refuses a Job that fails its own schema, naming where', () => {
@@ -128,13 +128,13 @@ describe('refusing a ZIP', () => {
   });
 
   it('refuses a compressed entry, or one whose sizes lie, before reading any', () => {
-    const notSynapse = 'This file is not a ZIP that Synapse exported. Choose a file made by Export ZIP. Nothing was imported.';
-    expect(refusal(zipSync(unzipSync(good())))).toBe(notSynapse);
-    expect(refusal(declareSize(good(), 'files/pdf/h-1', 2 ** 31))).toBe(notSynapse);
-    expect(refusal(declareSize(good(), 'job.json', 1))).toBe(notSynapse);
+    const notKnowsis = 'This file is not a ZIP that Knowsis exported. Choose a file made by Export ZIP. Nothing was imported.';
+    expect(refusal(zipSync(unzipSync(good())))).toBe(notKnowsis);
+    expect(refusal(declareSize(good(), 'files/pdf/h-1', 2 ** 31))).toBe(notKnowsis);
+    expect(refusal(declareSize(good(), 'job.json', 1))).toBe(notKnowsis);
     // Entries that say they hold more bytes than the whole ZIP share them, as a ZIP bomb does.
     const both = (zip: Uint8Array, name: string, size: number) => declareSize(declareSize(zip, name, size), name, size, 20);
-    expect(refusal(both(good(), 'files/full/h-1/1', 2 ** 20))).toBe(notSynapse);
+    expect(refusal(both(good(), 'files/full/h-1/1', 2 ** 20))).toBe(notKnowsis);
   });
 
   it('refuses an id a screen would not make, so one Job cannot name another Job’s files', () => {
@@ -165,8 +165,8 @@ describe('refusing a ZIP', () => {
 
 describe('the ZIP file name', () => {
   it('is the Job’s course and topic', () => {
-    expect(zipName(handout())).toBe('hematology-year-2-heme-metabolism.synapse.zip');
-    expect(zipName(deck())).toBe('cvs-i-deck.synapse.zip');
-    expect(zipName(lecture())).toBe('cvs-ep-1.synapse.zip');
+    expect(zipName(handout())).toBe('hematology-year-2-heme-metabolism.knowsis.zip');
+    expect(zipName(deck())).toBe('cvs-i-deck.knowsis.zip');
+    expect(zipName(lecture())).toBe('cvs-ep-1.knowsis.zip');
   });
 });

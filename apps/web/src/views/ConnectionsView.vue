@@ -10,8 +10,8 @@ import {
   familyOf,
   familyWarning,
   testConnection,
-} from '@synapse/ai';
-import type { Role } from '@synapse/core';
+} from '@knowsis/ai';
+import type { Role } from '@knowsis/core';
 import { computed, reactive, ref } from 'vue';
 import { ai, choosePreset, preset, roles } from '../ai.ts';
 import { TOKEN_URL, githubLogin, publishing } from '../publish.ts';
@@ -167,7 +167,7 @@ function status(provider: TestableProvider) {
       <p class="crumbs"><span>Settings</span></p>
       <h1>AI connections</h1>
       <p class="lede">
-        Synapse asks for a role, never a specific model. Choose who fills each role; your keys stay on this device and
+        Knowsis asks for a role, never a specific model. Choose who fills each role; your keys stay on this device and
         go only to the provider.
       </p>
     </div>
@@ -272,7 +272,7 @@ function status(provider: TestableProvider) {
         <div class="row">
           <div class="what">
             <b>ChatGPT Plus or Pro</b>
-            <span class="meta">Official Sign in with ChatGPT; comes with Synapse Local</span>
+            <span class="meta">Official Sign in with ChatGPT; comes with Knowsis Local</span>
           </div>
           <span class="tag">Local only</span>
           <button class="btn" type="button" aria-disabled="true" disabled>Sign in with ChatGPT</button>
@@ -329,15 +329,15 @@ function status(provider: TestableProvider) {
       <section class="inset stack" aria-labelledby="pack-h">
         <h3 id="pack-h">Have Claude Pro or Google AI Pro?</h3>
         <p>
-          Those plans can’t be used inside other apps. Run the same pipelines with the Synapse Skill Pack inside Claude
+          Those plans can’t be used inside other apps. Run the same pipelines with the Knowsis Skill Pack inside Claude
           Code, claude.ai, Antigravity or Gemini CLI.
         </p>
-        <a class="btn" href="https://github.com/KAOPUNnawit/synapse/tree/main/skills" target="_blank" rel="noopener">Get the Skill Pack</a>
+        <a class="btn" href="https://github.com/KAOPUNnawit/knowsis/tree/main/skills" target="_blank" rel="noopener">Get the Skill Pack</a>
       </section>
       <section class="sheet pad stack" aria-labelledby="where-h">
         <h3 id="where-h">Where your keys go</h3>
         <p class="muted small">
-          Keys are saved in this browser only. Each one is sent only to its own provider, in a request header. Synapse
+          Keys are saved in this browser only. Each one is sent only to its own provider, in a request header. Knowsis
           has no server. Remove a key here, or clear this site’s data, to delete it.
         </p>
       </section>

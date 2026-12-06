@@ -1,4 +1,4 @@
-import { recordedGateway } from '@synapse/ai';
+import { recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
 import { codeTurn } from './coder.ts';
 import { previewDoc, previewError } from './preview.ts';
@@ -172,7 +172,7 @@ describe('the preview document', () => {
     const doc = previewDoc({ 'index.html': page }, 'k');
     const head = doc.slice(0, doc.indexOf('</head>'));
     expect(head.slice(0, head.indexOf('<meta http-equiv="Content-Security-Policy"'))).toBe('<!doctype html><head>');
-    expect(head).toContain("synapse: 'preview-error'");
+    expect(head).toContain("knowsis: 'preview-error'");
     expect(doc.slice(head.length)).toBe(`</head>${page}`);
   });
 
@@ -188,10 +188,10 @@ describe('the preview document', () => {
 
 describe('what the preview reports', () => {
   it('takes errors only from the bridge message shape', () => {
-    expect(previewError({ synapse: 'preview-error', key: 'k', message: 'boom' }, 'k')).toBe('boom');
-    expect(previewError({ synapse: 'preview-error', key: 'other', message: 'boom' }, 'k')).toBeUndefined();
-    expect(previewError({ synapse: 'preview-error', message: 'boom' }, 'k')).toBeUndefined();
-    for (const other of [{ message: 'boom' }, { synapse: 'other', message: 'x' }, { synapse: 'preview-error', message: 7 }, 'boom', null]) {
+    expect(previewError({ knowsis: 'preview-error', key: 'k', message: 'boom' }, 'k')).toBe('boom');
+    expect(previewError({ knowsis: 'preview-error', key: 'other', message: 'boom' }, 'k')).toBeUndefined();
+    expect(previewError({ knowsis: 'preview-error', message: 'boom' }, 'k')).toBeUndefined();
+    for (const other of [{ message: 'boom' }, { knowsis: 'other', message: 'x' }, { knowsis: 'preview-error', message: 7 }, 'boom', null]) {
       expect(previewError(other, 'k')).toBeUndefined();
     }
   });

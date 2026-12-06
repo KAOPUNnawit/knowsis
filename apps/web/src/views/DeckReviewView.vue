@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { type Flag, type Review, checkPublishGate } from '@synapse/core';
-import { type DeckJob, applyDeckReview, deckClaims, deckRawText } from '@synapse/pipelines';
+import { type Flag, type Review, checkPublishGate } from '@knowsis/core';
+import { type DeckJob, applyDeckReview, deckClaims, deckRawText } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import FlagReview, { type ReviewedClaim } from '../components/FlagReview.vue';

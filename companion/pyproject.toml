@@ -1,14 +1,14 @@
 [project]
-name = "synapse-companion"
+name = "knowsis-companion"
 version = "0.1.0"
-description = "Synapse Companion: any-source video, local speech-to-text for Thai lectures with English terms, PDFs and publishing for Synapse Local."
+description = "Knowsis Companion: any-source video, local speech-to-text for Thai lectures with English terms, PDFs and publishing for Knowsis Local."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 dependencies = [
     "av>=12",
     "numpy>=1.24",
-    # The local API Synapse Studio talks to (synapse-companion serve).
+    # The local API Knowsis Studio talks to (knowsis-companion serve).
     "fastapi>=0.115",
     "uvicorn>=0.32",
     "python-multipart>=0.0.20",
@@ -23,14 +23,14 @@ nvidia = ["nvidia-cublas-cu12"]
 dev = ["pytest>=8", "ruff>=0.6", "httpx>=0.27"]
 
 [project.scripts]
-synapse-companion = "synapse_companion.cli:main"
+knowsis-companion = "knowsis_companion.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/synapse_companion"]
+packages = ["src/knowsis_companion"]
 
 [tool.ruff]
 line-length = 110

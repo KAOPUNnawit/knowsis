@@ -1,18 +1,18 @@
-# Synapse Skill Pack
+# Knowsis Skill Pack
 
-The Synapse pipelines as Agent Skills (SKILL.md), for people who pay for Claude, Gemini or ChatGPT plans. Anthropic and Google do not allow those plans inside other apps (see [ADR 0002](../docs/adr/0002-subscriptions-through-official-routes-only.md)), so the Skill Pack brings Synapse to the tools where the plans do work.
+The Knowsis pipelines as Agent Skills (SKILL.md), for people who pay for Claude, Gemini or ChatGPT plans. Anthropic and Google do not allow those plans inside other apps (see [ADR 0002](../docs/adr/0002-subscriptions-through-official-routes-only.md)), so the Skill Pack brings Knowsis to the tools where the plans do work.
 
 | Skill | Does |
 | --- | --- |
-| `synapse-handout` | Lecture PDF and past papers into a GoodNotes handout |
-| `synapse-peer-tutoring-deck` | Handouts and past papers into student and tutor decks plus PDFs |
-| `synapse-lecture-review` | A timestamped transcript into a topic map, a YouTube description and flags |
-| `synapse-case-presentation` | A case into an interactive presentation with a QR code per slide |
-| `synapse-anki-cards` | Lecture slides into Anki cloze cards |
-| `synapse-spot-trainer` | A gross-lab checklist and an atlas into a spot trainer |
-| `synapse-spot-qa` | A spot-test question file into a question and answer PDF |
+| `knowsis-handout` | Lecture PDF and past papers into a GoodNotes handout |
+| `knowsis-peer-tutoring-deck` | Handouts and past papers into student and tutor decks plus PDFs |
+| `knowsis-lecture-review` | A timestamped transcript into a topic map, a YouTube description and flags |
+| `knowsis-case-presentation` | A case into an interactive presentation with a QR code per slide |
+| `knowsis-anki-cards` | Lecture slides into Anki cloze cards |
+| `knowsis-spot-trainer` | A gross-lab checklist and an atlas into a spot trainer |
+| `knowsis-spot-qa` | A spot-test question file into a question and answer PDF |
 
-Each skill adds the Synapse rules (cite everything, an independent second check, a person reviews before publishing) on top of its source prompt in [../prompts](../prompts).
+Each skill adds the Knowsis rules (cite everything, an independent second check, a person reviews before publishing) on top of its source prompt in [../prompts](../prompts).
 
 ## Build
 

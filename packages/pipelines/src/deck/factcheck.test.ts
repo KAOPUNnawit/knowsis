@@ -1,5 +1,5 @@
-import { type GenerateRequest, recordedGateway } from '@synapse/ai';
-import { checkPublishGate, type Review } from '@synapse/core';
+import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
+import { checkPublishGate, type Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
 import { applyDeckReview, deckClaims, deckRawText, writeDeckClaim } from './factcheck.ts';

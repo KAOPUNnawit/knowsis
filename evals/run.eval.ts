@@ -1,20 +1,20 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GatewayError, PRESETS, createGateway } from '@synapse/ai';
-import { JobFile, LectureJob } from '@synapse/pipelines';
+import { GatewayError, PRESETS, createGateway } from '@knowsis/ai';
+import { JobFile, LectureJob } from '@knowsis/pipelines';
 import { it } from 'vitest';
 import { connectionsFromEnv, runLectureSet, runSeededSet, writtenBy } from './run.ts';
 import { lectureScorecard, seededScorecard } from './score.ts';
 import { EvalSet } from './sets.ts';
 
-// Live and paid: SET=cvs-ep1 PRESET=balanced pnpm --filter @synapse/evals eval (evals/README.md).
+// Live and paid: SET=cvs-ep1 PRESET=balanced pnpm --filter @knowsis/evals eval (evals/README.md).
 const here = dirname(fileURLToPath(import.meta.url));
 const json = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
 
 it('runs one eval set against one Preset and writes its scorecard', async () => {
   const name = process.env.SET;
-  if (!name) throw new Error('Name a set from evals/sets: SET=cvs-ep1 PRESET=balanced pnpm --filter @synapse/evals eval');
+  if (!name) throw new Error('Name a set from evals/sets: SET=cvs-ep1 PRESET=balanced pnpm --filter @knowsis/evals eval');
   const preset = PRESETS.find((p) => p.id === (process.env.PRESET ?? 'balanced'));
   if (!preset) throw new Error(`No Preset ${process.env.PRESET}. Pick one of: ${PRESETS.map((p) => p.id).join(', ')}.`);
   const env = join(here, '..', '.env');

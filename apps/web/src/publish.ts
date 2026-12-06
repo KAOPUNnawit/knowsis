@@ -58,7 +58,7 @@ export async function publishToPages(
   let found = await github(token, 'GET', at);
   if (found.status === 404) {
     onStep('Creating the repository…');
-    found = await github(token, 'POST', '/user/repos', { name: repo, description: 'Lecture handouts made with Synapse', private: false, auto_init: true });
+    found = await github(token, 'POST', '/user/repos', { name: repo, description: 'Lecture handouts made with Knowsis', private: false, auto_init: true });
     if (found.status === 422) throw new Error(`GitHub will not use the name ${repo}. Pick another name.`);
   }
   if (!found.ok) throw new Error(`GitHub could not open ${owner}/${repo} (${found.status}).`);

@@ -1,5 +1,5 @@
-import { recordedGateway } from '@synapse/ai';
-import { renderDeck } from '@synapse/engines';
+import { recordedGateway } from '@knowsis/ai';
+import { renderDeck } from '@knowsis/engines';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
 import { checkCards } from './cards.ts';

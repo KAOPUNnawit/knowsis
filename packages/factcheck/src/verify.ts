@@ -1,5 +1,5 @@
-import type { Answer, Gateway, Part } from '@synapse/ai';
-import { type Claim, type Flag, type Review, Verdict, VerdictKind } from '@synapse/core';
+import type { Answer, Gateway, Part } from '@knowsis/ai';
+import { type Claim, type Flag, type Review, Verdict, VerdictKind } from '@knowsis/core';
 import { z } from 'zod';
 
 /** A lecture page the verifier may look at: its text layer and, when available, its image. */

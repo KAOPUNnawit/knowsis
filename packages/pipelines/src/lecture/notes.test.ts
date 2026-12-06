@@ -1,4 +1,4 @@
-import { LectureFormat } from '@synapse/core';
+import { LectureFormat } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import { notesHtml, notesMarkdown } from './notes.ts';
 

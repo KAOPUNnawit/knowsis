@@ -1,6 +1,6 @@
-import type { Gateway } from '@synapse/ai';
-import { Connections, ModelChoice, PRESETS, type Preset, type Roles, findModel } from '@synapse/ai/catalog';
-import { Role } from '@synapse/core';
+import type { Gateway } from '@knowsis/ai';
+import { Connections, ModelChoice, PRESETS, type Preset, type Roles, findModel } from '@knowsis/ai/catalog';
+import { Role } from '@knowsis/core';
 import { computed, reactive, toRaw, watch } from 'vue';
 import { z } from 'zod';
 
@@ -48,7 +48,7 @@ export function choosePreset(id: string) {
 
 /** A gateway for one Job, built from the current Connections and Roles. Loads the AI SDK on first use. */
 export async function gateway(): Promise<Gateway> {
-  const { createGateway } = await import('@synapse/ai');
+  const { createGateway } = await import('@knowsis/ai');
   return createGateway({
     connections: structuredClone(toRaw(ai.connections)),
     roles: JSON.parse(JSON.stringify(roles.value)) as Roles,

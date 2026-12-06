@@ -1,5 +1,5 @@
-import { checkPublishGate, type Flag, type Review } from '@synapse/core';
-import { factcheckReport } from '@synapse/factcheck';
+import { checkPublishGate, type Flag, type Review } from '@knowsis/core';
+import { factcheckReport } from '@knowsis/factcheck';
 import { type HandoutJob, jobClaims } from './job.ts';
 import type { TopicPage, WrittenSection } from './pages.ts';
 
