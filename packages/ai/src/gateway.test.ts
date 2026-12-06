@@ -185,6 +185,47 @@ describe('gateway', () => {
   });
 });
 
+describe('web tools', () => {
+  const fetched = (url: string, title: string, source: object) => [
+    { type: 'server_tool_use', id: `srv_${url}`, name: 'web_fetch', input: { url } },
+    { type: 'web_fetch_tool_result', tool_use_id: `srv_${url}`, content: { type: 'web_fetch_result', url, retrieved_at: '2026-12-06T00:00:00Z', content: { type: 'document', title, source } } },
+  ];
+  const text = (data: string) => ({ type: 'text', media_type: 'text/plain', data });
+  const browse = { role: 'writer' as const, task: 'test.browse', system: 'Open sources.', content: [{ type: 'text' as const, text: 'Acute limb ischemia' }] };
+
+  it('gives an Anthropic writer search and fetch, and answers only the pages fetch returned text for', async () => {
+    const blocks = [
+      ...fetched('https://example.org/review', 'ALI review', text('Absent pulse follows arterial occlusion.')),
+      ...fetched('https://example.org/review', 'ALI review', text('A repeat fetch.')),
+      ...fetched('https://example.org/guideline.pdf', 'Guideline', { type: 'base64', media_type: 'application/pdf', data: 'JVBERg==' }),
+      { type: 'web_fetch_tool_result', tool_use_id: 'srv_x', content: { type: 'web_fetch_tool_result_error', error_code: 'url_not_accessible' } },
+      { type: 'text', text: 'See also https://typed-by-the-model.example/page.' },
+    ];
+    const { fetch, seen } = fakeFetch(() => ({ json: claude('', { content: blocks }) }));
+    const answer = await createGateway({ connections, roles: best.roles, fetch }).browse!(browse);
+
+    expect(answer.data).toEqual([{ url: 'https://example.org/review', title: 'ALI review', text: 'Absent pulse follows arterial occlusion.' }]);
+    const body = seen[0]!.body as { tools: Array<{ type: string; name: string }> };
+    expect(body.tools.map((t) => t.type)).toEqual(['web_search_20250305', 'web_fetch_20250910']);
+    expect(seen[0]!.headers['anthropic-beta']).toContain('web-fetch-2025-09-10');
+  });
+
+  it('gives a writer from a provider whose tools return no page text nothing to cite, and makes no request', async () => {
+    const { fetch, seen } = fakeFetch(() => ({ json: gemini('x') }));
+    const roles: Roles = { ...best.roles, writer: { provider: 'google', model: 'gemini-4-carbon' } };
+    expect((await createGateway({ connections, roles, fetch }).browse!(browse)).data).toEqual([]);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('replays recorded pages and rejects a recording that is not a page', async () => {
+    const page = { url: 'https://example.org/review', title: 'ALI review', text: 'Absent pulse.' };
+    const gateway = recordedGateway({ 'test.browse': [[page], [{ url: 'not a url' }]] });
+    expect((await gateway.browse(browse)).data).toEqual([page]);
+    await expect(gateway.browse(browse)).rejects.toThrow();
+    expect(gateway.browsed).toHaveLength(2);
+  });
+});
+
 describe('PDF input', () => {
   const pdf = {
     type: 'pdf' as const,
