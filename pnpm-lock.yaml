@@ -220,6 +220,37 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4))
 
+  packages/lecture-kit/examples/angular:
+    dependencies:
+      '@angular/common':
+        specifier: ^21.2.25
+        version: 21.2.27(@angular/core@21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@angular/compiler':
+        specifier: ^21.2.25
+        version: 21.2.27
+      '@angular/core':
+        specifier: ^21.2.25
+        version: 21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2)
+      '@angular/platform-browser':
+        specifier: ^21.2.25
+        version: 21.2.27(@angular/common@21.2.27(@angular/core@21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2))
+      '@knowsis/lecture-kit':
+        specifier: workspace:*
+        version: link:../..
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
+      video.js:
+        specifier: ~8.23.9
+        version: 8.23.9
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@24.19.4)
+
   packages/lecture-kit/examples/vue:
     dependencies:
       '@knowsis/lecture-kit':
@@ -311,6 +342,41 @@ packages:
   '@ai-sdk/provider@4.0.40':
     resolution: {integrity: sha512-NtOF+ZFG6L1LIADoPAWy3yKMJgUOMlnB26eF/Qo9G5rMT6QkorqjJ03jX+i0t0Qm8fpC6ZkL7cInn92r6cmngA==}
     engines: {node: '>=22'}
+
+  '@angular/common@21.2.27':
+    resolution: {integrity: sha512-g6EsiwhlLlXdReCj4lsgqaDMtpJSbPm1TljTdBSgzrwbejJr+3nbsq3Rw4XT5GO7kLPm8BDb0wTI7WAc0UYm0A==}
+    engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
+    peerDependencies:
+      '@angular/core': 21.2.27
+      rxjs: ^6.5.3 || ^7.4.0
+
+  '@angular/compiler@21.2.27':
+    resolution: {integrity: sha512-AfKAhErJLk/MF6e0bIehj2xu1r5rQ2K8oyF6/3utoRsb4Ho6yrLxRGhzYTHDle5rDZi8WjG82LMYrrYaXTy1rA==}
+    engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
+
+  '@angular/core@21.2.27':
+    resolution: {integrity: sha512-BLBJF78LOcG6Hp4hf2FRIqPa5MNwQx5buzoYZzbdCOlD1VCPZYg2KXwyRtfxydFUYB5UES1+T82yuwy8KAeP1g==}
+    engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
+    peerDependencies:
+      '@angular/compiler': 21.2.27
+      rxjs: ^6.5.3 || ^7.4.0
+      zone.js: ~0.15.0 || ~0.16.0
+    peerDependenciesMeta:
+      '@angular/compiler':
+        optional: true
+      zone.js:
+        optional: true
+
+  '@angular/platform-browser@21.2.27':
+    resolution: {integrity: sha512-SqZI13zQ4eWrbRK5auhhXXBwlODKZ3B2e7tSYIEWFAFMdbWz6zYZlO8fRTY6euRwANtWsw5Y9IUm+mGTA3xoOQ==}
+    engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
+    peerDependencies:
+      '@angular/animations': 21.2.27
+      '@angular/common': 21.2.27
+      '@angular/core': 21.2.27
+    peerDependenciesMeta:
+      '@angular/animations':
+        optional: true
 
   '@babel/helper-string-parser@7.29.17':
     resolution: {integrity: sha512-iY5lvqFhfgMXp4o4zWads4NvQZXizBxzCoADPOgFMcMwk1XefAdBJbc9i1y94aflY57lokjOjRTa3AOOW9R7BQ==}
@@ -1004,6 +1070,9 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
+  rxjs@7.8.2:
+    resolution: {integrity: sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==}
+
   scule@1.3.0:
     resolution: {integrity: sha512-6FtHJEvt+pVMIB9IBY+IcCJ6Z5f1iQnytgyfKMhDKgmzYG+TeH/wx1y3l27rshSbLiSanrR9ffZDrEsmjlQF2g==}
 
@@ -1025,6 +1094,9 @@ packages:
   tinyglobby@0.2.17:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
+
+  tslib@2.9.1:
+    resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
 
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
@@ -1279,6 +1351,29 @@ snapshots:
   '@ai-sdk/provider@4.0.40':
     dependencies:
       json-schema: 0.4.0
+
+  '@angular/common@21.2.27(@angular/core@21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2))(rxjs@7.8.2)':
+    dependencies:
+      '@angular/core': 21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2)
+      rxjs: 7.8.2
+      tslib: 2.9.1
+
+  '@angular/compiler@21.2.27':
+    dependencies:
+      tslib: 2.9.1
+
+  '@angular/core@21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2)':
+    dependencies:
+      rxjs: 7.8.2
+      tslib: 2.9.1
+    optionalDependencies:
+      '@angular/compiler': 21.2.27
+
+  '@angular/platform-browser@21.2.27(@angular/common@21.2.27(@angular/core@21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2))':
+    dependencies:
+      '@angular/common': 21.2.27(@angular/core@21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2))(rxjs@7.8.2)
+      '@angular/core': 21.2.27(@angular/compiler@21.2.27)(rxjs@7.8.2)
+      tslib: 2.9.1
 
   '@babel/helper-string-parser@7.29.17': {}
 
@@ -1886,6 +1981,10 @@ snapshots:
       '@rolldown/binding-win32-arm64-msvc': 1.3.4
       '@rolldown/binding-win32-x64-msvc': 1.3.4
 
+  rxjs@7.8.2:
+    dependencies:
+      tslib: 2.9.1
+
   scule@1.3.0: {}
 
   source-map-js@1.3.0: {}
@@ -1900,6 +1999,8 @@ snapshots:
     dependencies:
       fdir: 6.5.0(picomatch@4.0.7)
       picomatch: 4.0.7
+
+  tslib@2.9.1: {}
 
   typescript@5.9.3: {}
 

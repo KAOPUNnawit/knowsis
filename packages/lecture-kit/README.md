@@ -23,10 +23,11 @@ const player = mediaPlayer(document.querySelector('video'));
 for (const part of document.querySelectorAll('knowsis-transcript, knowsis-quiz')) Object.assign(part, { lecture, player });
 ```
 
-Two starters to copy, each of which needs your own `lecture.mp4`:
+Three starters, each of which needs your own `lecture.mp4`:
 
-- `examples/html`: one page with no build step. Serve this folder with any static server.
-- `examples/vue`: Vue 3 with video.js 8, as in el-player. Run `pnpm --filter @knowsis/example-vue dev`.
+- `examples/html`: one page with no build step. Put the video beside `index.html` and serve this folder with any static server.
+- `examples/vue`: Vue 3 with video.js 8, as in el-player. Put the video in `examples/vue/public` and run `pnpm --filter @knowsis/example-vue dev`.
+- `examples/angular`: Angular 21 with video.js 8. Put the video in `examples/angular/public` and run `pnpm --filter @knowsis/example-angular dev`. In an Angular CLI app, copy `player.component.ts`; the other files only run it here.
 
 ## Players
 

@@ -1,0 +1,6 @@
+body { max-width: 720px; margin: 24px auto; padding: 0 16px; font: 16px/1.5 system-ui, sans-serif; }
+ol, ul { padding: 0; list-style: none; }
+li button { display: block; width: 100%; padding: 8px; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
+li button[aria-current] { background: #d9ece8; }
+li button[data-answer=right] { background: #cfeacb; }
+li button[data-answer=wrong] { background: #f6d5d0; }
