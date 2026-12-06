@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { describeChoice } from '@knowsis/ai/catalog';
-import { type Library, type Workspace, codeTurn, newWorkspace, previewDoc, previewError, recordError } from '@knowsis/pipelines';
+import { type Library, type Workspace, codeTurn, newWorkspace, previewDoc, previewError, recordError, siteFiles } from '@knowsis/pipelines';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import PublishDialog from '../components/PublishDialog.vue';
 import { anyConnection, gateway, roles } from '../ai.ts';
+import { download } from '../files.ts';
 import { listWorkspaces, saveWorkspace } from '../jobs.ts';
+import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 
 const saved = ref<Workspace[]>([]);
 const ws = ref<Workspace>();
@@ -69,8 +72,15 @@ async function send() {
   }
 }
 
+const dialog = ref<InstanceType<typeof PublishDialog>>();
+const repo = ref('');
+const publishBusy = ref<string>();
+const publishError = ref<string>();
+const published = ref<{ url: string; building: boolean }>();
+
 function open(id: string) {
   ws.value = saved.value.find((w) => w.id === id);
+  published.value = undefined;
   running.value = false;
   loads.value++;
   error.value = undefined;
@@ -78,8 +88,40 @@ function open(id: string) {
 
 function start() {
   ws.value = undefined;
+  published.value = undefined;
   message.value = '';
   error.value = undefined;
+}
+
+// The published files are the workspace's own, with an import map in place of the preview's bridge and policy.
+const site = () => Object.entries(siteFiles(files.value)).map(([path, content]) => ({ path, content }));
+// A repository name takes ASCII letters, digits and dashes, which a title in Thai or with punctuation does not.
+const siteName = () => (ws.value?.title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'knowsis-site';
+
+function openPublish() {
+  repo.value = siteName();
+  publishError.value = undefined;
+  dialog.value?.open();
+}
+
+async function publishPages() {
+  if (!repo.value) return;
+  publishError.value = undefined;
+  try {
+    publishBusy.value = 'Signing in to GitHub…';
+    const owner = await githubLogin(publishing.token);
+    const status = await publishToPages(publishing.token, { owner, repo: repo.value, description: 'A site made with Knowsis', files: site() }, (text) => (publishBusy.value = text));
+    published.value = { url: pagesUrl(owner, repo.value, ''), building: status === 'building' };
+    dialog.value?.close();
+  } catch (e) {
+    publishError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    publishBusy.value = undefined;
+  }
+}
+
+function downloadZip() {
+  download(`${siteName()}.zip`, new Blob([siteZip(site(), 'site').slice()], { type: 'application/zip' }));
 }
 </script>
 
@@ -96,9 +138,13 @@ function start() {
       <select v-if="saved.length > 1" class="select" aria-label="Saved sites" :value="ws?.id" @change="open(($event.target as HTMLSelectElement).value)">
         <option v-for="w in saved" :key="w.id" :value="w.id">{{ w.title }}</option>
       </select>
+      <button v-if="'index.html' in files" class="btn btn-primary" type="button" @click="openPublish">Publish</button>
       <button v-if="ws" class="btn" type="button" @click="start">New site</button>
     </div>
   </header>
+  <p v-if="published" class="inset" role="status">
+    Published at <a :href="published.url" target="_blank" rel="noopener">{{ published.url }}</a><template v-if="published.building">; GitHub Pages is still building, so the link works in a few minutes</template>.
+  </p>
 
   <p v-if="!anyConnection" class="inset">The coder needs a model. Add a key or a local model in <RouterLink to="/connections">AI connections</RouterLink>.</p>
 
@@ -146,6 +192,20 @@ function start() {
       </section>
     </div>
   </div>
+
+  <PublishDialog
+    ref="dialog"
+    v-model:repo="repo"
+    heading="Publish this site"
+    repo-label="Repository for this site"
+    zip-note="The site’s files and the steps to publish them yourself, in one ZIP. It also runs from any static web server."
+    :busy="publishBusy"
+    :error="publishError"
+    @publish="publishPages"
+    @zip="downloadZip"
+  >
+    <p class="inset">The site is published as you wrote it, in a public repository. Knowsis does not fact-check it, so check any medical content yourself before you share the link.</p>
+  </PublishDialog>
 </template>
 
 <style scoped>

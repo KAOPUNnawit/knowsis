@@ -1,4 +1,8 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { dirname, extname, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
+import { unzipSync } from 'fflate';
 import { CORS, claudeJson, connect } from './fixtures.ts';
 
 interface Reply { write: Array<{ path: string; content: string }>; remove?: string[]; libraries?: string[]; summary: string }
@@ -261,4 +265,122 @@ import(cdn).catch(() => { out.textContent += ' cdn blocked'; });`;
   expect(own).toHaveLength(1);
   expect(reachedCdn).toEqual([]);
   await page.screenshot({ path: `.audit/shots/playground-three-${info.project.name}.png`, fullPage: true });
+});
+
+// A three.js site, as the coder writes it: a module script that imports the library by its bare name.
+const MAZE = [
+  { path: 'index.html', content: '<!doctype html><html><head><title>Maze</title><link rel="stylesheet" href="style.css"></head><body><h1>Labyrinth ท่อน้ำดี</h1><p id="out"></p><script type="module" src="main.js"></script></body></html>' },
+  { path: 'style.css', content: 'body { font-family: sans-serif; margin: 12px; } h1 { color: rgb(163, 38, 28); }' },
+  { path: 'main.js', content: `import * as THREE from 'three';
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+camera.position.z = 5;
+camera.updateMatrixWorld();
+document.getElementById('out').textContent = 'three r' + THREE.REVISION + ' x=' + new THREE.Vector3(1, 1, 0).project(camera).x.toFixed(3);` },
+];
+const THREE_JS = readFileSync(new URL('../public/vendor/three.js', import.meta.url));
+
+test('publishing a site to GitHub Pages saves its files as written, the vendored library byte for byte and an import map', async ({ page }) => {
+  const TOKEN = 'github_pat_e2e_0123456789';
+  await page.addInitScript((token) => localStorage.setItem('synapse.github', token), TOKEN);
+  await connect(page);
+  await fakeCoder(page, [{ write: MAZE, libraries: ['three'], summary: 'Made a maze.' }]);
+  const saved = new Map<string, Buffer>();
+  const calls: string[] = [];
+  let created: { name: string; description: string } | undefined;
+  await page.route('https://api.github.com/**', (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    calls.push(`${request.method()} ${pathname}`);
+    const reply = (status: number, json: unknown) => route.fulfill({ status, json, headers: CORS });
+    if (pathname === '/user') return reply(200, { login: 'Tutor-Ploy' });
+    if (pathname === '/repos/Tutor-Ploy/a-maze-with-a-ball') return reply(404, {});
+    if (pathname === '/user/repos') {
+      created = request.postDataJSON() as typeof created;
+      return reply(201, { default_branch: 'main' });
+    }
+    const file = /\/contents\/(.+)$/.exec(pathname);
+    if (file && request.method() === 'PUT') {
+      saved.set(file[1]!, Buffer.from((request.postDataJSON() as { content: string }).content, 'base64'));
+      return reply(201, {});
+    }
+    if (file) return reply(404, {});
+    return reply(pathname.endsWith('/builds/latest') ? 200 : 201, { status: 'built' });
+  });
+
+  await page.goto('#/playground');
+  await expect(page.getByRole('button', { name: 'Publish' })).toHaveCount(0);
+  await ask(page, 'A maze with a ball');
+  await expect(frameOf(page).locator('#out')).toContainText('three r');
+  await page.getByRole('button', { name: 'Publish' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('published as you wrote it');
+  await expect(dialog).toContainText('does not fact-check it');
+  await expect(dialog.getByLabel('Repository for this site')).toHaveValue('a-maze-with-a-ball');
+  await dialog.getByRole('button', { name: 'Publish to GitHub Pages' }).click();
+
+  await expect(page.getByRole('status').filter({ hasText: 'Published at' })).toContainText('https://tutor-ploy.github.io/a-maze-with-a-ball/');
+  await expect(dialog).toBeHidden();
+  expect(created).toEqual({ name: 'a-maze-with-a-ball', description: 'A site made with Knowsis', private: false, auto_init: true });
+  expect(calls.filter((c) => c.startsWith('PUT'))).toHaveLength(4);
+  expect([...saved.keys()].sort()).toEqual(['index.html', 'main.js', 'style.css', 'vendor/three.js']);
+  expect(saved.get('vendor/three.js')!.equals(THREE_JS)).toBe(true);
+  expect(saved.get('main.js')!.toString('utf8')).toBe(MAZE[2]!.content);
+  expect(saved.get('style.css')!.toString('utf8')).toBe(MAZE[1]!.content);
+  const html = saved.get('index.html')!.toString('utf8');
+  expect(html).toContain('<script type="importmap">{"imports":{"three":"./vendor/three.js"}}</script>');
+  expect(html).toContain('<script type="module" src="main.js"></script>');
+  expect(html).not.toMatch(/Content-Security-Policy|preview-error|data:/);
+});
+
+test('the ZIP of a site runs from a plain static server as it does in the preview, with no console error', async ({ page, context }, info) => {
+  await connect(page);
+  await fakeCoder(page, [{ write: MAZE, libraries: ['three'], summary: 'Made a maze.' }]);
+  await page.goto('#/playground');
+  await ask(page, 'A maze with a ball');
+  const shown = await frameOf(page).locator('#out').innerText();
+  expect(shown).toMatch(/^three r\d+ x=0\.346$/);
+
+  await page.getByRole('button', { name: 'Publish' }).click();
+  await expect(page.getByRole('dialog')).toContainText('add a GitHub token');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog').getByRole('button', { name: 'Download ZIP' }).click()]);
+  expect(download.suggestedFilename()).toBe('a-maze-with-a-ball.zip');
+  const zip = unzipSync(new Uint8Array(readFileSync(await download.path())));
+  expect(Object.keys(zip).sort()).toEqual(['README.md', 'index.html', 'main.js', 'style.css', 'vendor/three.js']);
+
+  // The plainest static server there is: files from a folder, a type by extension, no charset, no headers.
+  const dir = info.outputPath('site');
+  for (const [name, bytes] of Object.entries(zip)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), bytes);
+  }
+  const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+  const server = createServer((req, res) => {
+    const name = new URL(req.url!, 'http://x').pathname.replace(/\/$/, '/index.html').slice(1);
+    const file = name in zip ? Buffer.from(zip[name]!) : undefined;
+    res.writeHead(file ? 200 : 404, { 'Content-Type': types[extname(name)] ?? 'text/plain' }).end(file);
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    const site = await context.newPage();
+    const trouble: string[] = [];
+    site.on('console', (m) => m.type() === 'error' && trouble.push(`console: ${m.text()}`));
+    site.on('pageerror', (e) => trouble.push(`pageerror: ${e.message}`));
+    site.on('requestfailed', (r) => trouble.push(`failed: ${r.url()}`));
+    site.on('response', (r) => r.status() >= 400 && trouble.push(`${r.status()}: ${r.url()}`));
+    const requested: string[] = [];
+    site.on('request', (r) => requested.push(r.url()));
+    await site.goto(`${origin}/`);
+
+    await expect(site.locator('#out')).toHaveText(shown);
+    await expect(site.getByRole('heading')).toHaveText('Labyrinth ท่อน้ำดี');
+    await expect(site.getByRole('heading')).toHaveCSS('color', 'rgb(163, 38, 28)');
+    expect(requested.every((url) => url.startsWith(origin))).toBe(true);
+    expect(requested.map((url) => new URL(url).pathname).sort()).toEqual(['/', '/main.js', '/style.css', '/vendor/three.js']);
+    expect(trouble).toEqual([]);
+    expect(await site.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await site.screenshot({ path: `.audit/shots/playground-zip-site-${info.project.name}.png` });
+  } finally {
+    server.close();
+  }
 });

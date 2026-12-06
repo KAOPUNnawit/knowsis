@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { codeTurn } from './coder.ts';
 import { previewDoc, previewError } from './preview.ts';
 import { checkReply } from './rules.ts';
+import { siteFiles } from './site.ts';
 import { type CoderReply, type Workspace, newWorkspace, recordError } from './workspace.ts';
 
 const PAGE = '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><canvas id="c"></canvas><script src="game.js"></script></body></html>';
@@ -183,6 +184,43 @@ describe('the preview document', () => {
     expect(element('<script>const end', 'script')).toContain('document.title = "ready";');
     expect(new Function('document', `${element('<script>const end', 'script').slice('<script>'.length)}; return end;`)({})).toBe('</SCRIPT>');
     expect(element('<style>h1::after', 'style')).toContain('h1 { color: red }');
+  });
+});
+
+describe('the published site', () => {
+  const files = { 'index.html': PAGE, 'style.css': 'body { margin: 0 }', 'game.js': 'document.title = "ready";', 'vendor/three.js': 'export const REVISION = "187";' };
+  const head = (site: Record<string, string>) => site['index.html']!.slice(0, site['index.html']!.indexOf('</head>'));
+
+  it('keeps every file as written and points each vendored library at its own vendor/ path', () => {
+    const site = siteFiles(files);
+    expect({ ...site, 'index.html': '' }).toEqual({ ...files, 'index.html': '' });
+    expect(/<script type="importmap">(.*?)<\/script>/.exec(site['index.html']!)![1]).toBe('{"imports":{"three":"./vendor/three.js"}}');
+    expect(site['index.html']!.endsWith(PAGE.replace('<!doctype html>', ''))).toBe(true);
+  });
+
+  it('carries no bridge, no policy and no data: URL, only what the preview adds to make the site run', () => {
+    const doc = siteFiles(files)['index.html']!;
+    expect(doc).not.toMatch(/Content-Security-Policy|preview-error|data:/);
+    expect(doc.startsWith('<!doctype html><head><meta charset="utf-8"><script type="importmap">')).toBe(true);
+  });
+
+  it('adds no import map to a site that uses no library', () => {
+    const { 'vendor/three.js': _, ...own } = files;
+    expect(head(siteFiles(own))).toBe('<!doctype html><head><meta charset="utf-8">');
+  });
+
+  it.each([
+    ['a page with its own doctype', PAGE],
+    ['no doctype, head or html tag', '<p>hi</p>'],
+    ['a <head> only inside a textarea', '<html><body><textarea><head></textarea></body></html>'],
+  ])('puts the import map in the first head, before the site’s markup, for %s', (_, page) => {
+    const doc = siteFiles({ ...files, 'index.html': page })['index.html']!;
+    expect(doc.indexOf('<script type="importmap">')).toBeLessThan(doc.indexOf(page.replace('<!doctype html>', '')));
+    expect(doc.match(/<!doctype/gi)).toHaveLength(1);
+  });
+
+  it('leaves a workspace with no index.html as it is', () => {
+    expect(siteFiles({ 'game.js': '' })).toEqual({ 'game.js': '' });
   });
 });
 

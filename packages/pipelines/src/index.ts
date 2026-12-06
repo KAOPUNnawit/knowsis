@@ -24,4 +24,5 @@ export * from './deck/order.ts';
 export * from './deck/factcheck.ts';
 export * from './playground/coder.ts';
 export * from './playground/preview.ts';
+export * from './playground/site.ts';
 export * from './playground/workspace.ts';
