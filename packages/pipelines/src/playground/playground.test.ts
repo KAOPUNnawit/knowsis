@@ -4,6 +4,7 @@ import { codeTurn } from './coder.ts';
 import { previewDoc, previewError } from './preview.ts';
 import { checkReply } from './rules.ts';
 import { siteFiles } from './site.ts';
+import { openTemplate } from './templates.ts';
 import { type CoderReply, type Workspace, newWorkspace, recordError } from './workspace.ts';
 
 const PAGE = '<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><canvas id="c"></canvas><script src="game.js"></script></body></html>';
@@ -254,5 +255,17 @@ describe('what the preview reports', () => {
     ws = recordError(recordError(ws, '  '), 'error 0');
     expect(ws.errors).toHaveLength(20);
     expect(new Set(ws.errors).size).toBe(20);
+  });
+});
+
+describe('opening a template', () => {
+  const template = { id: 'maze', title: 'Maze', blurb: 'A 3D maze.', libraries: ['three' as const], prompt: 'Make it mine.', files: { 'index.html': PAGE } };
+
+  it('makes a new site with the template files and the libraries it imports, and one turn that says where it came from', async () => {
+    const ws = await openTemplate(template, 'p-new', library);
+    expect(ws).toMatchObject({ id: 'p-new', title: 'Maze', errors: [] });
+    expect(ws.files).toEqual({ 'index.html': PAGE, 'vendor/three.js': 'export const REVISION = "187";' });
+    expect(ws.turns).toEqual([{ from: 'coder', text: 'This is the Maze template. A 3D maze.' }]);
+    expect(template.files).toEqual({ 'index.html': PAGE });
   });
 });

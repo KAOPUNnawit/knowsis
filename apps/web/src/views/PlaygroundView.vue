@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { describeChoice } from '@knowsis/ai/catalog';
-import { type Library, type Workspace, codeTurn, newWorkspace, previewDoc, previewError, recordError, siteFiles } from '@knowsis/pipelines';
+import { type Library, type Workspace, codeTurn, newWorkspace, openTemplate, previewDoc, previewError, recordError, siteFiles } from '@knowsis/pipelines';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import { anyConnection, gateway, roles } from '../ai.ts';
 import { download } from '../files.ts';
 import { listWorkspaces, saveWorkspace } from '../jobs.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
+import { TEMPLATES, type TemplateCard, loadTemplate } from '../templates.ts';
 
 const saved = ref<Workspace[]>([]);
 const ws = ref<Workspace>();
@@ -47,24 +48,46 @@ async function library(name: Library): Promise<string> {
   return response.text();
 }
 
+const newId = () => `p-${Date.now().toString(36)}`;
+
+// Shows a site that has just changed, runs it, saves it and leaves `next` in the chat box.
+async function adopt(workspace: Workspace, next: string) {
+  ws.value = workspace;
+  running.value = true;
+  loads.value++;
+  message.value = next;
+  await saveWorkspace(workspace);
+  saved.value = await listWorkspaces();
+}
+
 async function send() {
   const text = message.value.trim();
   if (!text || busy.value) return;
   busy.value = true;
   error.value = undefined;
   try {
-    const current = ws.value ?? newWorkspace(`p-${Date.now().toString(36)}`, text.slice(0, 60));
+    const current = ws.value ?? newWorkspace(newId(), text.slice(0, 60));
     const { workspace, problems } = await codeTurn(await gateway(), current, text, library);
     if (problems.length) {
       error.value = `The coder broke the rules for a site twice, so nothing changed. Try again or reword it.\n${problems.join('\n')}`;
       return;
     }
-    ws.value = workspace;
-    running.value = true;
-    loads.value++;
-    message.value = '';
-    await saveWorkspace(workspace);
-    saved.value = await listWorkspaces();
+    await adopt(workspace, '');
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+// A template opens as a new site with its message in the chat box, for the person to edit and send.
+async function useTemplate(card: TemplateCard) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = undefined;
+  try {
+    // Every template's message ends with "My notes:", so notes typed before picking it land there.
+    await adopt(await openTemplate(await loadTemplate(card), newId(), library), card.prompt + message.value.trim());
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -96,19 +119,33 @@ function start() {
 const site = () => Object.entries(siteFiles(files.value)).map(([path, content]) => ({ path, content }));
 // A repository name takes ASCII letters, digits and dashes. It ends with the site's own id, so two sites never share a
 // repository by default, whatever their titles.
-const siteName = () => [ws.value!.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60), ws.value!.id].filter(Boolean).join('-');
+const siteName = () => [ws.value!.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-|-$/g, ''), ws.value!.id].filter(Boolean).join('-');
+
+// The site the open dialog is for. The dialog's close event arrives after the click, by which time the person may have picked another site.
+let dialogSite = '';
 
 function openPublish() {
-  repo.value = siteName();
+  dialogSite = ws.value!.id;
+  repo.value = ws.value!.repo ?? siteName();
   dialog.value?.open();
+}
+
+// The dialog showed its site's error, so it is spent. Another site's error stays for when the person opens that site.
+function seenPublishError() {
+  if (publishError.value?.id === dialogSite) publishError.value = undefined;
 }
 
 async function publishPages() {
   const name = repo.value;
-  const id = ws.value!.id;
-  const files = site();
   if (!name) return;
+  // The site keeps the repository, so the next Publish, after a reload too, offers it and not a new repository.
+  const current = { ...ws.value!, repo: name };
+  const id = current.id;
+  const files = site();
+  ws.value = current;
   publishError.value = undefined;
+  await saveWorkspace(current);
+  saved.value = await listWorkspaces();
   try {
     publishBusy.value = 'Signing in to GitHub…';
     const owner = await githubLogin(publishing.token);
@@ -151,10 +188,21 @@ function downloadZip() {
   <p v-if="!anyConnection" class="inset">The coder needs a model. Add a key or a local model in <RouterLink to="/connections">AI connections</RouterLink>.</p>
 
   <div class="pg">
-    <div class="sheet preview">
+    <div class="sheet preview" :class="{ empty: !('index.html' in files) }">
       <iframe v-if="'index.html' in files && running" ref="frame" :key="loads" title="Site preview" sandbox="allow-scripts" :srcdoc="preview"></iframe>
       <p v-else-if="'index.html' in files" class="pad"><button class="btn" type="button" @click="running = true">Run the site</button></p>
-      <p v-else class="muted pad">The site appears here as soon as the coder has written it.</p>
+      <div v-else class="gallery">
+        <p class="muted pad">The site appears here as soon as the coder has written it.</p>
+        <section aria-labelledby="gallery-h">
+          <h2 id="gallery-h" class="pad">Or start from a template</h2>
+          <ul class="rows">
+            <li v-for="card in TEMPLATES" :key="card.id" class="row">
+              <span class="what"><b>{{ card.title }}</b><span class="meta">{{ card.blurb }}</span></span>
+              <button class="btn" type="button" :disabled="busy" @click="useTemplate(card)">Start with {{ card.title }}</button>
+            </li>
+          </ul>
+        </section>
+      </div>
     </div>
 
     <div class="side-col">
@@ -205,6 +253,7 @@ function downloadZip() {
     :error="publishError?.id === ws?.id ? publishError?.message : undefined"
     @publish="publishPages"
     @zip="downloadZip"
+    @close="seenPublishError"
   >
     <p class="inset">The site is published as you wrote it, in a public repository. Knowsis does not fact-check it, so check any medical content yourself before you share the link.</p>
   </PublishDialog>
@@ -215,7 +264,8 @@ function downloadZip() {
 .head h1 { overflow-wrap: anywhere; }
 .pg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 24px; align-items: start; }
 .side-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.preview { height: clamp(360px, 72vh, 760px); overflow: hidden; }
+.preview { height: clamp(360px, 72vh, 760px); overflow: auto; }
+.preview.empty { height: auto; min-height: 0; }
 .preview iframe { display: block; width: 100%; height: 100%; border: 0; background: #ffffff; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
@@ -227,10 +277,11 @@ function downloadZip() {
 .turns li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .turns .person p { color: var(--ink-2); }
 .errors { margin: 4px 0; padding-left: 18px; font-size: 12.5px; overflow-wrap: anywhere; }
-.files-h { padding-bottom: 6px; }
+.files-h, .gallery h2 { padding-bottom: 6px; }
 .rows { margin: 0; padding: 0; list-style: none; }
 .row { padding: 10px 18px; }
 .row .what { flex-basis: 120px; }
+.gallery .what { flex-basis: 240px; }
 .path { overflow-wrap: anywhere; font-weight: 500; }
 @media (max-width: 820px) {
   .pg { grid-template-columns: minmax(0, 1fr); }

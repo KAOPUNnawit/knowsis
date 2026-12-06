@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[NS I Recap] Last minutes miracle flashcards</title>
+<style>
+/* VOICE everyday study tool: calm, clear, quick to use one-handed
+   IDEA a ruled index-card deck with coloured divider tabs, lying on a scrub-blue desk
+   PICTURE the flashcard itself, large, red header rule, subject glyph in its corner
+   COLOUR scrub blue ground, white cards, red rule, one tab colour per deck
+   TYPE Manrope 800 for terms and titles + Atkinson Hyperlegible for reading
+   LAYOUT one column: title, deck chips, card, controls; full card list on white below */
+:root{color-scheme:light dark;
+--desk:light-dark(#2b5f8e,#0f2338);
+--soft:rgba(255,255,255,.8);
+--page:light-dark(#ffffff,#0e1722);
+--card:light-dark(#ffffff,#1a2533);
+--ink:light-dark(#15212d,#e8eef5);
+--muted:light-dark(#566473,#9fb0c2);
+--line:light-dark(#dbe5ef,#263649);
+--rule:#e5483d;
+--pri:light-dark(#2b5f8e,#3d78b0);
+--mark:light-dark(#2b5f8e,#8fb8e0);
+--warn-bg:light-dark(#fff3d1,#3a2f12);
+--warn-ink:light-dark(#5e4100,#f5d98a)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--page);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.desk{background:var(--desk);color:#fff}
+.wrap{max-width:720px;margin:0 auto}
+h1{font:800 clamp(30px,5.5vw,44px)/1.05 Manrope,system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance}
+.sub{margin:0 0 18px;color:var(--soft)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px;border-radius:999px;border:1.5px solid rgba(255,255,255,.45);background:transparent;color:#fff;cursor:pointer}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.chip b{font-weight:400;opacity:.75}
+.chip:hover{background:rgba(255,255,255,.12)}
+.chip[aria-pressed=true]{background:#fff;color:#15212d;border-color:#fff}
+.stage{perspective:1600px;will-change:transform}
+.card{position:relative;height:clamp(310px,56vh,430px);cursor:pointer;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.2,.7,.2,1);touch-action:pan-y pinch-zoom;border-radius:14px;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+.card.flip{transform:rotateY(180deg)}
+.card.instant{transition:none}
+.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;background:var(--card);color:var(--ink);border-radius:14px;box-shadow:0 2px 0 rgba(0,0,0,.08),0 18px 34px -16px rgba(0,0,0,.5);display:flex;flex-direction:column;overflow:hidden}
+.back{transform:rotateY(180deg)}
+.top{display:flex;align-items:center;gap:8px;padding:14px 18px 12px;border-bottom:2px solid var(--rule)}
+.tab{display:inline-flex;align-items:center;gap:6px;background:var(--c);color:#fff;padding:4px 10px 4px 8px;border-radius:6px;font-size:13px;font-weight:700;white-space:nowrap}
+.ti{width:16px;height:16px;flex:none}
+.extra{font-size:12px;border:1px solid var(--muted);color:var(--muted);border-radius:5px;padding:1px 6px}
+.side{margin-left:auto;font-size:13px;color:var(--muted)}
+.body{flex:1;display:flex;flex-direction:column;justify-content:center;padding:18px 24px 26px;overflow-y:auto}
+.front .body{padding-bottom:52px}
+.center{text-align:center;align-items:center}
+.term{font:800 clamp(28px,6.5vw,42px)/1.1 Manrope,system-ui,sans-serif;letter-spacing:-.015em;margin:0;text-wrap:balance}
+.term.long{font-size:clamp(23px,4.8vw,32px)}
+.ans{font:700 21px/1.35 Manrope,system-ui,sans-serif}
+.ans ol,.ans ul{margin:6px 0 0;padding-left:1.4em;font-weight:600;font-size:17px;line-height:1.45}
+.ans li+li{margin-top:4px}
+.note{margin:12px 0 0;color:var(--muted);font-size:15px}
+.warn{margin:12px 0 0;background:var(--warn-bg);color:var(--warn-ink);padding:10px 12px;border-radius:8px;font-size:14px;line-height:1.45;text-align:left}
+.endb{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:20px}
+.endb button{min-height:46px;padding:0 18px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;cursor:pointer}
+.endb .pri{background:var(--pri);border-color:var(--pri);color:#fff}
+.glyph{position:absolute;right:16px;bottom:14px;width:76px;height:76px;opacity:.16;pointer-events:none}
+.hint{position:absolute;left:18px;bottom:14px;font-size:13px;color:var(--muted)}
+.ctrl{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,1fr) 52px;gap:10px;margin-top:18px}
+.ctrl button{min-height:50px;border-radius:12px;border:1.5px solid rgba(255,255,255,.5);background:transparent;color:#fff;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.ctrl button:hover{background:rgba(255,255,255,.14)}
+.ctrl button:active{transform:scale(.97)}
+.ctrl .nav{background:rgba(255,255,255,.12);border-color:transparent}
+.ctrl .got{background:#fff;color:#15212d;border-color:#fff}
+.ctrl .got:hover{background:#e8eff7}
+.ctrl button:disabled{opacity:.35;cursor:default;pointer-events:none}
+.ctrl svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.prog{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:16px}
+.bar{flex:1 1 120px;height:6px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
+.bar span{display:block;height:100%;width:0;background:#fff;transition:width .3s}
+#count{margin:0;font-size:14px;color:var(--soft)}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
+.tog{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid rgba(255,255,255,.4);cursor:pointer;font-size:15px}
+.tog:has(input:checked){background:rgba(255,255,255,.16)}
+.tog input{appearance:none;-webkit-appearance:none;width:18px;height:18px;margin:0;border:2px solid #fff;border-radius:5px;display:grid;place-content:center;cursor:pointer}
+.tog input:checked{background:#fff}
+.tog input:checked::after{content:"";width:9px;height:5px;border:2.5px solid var(--desk);border-top:0;border-right:0;transform:translate(0,-1px) rotate(-45deg)}
+.link{background:none;border:0;color:var(--soft);text-decoration:underline;min-height:44px;padding:0 8px;cursor:pointer;font-size:14px}
+button:focus-visible,.card:focus-visible,.row:focus-visible,.tog input:focus-visible{outline:3px solid #ffd43b;outline-offset:3px}
+h2{font:800 30px/1.1 Manrope,system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 4px}
+.muted{color:var(--muted);margin:0 0 8px}
+h3{display:flex;align-items:center;gap:10px;font:800 18px/1.2 Manrope,system-ui,sans-serif;margin:30px 0 2px;padding-bottom:8px;border-bottom:2px solid var(--c)}
+h3 i{width:12px;height:12px;border-radius:3px;background:var(--c)}
+h3 b{font-weight:600;color:var(--muted);font-size:14px}
+.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:16px;padding:12px 8px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:6px}
+.row:hover{background:color-mix(in srgb,var(--line) 50%,transparent)}
+.rf{font-weight:700}
+.ok{display:inline-block;width:1.3em;color:var(--mark);visibility:hidden}
+.row.known .ok{visibility:visible}
+.rb ol,.rb ul{margin:4px 0 0;padding-left:1.3em}
+.rb .note,.rb .warn{margin-top:6px;font-size:14px}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr);gap:2px}.ctrl{gap:8px}}
+@media(prefers-color-scheme:dark){.glyph{opacity:.24}}
+@media(prefers-reduced-motion:reduce){.card,.bar span{transition:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="g-pill" viewBox="0 0 64 64"><rect x="6" y="22" width="52" height="20" rx="10" fill="currentColor" opacity=".45"/><path d="M16 22h16v20H16a10 10 0 0 1 0-20z" fill="currentColor"/></symbol>
+<symbol id="g-drop" viewBox="0 0 64 64"><path d="M32 6C25 19 14 29 14 41a18 18 0 0 0 36 0C50 29 39 19 32 6z" fill="currentColor"/></symbol>
+<symbol id="g-axon" viewBox="0 0 64 64"><path d="M14 32H60M7 20l7 12M7 44l7-12" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="14" cy="32" r="8" fill="currentColor"/><rect x="25" y="27" width="9" height="10" rx="4" fill="currentColor"/><rect x="38" y="27" width="9" height="10" rx="4" fill="currentColor"/><rect x="51" y="27" width="9" height="10" rx="4" fill="currentColor"/></symbol>
+<symbol id="g-rec" viewBox="0 0 64 64"><rect x="4" y="40" width="56" height="8" rx="4" fill="currentColor" opacity=".45"/><path d="M32 56V28L21 14M32 28l11-14" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="32" cy="9" r="5" fill="currentColor"/></symbol>
+<symbol id="g-ear" viewBox="0 0 64 64"><path d="M32 32a4 4 0 1 1 4 4a8 8 0 1 1-8-8a12 12 0 1 1 12 12a16 16 0 1 1-16-16" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></symbol>
+</svg>
+
+<header class="band desk" id="top"><div class="wrap">
+<h1>Neuro pharm &amp; middle ear</h1>
+<p class="sub">Tap the card to flip. Swipe, or use the arrow keys, to move on.</p>
+<div class="chips" id="chips"></div>
+<div class="stage" id="stage"><div class="card" id="card" role="button" tabindex="0"><div class="face front" id="front"></div><div class="face back" id="back" aria-hidden="true"></div></div></div>
+<div class="ctrl">
+<button id="prev" class="nav" aria-label="Previous card"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+<button id="again">Again</button>
+<button id="got" class="got" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Got it</span></button>
+<button id="next" class="nav" aria-label="Next card"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+</div>
+<div class="prog"><div class="bar"><span id="bar"></span></div><p id="count" aria-live="polite"></p></div>
+<div class="opts">
+<label class="tog"><input type="checkbox" id="shuffle"> Shuffle</label>
+<label class="tog"><input type="checkbox" id="rev"> Answer first</label>
+<label class="tog"><input type="checkbox" id="hide"> Hide known</label>
+<button id="reset" class="link">Reset known</button>
+</div>
+</div></header>
+
+<section class="band"><div class="wrap">
+<h2>All cards</h2>
+<p class="muted">Tap any row to study that card.</p>
+<div id="list"></div>
+</div></section>
+
+<script>
+{
+const D={
+drugs:{n:"Drugs",c:"#e8590c",g:"pill"},
+toxins:{n:"Neurotoxins",c:"#7048e8",g:"drop"},
+disease:{n:"Nerve & NMJ disease",c:"#0c8599",g:"axon"},
+receptors:{n:"Receptors",c:"#d6336c",g:"rec"},
+ear:{n:"Middle ear",c:"#364fc7",g:"ear"}};
+const C=[
+["drugs","Epinephrine","α + β agonist","Non-selective adrenergic agonist"],
+["drugs","Isoproterenol","β agonist","Non-selective: β1 + β2, almost no α effect"],
+["drugs","Phentolamine","α blocker","Non-selective (α1 + α2), reversible"],
+["drugs","Propranolol","β blocker","Non-selective (β1 + β2)"],
+["drugs","Acetylcholine","Muscarinic agonist","Also activates nicotinic receptors"],
+["drugs","Neostigmine","AChE inhibitor, reversible","Unlike organophosphates, which block AChE irreversibly"],
+["drugs","Atropine","Muscarinic blocker","Competitive muscarinic antagonist"],
+["toxins","Botulinum toxin","Blocks ACh release → flaccid paralysis"],
+["toxins","Tetanus toxin","Blocks GABA and glycine release (inhibitory transmitters) → spastic paralysis"],
+["toxins","α-Bungarotoxin","Blocks nAChR","Krait snake venom; binds the receptor almost irreversibly"],
+["toxins","α-Latrotoxin","Too much neurotransmitter released","Black widow spider venom"],
+["toxins","Tetrodotoxin","Blocks voltage-gated Na⁺ channels","Pufferfish toxin: no action potentials"],
+["toxins","Organophosphate","Blocks AChE irreversibly"],
+["toxins","Atracurium","Blocks nAChR → no EPP → flaccid paralysis","Non-depolarizing (competitive) blocker"],
+["toxins","Succinylcholine","Overstimulates nAChR → sustained depolarization → flaccid paralysis","Muscle fasciculations come first (depolarizing blocker)"],
+["toxins","Botulinum vs tetanus toxin: which paralysis?","Botulinum → flaccid<br>Tetanus → spastic","No ACh release vs no inhibitory transmitter release"],
+["toxins","Atracurium vs succinylcholine: which causes fasciculations?","Succinylcholine","It depolarizes first; atracurium blocks without depolarizing"],
+["toxins","Organophosphate vs neostigmine","Both block AChE<br>Organophosphate: irreversible<br>Neostigmine: reversible"],
+["disease","Guillain-Barré syndrome (GBS)","PNS demyelination"],
+["disease","Multiple sclerosis (MS)","CNS demyelination"],
+["disease","Neuromyelitis optica (NMO)","Astrocytopathy","Antibody: AQP4-IgG"],
+["disease","Diabetic neuropathy","Peripheral axon injury","Axonal, not demyelinating"],
+["disease","Myasthenia gravis","Antibodies block nAChR","Thymus-related"],
+["disease","Lambert-Eaton syndrome","Antibodies block Ca²⁺ channels","Presynaptic; related to small cell lung cancer"],
+["disease","GBS vs MS","GBS: PNS demyelination<br>MS: CNS demyelination"],
+["disease","Myasthenia gravis vs Lambert-Eaton","MG: nAChR antibodies · thymus<br>LEMS: Ca²⁺ channel antibodies · small cell lung cancer"],
+["receptors","α1 receptor","Contracts:<ul><li>Blood vessels (vasoconstriction)</li><li>Iris radial (dilator) muscle</li><li>Urinary sphincter</li></ul>"],
+["receptors","α2 receptor","Relaxes GI<br>Inhibitory autoreceptor","Presynaptic: cuts further NE release"],
+["receptors","β1 receptor","Stimulates the heart","↑ heart rate and force of contraction"],
+["receptors","β2 receptor","Relaxes:<ul><li>GI tract</li><li>Blood vessels</li><li>Urinary bladder</li><li>Airways (bronchodilation)</li></ul>"],
+["receptors","M1 receptor","Blocks ACh and NE release","<b>Check against your lecture.</b> Most pharmacology texts (e.g. Katzung) give presynaptic inhibition of ACh/NE release to M2 (and M4). M1 is Gq and excitatory: CNS, autonomic ganglia, gastric glands.","warn"],
+["receptors","M2 receptor","Inhibits the heart<br>Excites smooth muscle","↓ heart rate"],
+["receptors","M3 receptor","Stimulates watery saliva and glandular secretion"],
+["receptors","Pupil dilation: which receptor?","α1","Contracts the iris radial (dilator) muscle"],
+["receptors","Bronchodilation: which receptor?","β2"],
+["ear","Medial wall: 5 features","<ol><li>Round window</li><li>Oval window (base of stapes)</li><li>Promontory + tympanic plexus</li><li>Prominence of facial canal</li><li>Prominence of lateral semicircular canal</li></ol>"],
+["ear","Roof","Tegmen tympani","Thin plate separating it from the middle cranial fossa"],
+["ear","Posterior wall: 6 features","<ol><li>Aditus (opening to mastoid antrum)</li><li>Mastoid antrum</li><li>Mastoid air cells</li><li>Facial canal</li><li>Opening for chorda tympani</li><li>Pyramidal eminence (stapedius)</li></ol>"],
+["ear","Anterior wall: 4 features","<ol><li>Opening of Eustachian tube</li><li>Tensor tympani muscle (CN V3)</li><li>Exit for chorda tympani</li><li>Carotid canal (internal carotid artery)</li></ol>"],
+["ear","Floor","Internal jugular vein","Thin bone over the jugular bulb"],
+["ear","Lateral wall","Tympanic membrane","Added to complete the six walls","extra"],
+["ear","Pyramidal eminence: which wall, what's inside?","Posterior wall · stapedius","Smallest skeletal muscle, supplied by the facial nerve (CN VII)"],
+["ear","Tensor tympani: which wall, which nerve?","Anterior wall · mandibular nerve (CN V3)"],
+["ear","Promontory: which wall?","Medial wall","The tympanic plexus lies on it"],
+["ear","Oval window: which wall, what sits in it?","Medial wall · base of stapes"],
+["ear","Prominence of lateral semicircular canal: which wall?","Medial wall"],
+["ear","Aditus: which wall?","Posterior wall","Opening to the mastoid antrum"],
+["ear","Carotid canal: which wall?","Anterior wall","Carries the internal carotid artery"],
+["ear","Chorda tympani: enters and exits through?","Enters: posterior wall<br>Exits: anterior wall"],
+["ear","Stapedius vs tensor tympani: nerves","Stapedius: facial nerve (CN VII)<br>Tensor tympani: mandibular nerve (CN V3)"],
+["ear","Facial nerve: which walls show it?","Medial: prominence of facial canal<br>Posterior: facial canal"]];
+
+const $=x=>document.getElementById(x);
+const card=$("card"),stage=$("stage"),front=$("front"),back=$("back"),gotB=$("got");
+let known=new Set(),deck="all",shuffle=false,rev=false,hide=false,list=[],pos=0,flipped=false,resetT=0,anim=null,saved=null;
+let tx=null,ty=0,t0=0,drag=0,multi=false,moved=false;
+try{const s=JSON.parse(localStorage.getItem("npf-v1")||"{}");known=new Set(Array.isArray(s.k)?s.k:[]);if(s.d==="all"||D[s.d])deck=s.d;shuffle=!!s.s;rev=!!s.r;hide=!!s.h;saved=s}catch(e){}
+const key=i=>C[i][1];
+const atEnd=()=>pos>=list.length;
+const canGo=d=>d<0?pos>0:pos<list.length;
+const reduced=()=>window.matchMedia?matchMedia("(prefers-reduced-motion: reduce)").matches:false;
+const zoomed=()=>!!window.visualViewport&&visualViewport.scale>1.01;
+/* Everything needed to come back to the same card after a refresh: known cards, settings, the current order and the current card. */
+const save=()=>{try{localStorage.setItem("npf-v1",JSON.stringify({k:[...known],d:deck,s:shuffle,r:rev,h:hide,o:list.map(key),p:pos,c:atEnd()?null:key(list[pos]),end:atEnd()}))}catch(e){}};
+const glyph=(d,cls,col)=>`<svg class="${cls}"${col?` style="color:${D[d].c}"`:""} aria-hidden="true"><use href="#g-${D[d].g}"/></svg>`;
+const noteH=c=>c[3]?`<p class="${c[4]==="warn"?"warn":"note"}">${c[3]}</p>`:"";
+
+function face(c,side){
+const term=(side==="q")!==rev;
+const main=term?`<p class="term${c[1].length>30?" long":""}">${c[1]}</p>`:`<div class="ans">${c[2]}</div>`;
+return `<div class="top"><span class="tab" style="--c:${D[c[0]].c}">${glyph(c[0],"ti")}${D[c[0]].n}</span>${c[4]==="extra"?'<span class="extra">Extra</span>':""}<span class="side">${side==="q"?"Question":"Answer"}</span></div>`+
+`<div class="body${term?" center":""}">${main}${side==="a"?noteH(c):""}</div>`+
+(side==="q"?glyph(c[0],"glyph",1)+'<span class="hint">Tap to flip</span>':"");
+}
+
+function build(keep){
+const ids=C.map((_,i)=>i).filter(i=>(deck==="all"||C[i][0]===deck)&&!(hide&&known.has(key(i))));
+if(shuffle){for(let j=ids.length-1;j>0;j--){const k=Math.floor(Math.random()*(j+1));[ids[j],ids[k]]=[ids[k],ids[j]]}}
+list=ids;pos=0;
+if(keep!=null){const p=list.indexOf(keep);if(p>=0)pos=p}
+}
+
+function show(){
+card.classList.add("instant");card.classList.remove("flip");flipped=false;void card.offsetWidth;card.classList.remove("instant");
+const inDeck=C.map((_,i)=>i).filter(i=>deck==="all"||C[i][0]===deck);
+const kd=inDeck.filter(i=>known.has(key(i))).length,left=inDeck.length-kd;
+if(!atEnd()){const c=C[list[pos]];front.innerHTML=face(c,"q");back.innerHTML=face(c,"a")}
+else{
+const none=!list.length;
+const btns=none?'<button class="pri" data-act="showall">Show all cards</button>':'<button class="pri" data-act="restart">Start again</button>'+(left&&left<inDeck.length?`<button data-act="weak">Study the ${left} not known</button>`:"");
+front.innerHTML=`<div class="top"><span class="side">${none?"Nothing left":"End of deck"}</span></div><div class="body center"><p class="term">${none?"All known":"Deck finished"}</p><p class="note">${kd} of ${inDeck.length} cards known</p><div class="endb">${btns}</div></div>`;
+back.innerHTML="";
+}
+front.setAttribute("aria-hidden","false");back.setAttribute("aria-hidden","true");
+$("count").textContent=(atEnd()?(list.length?"End of deck":"No cards left"):`Card ${pos+1} of ${list.length}`)+` · ${kd} of ${inDeck.length} known`;
+$("bar").style.width=(inDeck.length?kd/inDeck.length*100:0)+"%";
+const isK=!atEnd()&&known.has(key(list[pos]));
+gotB.querySelector("span").textContent=isK?"Known":"Got it";
+gotB.setAttribute("aria-pressed",isK?"true":"false");
+$("prev").disabled=pos<=0;$("next").disabled=atEnd();gotB.disabled=atEnd();$("again").disabled=atEnd();
+document.querySelectorAll(".chip").forEach(b=>b.setAttribute("aria-pressed",b.dataset.d===deck?"true":"false"));
+document.querySelectorAll(".row").forEach(r=>r.classList.toggle("known",known.has(key(+r.dataset.i))));
+$("shuffle").checked=shuffle;$("rev").checked=rev;$("hide").checked=hide;
+save();
+}
+
+/* Card motion: the stage slides out, the change is applied, the new card slides in.
+   A new move while one is running finishes the old change first, so taps never get lost or doubled. */
+function setStage(x,op,ms){
+stage.style.transition=ms?`transform ${ms}ms cubic-bezier(.2,.7,.2,1),opacity ${ms}ms ease`:"none";
+stage.style.transform=x?`translateX(${x}px) rotate(${(x/45).toFixed(2)}deg)`:"";
+stage.style.opacity=op==null?"":String(op);
+}
+function flush(){if(anim){clearTimeout(anim.t);const a=anim.a;anim=null;a();setStage(0,null,0)}}
+function slide(dir,apply){
+flush();
+if(!dir||reduced()){apply();setStage(0,null,0);return}
+const w=stage.clientWidth||320;
+setStage(-dir*w*.55,0,150);
+anim={a:apply,t:setTimeout(()=>{anim=null;apply();setStage(dir*56,0,0);void stage.offsetWidth;setStage(0,1,220)},150)};
+}
+
+function flip(){
+if(atEnd())return;
+flipped=!flipped;card.classList.toggle("flip",flipped);
+front.setAttribute("aria-hidden",flipped?"true":"false");back.setAttribute("aria-hidden",flipped?"false":"true");
+}
+function go(d){flush();if(!canGo(d)){setStage(0,null,0);return}slide(d,()=>{pos=Math.max(0,Math.min(list.length,pos+d));show()})}
+function got(){flush();if(atEnd())return;known.add(key(list[pos]));save();slide(1,hide?()=>{list.splice(pos,1);show()}:()=>{pos++;show()})}
+function again(){flush();if(atEnd())return;known.delete(key(list[pos]));save();slide(1,()=>{pos++;show()})}
+
+$("chips").innerHTML=[["all","All",C.length,""]].concat(Object.keys(D).map(d=>[d,D[d].n,C.filter(c=>c[0]===d).length,D[d].c])).map(([k,n,cnt,c])=>`<button class="chip" data-d="${k}" aria-pressed="false"${c?` style="--c:${c}"`:""}>${c?"<i></i>":""}${n}<b>${cnt}</b></button>`).join("");
+
+$("list").innerHTML=Object.keys(D).map(d=>{
+const items=C.map((c,i)=>[c,i]).filter(([c])=>c[0]===d);
+return `<h3 style="--c:${D[d].c}"><i></i>${D[d].n}<b>${items.length}</b></h3>`+items.map(([c,i])=>`<div class="row" role="button" tabindex="0" data-i="${i}"><span class="rf"><span class="ok" aria-hidden="true">✓</span>${c[1]}</span><div class="rb">${c[2]}${noteH(c)}</div></div>`).join("");
+}).join("");
+
+function openRow(r){
+const i=+r.dataset.i;deck=C[i][0];
+if(hide&&known.has(key(i)))hide=false;
+slide(0,()=>{build(i);show()});save();
+$("top").scrollIntoView({behavior:reduced()?"auto":"smooth"});
+}
+
+$("prev").onclick=()=>go(-1);
+$("next").onclick=()=>go(1);
+$("again").onclick=again;
+gotB.onclick=got;
+$("chips").onclick=e=>{const b=e.target.closest(".chip");if(!b||b.dataset.d===deck)return;deck=b.dataset.d;slide(1,()=>{build();show()});save()};
+$("shuffle").onchange=e=>{shuffle=e.target.checked;flush();build(list[pos]);show();save()};
+$("rev").onchange=e=>{rev=e.target.checked;flush();show();save()};
+$("hide").onchange=e=>{hide=e.target.checked;flush();build(list[pos]);show();save()};
+$("reset").onclick=e=>{
+const b=e.currentTarget;
+if(resetT&&Date.now()-resetT<3000){flush();known.clear();save();build();show();resetT=0;b.textContent="Reset known"}
+else{resetT=Date.now();b.textContent="Tap again to reset";setTimeout(()=>{if(!resetT||Date.now()-resetT>=2900){resetT=0;b.textContent="Reset known"}},3000)}
+};
+$("list").addEventListener("click",e=>{const r=e.target.closest(".row");if(r)openRow(r)});
+$("list").addEventListener("keydown",e=>{const r=e.target.closest(".row");if(r&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openRow(r)}});
+
+card.addEventListener("click",e=>{
+const b=e.target.closest("[data-act]");
+if(b){const a=b.dataset.act;if(a==="showall")hide=false;if(a==="weak")hide=true;slide(1,()=>{build();show()});save();return}
+if(moved){moved=false;return}
+flip();
+});
+card.addEventListener("keydown",e=>{if(e.target!==card)return;if(e.key==="Enter"||e.key===" "){e.preventDefault();flip()}});
+
+/* Swipe: one finger only. A second finger (pinch-zoom), a zoomed-in page or a mostly vertical move
+   is left to the browser and never changes the card. The card follows the finger and snaps back if the swipe is short. */
+function cancelDrag(){if(drag===1)setStage(0,null,200);tx=null;drag=-1}
+card.addEventListener("touchstart",e=>{
+moved=false;
+if(e.touches.length>1){cancelDrag();multi=true;return}
+multi=false;drag=0;
+if(zoomed()){tx=null;return}
+tx=e.touches[0].clientX;ty=e.touches[0].clientY;t0=Date.now();
+},{passive:true});
+card.addEventListener("touchmove",e=>{
+if(multi||tx===null)return;
+if(e.touches.length>1||zoomed()){if(e.touches.length>1)multi=true;cancelDrag();return}
+const dx=e.touches[0].clientX-tx,dy=e.touches[0].clientY-ty;
+if(!drag){if(Math.abs(dx)<10&&Math.abs(dy)<10)return;drag=Math.abs(dx)>Math.abs(dy)*1.2?1:-1;moved=true;if(drag===1)flush()}
+if(drag!==1)return;
+e.preventDefault();
+setStage(canGo(dx<0?1:-1)?dx:dx*.25,null,0);
+},{passive:false});
+card.addEventListener("touchend",e=>{
+if(e.touches.length)return;
+if(multi){multi=false;tx=null;drag=0;return}
+if(tx===null||drag!==1){tx=null;drag=0;return}
+const dx=e.changedTouches[0].clientX-tx,dt=Date.now()-t0,d=dx<0?1:-1;tx=null;drag=0;
+const far=Math.abs(dx)>Math.min(100,stage.clientWidth*.25),flick=Math.abs(dx)>40&&dt<260;
+if((far||flick)&&canGo(d))go(d);else setStage(0,null,220);
+});
+card.addEventListener("touchcancel",()=>{multi=false;tx=null;if(drag===1)setStage(0,null,200);drag=0});
+/* While the page is zoomed in, let one-finger drags on the card pan the page in any direction. */
+if(window.visualViewport)visualViewport.addEventListener("resize",()=>{card.style.touchAction=zoomed()?"auto":""});
+
+document.addEventListener("keydown",e=>{
+if(e.target.closest&&e.target.closest("input,.row,.endb"))return;
+if(e.key==="ArrowRight"){e.preventDefault();go(1)}
+else if(e.key==="ArrowLeft"){e.preventDefault();go(-1)}
+else if(e.key===" "&&e.target===document.body){e.preventDefault();flip()}
+});
+
+/* Rebuild the saved order (by card name, so added cards still fit in) and return to the saved card. */
+function restore(sv){
+if(!sv||!Array.isArray(sv.o))return false;
+const idx=new Map(C.map((c,i)=>[c[1],i])),seen=new Set();
+const ok=i=>(deck==="all"||C[i][0]===deck)&&!(hide&&known.has(key(i)));
+list=[];
+for(const k of sv.o){const i=idx.get(k);if(i!=null&&!seen.has(i)&&ok(i)){list.push(i);seen.add(i)}}
+C.forEach((_,i)=>{if(!seen.has(i)&&ok(i))list.push(i)});
+const ci=sv.c!=null?idx.get(sv.c):undefined,p=ci!=null?list.indexOf(ci):-1;
+pos=p>=0?p:(sv.end?list.length:Math.max(0,Math.min(+sv.p||0,list.length)));
+return true;
+}
+
+if(!restore(saved))build();
+show();
+}
+</script>
+</body>
+</html>
