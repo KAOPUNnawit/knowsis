@@ -98,6 +98,16 @@ test('turns a YouTube lecture into a transcript, chapters, quiz and flags that s
   await page.getByRole('button', { name: 'Download captions' }).click();
   expect(readFileSync((await (await captions).path())!, 'utf8')).toContain('00:15:05.000 --> 00:15:12.000\nhypercalcemia');
 
+  // For a player developer: the file, the starters, and the plain HTML starter's own code.
+  await page.getByRole('button', { name: 'Build this into your player' }).click();
+  const saved = page.waitForEvent('download', (d) => d.suggestedFilename() === 'lecture.json');
+  await page.getByRole('button', { name: 'Download lecture.json' }).click();
+  expect(JSON.parse(readFileSync((await (await saved).path())!, 'utf8'))).toMatchObject({ version: 1, source: { title: 'CVS EP.1 สรีรวิทยา' } });
+  for (const name of ['Plain HTML', 'Vue', 'Angular']) await expect(page.getByRole('link', { name, exact: true })).toHaveAttribute('href', /\/packages\/lecture-kit\/examples\//);
+  await expect(page.locator('pre code')).toContainText('<knowsis-transcript></knowsis-transcript>');
+  // The panel scrolls, so the code stays inside it.
+  expect(await page.locator('.tx-panel').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });

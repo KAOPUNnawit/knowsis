@@ -20,6 +20,7 @@ import {
 } from '@knowsis/pipelines';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
 import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
@@ -34,7 +35,7 @@ const checked = ref<{ videoId: string; url: string; title?: string; channel?: st
 const error = ref<string>();
 const busy = ref<string>();
 const progress = ref(0);
-const tab = ref<'transcript' | 'summary' | 'glossary' | 'quiz' | 'flags'>('transcript');
+const tab = ref<'transcript' | 'summary' | 'glossary' | 'quiz' | 'flags' | 'kit'>('transcript');
 const showDescription = ref(false);
 const quizAt = ref(0);
 const picked = ref<Record<string, string>>({});
@@ -387,6 +388,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         <button v-if="lecture.glossary" type="button" :aria-pressed="tab === 'glossary'" @click="tab = 'glossary'">Glossary {{ lecture.glossary.length }}</button>
         <button type="button" :aria-pressed="tab === 'quiz'" @click="tab = 'quiz'">Quiz</button>
         <button type="button" :aria-pressed="tab === 'flags'" @click="tab = 'flags'">Flags {{ flags.length }}</button>
+        <button type="button" :aria-pressed="tab === 'kit'" @click="tab = 'kit'">Build this into your player</button>
       </div>
       <div v-if="tab === 'transcript'" class="tx">
         <div v-for="s in lecture.segments" :key="s.start" class="tx-line" :class="{ flagged: flagAt(s.start) }">
@@ -403,6 +405,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
           </div>
         </div>
       </div>
+      <BuildIntoPlayer v-else-if="tab === 'kit'" @download="download('lecture.json', JSON.stringify(lecture, null, 2), 'application/json')" />
       <div v-else-if="tab === 'summary'" class="pad stack">
         <p lang="th">{{ lecture.summary.overview }}</p>
         <ul class="plain">
