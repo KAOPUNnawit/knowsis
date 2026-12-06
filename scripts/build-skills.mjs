@@ -25,11 +25,13 @@ rmSync(out, { recursive: true, force: true });
 
 let zipped = true;
 for (const [name, files] of Object.entries(pack)) {
-  const dir = join(out, name);
-  mkdirSync(join(dir, 'references'), { recursive: true });
   const folder = files[0].split('/')[1];
   const source = provenance.get(folder);
-  if (!source) throw new Error(`${name}: prompts/PROVENANCE.md has no row for prompts/${folder}, so the skill cannot name its source.`);
+  if (!source) {
+    throw new Error(`${name}: prompts/PROVENANCE.md has no well-formed row for prompts/${folder} (| \`${folder}\` | repository | 40-character commit | date |), so the skill cannot name its source.`);
+  }
+  const dir = join(out, name);
+  mkdirSync(join(dir, 'references'), { recursive: true });
   cpSync(join('skills', name, 'SKILL.md'), join(dir, 'SKILL.md'));
   appendFileSync(
     join(dir, 'SKILL.md'),
