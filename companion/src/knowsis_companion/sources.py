@@ -94,8 +94,8 @@ NO_AUDIO = "The Companion could not read any audio in that file. Check that it i
 LIVE = "That is a live stream. Paste its link again once the stream has ended and the recording is up."
 TOO_BIG = "That lecture is too long or never ends. The Companion fetches recordings up to 4 GB."
 MAX_BYTES = 4 * 1024**3
-# A Drive title is the file name; only a media extension comes off, so "Heme v1.10" keeps its ".10".
-_MEDIA_EXTENSION = re.compile(r"\.(?:mp4|m4v|mov|mkv|webm|avi|wmv|flv|mp3|m4a|aac|wav|flac|ogg|oga|opus)$", re.I)
+# A Drive title is the file name; only a media extension after a name comes off, so "Heme v1.10" keeps its ".10" and ".mp4" stays a title.
+_MEDIA_EXTENSION = re.compile(r"(?<=\S)\.(?:mp4|m4v|mov|mkv|webm|avi|wmv|flv|mp3|m4a|aac|wav|flac|ogg|oga|opus)$", re.I)
 
 
 def explain(error: BaseException, browser: str | None) -> str:

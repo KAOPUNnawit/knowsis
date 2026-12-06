@@ -193,7 +193,7 @@ def test_a_file_known_to_be_over_4_gb_stops_at_its_first_byte_rather_than_after_
 
 @pytest.mark.parametrize(
     ("fetched", "title"),
-    [("CVS EP.1.mp4", "CVS EP.1"), ("Heme v1.10.MOV", "Heme v1.10"), ("Week 2.10", "Week 2.10"), ("Renal.m4a", "Renal")],
+    [("CVS EP.1.mp4", "CVS EP.1"), ("Heme v1.10.MOV", "Heme v1.10"), ("Week 2.10", "Week 2.10"), ("Renal.m4a", "Renal"), (".mp4", ".mp4"), ("Saving a lecture as .mp4", "Saving a lecture as .mp4")],
 )
 def test_a_drive_file_name_loses_only_a_media_extension(monkeypatch, tmp_path, fetched, title):
     monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
