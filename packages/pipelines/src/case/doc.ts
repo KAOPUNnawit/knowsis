@@ -64,7 +64,8 @@ function builtSlides(job: CaseJob): [CaseSlide, CaseSlide] {
   const cited = validRefs(job, [...(job.flow?.cites ?? []), ...job.slides.flatMap((s) => s?.cites ?? [])]).filter((r) => r.source !== 'case');
   const sources = [...new Set(cited.map((r) => r.source))];
   const isFile = (source: string) => job.sources.some((s) => s.id === source);
-  const name = (source: string) => job.sources.find((s) => s.id === source)?.name ?? job.opened.find((o) => o.url === source)?.title ?? source;
+  const name = (source: string) => job.sources.find((s) => s.id === source)?.name ?? (job.opened.find((o) => o.url === source)?.title.trim() || source);
+  const link = (s: string) => { const u = new URL(s); return u.protocol === 'https:' ? `<a>${u.href}</a>` : u.href; };
   const pages = (source: string) => cited.filter((r) => r.source === source).map((r) => r.page).sort((a, b) => a - b).join(', ');
   const model = job.log.find((e) => e.stage === 'slides')?.model?.split(':')[1] ?? 'AI';
   return [
@@ -77,7 +78,7 @@ function builtSlides(job: CaseJob): [CaseSlide, CaseSlide] {
       say: 'Say where the information came from before the case: the course files and any web pages listed here.',
       title: 'แหล่งข้อมูลและวิธีสืบค้น',
       body: [
-        { block: 'table', size: 'method', head: ['แหล่งข้อมูล', 'หน้าที่ใช้หรือที่อยู่'], rows: [['เคสที่ได้รับ', 'ข้อความเคสทั้งหมด'], ...sources.map((s) => [name(s), isFile(s) ? `หน้า ${pages(s)}` : `<a>${new URL(s).href}</a>`])] },
+        { block: 'table', size: 'method', head: ['แหล่งข้อมูล', 'หน้าที่ใช้หรือที่อยู่'], rows: [['เคสที่ได้รับ', 'ข้อความเคสทั้งหมด'], ...sources.map((s) => [name(s), isFile(s) ? `หน้า ${pages(s)}` : link(s)])] },
         { block: 'note', text: `ใช้ AI (${model}) ช่วยร่างสไลด์ แล้วตรวจแต่ละข้อความกับหน้าที่อ้างอิง` },
       ],
     },
@@ -89,7 +90,7 @@ function builtSlides(job: CaseJob): [CaseSlide, CaseSlide] {
       tag: 'References',
       say: 'Sources are listed here. More practice stays on their phones.',
       title: 'References',
-      body: [{ block: 'list', style: 'refs', items: sources.map((s) => (isFile(s) ? `${name(s)} [Course file].` : `${name(s)}. <a>${new URL(s).href}</a>`)).sort() }],
+      body: [{ block: 'list', style: 'refs', items: sources.map((s) => (isFile(s) ? `${name(s)} [Course file].` : `${name(s)}. ${link(s)}`)).sort() }],
     },
   ];
 }

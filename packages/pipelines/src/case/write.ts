@@ -13,25 +13,13 @@ export const CasePlan = z.object({
   title: z.string().min(1),
   lede: z.string().min(1),
   cover: CaseDoc.shape.cover,
-  /** The talk's topic sections, in order. The Sources and References sections are added around them. */
   sections: z.array(z.string().min(1)).min(1),
-  /** The pages the mechanism flowchart comes from. */
   flow: z.array(Ref),
-  slides: z
-    .array(
-      z.object({
-        id: z.string().regex(/^[\w-]+$/),
-        kind: z.enum(['concept', 'poll', 'tap', 'flowtap', 'flowpoll', 'trace', 'recall']),
-        sec: count,
-        t: count,
-        tag: z.string().min(1),
-        bonus: z.boolean().optional(),
-        idea: z.string().min(1),
-        /** The pages the slide may cite. */
-        pages: z.array(Ref),
-      }),
-    )
-    .min(1),
+  slides: z.array(z.object({
+    id: z.string().regex(/^[\w-]+$/),
+    kind: z.enum(['concept', 'poll', 'tap', 'flowtap', 'flowpoll', 'trace', 'recall']),
+    sec: count, t: count, tag: z.string().min(1), bonus: z.boolean().optional(), idea: z.string().min(1), pages: z.array(Ref),
+  })).min(1),
 });
 export type CasePlan = z.infer<typeof CasePlan>;
 export const WrittenFlow = z.object({ flow: CaseDoc.shape.flow, cites: z.array(Ref) });
@@ -39,10 +27,9 @@ export type WrittenFlow = z.infer<typeof WrittenFlow>;
 export const WrittenSlide = z.object({ slide: CaseSlide, cites: z.array(Ref) });
 export type WrittenSlide = z.infer<typeof WrittenSlide>;
 
-/** A broken rule: high when a line has no checkable source or leaks a personal detail, medium for a shape the Engine rejects. */
+/** A broken rule on written case data. All write-Stage rule breaks are high so the publish gate blocks until resolved. */
 export interface Problem { message: string; severity: 'high' | 'medium' }
 const high = (message: string): Problem => ({ message, severity: 'high' });
-const medium = (message: string): Problem => ({ message, severity: 'medium' });
 
 const norm = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** The text without the marks a slide can carry. */
@@ -53,32 +40,36 @@ const ADDRESS = /https?:\/\/[^\s"<\\]+/g;
 
 const shownFor = (job: CaseJob, id: string): Ref[] => (id === 'flow' ? job.plan!.flow : (job.plan!.slides.find((s) => s.id === id)?.pages ?? []));
 
-/** The citation, address and personal-detail rules for anything a model wrote: every page it cites exists and was given to the writer. */
-function citeProblems(job: CaseJob, id: string, written: unknown, cites: Ref[]): Problem[] {
+function leakProblems(job: CaseJob, written: unknown): Problem[] {
   const opened = new Set(job.opened.map((o) => o.url));
   const text = JSON.stringify(written);
-  const typed = [...text.matchAll(ADDRESS)].map((m) => m[0].replace(/[.,;:)\]]+$/, '')).filter((url) => !opened.has(url));
-  const personal = [...text.matchAll(PERSONAL)].map((m) => m[0]).filter((d) => !job.text.includes(d));
+  return [
+    ...[...text.matchAll(ADDRESS)].map((m) => m[0].replace(/[.,;:)\]]+$/, '')).filter((u) => !opened.has(u)).map((u) => high(`It writes the address ${u}, which no tool opened. Never type an address.`)),
+    ...[...text.matchAll(PERSONAL)].map((m) => m[0]).filter((d) => !job.text.includes(d)).map((d) => high(`It writes "${d}", which looks like a personal detail (an ID or a hospital number). Take it out.`)),
+  ];
+}
+
+/** The citation, address and personal-detail rules for anything a model wrote: every page it cites exists and was given to the writer. */
+function citeProblems(job: CaseJob, id: string, written: unknown, cites: Ref[]): Problem[] {
   return [
     ...(cites.length ? [] : [high('It cites no page. Cite the pages of the course files, the case or an opened web page it comes from.')]),
     ...cites.flatMap((r) => {
       if (!lookup(job, r)) return [high(`It cites ${r.source} page ${r.page}, which is no page of a course file, of the case or of a web page a tool opened.`)];
       return shownFor(job, id).some((s) => s.source === r.source && s.page === r.page) ? [] : [high(`It cites ${r.source} page ${r.page}, which was not among the pages given for it.`)];
     }),
-    ...typed.map((url) => high(`It writes the address ${url}, which no tool opened. Never type an address.`)),
-    ...personal.map((d) => high(`It writes "${d}", which looks like a personal detail (an ID or a hospital number). Take it out.`)),
+    ...leakProblems(job, written),
   ];
 }
 
-const flowProblems = (job: CaseJob, w: WrittenFlow): Problem[] => [...citeProblems(job, 'flow', w.flow, w.cites), ...docIssues(job, { flow: w.flow }).map(medium)];
+const flowProblems = (job: CaseJob, w: WrittenFlow): Problem[] => [...citeProblems(job, 'flow', w.flow, w.cites), ...docIssues(job, { flow: w.flow }).map(high)];
 
 function slideProblems(job: CaseJob, { slide, cites }: WrittenSlide): Problem[] {
-  const verbatim = slide.kind !== 'tap' || norm(job.text).includes(norm(plain(slide.text)));
+  const verbatim = slide.kind !== 'tap' || norm(plain(slide.text)) === norm(job.text);
   return [
     ...citeProblems(job, slide.id, slide, cites),
-    ...docIssues(job, { slides: [slide] }).map(medium),
-    ...(verbatim ? [] : [medium("The tap slide's text is not the case verbatim. Copy the case word for word and only add the [[ ]] marks.")]),
-    ...(JSON.stringify(slide).includes('"file"') ? [medium('It uses an image file. Images are not added yet: leave out figure, after, lecture and the two block.')] : []),
+    ...docIssues(job, { slides: [slide] }).map(high),
+    ...(verbatim ? [] : [high("The tap slide's text is not the case verbatim. Copy the case word for word and only add the [[ ]] marks.")]),
+    ...(JSON.stringify(slide).includes('"file"') ? [high('It uses an image file. Images are not added yet: leave out figure, after, lecture and the two block.')] : []),
   ];
 }
 
@@ -91,6 +82,7 @@ function planProblems(job: CaseJob, plan: CasePlan): string[] {
     ...ids.filter((id, i) => ids.indexOf(id) !== i || RESERVED.includes(id)).map((id) => `The slide id ${id} repeats or is reserved (${RESERVED.join(', ')}). Give each slide its own id.`),
     ...plan.slides.filter((s) => !s.bonus && s.sec >= plan.sections.length).map((s) => `Slide ${s.id} is in section ${s.sec}, but there are ${plan.sections.length} sections, counted from 0.`),
     ...(talk + BUILT_T > slot ? [`The talk slides take ${talk} s and the Sources and References slides ${BUILT_T} s more, over the ${slot} s the slot allows. Shorten t.`] : []),
+    ...leakProblems(job, { title: plan.title, lede: plan.lede, cover: plan.cover, sections: plan.sections, tags: plan.slides.map((s) => s.tag) }).map((p) => p.message),
   ];
 }
 

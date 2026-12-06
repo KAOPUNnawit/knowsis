@@ -137,7 +137,87 @@ describe('case Pipeline', () => {
     const [first, second] = gateway.calls.filter((c) => c.task === 'case.plan');
     expect(textOf(first!)).not.toContain('does not exist');
     expect(textOf(second!)).toContain('The page phys 9 does not exist');
-    expect(job.issues).toEqual([{ slide: 'tap', severity: 'medium', message: expect.stringContaining('not the case verbatim') }]);
+    expect(job.issues).toEqual([{ slide: 'tap', severity: 'high', message: expect.stringContaining('not the case verbatim') }]);
+  });
+
+  it('rejects personal details and unrecorded addresses in plan title, lede, cover, sections and tags, while allowing opened URLs and case text', async () => {
+    const unrecorded = 'https://unopened-in-plan.example/ref';
+    const leakyPlan = {
+      ...plan,
+      title: `${plan.title} 6430012021`,
+      lede: `${plan.lede} HN 123456`,
+      cover: { ...plan.cover, say: `See ${unrecorded}.` },
+      sections: plan.sections.map((s, i) => (i === 0 ? `${s} 1100700123456` : s)),
+      slides: plan.slides.map((s, i) => (i === 0 ? { ...s, tag: `${s.tag} https://tag-leak.example/x` } : s)),
+    };
+    const repairGw = gatewayWith({}, [web], [leakyPlan, plan]);
+    const repaired = await run(repairGw);
+    const planCalls = repairGw.calls.filter((c) => c.task === 'case.plan');
+    expect(planCalls).toHaveLength(2);
+    expect(textOf(planCalls[1]!)).toContain('6430012021');
+    expect(textOf(planCalls[1]!)).toContain('HN 123456');
+    expect(textOf(planCalls[1]!)).toContain(unrecorded);
+    expect(textOf(planCalls[1]!)).toContain('1100700123456');
+    expect(textOf(planCalls[1]!)).toContain('https://tag-leak.example/x');
+    expect(repaired.issues).toEqual([]);
+    await expect(run(gatewayWith({}, [web], [leakyPlan, leakyPlan, leakyPlan]))).rejects.toThrow(/personal detail[\s\S]*address|address[\s\S]*personal detail/i);
+
+    const allowedPlan = { ...plan, title: `${plan.title} HN 999888`, cover: { ...plan.cover, say: `Opened at ${WEB}.` } };
+    const clean = await run(
+      gatewayWith({ tap: (w) => ({ ...w, slide: { ...(w.slide as Extract<CaseSlide, { kind: 'tap' }>), text: `${(w.slide as Extract<CaseSlide, { kind: 'tap' }>).text} HN 999888` } }) }, [web], [allowedPlan]),
+      newCaseJob('c-allow', [phys, bio], { course: FIXTURE.course, text: `${CASE_TEXT} HN 999888` }),
+    );
+    expect(clean.issues).toEqual([]);
+  });
+
+  it('falls back to the URL when an opened web page has an empty title, and wraps only https URLs in link tags', async () => {
+    const httpUrl = 'http://legacy.example/ali-notes';
+    const untitled = { url: WEB, title: '', text: web.text };
+    const legacy = { url: httpUrl, title: 'Legacy guideline', text: 'Anticoagulation starts early.' };
+    const planWithWeb = {
+      ...plan,
+      slides: plan.slides.map((s) => (s.id === 'q2' ? { ...s, pages: [page(WEB), page(httpUrl)] } : s)),
+    };
+    const gateway = gatewayWith({ q2: (w) => ({ ...w, cites: [page(WEB), page(httpUrl)] }) }, [untitled, legacy], [planWithWeb]);
+    const job = await run(gateway);
+    const doc = CaseDoc.parse(caseDoc(job));
+    const sources = JSON.stringify(doc.slides[0]);
+    const refs = JSON.stringify(doc.slides.find((s) => s.id === 'refs'));
+    expect(sources).toContain(`["${WEB}","<a>${WEB}</a>"]`);
+    expect(sources).toContain(`["Legacy guideline","${httpUrl}"]`);
+    expect(refs).toContain(`${WEB}. <a>${WEB}</a>`);
+    expect(refs).toContain(`Legacy guideline. ${httpUrl}`);
+    const html = renderCase(doc, 'student');
+    expect(html).not.toContain(`&lt;a&gt;${httpUrl}`);
+    expect(html).toContain(httpUrl);
+    expect(html).toContain(`href=\\"${WEB}\\"`);
+  });
+
+  it('marks truncated tap text, invented image files and schema doc issues as high severity', async () => {
+    const firstSentence = `${CASE_TEXT.split('.')[0]!}.`;
+    const gateway = recordedGateway({
+      'case.web': [[]],
+      'case.plan': [plan],
+      'case.flow': () => ({ flow: { ...FIXTURE.flow, edges: [...FIXTURE.flow.edges, ['af', 'ghost_node'] as [string, string]] }, cites: [page('phys')] }),
+      'case.slide': (request) => {
+        const id = /Write slide ([\w-]+),/.exec(textOf(request))![1]!;
+        const w = written(id);
+        if (id === 'tap') return { ...w, slide: { ...(w.slide as Extract<CaseSlide, { kind: 'tap' }>), text: `[[+${firstSentence}]]` } };
+        if (id === 'q2') return { ...w, slide: { ...w.slide, after: { file: 'invented.png', caption: 'x', source: 'x' } } as CaseSlide };
+        if (id === 'f2') return { ...w, slide: { ...(w.slide as Extract<CaseSlide, { kind: 'flowtap' }>), reveals: ['missing_box'] } };
+        return w;
+      },
+    });
+    const job = await run(gateway);
+    expect(job.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ slide: 'flow', severity: 'high' }),
+        expect.objectContaining({ slide: 'tap', severity: 'high', message: expect.stringContaining('not the case verbatim') }),
+        expect.objectContaining({ slide: 'q2', severity: 'high', message: expect.stringContaining('image file') }),
+        expect.objectContaining({ slide: 'f2', severity: 'high' }),
+      ]),
+    );
+    expect(job.issues.every((i) => i.severity === 'high')).toBe(true);
   });
 
   it('stops on a talk longer than the slot, and refuses a course file called "case"', async () => {
