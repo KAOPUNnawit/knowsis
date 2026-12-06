@@ -15,6 +15,7 @@ test('publishes the reviewed study page to GitHub Pages with QR codes on its cov
   // A stand-in GitHub: no repository yet, then Pages builds at once.
   const saved = new Map<string, string>();
   const calls: string[] = [];
+  let refuse = true;
   await page.route('https://api.github.com/**', async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
@@ -23,6 +24,7 @@ test('publishes the reviewed study page to GitHub Pages with QR codes on its cov
     if (request.headers()['authorization'] !== `Bearer ${TOKEN}`) return reply(401, { message: 'Bad credentials' });
     if (pathname === '/user') return reply(200, { login: 'Tutor-Ploy' });
     if (pathname === '/repos/Tutor-Ploy/cvs-handouts') return reply(404, { message: 'Not Found' });
+    if (pathname === '/user/repos' && refuse) return reply(403, { message: 'Resource not accessible by personal access token' });
     if (pathname === '/user/repos') return reply(201, { name: 'cvs-handouts', default_branch: 'main' });
     const file = /^\/repos\/Tutor-Ploy\/cvs-handouts\/contents\/(.+)$/.exec(pathname);
     if (file && request.method() === 'GET') return reply(404, { message: 'Not Found' });
@@ -66,6 +68,10 @@ test('publishes the reviewed study page to GitHub Pages with QR codes on its cov
   const publish = dialog.getByRole('button', { name: 'Publish to GitHub Pages' });
   await expect(publish).toBeDisabled();
   await dialog.getByLabel(/I have permission to put them on a public website/).check();
+  // A failed publish keeps the dialog open with the error.
+  await publish.click();
+  await expect(dialog.getByRole('alert')).toContainText('This token may not do that.');
+  refuse = false;
   calls.length = 0;
   await publish.click();
 
@@ -87,8 +93,8 @@ test('publishes the reviewed study page to GitHub Pages with QR codes on its cov
   expect(html).toContain(`<a href="${DRIVE}"><svg`);
   expect(saved.get('heme-metabolism-fact-check.md')).toContain('Publish gate: open.');
 
+  await expect(dialog).toBeHidden();
   // The printed handout keeps the codes: the preview's cover now has both.
-  await page.keyboard.press('Escape');
   await expect(page.frameLocator('iframe.preview').locator('.cover .qr a')).toHaveCount(2);
   expect(leaks).toEqual([]);
 });
