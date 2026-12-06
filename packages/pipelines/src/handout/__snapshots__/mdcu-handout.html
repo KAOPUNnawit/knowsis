@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heme metabolism · lecture handout</title>
+<style>
+@page { size: A4; margin: 0 }
+* { box-sizing: border-box }
+html, body { margin: 0; background: #fff }
+body { --ink: #18202c; --muted: #525d6e; --rule: #cfd6e0; --accent: #2f3e52; --accent-soft: #f2f4f7; font-family: "Helvetica Neue", Helvetica, Arial, Thonburi, "Leelawadee UI", "Noto Sans Thai", sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact }
+body[data-subject="cvs"] { --accent: #9e1f2f; --accent-soft: #faf1f2 }
+body[data-subject="gi"] { --accent: #b84c14; --accent-soft: #fbf2ec }
+body[data-subject="resp"] { --accent: #1e5288; --accent-soft: #eff4fa }
+body[data-subject="ns"] { --accent: #54387d; --accent-soft: #f3f0f8 }
+body[data-subject="renal"] { --accent: #12656e; --accent-soft: #edf6f7 }
+body[data-subject="endo"] { --accent: #9a6308; --accent-soft: #faf5e9 }
+body[data-subject="msk"] { --accent: #246645; --accent-soft: #eef6f1 }
+body[data-subject="repro"] { --accent: #8c2f59; --accent-soft: #f9eff4 }
+body[data-subject="immuno"] { --accent: #2b5d5e; --accent-soft: #eef5f5 }
+.page { --lh: 1.45; --key-lh: 1.38; --li-gap: .8mm; width: 210mm; height: 297mm; padding: 9.5mm 12mm 9mm; border-top: 2mm solid var(--accent); font-size: 10pt; line-height: var(--lh); display: flex; flex-direction: column; overflow: hidden; break-after: page }
+.page:last-of-type { break-after: auto }
+@media screen { html { background: #ddd } .page { margin: 6mm auto; background: #fff } }
+@media print { .loader, .mermaidTooltip { display: none !important } }
+.loader { position: sticky; top: 0; z-index: 1; background: #fff; border-bottom: .6pt solid var(--ink); padding: 3mm 12mm; font: 11pt "Helvetica Neue", Arial, sans-serif }
+.top { display: flex; justify-content: space-between; gap: 4mm; font-size: .82em; color: var(--muted); border-bottom: .8pt solid var(--rule); padding-bottom: 1.1mm }
+.top b { color: var(--accent); font-size: 1.12em }
+.page[data-overflow] .top::after { content: "TOO LONG: split this topic"; color: #c00; font-weight: 700 }
+h1 { font-size: 1.48em; line-height: 1.18; letter-spacing: -.015em; margin: 2mm 0 1.2mm; color: var(--ink) }
+h2 { font-size: 1em; margin: 2mm 0 .45mm; padding-left: 2mm; border-left: 2pt solid var(--accent); line-height: 1.25 }
+h2 small { font-weight: 400; color: var(--muted); font-size: .78em; margin-left: 1.4mm }
+h3 { font-size: .78em; letter-spacing: .07em; text-transform: uppercase; margin: 0 0 .8mm; color: var(--accent) }
+.slides { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 4mm; margin: .5mm 0 1mm }
+.slide { margin: 0; break-inside: avoid }
+.slide img { display: block; width: 100%; height: auto; border: .5pt solid var(--rule) }
+.slide figcaption { font-size: .72em; color: var(--muted); margin-top: .3mm }
+.slide:not(:has(img))::before { content: "Lecture PDF page " attr(data-page) " goes here"; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; border: .6pt dashed #c00; color: #c00; font-size: .8em }
+.diagram { margin: 1.4mm 0 1mm; padding: 1.4mm 2.2mm; border: .5pt solid var(--rule); border-top: 1.4pt solid var(--accent); background: #fff; break-inside: avoid }
+.diagram figcaption { font-size: .72em; color: var(--muted); margin-bottom: .6mm; display: flex; justify-content: space-between; gap: 3mm }
+.diagram figcaption b { color: var(--ink); font-weight: 600 }
+.diagram .mermaid { margin: 0; display: flex; justify-content: center; white-space: normal }
+.diagram svg { max-width: 100%; max-height: 52mm; height: auto; display: block }
+.diagram svg .dx :is(.label-container, .label-container path) { fill: var(--accent-soft) !important; stroke: var(--accent) !important; stroke-width: 1.3px !important }
+.diagram .mmd-err { color: #c00; font-size: .8em; margin: 0 }
+.body { flex: 1 0 auto; display: grid; grid-template-columns: 1fr 60mm; column-gap: 5mm }
+.notes { border-left: .6pt solid var(--rule); padding: .5mm 0 0 2.5mm; font-size: .7em; color: #8c96a6; letter-spacing: .08em; text-transform: uppercase; background: radial-gradient(circle, #d4dbe4 .42pt, transparent .52pt) 2.5mm 4.5mm / 5mm 5mm }
+ul { margin: 0; padding-left: 1.15em }
+li { margin: var(--li-gap) 0 }
+ul > li::marker { color: var(--accent) }
+.k { font-weight: 700; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: .85pt; text-underline-offset: 1.7pt; white-space: nowrap }
+.k:has(mjx-container) { text-decoration: none; border-bottom: .85pt solid var(--accent); padding-bottom: .5pt }
+mjx-container[display="true"] { margin: 1.4mm 0 !important; max-width: 100% }
+mjx-container svg { max-width: 100% }
+.aid { margin-top: 1.8mm; padding-left: 2mm; border-left: 1.2pt solid var(--rule); font-size: .89em; color: #2b3442 }
+.aid p { margin: .55mm 0 }
+.pp { margin-top: 2mm; border-top: 1pt solid var(--accent); padding-top: 1.3mm; font-size: .9em }
+.qs { margin: 0; padding-left: 1.4em }
+.qs > li { margin: .85mm 0; break-inside: avoid }
+.qs > li::marker { color: var(--accent); font-weight: 600 }
+.src { color: var(--muted); font-size: .84em; white-space: nowrap }
+.opts span { display: inline-block; margin-right: 4mm }
+.gloss { color: var(--muted) }
+.screen { margin: 1.4mm 0 0; padding: 1mm 2mm; font-size: .84em; background: var(--accent-soft); border-left: 2pt solid var(--accent) }
+.screen b { color: var(--accent) }
+.foot { margin-top: 1.4mm; border-top: .8pt solid var(--rule); padding-top: 1mm }
+.key { transform: rotate(180deg); font-size: .8em; line-height: var(--key-lh) }
+.key h3 { color: var(--muted) }
+.key p { margin: .4mm 0 }
+.cover h1 { font-size: 2.3em; margin: 20mm 0 2.5mm; padding-left: 3.5mm; border-left: 3.2pt solid var(--accent) }
+.cover .top span:first-child { color: var(--accent); font-weight: 600 }
+.meta { color: var(--muted); margin: 1mm 0 }
+.toc { width: 100%; border-collapse: collapse; margin-top: 7mm }
+.toc th, .toc td { text-align: left; padding: 1.15mm 1.5mm; border-bottom: .4pt solid var(--rule); vertical-align: top }
+.toc th { font-size: .78em; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1pt solid var(--accent) }
+.toc td:first-child { color: var(--accent); font-weight: 600 }
+.toc td:last-child, .toc th:last-child { text-align: right }
+.masthead { display: grid; grid-template-columns: 1fr auto; column-gap: 6mm; align-items: end }
+.qr { display: flex; gap: 4mm; margin-bottom: 1mm }
+.qr a { width: 22mm; color: var(--muted); text-decoration: none; font-size: .68em; line-height: 1.25; text-align: center }
+.qr svg { display: block; width: 22mm; height: 22mm; margin-bottom: .8mm }
+.about { margin: 3mm 0 0; padding: 1.8mm 2.8mm; background: var(--accent-soft); border-left: 2pt solid var(--accent); font-size: .85em; line-height: 1.35 }
+.guide { margin-top: auto; border-top: .8pt solid var(--accent); padding-top: 1.5mm }
+.keygrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 6mm; font-size: .79em; line-height: 1.32; color: var(--muted) }
+.keygrid div { display: flex; gap: 2mm; align-items: baseline }
+.sym { flex: 0 0 24mm; color: var(--accent); font-weight: 600 }
+.cover h1 { margin-top: 6mm }
+.cover .toc { margin-top: 3mm }
+.cover .toc th, .cover .toc td { padding: .6mm 1.5mm }
+.qs { display: flow-root }
+.qs > li.spotq.first { clear: right }
+.spot { float: right; margin: .3mm 0 .5mm 2mm; position: relative; line-height: 0 }
+.spot img { display: block; height: 16mm; width: auto; max-width: 30mm; object-fit: contain; border: .4pt solid var(--rule); border-radius: .8mm; background: #fff }
+.spot b { position: absolute; left: 0; top: 0; background: var(--accent); color: #fff; font-size: .62em; line-height: 1.35; padding: 0 1mm; border-radius: .8mm 0 .8mm 0 }
+.about { font-size: .8em; line-height: 1.4 }
+</style>
+<style>
+.study { color: #000 }
+</style>
+</head>
+<body data-subject="cvs">
+<div class="loader" hidden>Choose the lecture PDF to place its pages: <input type="file" accept="application/pdf"> <span class="status"></span></div>
+
+<section class="page cover">
+  <div class="top"><span>Hematology · Year 2</span><span>Lecture handout</span></div>
+  <div class="masthead">
+  <div>
+  <h1>Heme metabolism</h1>
+  <p class="meta">Dr. Example · 2 Dec 2026</p>
+  <p class="meta">Source: heme_metabolism_2026.pdf (6 pages)</p>
+  <p class="meta">2 topics · 2 past-paper items from AC70–AC81 · 1 summary page</p>
+  </div>
+    <div class="qr">
+      <a href="https://example.org/heme/"><svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="-1 -1 27 27" width="27" height="27" shape-rendering="crispedges"><rect x="-1" y="-1" width="27" height="27" fill="#ffffff"></rect><path d="M10 2L9 2L9 3L10 3ZM16 2L15 2L15 1L16 1L16 0L17 0L17 1L17 2L17 3L16 3ZM3 5L2 5L2 4L2 3L2 2L3 2L4 2L5 2L5 3L5 4L5 5L4 5ZM21 5L20 5L20 4L20 3L20 2L21 2L22 2L23 2L23 3L23 4L23 5L22 5ZM6 5L6 4L6 3L6 2L6 1L5 1L4 1L3 1L2 1L1 1L1 2L1 3L1 4L1 5L1 6L2 6L3 6L4 6L5 6L6 6ZM24 5L24 4L24 3L24 2L24 1L23 1L22 1L21 1L20 1L19 1L19 2L19 3L19 4L19 5L19 6L20 6L21 6L22 6L23 6L24 6ZM5 7L4 7L3 7L2 7L1 7L0 7L0 6L0 5L0 4L0 3L0 2L0 1L0 0L1 0L2 0L3 0L4 0L5 0L6 0L7 0L7 1L7 2L7 3L7 4L7 5L7 6L7 7L6 7ZM10 6L10 5L11 5L11 4L10 4L10 5L9 5L9 6L9 7L10 7ZM23 7L22 7L21 7L20 7L19 7L18 7L18 6L18 5L18 4L18 3L18 2L18 1L18 0L19 0L20 0L21 0L22 0L23 0L24 0L25 0L25 1L25 2L25 3L25 4L25 5L25 6L25 7L24 7ZM8 8L8 7L8 6L8 5L8 4L8 3L8 2L9 2L9 1L9 0L10 0L11 0L11 1L12 1L12 2L11 2L11 3L12 3L12 2L13 2L13 1L14 1L14 0L15 0L15 1L14 1L14 2L13 2L13 3L14 3L15 3L15 4L14 4L13 4L12 4L12 5L11 5L11 6L11 7L10 7L10 8L9 8ZM14 7L14 6L13 6L13 7L12 7L12 8L13 8L14 8ZM16 7L16 6L17 6L17 7L17 8L16 8ZM21 10L22 10L22 11L21 11ZM2 11L2 10L1 10L1 11L1 12L2 12ZM14 11L13 11L13 12L14 12ZM6 14L7 14L7 15L6 15ZM3 15L4 15L4 16L3 16ZM15 15L15 14L16 14L16 13L17 13L17 12L18 12L18 11L19 11L19 10L19 9L18 9L18 10L17 10L17 11L17 12L16 12L16 13L15 13L14 13L14 14L13 14L13 15L12 15L12 16L13 16L14 16L15 16ZM0 16L0 15L0 14L0 13L0 12L0 11L0 10L0 9L0 8L1 8L1 9L2 9L2 8L3 8L4 8L5 8L6 8L7 8L7 9L6 9L5 9L4 9L4 10L4 11L3 11L3 12L3 13L3 14L2 14L1 14L1 15L1 16L1 17L0 17ZM4 16L5 16L5 17L4 17ZM6 16L7 16L7 15L8 15L8 14L9 14L9 15L8 15L8 16L7 16L7 17L6 17ZM8 17L8 16L9 16L9 17L9 18L8 18ZM18 18L19 18L19 19L18 19ZM10 19L9 19L9 20L10 20ZM14 19L14 18L15 18L15 17L16 17L16 16L15 16L15 17L14 17L13 17L13 18L12 18L12 17L11 17L11 18L11 19L12 19L12 20L13 20L14 20ZM16 19L16 18L15 18L15 19L15 20L16 20ZM20 19L20 18L20 17L19 17L18 17L17 17L17 18L17 19L17 20L18 20L19 20L20 20ZM22 20L23 20L23 19L22 19L22 20L21 20L21 21L22 21ZM3 23L2 23L2 22L2 21L2 20L3 20L4 20L5 20L5 21L5 22L5 23L4 23ZM6 23L6 22L6 21L6 20L6 19L5 19L4 19L3 19L2 19L1 19L1 20L1 21L1 22L1 23L1 24L2 24L3 24L4 24L5 24L6 24ZM24 23L24 22L23 22L23 23L22 23L22 24L23 24L24 24ZM5 25L4 25L3 25L2 25L1 25L0 25L0 24L0 23L0 22L0 21L0 20L0 19L0 18L1 18L2 18L3 18L4 18L5 18L6 18L7 18L7 19L7 20L7 21L7 22L7 23L7 24L7 25L6 25ZM8 24L9 24L9 25L8 25ZM23 25L22 25L21 25L20 25L19 25L18 25L17 25L17 24L16 24L16 23L17 23L18 23L18 24L19 24L19 23L20 23L21 23L21 22L20 22L20 21L19 21L19 22L18 22L17 22L17 21L16 21L16 22L16 23L15 23L15 24L15 25L14 25L13 25L12 25L12 24L13 24L14 24L14 23L14 22L15 22L15 21L14 21L14 22L13 22L12 22L11 22L11 23L11 24L10 24L10 23L10 22L9 22L9 23L8 23L8 22L8 21L8 20L8 19L9 19L9 18L10 18L10 17L11 17L11 16L10 16L10 15L11 15L11 14L12 14L13 14L13 13L12 13L12 12L12 11L12 10L11 10L11 11L10 11L10 12L10 13L9 13L8 13L7 13L6 13L6 14L5 14L5 13L4 13L4 12L5 12L6 12L7 12L7 11L6 11L6 10L7 10L8 10L8 9L9 9L9 10L10 10L10 9L11 9L11 8L11 7L12 7L12 6L13 6L13 5L14 5L15 5L16 5L16 4L17 4L17 5L16 5L16 6L15 6L15 7L15 8L14 8L14 9L14 10L15 10L16 10L17 10L17 9L18 9L18 8L19 8L20 8L21 8L22 8L23 8L23 9L22 9L21 9L20 9L20 10L20 11L20 12L19 12L19 13L18 13L17 13L17 14L16 14L16 15L17 15L18 15L18 14L19 14L19 13L20 13L20 12L21 12L21 13L20 13L20 14L21 14L21 13L22 13L22 12L23 12L24 12L24 11L23 11L23 10L23 9L24 9L24 10L25 10L25 11L25 12L25 13L24 13L24 14L25 14L25 15L25 16L24 16L24 15L23 15L23 14L23 13L22 13L22 14L22 15L21 15L21 16L21 17L22 17L22 16L23 16L23 17L22 17L22 18L21 18L21 19L22 19L22 18L23 18L24 18L25 18L25 19L25 20L24 20L23 20L23 21L24 21L25 21L25 22L25 23L25 24L25 25L24 25Z" fill="#18202c"></path></svg><span>Interactive handout</span></a>
+      <a href="https://drive.example.org/folder"><svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="-1 -1 27 27" width="27" height="27" shape-rendering="crispedges"><rect x="-1" y="-1" width="27" height="27" fill="#ffffff"></rect><path d="M3 5L2 5L2 4L2 3L2 2L3 2L4 2L5 2L5 3L5 4L5 5L4 5ZM9 4L9 3L9 2L10 2L10 1L9 1L8 1L8 0L9 0L10 0L11 0L11 1L11 2L11 3L10 3L10 4L10 5L9 5ZM21 5L20 5L20 4L20 3L20 2L21 2L22 2L23 2L23 3L23 4L23 5L22 5ZM6 5L6 4L6 3L6 2L6 1L5 1L4 1L3 1L2 1L1 1L1 2L1 3L1 4L1 5L1 6L2 6L3 6L4 6L5 6L6 6ZM24 5L24 4L24 3L24 2L24 1L23 1L22 1L21 1L20 1L19 1L19 2L19 3L19 4L19 5L19 6L20 6L21 6L22 6L23 6L24 6ZM5 7L4 7L3 7L2 7L1 7L0 7L0 6L0 5L0 4L0 3L0 2L0 1L0 0L1 0L2 0L3 0L4 0L5 0L6 0L7 0L7 1L7 2L7 3L7 4L7 5L7 6L7 7L6 7ZM16 6L16 5L16 4L16 3L15 3L14 3L14 4L13 4L12 4L11 4L11 3L12 3L13 3L13 2L12 2L12 1L13 1L14 1L14 0L15 0L15 1L14 1L14 2L15 2L16 2L16 1L17 1L17 2L17 3L17 4L17 5L17 6L17 7L16 7ZM23 7L22 7L21 7L20 7L19 7L18 7L18 6L18 5L18 4L18 3L18 2L18 1L18 0L19 0L20 0L21 0L22 0L23 0L24 0L25 0L25 1L25 2L25 3L25 4L25 5L25 6L25 7L24 7ZM8 7L8 6L9 6L9 7L9 8L8 8ZM6 8L7 8L7 9L6 9ZM0 9L0 8L1 8L2 8L2 9L1 9L1 10L0 10ZM13 9L14 9L14 8L13 8L13 9L12 9L12 10L13 10ZM2 11L2 10L3 10L4 10L4 9L3 9L3 8L4 8L5 8L5 9L5 10L4 10L4 11L3 11ZM7 11L6 11L6 12L7 12ZM5 13L5 12L4 12L4 11L5 11L5 10L6 10L7 10L7 9L8 9L9 9L9 10L9 11L9 12L8 12L7 12L7 13L6 13ZM21 15L20 15L20 16L21 16ZM24 15L23 15L23 16L24 16ZM0 16L0 15L0 14L0 13L1 13L1 12L2 12L2 13L2 14L3 14L3 13L4 13L4 14L4 15L3 15L2 15L1 15L1 16L1 17L0 17ZM2 16L3 16L3 17L2 17ZM4 16L5 16L5 15L5 14L6 14L7 14L7 13L8 13L8 14L7 14L7 15L6 15L6 16L5 16L5 17L4 17ZM10 16L10 15L9 15L9 16L9 17L10 17ZM18 18L19 18L19 19L18 19ZM20 19L20 18L20 17L19 17L18 17L17 17L17 18L17 19L17 20L18 20L19 20L20 20ZM12 20L13 20L13 19L14 19L15 19L15 20L16 20L16 19L16 18L16 17L16 16L17 16L17 15L18 15L19 15L20 15L20 14L20 13L21 13L21 14L22 14L23 14L23 13L24 13L24 12L23 12L22 12L21 12L21 11L20 11L20 12L20 13L19 13L18 13L18 12L19 12L19 11L20 11L20 10L19 10L19 11L18 11L18 12L17 12L17 13L17 14L17 15L16 15L16 16L15 16L15 17L14 17L14 18L13 18L12 18L12 19L12 20L11 20L11 21L12 21ZM24 20L24 19L24 18L25 18L25 19L25 20L25 21L24 21ZM13 21L14 21L14 20L13 20L13 21L12 21L12 22L13 22ZM3 23L2 23L2 22L2 21L2 20L3 20L4 20L5 20L5 21L5 22L5 23L4 23ZM6 23L6 22L6 21L6 20L6 19L5 19L4 19L3 19L2 19L1 19L1 20L1 21L1 22L1 23L1 24L2 24L3 24L4 24L5 24L6 24ZM14 23L15 23L15 24L14 24ZM5 25L4 25L3 25L2 25L1 25L0 25L0 24L0 23L0 22L0 21L0 20L0 19L0 18L1 18L2 18L3 18L4 18L5 18L6 18L7 18L7 19L7 20L7 21L7 22L7 23L7 24L7 25L6 25ZM10 25L10 24L11 24L12 24L12 23L11 23L10 23L10 24L9 24L9 25L8 25L8 24L8 23L9 23L9 22L8 22L8 21L8 20L9 20L9 21L10 21L10 20L11 20L11 19L11 18L12 18L12 17L12 16L13 16L14 16L15 16L15 15L14 15L13 15L13 14L13 13L14 13L15 13L15 12L16 12L17 12L17 11L16 11L15 11L15 10L14 10L13 10L13 11L12 11L11 11L11 12L12 12L13 12L13 13L12 13L12 14L11 14L11 15L12 15L12 16L11 16L11 17L11 18L10 18L10 19L9 19L9 18L8 18L8 17L8 16L7 16L7 17L6 17L6 16L7 16L7 15L8 15L9 15L9 14L10 14L11 14L11 13L10 13L9 13L9 12L10 12L10 11L11 11L11 10L11 9L11 8L10 8L10 7L10 6L11 6L11 5L12 5L12 6L11 6L11 7L12 7L12 6L13 6L13 7L12 7L12 8L13 8L13 7L14 7L14 6L15 6L15 7L15 8L15 9L16 9L16 10L17 10L17 9L18 9L18 8L19 8L19 9L18 9L18 10L19 10L19 9L20 9L21 9L22 9L23 9L24 9L24 8L25 8L25 9L24 9L24 10L23 10L22 10L22 11L23 11L24 11L24 10L25 10L25 11L25 12L25 13L24 13L24 14L25 14L25 15L25 16L24 16L24 17L24 18L23 18L22 18L22 17L22 16L21 16L21 17L21 18L21 19L21 20L21 21L20 21L19 21L19 22L18 22L17 22L16 22L15 22L14 22L14 23L13 23L13 24L12 24L12 25L11 25ZM24 24L23 24L22 24L22 25L21 25L21 24L22 24L22 23L21 23L21 24L20 24L19 24L18 24L18 25L17 25L16 25L16 24L17 24L18 24L18 23L19 23L20 23L20 22L21 22L22 22L23 22L24 22L25 22L25 23L25 24L25 25L24 25Z" fill="#18202c"></path></svg><span>All Hematology · Year 2 handouts · Google Drive</span></a>
+    </div>
+  </div>
+  <p class="about" lang="th"><b>วิธีใช้:</b> สไลด์อาจารย์ครบทุกหน้าที่มีเนื้อหา วางเต็มหน้าไว้ด้านบน (ข้ามเฉพาะหน้าที่ไม่มีเนื้อหา เช่น หน้าปก สารบัญ หน้าคั่น และหน้าขอบคุณ) ใต้สไลด์มีสรุปทุกหน้า เน้นจุดสำคัญ จุดหลอก (x.) และ mnemonic (m.) มี AC + Spot ที่ตรงกับเรื่องนั้นไม่เกิน 5 ข้อ (ไม่ได้เอามาทั้งหมด แค่ให้รู้ว่าจุดไหนสำคัญ) และบอกว่าเรื่องนั้นอยู่ในซีรีส์หมอเรื่องไหน ตอนไหน เผื่อเคยดูจะได้เชื่อมโยงง่าย เอาไว้ใช้ตอนเรียนเลย<br><b>AI ใช้แค่ 3 อย่าง:</b> 1. OCR สไลด์แล้วเรียบเรียงให้อ่านง่าย ย่อ และ highlight โดยไม่เอาข้อมูลนอกสไลด์มาใส่ใน bullet 2. ทำ flowchart สรุปจากสไลด์ 3. จับ AC ให้ตรงหน้า เฉลยย่อจากของรุ่นพี่ ถ้าเฉลยขัดกับสไลด์จะ flag ไว้ ทั้งหมดเป็น workflow หลายขั้น มีสคริปต์ตรวจทุกหน้า ไม่ใช่แค่ถาม AI ความรู้นอกสไลด์มีแค่ในบรรทัด m.) x.) [USMLE] กับคำอธิบายเฉลย และสไลด์จริงอยู่หน้าเดียวกันให้เทียบได้เสมอ</p>
+  <table class="toc">
+    <tr><th>#</th><th>Topic</th><th>Slides</th><th>Page</th></tr>
+    <tr><td>1</td><td>Heme synthesis</td><td>2–3</td><td>2</td></tr>
+    <tr><td>2</td><td>The porphyrias</td><td>5–6</td><td>3</td></tr>
+    <tr><td></td><td>Summary</td><td>3</td><td>4</td></tr>
+  </table>
+  <div class="guide">
+    <h3>How to read this handout</h3>
+    <div class="keygrid">
+      <div><span class="sym"><span class="k">Underlined</span></span><span>GoodNotes tape target: cover it with tape to self-test</span></div>
+      <div><span class="sym">m.)</span><span>Mnemonic for an arbitrary list (<em>(coined)</em> if newly made)</span></div>
+      <div><span class="sym">⟨Enzyme⟩</span><span>Enzyme name in angle brackets</span></div>
+      <div><span class="sym">x.)</span><span>Common misconception or lookalike to tell apart</span></div>
+      <div><span class="sym">{Process}</span><span>Biochemical process, pathway, or reaction</span></div>
+      <div><span class="sym">[USMLE]</span><span>High-yield board vignette, buzzword, or first-line angle</span></div>
+      <div><span class="sym">→ · ↑ · ↓</span><span>Leads to or causes · increase · decrease</span></div>
+      <div><span class="sym">AC · Check</span><span>AC-based learning (past-paper years) · Check (practice from slides)</span></div>
+      <div><span class="sym">* whereas</span><span>Contrast or exception on a continuation line</span></div>
+      <div><span class="sym">Quiz · Think</span><span>Recall or reasoning prompts on Summary pages (20% = 80% exam weight)</span></div>
+      <div><span class="sym">AI diagram</span><span>Optional visual summary; verify it against the slides</span></div>
+      <div><span class="sym">Netflix-based learning</span><span>Medical drama episode that shows the page's condition</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="page">
+  <div class="top"><span>Heme metabolism · Topic 1 of 2</span><span><b>Slides 2–3</b> · p. 2</span></div>
+  <h1>Heme synthesis</h1>
+  <div class="slides">
+    <figure class="slide" data-page="2"><img src="slides/002.jpg" alt=""><figcaption>s2</figcaption></figure>
+    <figure class="slide" data-page="3"><img src="slides/003.jpg" alt=""><figcaption>s3</figcaption></figure>
+  </div>
+  <figure class="diagram">
+    <figcaption><b>Heme pathway blocks</b><span>AI-generated diagram · check against slides</span></figcaption>
+    <pre class="mermaid">
+flowchart LR
+  ALA --&gt; PBG
+  class PBG dx
+    </pre>
+  </figure>
+  <div class="body">
+    <div class="concept">
+      <h2>Rate-limiting step <small>s3</small></h2>
+      <ul>
+        <li><span class="k">⟨ALA synthase⟩</span> needs <span class="k">vitamin B6</span> &amp; is made in the mitochondrion.<br>* whereas the skin is spared.</li>
+      </ul>
+      <div class="aid">
+        <p>m.) Hemes need glycine and succinyl-CoA.</p>
+        <p>x.) not lead poisoning, which also raises ALA.</p>
+        <p>[USMLE] Attacks follow fasting or CYP inducers.</p>
+      </div>
+    </div>
+    <div class="notes">Notes</div>
+  </div>
+  <section class="pp">
+    <h3>AC-based learning</h3>
+    <ol class="qs">
+      <li>Which enzyme is deficient in acute intermittent porphyria? <span class="src">AC70 · AC74 · AC81</span>
+        <div class="opts"><span>A. ALA synthase</span><span>B. ALA dehydratase</span><span>C. Porphobilinogen deaminase</span><span>D. Uroporphyrinogen decarboxylase</span><span>E. Ferrochelatase</span></div></li>
+      <li>สารตะกั่วยับยั้งเอนไซม์ใดบ้างในการสังเคราะห์ heme <span class="gloss">(Which enzymes of heme synthesis does lead inhibit?)</span> <span class="src">AC73–79</span></li>
+    </ol>
+  </section>
+  <p class="screen"><b>Netflix-based learning</b> · House M.D. S1E22 “Honeymoon” (Acute intermittent porphyria): House treats Mark, whose stomach pain and normal tests hide a failing brain.</p>
+  <div class="foot"><div class="key">
+    <h3>Answers</h3>
+    <p><b>1. C</b> Precursors pile up behind the porphobilinogen deaminase block.</p>
+    <p><b>2.</b> ALA dehydratase and ferrochelatase. So ALA and protoporphyrin accumulate. Recall note: The recalled stem is garbled.</p>
+  </div></div>
+</section>
+
+<section class="page">
+  <div class="top"><span>Heme metabolism · Topic 2 of 2</span><span><b>Slides 5–6</b> · p. 3</span></div>
+  <h1>The porphyrias</h1>
+  <div class="slides">
+    <figure class="slide" data-page="4"><img src="slides/004.jpg" alt=""><figcaption>s5</figcaption></figure>
+    <figure class="slide" data-page="5"><img src="slides/005.jpg" alt=""><figcaption>s6</figcaption></figure>
+  </div>
+  <div class="body">
+    <div class="concept">
+      <h2>Porphobilinogen deaminase <small>s5–6</small></h2>
+      <ul>
+        <li>Deficiency causes <span class="k">acute intermittent porphyria</span> &lt;b&gt;attacks&lt;/b&gt;.<br>* whereas the skin is spared.</li>
+      </ul>
+    </div>
+    <div class="notes">Notes</div>
+  </div>
+  <section class="pp">
+    <h3>AC-based learning</h3>
+    <ol class="qs">
+      <li>Which enzyme is deficient in AIP? <span class="src">Check</span>
+        <div class="opts"><span>A. ALA synthase</span><span>B. PBG deaminase</span></div></li>
+    </ol>
+  </section>
+  <div class="foot"><div class="key">
+    <h3>Answers</h3>
+    <p><b>1. B</b> PBG deaminase is deficient.</p>
+  </div></div>
+</section>
+
+<section class="page">
+  <div class="top"><span>Heme metabolism · Summary</span><span><b>Slides 3</b> · p. 4</span></div>
+  <h1>Summary</h1>
+  <div class="body">
+    <div class="concept">
+      <h2>Heme <small>s3</small></h2>
+      <ul>
+        <li><span class="k">⟨ALA synthase⟩</span> is rate limiting.<br>* whereas the skin is spared.</li>
+      </ul>
+    </div>
+    <div class="notes">Notes</div>
+  </div>
+  <section class="pp">
+    <h3>Quiz and think</h3>
+    <ol class="qs">
+      <li>Quiz: Which vitamin does ALA synthase need? <span class="src">Check</span></li>
+      <li>Think: Why does fasting trigger an attack? <span class="src">Check</span></li>
+    </ol>
+  </section>
+  <div class="foot"><div class="key">
+    <h3>Answers</h3>
+    <p><b>1.</b> Vitamin B6. It is the cofactor.</p>
+    <p><b>2.</b> Less glucose, more ALA synthase. Glucose suppresses it.</p>
+  </div></div>
+</section>
+
+<script>
+function fit() {
+  for (const page of document.querySelectorAll('.page')) {
+    const slides = page.querySelector('.slides');
+    const diagramSvg = page.querySelector('.diagram svg');
+    const spills = () => page.scrollHeight > page.clientHeight + 1;
+    let tenths = 100, lh = 145, dmax = 52, width = 100;
+    page.style.fontSize = '';
+    page.style.removeProperty('--lh');
+    page.style.removeProperty('--key-lh');
+    page.style.removeProperty('--li-gap');
+    if (diagramSvg) diagramSvg.style.maxHeight = '';
+    if (slides) slides.style.width = '';
+    while (spills() && tenths > 86) page.style.fontSize = (tenths -= 2) / 10 + 'pt';
+    while (spills() && lh > 134) {
+      lh = Math.max(134, lh - 2);
+      const t = (lh - 134) / 11;
+      page.style.setProperty('--lh', (lh / 100).toFixed(2));
+      page.style.setProperty('--key-lh', (1.3 + 0.08 * t).toFixed(2));
+      page.style.setProperty('--li-gap', (0.4 + 0.4 * t).toFixed(2) + 'mm');
+    }
+    while (spills() && diagramSvg && dmax > 36) diagramSvg.style.maxHeight = (dmax -= 4) + 'mm';
+    while (spills() && slides && width > 76) slides.style.width = (width -= 4) + '%';
+    page.dataset.fit = tenths / 10 + 'pt ' + (lh / 100).toFixed(2) + (diagramSvg ? ' ' + dmax + 'mm' : '') + ' ' + width + '%';
+    if (spills()) page.dataset.overflow = 'yes'; else delete page.dataset.overflow;
+  }
+}
+
+const MERMAID_URL = 'https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.12.0/mermaid.min.js';
+function mermaidSource(el) {
+  const copy = el.cloneNode(true);
+  copy.querySelectorAll('br').forEach(b => b.replaceWith('<br/>'));
+  return copy.textContent.replace(/\\n/g, '<br/>').trim();
+}
+function showMermaidError(el, msg) {
+  const p = document.createElement('p');
+  p.className = 'mmd-err';
+  p.textContent = 'Diagram could not render: ' + msg;
+  el.replaceChildren(p);
+}
+async function renderDiagrams() {
+  const nodes = [...document.querySelectorAll('.mermaid')];
+  if (!nodes.length) return;
+  try {
+    if (!window.mermaid) await new Promise((done, fail) => {
+      const s = document.createElement('script');
+      s.src = MERMAID_URL; s.onload = done; s.onerror = () => fail(new Error('could not load Mermaid.js'));
+      document.head.append(s);
+    });
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'base',
+      flowchart: { htmlLabels: false, useMaxWidth: true, nodeSpacing: 16, rankSpacing: 20, padding: 6, curve: 'linear' },
+      themeVariables: {
+        fontFamily: '"Helvetica Neue", Helvetica, Arial, sans-serif',
+        fontSize: '11px',
+        primaryColor: '#ffffff',
+        primaryTextColor: '#18202c',
+        primaryBorderColor: '#4f5a6e',
+        lineColor: '#4f5a6e',
+        edgeLabelBackground: '#ffffff',
+        tertiaryColor: '#f5f5f5'
+      }
+    });
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    for (const el of nodes) showMermaidError(el, msg);
+    document.body.dataset.mermaidError = msg;
+    return;
+  }
+  let idx = 0, errors = 0;
+  for (const el of nodes) {
+    const id = 'mmd-' + (++idx);
+    try {
+      const { svg } = await mermaid.render(id, mermaidSource(el));
+      el.innerHTML = svg;
+      el.dataset.processed = 'true';
+    } catch (e) {
+      errors++;
+      const msg = e && e.message ? e.message : String(e);
+      showMermaidError(el, msg);
+      document.body.dataset.mermaidError = msg;
+      for (const s of [document.getElementById('d' + id), document.getElementById(id)]) if (s && !el.contains(s)) s.remove();
+    }
+  }
+  document.querySelectorAll('.mermaidTooltip').forEach(t => t.remove());
+  if (!errors) document.body.dataset.diagrams = 'yes';
+}
+
+const MATHJAX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.js';
+function hasMath(pages) {
+  const re = /\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|(?<!\\)\$[^$\n]+?(?<!\\)\$/;
+  for (const page of pages) {
+    const copy = page.cloneNode(true);
+    copy.querySelectorAll('.mermaid, script, style, pre, code').forEach(el => el.remove());
+    if (re.test(copy.textContent)) return true;
+  }
+  return false;
+}
+async function renderMath() {
+  const pages = [...document.querySelectorAll('.page')];
+  if (!hasMath(pages)) return;
+  try {
+    if (!window.MathJax) {
+      window.MathJax = {
+        loader: { load: ['[tex]/mhchem'] },
+        tex: {
+          packages: { '[+]': ['mhchem'], '[-]': ['noundefined'] },
+          inlineMath: [['\\(', '\\)'], ['$', '$']],
+          displayMath: [['\\[', '\\]'], ['$$', '$$']],
+          processEscapes: true
+        },
+        svg: { fontCache: 'local' },
+        options: {
+          skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
+          ignoreHtmlClass: 'mermaid'
+        },
+        startup: { typeset: false }
+      };
+      await new Promise((done, fail) => {
+        const s = document.createElement('script');
+        s.src = MATHJAX_URL; s.onload = done; s.onerror = () => fail(new Error('could not load MathJax'));
+        document.head.append(s);
+      });
+    }
+    await window.MathJax.startup.promise;
+    await window.MathJax.typesetPromise(pages);
+    const bad = document.querySelector('[data-mjx-error]');
+    if (bad) document.body.dataset.mathError = bad.getAttribute('data-mjx-error') || 'math error';
+    else document.body.dataset.math = 'yes';
+  } catch (e) {
+    document.body.dataset.mathError = e && e.message ? e.message : String(e);
+  }
+}
+
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+async function placePages(data) {
+  const status = document.querySelector('.loader .status');
+  try {
+    status.textContent = 'Placing pages…';
+    if (!window.pdfjsLib) await new Promise((done, fail) => {
+      const s = document.createElement('script');
+      s.src = PDFJS + 'pdf.min.js'; s.onload = done; s.onerror = fail;
+      document.head.append(s);
+    });
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+    const pdf = await pdfjsLib.getDocument({ data, cMapUrl: PDFJS + 'cmaps/', cMapPacked: true, standardFontDataUrl: PDFJS + 'standard_fonts/' }).promise;
+    for (const fig of document.querySelectorAll('.slide:not(:has(img))')) {
+      const page = await pdf.getPage(Number(fig.dataset.page));
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: 1600 / base.width });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const img = new Image();
+      img.alt = '';
+      img.src = canvas.toDataURL('image/jpeg', 0.85);
+      await img.decode();
+      fig.prepend(img);
+    }
+    fit();
+    status.textContent = 'All pages placed. You can print now.';
+    document.body.dataset.placed = 'yes';
+  } catch (e) {
+    status.textContent = 'Could not place the pages: ' + e.message + '. Check the internet connection and that this is the lecture PDF.';
+  }
+}
+addEventListener('load', async () => {
+  const loader = document.querySelector('.loader');
+  if (document.querySelector('.slide:not(:has(img))')) loader.hidden = false;
+  loader.querySelector('input').addEventListener('change', async e => placePages(await e.target.files[0].arrayBuffer()));
+  await renderDiagrams();
+  await renderMath();
+  fit();
+});
+</script>
+<script>
+window.study = true;
+</script>
+</body>
+</html>
