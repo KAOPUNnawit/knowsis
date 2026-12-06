@@ -200,6 +200,10 @@ function deckScripts(doc: DeckDoc, tutor: boolean) {
   return { meta, scripts };
 }
 
+// notes.css cuts the tutor deck's subtitle off on a narrow screen; it wraps instead. Where the buttons would leave it a
+// strip a few letters wide, it takes a row of its own.
+const TUTOR_CSS = '.brand small { white-space: normal; }\n@media (max-width: 800px) { .brand { grid-column: 1 / -1; } }';
+
 /** One deck as a single self-contained HTML file: the student deck, or the tutor deck with every answer open. */
 export function renderDeck(doc: DeckDoc, view: 'student' | 'tutor'): string {
   const tutor = view === 'tutor';
@@ -224,7 +228,7 @@ export function renderDeck(doc: DeckDoc, view: 'student' | 'tutor'): string {
 ${FONTS}
 <style>
 ${baseCss}
-${tutor ? notesCss : deckCss}
+${tutor ? `${notesCss}\n${TUTOR_CSS}` : deckCss}
 </style>
 </head>
 <body>

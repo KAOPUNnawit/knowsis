@@ -129,9 +129,21 @@ test('gates deck publishing behind Review, checks both PDF names, publishes deck
   await dialog.getByLabel(/I have permission to put them on a public website/).check();
   await expect(submit).toBeEnabled();
 
+  // Another deck cannot take this one's place while it publishes.
+  let signIn!: () => void;
+  const held = new Promise<void>((done) => (signIn = done));
+  await page.route('https://api.github.com/user', async (route) => {
+    await held;
+    await route.fallback();
+  });
   calls.length = 0;
   await submit.click();
+  await expect(dialog.getByRole('button', { name: 'Signing in to GitHub…' })).toBeVisible();
+  const newDeck = page.locator('button', { hasText: 'New deck' });
+  await expect(newDeck).toBeDisabled();
+  signIn();
   await expect(dialog).not.toBeVisible();
+  await expect(newDeck).toBeEnabled();
   await expect(page.getByRole('status').filter({ hasText: 'Published at' })).toContainText(SITE);
   await expect(page.getByRole('link', { name: 'tutor deck' })).toHaveAttribute('href', `${SITE}tutor.html`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
