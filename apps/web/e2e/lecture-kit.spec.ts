@@ -13,13 +13,20 @@ test.beforeAll(async () => {
   await build({ root: KIT, logLevel: 'error', build: { outDir: dist } });
 });
 
-async function openStarter(page: Page) {
+const LATE = `<knowsis-chapters></knowsis-chapters><script>
+const chapters = document.querySelector('knowsis-chapters');
+chapters.lecture = { source: { language: 'en' }, chapters: [{ start: 5, title: 'Early' }] };
+chapters.player = { currentTime: () => 6, seek: (seconds) => (document.title = 'at ' + seconds), onTime: () => () => {} };
+</script><script type="module" src="/dist/lecture-kit.js"></script>`;
+
+async function openStarter(page: Page, path = '/examples/html/index.html') {
   await page.route('http://lecture-kit.test/**', (route) => {
     const { pathname } = new URL(route.request().url());
+    if (pathname === '/late.html') return route.fulfill({ contentType: 'text/html', body: LATE });
     const file = pathname.startsWith('/dist/') ? join(dist, pathname.slice('/dist/'.length)) : join(KIT, pathname);
     return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
   });
-  await page.goto('http://lecture-kit.test/examples/html/index.html');
+  await page.goto(`http://lecture-kit.test${path}`);
 }
 
 const time = (page: Page) => page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime);
@@ -54,12 +61,12 @@ test('a quiz answer shows its explanation, which plays the moment it was taught'
   const quiz = page.locator('knowsis-quiz');
   const explanation = quiz.getByRole('button', { name: 'Each line seeks the player' });
   await quiz.getByRole('button', { name: 'The page reloads' }).click();
-  await expect(quiz.locator('.wrong')).toHaveText('The page reloads');
+  await expect(quiz.locator('[data-answer=wrong]')).toHaveText('The page reloads');
   await expect(explanation).toBeHidden();
   await quiz.getByRole('button', { name: 'The video plays from that line' }).click();
-  await expect(quiz.locator('.right')).toHaveText('The video plays from that line');
+  await expect(quiz.locator('[data-answer=right]')).toHaveText('The video plays from that line');
   // The pointer is still on it, and the mark shows through the hover style.
-  await expect(quiz.locator('.right')).toHaveCSS('background-color', 'rgb(207, 234, 203)');
+  await expect(quiz.locator('[data-answer=right]')).toHaveCSS('background-color', 'rgb(207, 234, 203)');
   await explanation.click();
   expect(await time(page)).toBe(8);
 });
@@ -80,4 +87,13 @@ test('text from a lecture is shown as text, and a removed component stops follow
   });
   expect(marked).toEqual({ removed: '0:00 <img src=x onerror="document.title = 1">', back: '0:05 two' });
   await expect(page.locator('knowsis-transcript img')).toHaveCount(0);
+});
+
+test('a component whose lecture and player were set before the kit loaded shows them', async ({ page }) => {
+  await openStarter(page, '/late.html');
+  const chapter = page.locator('knowsis-chapters button');
+  await expect(chapter).toHaveText('0:05 Early');
+  await expect(chapter).toHaveAttribute('aria-current', 'true');
+  await chapter.click();
+  await expect(page).toHaveTitle('at 5');
 });
