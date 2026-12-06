@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { DECK_STAGES, type HandoutJob, LECTURE_STAGES, PLAN_WAIT, STAGES, approvePlan, waitingFor } from '@knowsis/pipelines';
+import { DECK_STAGES, type HandoutJob, LECTURE_STAGES, PLAN_WAIT, STAGES, waitingFor } from '@knowsis/pipelines';
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { download } from '../files.ts';
-import { current, runBatch, running, stateLine, turns, unread } from '../handouts.ts';
-import { exportJob, importJob, listAllJobs, saveJob } from '../jobs.ts';
+import { approveJobPlan, current, lockedNotice, runBatch, running, stateLine, turns, unread } from '../handouts.ts';
+import { exportJob, importJob, listAllJobs } from '../jobs.ts';
 import { type AnyJob, zipName } from '../job-zip.ts';
 
 // Phase 0 shell: the courses come from the real MDCU material this project started from.
@@ -40,9 +40,10 @@ async function resume(batch: string, retry = false) {
 }
 
 async function approve(job: HandoutJob & { batch: string }) {
-  await saveJob(approvePlan(job));
+  const res = await approveJobPlan(job.id);
   jobs.value = await listAllJobs();
-  await resume(job.batch);
+  if (res === 'approved') await resume(job.batch);
+  else if (res === 'locked') notice.value = { text: lockedNotice(job.id), failed: false };
 }
 
 const title = (job: AnyJob) => (job.kind === 'deck' ? job.course : job.title);

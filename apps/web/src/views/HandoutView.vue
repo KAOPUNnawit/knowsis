@@ -2,18 +2,20 @@
 import { type HandoutJob, STAGES, type Stage, handoutHtml, nextStage, rangeLabel } from '@knowsis/pipelines';
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { preset } from '../ai.ts';
 import { fitPreview } from '../files.ts';
-import { STAGE_TEXT, pageUrls, queueHandouts, runBatch, runStages, startHandout, unread } from '../handouts.ts';
-import { listJobs, opened, saveJob } from '../jobs.ts';
+import { STAGE_TEXT, current, live, lockedNotice, pageUrls, queueHandouts, runBatch, runJob, startHandout, turns, unread } from '../handouts.ts';
+import { listJobs, loadJob, opened, saveJob } from '../jobs.ts';
 import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
 
 const route = useRoute();
 const router = useRouter();
-const job = ref<HandoutJob>();
+const saved = ref<HandoutJob>();
+const job = computed(() => (saved.value ? current(saved.value) : undefined));
+const active = computed(() => (saved.value ? live[saved.value.id] : undefined));
 const subject = ref('');
 const starting = ref(false);
 const lectures = ref<File[]>([]);
@@ -21,12 +23,20 @@ const paperFiles = ref<File[]>([]);
 const busy = ref<string>();
 const progress = ref(0);
 const error = ref<string>();
+const notice = ref<string>();
 
-const running = computed(() => Boolean(busy.value));
+const running = computed(() => Boolean(busy.value) || active.value?.step !== undefined);
 const next = computed(() => (job.value ? nextStage(job.value) : undefined));
+const nowText = computed(
+  () => busy.value ?? (active.value?.step !== undefined ? active.value.step || (next.value ? `${STAGE_TEXT[next.value][0]}…` : 'Running…') : undefined),
+);
+const nowProgress = computed(() => (busy.value ? progress.value : job.value ? job.value.done.length / STAGES.length : 0));
 
 onMounted(async () => {
-  job.value = opened(await listJobs(), route.query.job);
+  saved.value = opened(await listJobs(), route.query.job);
+});
+watch(turns, async () => {
+  if (saved.value) saved.value = (await loadJob(saved.value.id)) ?? saved.value;
 });
 
 function stageClass(stage: Stage) {
@@ -75,7 +85,7 @@ const ui = {
     if (fraction !== undefined) progress.value = fraction;
   },
   show: (j: HandoutJob) => {
-    job.value = j;
+    saved.value = j;
     announce();
   },
 };
@@ -84,6 +94,7 @@ async function start() {
   const [file, ...more] = lectures.value;
   if (!file) return;
   error.value = undefined;
+  notice.value = undefined;
   // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
   const options = { ...(subject.value ? { subject: subject.value } : {}), profile: profile.value, papers: paperFiles.value };
   try {
@@ -95,11 +106,11 @@ async function start() {
       await router.push('/');
       return;
     }
-    job.value = await startHandout(file, options, ui.progress);
+    saved.value = await startHandout(file, options, ui.progress);
     starting.value = false;
     lectures.value = [];
     paperFiles.value = [];
-    await saveJob(job.value);
+    await saveJob(saved.value);
     await run();
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -108,12 +119,14 @@ async function start() {
 }
 
 async function run() {
-  const current = job.value;
-  if (!current) return;
+  const id = saved.value?.id;
+  if (!id) return;
   error.value = undefined;
+  notice.value = undefined;
   try {
-    announce();
-    job.value = await runStages(current, ui);
+    const res = await runJob(id, ui);
+    if (res.job) saved.value = res.job;
+    if (res.status === 'locked') notice.value = lockedNotice(id);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -214,6 +227,7 @@ const numberingLine = computed(() => {
       </div>
     </section>
 
+    <p v-if="notice" class="inset" role="status">{{ notice }}</p>
     <p v-if="error" class="inset err" role="alert">{{ error }}</p>
 
     <div v-if="job" class="cols">
@@ -227,10 +241,10 @@ const numberingLine = computed(() => {
       </section>
 
       <div class="col-wide">
-        <section v-if="busy" class="sheet pad now" aria-live="polite">
-          <h2>{{ busy }}</h2>
-          <div class="bar" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100">
-            <i :style="{ width: `${Math.round(progress * 100)}%` }"></i>
+        <section v-if="nowText" class="sheet pad now" aria-live="polite">
+          <h2>{{ nowText }}</h2>
+          <div class="bar" role="progressbar" :aria-valuenow="Math.round(nowProgress * 100)" aria-valuemin="0" aria-valuemax="100">
+            <i :style="{ width: `${Math.round(nowProgress * 100)}%` }"></i>
           </div>
         </section>
 

@@ -1,9 +1,9 @@
 import type { SpecialtyProfile } from '@knowsis/core';
-import { type HandoutJob, type LectureSource, type Stage, newHandoutJob, nextStage, runHandout, waitingFor } from '@knowsis/pipelines';
+import { type HandoutJob, type LectureSource, PLAN_WAIT, type Stage, approvePlan, newHandoutJob, nextStage, runHandout, waitingFor } from '@knowsis/pipelines';
 import { reactive, ref } from 'vue';
 import { gateway } from './ai.ts';
 import { DRAMAS } from './dramas.ts';
-import { fileBytes, fileUrl, listJobs, putFile, saveJob } from './jobs.ts';
+import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob } from './jobs.ts';
 import { measureHandout } from './measure.ts';
 import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
@@ -43,7 +43,7 @@ export async function startHandout(
 }
 
 /** Runs the Job's remaining Stages with this browser's models and files. `show` gets each state of the Job just before it is saved. */
-export async function runStages(job: HandoutJob, ui: { progress: Progress; show: (job: HandoutJob) => void }, until?: Stage): Promise<HandoutJob> {
+async function runStages(job: HandoutJob, ui: { progress: Progress; show: (job: HandoutJob) => void }, until?: Stage): Promise<HandoutJob> {
   const id = job.id;
   const urls = await pageUrls(job);
   return runHandout(job, {
@@ -76,7 +76,7 @@ export async function pageUrls(j: HandoutJob): Promise<Map<number, string>> {
   return urls;
 }
 
-/** What this tab's runner is doing with a Job of a batch: its latest state while it runs (`step` is set), or why it stopped. Gone after a restart. */
+/** What this tab's runner is doing with a Job: its latest state while it runs (`step` is set), or why it stopped. Gone after a restart. */
 export const live = reactive<Record<string, { job: HandoutJob; step?: string | undefined; error?: string | undefined }>>({});
 /** Counts the Jobs this tab's runner has finished its turn on, so a screen knows to read the saved Jobs again. */
 export const turns = ref(0);
@@ -99,40 +99,125 @@ export async function queueHandouts(files: File[], options: { subject?: string; 
   return batch;
 }
 
-/** The first Job of the batch, in the order it was queued, that a runner can go on with and is not marked as failed. */
-async function nextJob(batch: string): Promise<HandoutJob | undefined> {
-  const jobs = (await listJobs()).filter((j) => j.batch === batch).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  return jobs.find((j) => !waitingFor(j) && !live[j.id]?.error);
+const held = new Set<string>();
+const rerun = new Set<string>();
+
+/** Acquires an exclusive lock without waiting: Web Locks across tabs, or an in-memory set when Web Locks is absent. */
+async function tryLock<T>(name: string, run: () => Promise<T>): Promise<{ locked: true } | { locked: false; value: T }> {
+  if (globalThis.navigator?.locks) {
+    return navigator.locks.request(name, { ifAvailable: true }, async (lock) => (lock ? { locked: false as const, value: await run() } : { locked: true as const }));
+  }
+  if (held.has(name)) return { locked: true };
+  held.add(name);
+  try {
+    return { locked: false, value: await run() };
+  } finally {
+    held.delete(name);
+  }
+}
+
+export const lockedNotice = (id: string): string =>
+  live[id]?.step !== undefined ? 'This handout is already running in this tab.' : 'This handout is already running in another tab of Knowsis.';
+
+export type JobRunResult = { status: 'done'; job: HandoutJob } | { status: 'locked' | 'skipped'; job: HandoutJob | undefined };
+
+/** Runs a Job under its per-Job Web Lock, reading the fresh Job from IndexedDB inside the lock so no Stage runs twice. */
+export async function runJob(
+  id: string,
+  options: { progress?: Progress; show?: (job: HandoutJob) => void; stopAtWait?: boolean } = {},
+): Promise<JobRunResult> {
+  const attempt = await tryLock(`knowsis-job-${id}`, async (): Promise<JobRunResult> => {
+    const fresh = await loadJob(id);
+    if (!fresh || (options.stopAtWait && waitingFor(fresh))) return { status: 'skipped', job: fresh };
+    if (!nextStage(fresh)) {
+      options.show?.(fresh);
+      return { status: 'skipped', job: fresh };
+    }
+    const until: Stage | undefined = options.stopAtWait && !fresh.done.includes('plan') ? 'plan' : undefined;
+    live[id] = { job: fresh, step: '' };
+    const entry = live[id]!;
+    options.show?.(fresh);
+    try {
+      const done = await runStages(
+        fresh,
+        {
+          progress: (text, fraction) => {
+            entry.step = text;
+            options.progress?.(text, fraction);
+          },
+          show: (j) => {
+            entry.job = j;
+            options.show?.(j);
+          },
+        },
+        until,
+      );
+      entry.job = done;
+      return { status: 'done', job: done };
+    } catch (e) {
+      entry.error = e instanceof Error ? e.message : String(e);
+      throw e;
+    } finally {
+      entry.step = undefined;
+      turns.value++;
+    }
+  });
+  return attempt.locked ? { status: 'locked', job: await loadJob(id) } : attempt.value;
+}
+
+export type ApproveResult = 'approved' | 'stale' | 'locked';
+
+/** Approves a Job's topic plan under its per-Job Web Lock after re-reading it from IndexedDB, so a stale tab cannot overwrite a newer Job. */
+export async function approveJobPlan(id: string): Promise<ApproveResult> {
+  const attempt = await tryLock(`knowsis-job-${id}`, async (): Promise<ApproveResult> => {
+    const fresh = await loadJob(id);
+    if (!fresh || waitingFor(fresh) !== PLAN_WAIT) return 'stale';
+    await saveJob(approvePlan(fresh));
+    return 'approved';
+  });
+  return attempt.locked ? 'locked' : attempt.value;
 }
 
 /**
  * Runs the batch one Job at a time: a new Job to its topic plan, an approved one on to the Review. A Job that fails is
- * marked and the next one runs; `retry` tries the marked ones again. Only one tab runs a batch (a Web Lock), so this
- * returns false when another tab has it.
+ * marked and the next one runs; `retry` tries the marked ones again. Each Job takes its own Web Lock (`knowsis-job-<id>`),
+ * and only one tab runs a batch (`knowsis-batch-<id>`).
  */
 export async function runBatch(batch: string, retry = false): Promise<boolean> {
-  if (running.has(batch)) return true;
-  return navigator.locks.request(`knowsis-batch-${batch}`, { ifAvailable: true }, async (lock) => {
-    if (!lock) return false;
-    running.add(batch);
+  const clearErrors = () => {
     if (retry) for (const entry of Object.values(live)) if (entry.job.batch === batch) entry.error = undefined;
+  };
+  if (running.has(batch)) {
+    clearErrors();
+    rerun.add(batch);
+    return true;
+  }
+  const attempt = await tryLock(`knowsis-batch-${batch}`, async () => {
+    running.add(batch);
+    clearErrors();
     try {
-      for (let job = await nextJob(batch); job; job = await nextJob(batch)) {
-        live[job.id] = { job, step: '' };
-        const entry = live[job.id]!;
-        try {
-          await runStages(job, { progress: (text) => (entry.step = text), show: (j) => (entry.job = j) }, job.done.includes('plan') ? undefined : 'plan');
-        } catch (e) {
-          entry.error = e instanceof Error ? e.message : String(e);
+      for (;;) {
+        const jobs = (await listJobs())
+          .filter((j) => j.batch === batch && !waitingFor(j) && !live[j.id]?.error)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        let ran = false;
+        for (const candidate of jobs) {
+          try {
+            if ((await runJob(candidate.id, { stopAtWait: true })).status !== 'done') continue;
+          } catch {
+            // Marked on `live[id].error` by `runJob`; move on to the next Job.
+          }
+          ran = true;
+          break;
         }
-        entry.step = undefined;
-        turns.value++;
+        if (!ran && !rerun.delete(batch)) break;
       }
     } finally {
       running.delete(batch);
+      rerun.delete(batch);
     }
-    return true;
   });
+  return !attempt.locked;
 }
 
 /** The Job as the runner has it while it runs this Job, else as saved. */

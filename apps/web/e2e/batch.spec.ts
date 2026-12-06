@@ -118,3 +118,158 @@ test('a second tab does not run a batch the first tab holds', async ({ page, con
   await expect(other.getByRole('status')).toHaveText('This batch is running in another tab of Knowsis.');
   expect(calls).toBe(0);
 });
+
+type CallCounts = { numbering: number; plan: number; page: number[]; summary: number; hooks: number; verify: number };
+const ZERO: CallCounts = { numbering: 0, plan: 0, page: [0, 0, 0, 0], summary: 0, hooks: 0, verify: 0 };
+
+async function delayedModels(page: Page, delay: number, holdFirst?: Promise<void>): Promise<CallCounts> {
+  const calls: CallCounts = { numbering: 0, plan: 0, page: [0, 0, 0, 0], summary: 0, hooks: 0, verify: 0 };
+  const gemini = geminiRouter(DECK);
+  const claude = anthropicRouter({ 2: 'Lead inhibits [[⟨ALA synthase⟩]] (contradict).' });
+  const wait = () => new Promise((ok) => setTimeout(ok, delay));
+  await page.route('https://generativelanguage.googleapis.com/**', async (route: Route) => {
+    const isVerify = (route.request().postData() ?? '').includes('Return one verdict for every claim');
+    calls[isVerify ? 'verify' : 'numbering']++;
+    if (!isVerify && calls.numbering === 1 && holdFirst) await holdFirst;
+    await wait();
+    return gemini(route).catch(() => {});
+  });
+  await page.route('https://api.anthropic.com/**', async (route: Route) => {
+    const raw = route.request().postData() ?? '';
+    const topic = Number(/Write the page for topic (\d+)/.exec(raw)?.[1] ?? 0);
+    if (raw.includes('planning a follow-along lecture handout')) calls.plan++;
+    else if (topic) calls.page[topic]!++;
+    else if (raw.includes('writing the Summary pages')) calls.summary++;
+    else if (raw.includes('Netflix-based learning')) calls.hooks++;
+    await wait();
+    return claude(route).catch(() => {});
+  });
+  return calls;
+}
+
+async function settle(...all: CallCounts[]) {
+  let last = '';
+  for (;;) {
+    const now = JSON.stringify(all);
+    if (now === last) return;
+    last = now;
+    await new Promise((ok) => setTimeout(ok, 3500));
+  }
+}
+
+const pdfFiles = (pdf: Buffer, names: string[]) => names.map((name) => ({ name: `${name}.pdf`, mimeType: 'application/pdf', buffer: pdf }));
+
+test('same tab: opening a running batch Job never starts a second runner', async ({ page, browser }) => {
+  await connect(page);
+  let release!: () => void;
+  const hold = new Promise<void>((ok) => (release = ok));
+  const calls = await delayedModels(page, 100, hold);
+  const pdf = await deckPdf(browser);
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles(pdfFiles(pdf, ['lecture-01', 'lecture-02']));
+  await page.getByRole('button', { name: 'Queue 2 handouts' }).click();
+  await expect(row(page, 'lecture-01')).toContainText('Running:', { timeout: 60_000 });
+
+  await row(page, 'lecture-01').getByRole('link', { name: 'Open' }).click();
+  await expect(page.getByRole('heading', { name: 'lecture-01' })).toBeVisible();
+  const cont = page.getByRole('button', { name: /^Continue:/ });
+  const sawLiveProgress = await page.locator('section.now').isVisible();
+  if (await cont.isVisible()) await cont.click();
+  const sawNotice = await page.getByRole('status').isVisible();
+  release();
+
+  await page.evaluate(() => (location.hash = '#/'));
+  await expect(row(page, 'lecture-02')).toContainText('Waiting for you to approve the topic plan', { timeout: 120_000 });
+  await settle(calls);
+
+  expect(calls).toEqual({ numbering: 2, plan: 2, page: [0, 0, 0, 0], summary: 0, hooks: 0, verify: 0 });
+  expect(sawLiveProgress || sawNotice).toBe(true);
+});
+
+test('same tab: Continue on a waiting plan while the batch runner plans others pays each Stage once', async ({ page, browser }) => {
+  await connect(page);
+  const calls = await delayedModels(page, 1200);
+  const pdf = await deckPdf(browser);
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles(pdfFiles(pdf, ['lecture-01', 'lecture-02', 'lecture-03']));
+  await page.getByRole('button', { name: 'Queue 3 handouts' }).click();
+  await expect(row(page, 'lecture-01')).toContainText('Waiting for you to approve the topic plan', { timeout: 90_000 });
+  await expect(row(page, 'lecture-02')).toContainText('Running:');
+
+  await row(page, 'lecture-01').getByRole('link', { name: 'Open' }).click();
+  await page.getByRole('button', { name: /^Continue:/ }).click();
+  await expect(page.getByRole('link', { name: /^Review \d+ flags$/ })).toBeVisible({ timeout: 150_000 });
+  await page.evaluate(() => (location.hash = '#/'));
+  await expect(row(page, 'lecture-03')).toContainText('Waiting for you to approve the topic plan', { timeout: 150_000 });
+  await settle(calls);
+
+  expect(calls).toEqual({ numbering: 3, plan: 3, page: [0, 1, 1, 1], summary: 1, hooks: 1, verify: 4 });
+});
+
+test('two tabs: Continue in a second tab on a running batch Job makes zero model calls', async ({ page, context, browser }) => {
+  await connect(page);
+  let release!: () => void;
+  const hold = new Promise<void>((ok) => (release = ok));
+  const a = await delayedModels(page, 100, hold);
+  const other = await context.newPage();
+  const b = await delayedModels(other, 100);
+  const pdf = await deckPdf(browser);
+
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles(pdfFiles(pdf, ['lecture-01', 'lecture-02']));
+  await page.getByRole('button', { name: 'Queue 2 handouts' }).click();
+  await expect(row(page, 'lecture-01')).toContainText('Running:', { timeout: 60_000 });
+
+  await other.goto('#/');
+  await row(other, 'lecture-01').getByRole('link', { name: 'Open' }).click();
+  await other.getByRole('button', { name: /^Continue:/ }).click();
+  await expect(other.getByRole('status')).toHaveText('This handout is already running in another tab of Knowsis.');
+  release();
+  await expect(row(page, 'lecture-02')).toContainText('Waiting for you to approve the topic plan', { timeout: 120_000 });
+  await settle(a, b);
+
+  expect(b).toEqual(ZERO);
+  expect(a).toEqual({ numbering: 2, plan: 2, page: [0, 0, 0, 0], summary: 0, hooks: 0, verify: 0 });
+});
+
+test('two tabs: stale Approve plan after Review makes zero calls and keeps the Review', async ({ page, context, browser }) => {
+  await connect(page);
+  const a = await delayedModels(page, 200);
+  const pdf = await deckPdf(browser);
+
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles(pdfFiles(pdf, ['lecture-01', 'lecture-02']));
+  await page.getByRole('button', { name: 'Queue 2 handouts' }).click();
+  await expect(page.getByText('Waiting for you to approve the topic plan')).toHaveCount(2, { timeout: 90_000 });
+
+  const other = await context.newPage();
+  const b = await delayedModels(other, 200);
+  await other.goto('#/');
+  await expect(other.getByRole('button', { name: 'Approve the topic plan of lecture-01' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Approve the topic plan of lecture-01' }).click();
+  await expect(row(page, 'lecture-01')).toContainText('Waiting for you to review 1 flag', { timeout: 90_000 });
+  await row(page, 'lecture-01').getByRole('link', { name: 'Open' }).click();
+  await page.getByRole('link', { name: 'Review 1 flags' }).click();
+  await page.getByLabel('Your name, for the review log').fill('Tutor Ploy');
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('r');
+  await expect(page.locator('.flag').filter({ hasText: 'Rejected' })).toHaveCount(1);
+  await page.goto('#/');
+  await expect(row(page, 'lecture-01')).toContainText('Waiting for you to publish it');
+
+  await other.getByRole('button', { name: 'Approve the topic plan of lecture-01' }).click();
+  await expect(row(other, 'lecture-01')).toContainText(/Waiting for you to (review|publish)/, { timeout: 90_000 });
+  await settle(a, b);
+  await page.reload();
+  const saved = await page.evaluate(async () => {
+    const { listJobs } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const job = (await listJobs()).find((j: { title: string }) => j.title === 'lecture-01');
+    return { done: job.done, reviews: job.reviews.length, flags: job.flags.length };
+  });
+
+  expect({ b, reviews: saved.reviews, flags: saved.flags }).toEqual({ b: ZERO, reviews: 1, flags: 1 });
+  expect(a).toEqual({ numbering: 2, plan: 2, page: [0, 1, 1, 1], summary: 1, hooks: 1, verify: 4 });
+  await expect(row(page, 'lecture-01')).toContainText('1 of 1 flags reviewed');
+  await expect(row(page, 'lecture-01')).toContainText('Waiting for you to publish it');
+});
