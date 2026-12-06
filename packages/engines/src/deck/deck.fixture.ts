@@ -96,3 +96,16 @@ export const LONG_FIXTURE: DeckDoc = {
     },
   },
 };
+
+/** The recording-plan label of LABEL_FIXTURE: 120 characters, which the Tutor PDF must print whole. */
+export const LONG_LABEL = 'Video 1: the baroreceptor reflex from the carotid sinus to the vagus nerve, then the lab and a case, recorded in one go.';
+
+/** The fixture deck with a 120-character recording-plan label, on the cover's plan table and on the section's page chip. */
+export const LABEL_FIXTURE: DeckDoc = {
+  ...FIXTURE,
+  tutor: {
+    ...FIXTURE.tutor,
+    plan: [[LONG_LABEL, ['R'], 'The baroreceptor reflex.', '10 min']],
+    sec: { R: { ...FIXTURE.tutor!.sec!.R!, part: LONG_LABEL, time: '10 min' } },
+  },
+};

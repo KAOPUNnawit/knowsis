@@ -9,6 +9,8 @@ defineProps<{
   /** What the person must tick before publishing; with none, the button is always ready. */
   confirm?: string;
   zipNote: string;
+  /** Why publishing is not ready yet; while set, both actions stay disabled. */
+  lock?: string;
   busy: string | undefined;
   error: string | undefined;
 }>();
@@ -31,6 +33,7 @@ defineExpose({
   <dialog ref="el" class="sheet pad publish" aria-labelledby="publish-h" @close="emit('close')">
     <div class="stack">
       <h2 id="publish-h">{{ heading }}</h2>
+      <slot name="files" />
       <form v-if="publishing.token" class="stack" @submit.prevent="emit('publish')">
         <h3>GitHub Pages</h3>
         <label class="field">{{ repoLabel }}
@@ -41,14 +44,14 @@ defineExpose({
           <input v-model="allowed" type="checkbox" />
           <span>{{ confirm }}</span>
         </label>
-        <button class="btn btn-primary" type="submit" :disabled="(Boolean(confirm) && !allowed) || !repo || Boolean(busy)">{{ busy ?? 'Publish to GitHub Pages' }}</button>
+        <button class="btn btn-primary" type="submit" :disabled="(Boolean(confirm) && !allowed) || !repo || Boolean(busy) || Boolean(lock)" :title="lock">{{ busy ?? 'Publish to GitHub Pages' }}</button>
       </form>
       <p v-else class="inset">To publish a link, add a GitHub token in <RouterLink to="/connections">AI connections</RouterLink>.</p>
       <p v-if="error" class="inset lock" role="alert">{{ error }}</p>
       <h3>Or download</h3>
       <p class="muted small">{{ zipNote }}</p>
       <div class="actions">
-        <button class="btn" type="button" :disabled="Boolean(busy)" @click="emit('zip')">Download ZIP</button>
+        <button class="btn" type="button" :disabled="Boolean(busy) || Boolean(lock)" :title="lock" @click="emit('zip')">Download ZIP</button>
         <button class="btn btn-quiet" type="button" @click="el?.close()">Close</button>
       </div>
     </div>

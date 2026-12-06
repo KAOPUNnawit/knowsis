@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { checkPublishGate } from '@knowsis/core';
-import type { DeckPdfKind } from '@knowsis/engines';
+import { type DeckPdfKind, deckPdfFile, deckSlug } from '@knowsis/engines';
 import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, runDeck } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import PublishDialog from '../components/PublishDialog.vue';
 import { gateway } from '../ai.ts';
-import { deckPdfHtml, deckUrl } from '../decks.ts';
-import { printDeckPdf } from '../files.ts';
+import { checkDeckPdfName, deckPdfHtml, deckRepoName, deckSiteFiles, deckUrl } from '../decks.ts';
+import { download, printDeckPdf } from '../files.ts';
 import { fileBytes, listDecks, opened, putFile, saveDeck } from '../jobs.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
+import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 
 const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   plan: ['Section plan', 'One section per lecture and per lab'],
@@ -35,12 +37,18 @@ const printing = ref(false);
 const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
 const cardCount = computed(() => (job.value?.cards ?? []).reduce((n, c) => n + (c?.length ?? 0), 0));
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
-/** The PDFs print once the fact-check is done and every high-severity flag has a decision, the same gate as publishing. */
-const printLock = computed(() => {
+/** Both printing and publishing wait for the fact-check and for every high-severity flag to have a decision. */
+const gateLock = (verb: 'Printing' | 'Publishing') => {
   const current = job.value;
-  if (!current?.done.includes('factcheck')) return 'Printing waits for the fact-check.';
+  if (!current?.done.includes('factcheck')) return `${verb} waits for the fact-check.`;
   const gate = checkPublishGate(current.flags, current.reviews);
-  return gate.ok ? '' : `Printing stays locked until ${gate.blocking.length === 1 ? 'the high-severity flag is' : `${gate.blocking.length} high-severity flags are`} approved, edited or rejected.`;
+  return gate.ok ? '' : `${verb} stays locked until ${gate.blocking.length === 1 ? 'the high-severity flag is' : `${gate.blocking.length} high-severity flags are`} approved, edited or rejected.`;
+};
+const printLock = computed(() => gateLock('Printing'));
+const publishLock = computed(() => gateLock('Publishing'));
+const tutorLiveUrl = computed(() => {
+  const url = job.value?.published?.url;
+  return url ? new URL('tutor.html', url.endsWith('/') ? url : `${url}/`).href : '';
 });
 /** How many past-paper items sit after a card of each section; the pool numbers cards in deck order. */
 const questionsPerSection = computed(() => {
@@ -115,6 +123,9 @@ async function start() {
     starting.value = false;
     files.value = [];
     paperFiles.value = [];
+    pdfs.value = {};
+    publishError.value = undefined;
+    stillBuilding.value = false;
     await saveDeck(job.value);
     await run();
   } catch (e) {
@@ -168,6 +179,86 @@ async function printPdf(kind: DeckPdfKind) {
 async function preview(view: 'student' | 'tutor') {
   if (job.value) window.open(await deckUrl(job.value, view), '_blank');
 }
+
+const publishDialog = ref<InstanceType<typeof PublishDialog>>();
+const repo = ref('');
+const pdfs = ref<Partial<Record<DeckPdfKind, File>>>({});
+const publishBusy = ref<string>();
+const publishError = ref<string>();
+const stillBuilding = ref(false);
+
+const expectedPdf = computed(() => {
+  const name = job.value?.course ?? '';
+  return { ac: deckPdfFile(name, 'ac'), tutor: deckPdfFile(name, 'tutor') };
+});
+const pdfError = computed(() => {
+  const name = job.value?.course ?? '';
+  return {
+    ac: pdfs.value.ac ? checkDeckPdfName(pdfs.value.ac.name, name, 'ac') : undefined,
+    tutor: pdfs.value.tutor ? checkDeckPdfName(pdfs.value.tutor.name, name, 'tutor') : undefined,
+  };
+});
+const dialogLock = computed(() =>
+  pdfError.value.ac ?? pdfError.value.tutor ?? (!pdfs.value.ac || !pdfs.value.tutor ? 'Choose both saved PDFs before publishing.' : ''),
+);
+
+function pickPdf(kind: DeckPdfKind, event: Event) {
+  pdfs.value = { ...pdfs.value, [kind]: (event.target as HTMLInputElement).files?.[0] };
+}
+
+function openPublish() {
+  if (!job.value || publishLock.value) return;
+  repo.value = deckRepoName(job.value);
+  publishError.value = undefined;
+  publishDialog.value?.open();
+}
+
+const pdfBytes = async () => ({
+  ac: new Uint8Array(await pdfs.value.ac!.arrayBuffer()),
+  tutor: new Uint8Array(await pdfs.value.tutor!.arrayBuffer()),
+});
+
+async function publishPages() {
+  const current = job.value;
+  if (!current || publishLock.value || dialogLock.value || !repo.value) return;
+  publishError.value = undefined;
+  try {
+    publishBusy.value = 'Signing in to GitHub…';
+    const owner = await githubLogin(publishing.token);
+    // The start card's QR codes point at the published Pages address, so it is fixed before the decks render.
+    const next: DeckJob = { ...current, published: { url: pagesUrl(owner, repo.value, ''), at: new Date().toISOString() } };
+    publishBusy.value = 'Building the decks…';
+    const files = await deckSiteFiles(next, await pdfBytes());
+    const status = await publishToPages(
+      publishing.token,
+      { owner, repo: repo.value, description: 'Peer-tutoring deck made with Knowsis', files },
+      (text) => (publishBusy.value = text),
+    );
+    stillBuilding.value = status === 'building';
+    job.value = next;
+    await saveDeck(next);
+    publishDialog.value?.close();
+  } catch (e) {
+    publishError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    publishBusy.value = undefined;
+  }
+}
+
+async function downloadZip() {
+  const current = job.value;
+  if (!current || publishLock.value || dialogLock.value) return;
+  publishError.value = undefined;
+  publishBusy.value = 'Packing the deck…';
+  try {
+    const files = await deckSiteFiles(current, await pdfBytes());
+    download(`${deckSlug(current.course) || 'deck'}-deck.zip`, new Blob([siteZip(files, 'deck').slice()], { type: 'application/zip' }));
+  } catch (e) {
+    publishError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    publishBusy.value = undefined;
+  }
+}
 </script>
 
 <template>
@@ -176,12 +267,16 @@ async function preview(view: 'student' | 'tutor') {
       <p class="crumbs"><span>Peer Tutoring Studio</span></p>
       <h1>Deck builder</h1>
       <p class="lede">Lecture handouts and lab manuals become a question-first deck: short concept cards built on whole slides, with cloze blanks on the ideas the exam tests.</p>
+      <p v-if="job?.published" class="lede live" role="status">
+        Published at <a :href="job.published.url" target="_blank" rel="noopener">{{ job.published.url }}</a> (<a :href="tutorLiveUrl" target="_blank" rel="noopener">tutor deck</a>)<template v-if="stillBuilding">; GitHub Pages is still building, so the link works in a few minutes</template>.
+      </p>
     </div>
     <div class="actions">
-      <button v-if="job?.done.includes('cards')" class="btn btn-primary" type="button" @click="preview('student')">Preview student deck</button>
+      <button v-if="job?.done.includes('cards')" class="btn" type="button" @click="preview('student')">Preview student deck</button>
       <button v-if="job?.done.includes('cards')" class="btn" type="button" @click="preview('tutor')">Preview tutor deck</button>
       <button v-if="job?.done.includes('cards')" class="btn" type="button" :disabled="Boolean(printLock) || running || printing" :title="printLock" @click="printPdf('ac')">Print AC-based learning PDF</button>
       <button v-if="job?.done.includes('cards')" class="btn" type="button" :disabled="Boolean(printLock) || running || printing" :title="printLock" @click="printPdf('tutor')">Print Tutor PDF</button>
+      <button v-if="job?.done.includes('cards')" class="btn btn-primary" type="button" :disabled="Boolean(publishLock) || running || Boolean(publishBusy)" :title="publishLock" @click="openPublish">{{ publishBusy ?? 'Publish' }}</button>
       <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/tutoring/review', query: { deck: job.id } }">
         {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
       </RouterLink>
@@ -189,6 +284,8 @@ async function preview(view: 'student' | 'tutor') {
       <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New deck</button>
     </div>
   </header>
+
+  <p v-if="job?.done.includes('factcheck') && publishLock" class="inset lock" role="status">{{ publishLock }}</p>
 
   <section v-if="!job || starting" class="sheet pad start" aria-labelledby="deck-start-h">
     <h2 id="deck-start-h">Start from your course files</h2>
@@ -294,12 +391,46 @@ async function preview(view: 'student' | 'tutor') {
       </section>
     </div>
   </div>
+
+  <PublishDialog
+    v-if="job"
+    :key="job.id"
+    ref="publishDialog"
+    v-model:repo="repo"
+    heading="Publish this deck"
+    repo-label="Repository for this deck"
+    :confirm="`This deck shows the lecturers’ slides (${job.sources.map((s) => s.name).join(', ')}). I have permission to put them on a public website.`"
+    zip-note="The student deck, the tutor deck, both PDFs, the slide images and the steps to publish them yourself, in one ZIP."
+    :lock="dialogLock"
+    :busy="publishBusy"
+    :error="publishError"
+    @publish="publishPages"
+    @zip="downloadZip"
+  >
+    <template #files>
+      <p class="muted small">Save both PDFs with the Print buttons first, then choose them here so their names match the links on the site.</p>
+      <label class="field">
+        <span class="expected">AC-based learning PDF (<span class="mono">{{ expectedPdf.ac }}</span>)</span>
+        <input class="pick" type="file" accept="application/pdf" :disabled="Boolean(publishBusy)" @change="pickPdf('ac', $event)" />
+        <span v-if="pdfError.ac" class="small lock" role="alert">{{ pdfError.ac }}</span>
+      </label>
+      <label class="field">
+        <span class="expected">Tutor PDF (<span class="mono">{{ expectedPdf.tutor }}</span>)</span>
+        <input class="pick" type="file" accept="application/pdf" :disabled="Boolean(publishBusy)" @change="pickPdf('tutor', $event)" />
+        <span v-if="pdfError.tutor" class="small lock" role="alert">{{ pdfError.tutor }}</span>
+      </label>
+    </template>
+    <p class="muted small">Publishes <span class="mono">index.html</span> (with QR codes for the deck and AC-based learning PDF), <span class="mono">tutor.html</span>, both PDFs and the slide images to a public repository.</p>
+  </PublishDialog>
 </template>
 
 <style scoped>
 .start { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .small { font-size: 13px; }
+.lock { color: var(--warn); }
+.live, .expected { overflow-wrap: anywhere; }
+.pick { max-width: 100%; }
 .issues { margin: 0; padding-left: 36px; display: flex; flex-direction: column; gap: 6px; }
 .dropped { margin: 8px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
 </style>

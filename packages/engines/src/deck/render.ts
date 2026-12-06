@@ -245,17 +245,26 @@ export type DeckPdfKind = keyof typeof PDFS;
 export const deckSlug = (title: string) =>
   title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ก-๙]+/g, '-').replace(/^-|-$/g, '');
 
+/** What Chrome offers to name a deck's PDF: the page's title, so the file is <course-topic>-ac-based-learning.pdf or <course-topic>-tutor.pdf. */
+export const deckPdfTitle = (title: string, kind: DeckPdfKind) => `${deckSlug(title) || 'deck'}-${PDFS[kind].file}`;
+
+/** The saved PDF's exact file name: `<course-topic>-ac-based-learning.pdf` or `<course-topic>-tutor.pdf`. */
+export const deckPdfFile = (title: string, kind: DeckPdfKind) => `${deckPdfTitle(title, kind)}.pdf`;
+
 // A CSS string that cannot end the <style> element or the string itself: backslash, quote, "<" and line breaks as hex escapes.
 const cssString = (text: string) => text.replace(/[\\"<\r\n]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `);
 
 // Each .pg is one printed page: a little under the printable 297 − 12 − 13 mm, so Chrome never spills a sliver onto an
 // extra page. print.css's own page breaks give way inside it, and the cover's QR blocks keep their size on a narrow screen.
+// print.css sets the plan's label cell and the section chip to nowrap, which cuts a long recording-plan label off at the page edge;
+// the selector repeats print.css's own so that it wins.
 const PDF_CSS = `.pg { box-sizing: border-box; height: 270mm; overflow: hidden; break-after: page; }
 .pg:last-child { break-after: auto; }
 .pg > :first-child { margin-top: 0; }
 .pg .cpage, .pg .part, .pg .tsecpage { break-before: auto; }
 .cover .qrlink { justify-items: end; }
-.cover .qrlink .qrcap, .cover .qrlink img { display: block; }`;
+.cover .qrlink .qrcap, .cover .qrlink img { display: block; }
+table.tplan td:first-child, .tsecpage .chip { white-space: normal; }`;
 
 /**
  * The deck's printable PDF as one self-contained HTML file: open it in Chrome and Save as PDF. The page lays itself
@@ -264,7 +273,7 @@ const PDF_CSS = `.pg { box-sizing: border-box; height: 270mm; overflow: hidden; 
  * and none without them.
  */
 export function renderDeckPdf(doc: DeckDoc, kind: DeckPdfKind, options: { links?: DeckDoc['links'] } = {}): string {
-  const { label, file } = PDFS[kind];
+  const { label } = PDFS[kind];
   const { scripts } = deckScripts({ ...doc, links: options.links ?? [] }, kind === 'tutor');
   const css = patch('print.css', printCss, [['content: "NS I Anatomy, Physiology & Physics · Peer support 82 · AC-based learning"', `content: "${cssString(`${doc.title} · ${label}`)}"`]]);
   return `<!doctype html>
@@ -272,7 +281,7 @@ export function renderDeckPdf(doc: DeckDoc, kind: DeckPdfKind, options: { links?
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${deckSlug(doc.title) || 'deck'}-${file}</title>
+<title>${deckPdfTitle(doc.title, kind)}</title>
 ${FONTS}
 <style>
 ${baseCss}

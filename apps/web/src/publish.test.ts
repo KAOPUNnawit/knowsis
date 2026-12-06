@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { strFromU8, unzipSync } from 'fflate';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // publish.ts keeps the token in localStorage, which Node does not have.
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
@@ -39,6 +40,40 @@ describe('publishing to GitHub Pages', () => {
     expect(saved.get('index.html')!.toString('utf8')).toBe('<h1>Café</h1>');
     expect(saved.get('deck/slides.pdf')!.equals(Buffer.from(BYTES))).toBe(true);
   });
+
+  it('skips uploading files whose git blob SHA matches what GitHub already holds', async () => {
+    const gitSha = (data: Uint8Array) => createHash('sha1').update(`blob ${data.length}\0`).update(data).digest('hex');
+    const unchanged = new TextEncoder().encode('<h1>Café</h1>');
+    const puts: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: { method: string }) => {
+      const path = new URL(url).pathname;
+      const reply = (status: number, json: unknown) => new Response(JSON.stringify(json), { status });
+      if (path === '/repos/ploy/deck' && init.method === 'GET') return reply(200, { default_branch: 'main' });
+      if (path === '/repos/ploy/deck/contents/index.html' && init.method === 'GET') return reply(200, { sha: gitSha(unchanged) });
+      if (path === '/repos/ploy/deck/contents/tutor.html' && init.method === 'GET') return reply(200, { sha: 'old-sha' });
+      if (path.includes('/contents/') && init.method === 'PUT') {
+        puts.push(path.split('/contents/')[1]!);
+        return reply(200, {});
+      }
+      if (path.endsWith('/pages')) return reply(409, {});
+      if (path.endsWith('/pages/builds/latest')) return reply(200, { status: 'built' });
+      return reply(500, {});
+    });
+
+    await publishToPages('t', { owner: 'ploy', repo: 'deck', description: 'Deck', files: [{ path: 'index.html', content: '<h1>Café</h1>' }, { path: 'tutor.html', content: '<p>new</p>' }] }, () => undefined);
+    expect(puts).toEqual(['tutor.html']);
+  });
+
+  it('explains GitHub rate limits on 403 and 429 separately from missing token permissions', async () => {
+    for (const [status, body, expected] of [
+      [403, { message: 'You have exceeded a secondary rate limit.' }, /slow down after many files/],
+      [429, {}, /slow down after many files/],
+      [403, { message: 'Resource not accessible by personal access token' }, /Administration, Contents and Pages/],
+    ] as const) {
+      vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status }));
+      await expect(publishToPages('t', { owner: 'ploy', repo: 'deck', description: 'Deck', files }, () => undefined)).rejects.toThrow(expected);
+    }
+  });
 });
 
 describe('the ZIP', () => {
@@ -65,5 +100,17 @@ describe('the ZIP', () => {
 
 The handout shows the lecturer's slides. Publish it only with permission.
 `);
+  });
+
+  it('gives the deck ZIP its permission note and folder-at-a-time steps when it holds many slides', () => {
+    const many = [
+      { path: 'index.html', content: '<p>student</p>' },
+      { path: 'tutor.html', content: '<p>tutor</p>' },
+      ...Array.from({ length: 12 }, (_, i) => ({ path: `img/f1-${i + 1}.jpg`, content: BYTES })),
+    ];
+    const readme = strFromU8(unzipSync(siteZip(many, 'deck'))['README.md']!);
+    expect(readme).toContain('# Put this deck on GitHub Pages');
+    expect(readme).toContain('every file and folder in this ZIP except README.md (GitHub takes 100 files at a time, so upload a folder at a time). Keep each file in its folder.');
+    expect(readme).toContain("The deck shows the lecturers' slides. Publish it only with permission.");
   });
 });

@@ -57,7 +57,7 @@ const deckAt = computed(() => deckPage.value && `${deckPage.value}#${itemOf(job.
   <template v-if="job">
     <header class="head">
       <div>
-        <p class="crumbs"><RouterLink to="/tutoring">Peer Tutoring Studio</RouterLink><span>/</span><span>Review</span></p>
+        <p class="crumbs"><RouterLink :to="{ path: '/tutoring', query: { job: job.id } }">Peer Tutoring Studio</RouterLink><span>/</span><span>Review</span></p>
         <h1>{{ job.course }}</h1>
         <p class="lede">
           {{ job.flags.length }} flag{{ job.flags.length === 1 ? '' : 's' }}, {{ open }} still to review.

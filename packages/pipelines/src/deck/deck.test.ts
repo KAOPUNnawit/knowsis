@@ -3,7 +3,7 @@ import { renderDeck } from '@knowsis/engines';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
 import { checkCards, writeCards } from './cards.ts';
-import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { type DeckJob, DeckJob as DeckJobSchema, deckDoc, deckImagePath, newDeckJob, runDeck } from './job.ts';
 import { checkSectionPlan, planSections } from './plan.ts';
 
 const source = (id: string, name: string, texts: string[]): LectureSource => ({
@@ -148,5 +148,32 @@ describe('deck Job', () => {
     const html = renderDeck(doc, 'student');
     expect(html).toContain('S_("R-C1", ["> BP ↑ → stretch → carotid sinus ({{CN IX}}) → {{NTS}}"');
     expect(html).toContain('<small>CVS I · 2 topics</small>');
+    expect(doc.links).toBeUndefined();
+    expect(doc.pdfs).toBeUndefined();
+  });
+
+  it('adds start-card QR links and tutor PDF links once published, even without a trailing slash, and drops non-web URLs', async () => {
+    const gateway = recordedGateway({ 'deck.plan': [goodPlan], 'deck.cards': [goodR, goodL] });
+    const built = await runDeck(newDeckJob('job4', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway), 'answers');
+    const published: DeckJob = { ...built, published: { url: 'https://ploy.github.io/cvs-i-peer-tutoring', at: '2026-12-06T12:00:00.000Z' } };
+    const doc = deckDoc(published, deckImagePath);
+    expect(doc.links).toEqual([
+      { href: 'https://ploy.github.io/cvs-i-peer-tutoring/', caption: 'Scan to open the interactive deck', label: 'ploy.github.io/cvs-i-peer-tutoring' },
+      { href: 'https://ploy.github.io/cvs-i-peer-tutoring/cvs-i-ac-based-learning.pdf', caption: 'Scan to download AC-based learning (PDF)', label: 'cvs-i-ac-based-learning.pdf', download: true },
+    ]);
+    expect(doc.pdfs).toEqual({
+      acBased: 'https://ploy.github.io/cvs-i-peer-tutoring/cvs-i-ac-based-learning.pdf',
+      tutor: 'https://ploy.github.io/cvs-i-peer-tutoring/cvs-i-tutor.pdf',
+    });
+    const student = renderDeck(doc, 'student');
+    expect(student).toContain('Scan to open the interactive deck');
+    expect(student).toContain('Scan to download AC-based learning (PDF)');
+    expect(student.match(/<svg xmlns=/g)).toHaveLength(2);
+    const tutor = renderDeck(doc, 'tutor');
+    expect(tutor).toContain('cvs-i-tutor.pdf');
+    expect(tutor).toContain('cvs-i-ac-based-learning.pdf');
+
+    const hostile = DeckJobSchema.parse({ ...built, published: { url: 'javascript:alert(1)', at: '2026-12-06T12:00:00.000Z' } });
+    expect(hostile.published).toBeUndefined();
   });
 });
