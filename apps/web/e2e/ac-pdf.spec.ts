@@ -1,26 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { letters, printed as printedPdf, squash } from './deck/pdf.ts';
 
 test.setTimeout(120_000);
 
-// The deck's AC-based learning PDF as Chrome prints it, read back with pdfjs.
-const squash = (s: string) => s.replace(/\s+/g, '');
-// A PDF printed on Linux reads back Thai tone marks as a Thai font's private-use glyphs (U+F70A to U+F70E) and can drop
-// vowel marks; on macOS a vowel with its tone mark reads back as U+0000. Compare the letters with every mark removed.
-const letters = (s: string) => squash(s).replace(/[\u0000\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\uF700-\uF71F]/g, '');
-
-async function printed(page: Page, deck: 'fixture' | 'long') {
-  await page.goto(`e2e/deck/fixture.html?view=ac-pdf${deck === 'long' ? '&deck=long' : ''}`);
-  await expect(page.locator('html')).toHaveAttribute('data-fitted', '1', { timeout: 60_000 });
-  expect(await page.locator('[data-overflow]').count()).toBe(0);
-  expect(await page.locator('html[data-unsettled]').count()).toBe(0);
-  const pdf = await getDocument({ data: new Uint8Array(await page.pdf({ preferCSSPageSize: true, printBackground: true })) }).promise;
-  const text: string[] = [];
-  for (let n = 1; n <= pdf.numPages; n++) text.push(((await (await pdf.getPage(n)).getTextContent()).items).map((i) => ('str' in i ? i.str : '')).join(''));
-  // The first page whose text holds a phrase: where a part of the deck really is. 0 when it is nowhere.
-  const where = (phrase: string) => text.findIndex((t) => squash(t).includes(squash(phrase))) + 1;
-  return { text, where, pages: await page.locator('.pg').count() };
-}
+const printed = (page: Page, deck: 'fixture' | 'long') => printedPdf(page, 'ac-pdf', deck);
 
 /** Every page number the PDF prints, with what it points at: a concept (k), a quiz (z), or a section's start (s), answer key (a), blanks (b) or Thai part (x). */
 const printedReferences = (page: Page) =>

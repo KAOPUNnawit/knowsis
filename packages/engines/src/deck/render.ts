@@ -238,7 +238,7 @@ ${data}
 }
 
 /** What each printable PDF is called: its label on the cover and footer, and the end of its file name. */
-const PDFS = { ac: { label: 'AC-based learning', file: 'ac-based-learning' } } as const;
+const PDFS = { ac: { label: 'AC-based learning', file: 'ac-based-learning' }, tutor: { label: 'Tutor guide', file: 'tutor' } } as const;
 export type DeckPdfKind = keyof typeof PDFS;
 
 /** A title as the start of a file name: lower-case letters, digits and Thai letters, joined by hyphens. */
@@ -253,18 +253,19 @@ const cssString = (text: string) => text.replace(/[\\"<\r\n]/g, (c) => `\\${c.ch
 const PDF_CSS = `.pg { box-sizing: border-box; height: 270mm; overflow: hidden; break-after: page; }
 .pg:last-child { break-after: auto; }
 .pg > :first-child { margin-top: 0; }
-.pg .cpage, .pg .part { break-before: auto; }
+.pg .cpage, .pg .part, .pg .tsecpage { break-before: auto; }
 .cover .qrlink { justify-items: end; }
 .cover .qrlink .qrcap, .cover .qrlink img { display: block; }`;
 
 /**
  * The deck's printable PDF as one self-contained HTML file: open it in Chrome and Save as PDF. The page lays itself
- * out into A4 pages (print-app.js) and sets data-fitted on <html> when every page number is final. The cover shows
- * a QR block for each of `options.links`, and none without them.
+ * out into A4 pages (print-app.js) and sets data-fitted on <html> when every page number is final. The Tutor PDF adds
+ * the deck's tutor layers and shows every answer in place. The cover shows a QR block for each of `options.links`,
+ * and none without them.
  */
 export function renderDeckPdf(doc: DeckDoc, kind: DeckPdfKind, options: { links?: DeckDoc['links'] } = {}): string {
   const { label, file } = PDFS[kind];
-  const { scripts } = deckScripts({ ...doc, links: options.links ?? [] }, false);
+  const { scripts } = deckScripts({ ...doc, links: options.links ?? [] }, kind === 'tutor');
   const css = patch('print.css', printCss, [['content: "NS I Anatomy, Physiology & Physics · Peer support 82 · AC-based learning"', `content: "${cssString(`${doc.title} · ${label}`)}"`]]);
   return `<!doctype html>
 <html lang="en" data-theme="light">

@@ -99,7 +99,7 @@ describe('AC-based learning PDF page', () => {
     expect(pdf).toContain('window.THAI_EXPLAIN = {"R-C1":["<b>Baroreflex<\\/b>');
     expect(pdf).toContain('window.PRINT = {"kind":"ac","label":"AC-based learning"};');
     expect(pdf).toContain("document.documentElement.setAttribute('data-fitted', '1')");
-    expect(pdf).not.toContain('TUTOR_');
+    expect(pdf).not.toMatch(/window\.TUTOR_\w+ =/);
     expect(pdf).not.toContain('deck-app');
   });
 
@@ -121,5 +121,33 @@ describe('AC-based learning PDF page', () => {
     expect(deckSlug('CVS I: Regulation of blood pressure')).toBe('cvs-i-regulation-of-blood-pressure');
     expect(deckSlug('ระบบหัวใจ I · Café')).toBe('ระบบหัวใจ-i-cafe');
     expect(withTitle('★')).toContain('<title>deck-ac-based-learning</title>');
+  });
+});
+
+describe('Tutor PDF page', () => {
+  const pdf = renderDeckPdf(FIXTURE, 'tutor', { links: FIXTURE.links });
+
+  it('is named <course-topic>-tutor, so Chrome offers that file name, and prints "Tutor guide" in the page footer', () => {
+    expect(pdf).toContain('<title>cvs-i-regulation-of-blood-pressure-tutor</title>');
+    expect(pdf).toContain('@bottom-left { content: "CVS I: Regulation of blood pressure · Tutor guide";');
+    expect(renderDeckPdf({ ...FIXTURE, title: 'ระบบหัวใจ I' }, 'tutor')).toContain('<title>ระบบหัวใจ-i-tutor</title>');
+    for (const theirs of ['NS I', 'nsdeck', 'nstutor', 'ns-peer-82', 'kaopunnawit.github.io', 'ns1-anatomy', '· AC-based learning"']) expect(pdf).not.toContain(theirs);
+  });
+
+  it('carries the tutor layers the AC-based learning PDF leaves out', () => {
+    expect(pdf).toContain('window.PRINT = {"kind":"tutor","label":"Tutor guide"};');
+    expect(pdf).toContain('window.TUTOR_NOTES = {"R-C1":{"b":["เปรียบเหมือน thermostat ของความดัน"],"d":["BP -> sinus -> NTS -> vagus"]}}');
+    expect(pdf).toContain('"say":{"R-C1":"Follow the arrows.","R1":"Which nerve is it?"}');
+    expect(pdf).toContain('window.THAI_SEC = {"R":{"big":"ความดันขึ้น');
+    expect(renderDeckPdf(FIXTURE, 'ac')).not.toMatch(/window\.TUTOR_\w+ =/);
+  });
+
+  it('keeps a tutor diagram from ending or swallowing the page script', () => {
+    const hostile: DeckDoc = structuredClone(FIXTURE);
+    hostile.tutor!.notes!['R-C1']!.d = 'A <!-- B\n<script> C\n</script> D';
+    const html = renderDeckPdf(hostile, 'tutor');
+    expect(html.match(/<\/script/gi)).toHaveLength(1);
+    expect(script(html)).not.toMatch(/<!--/);
+    expect(html).toContain('"d":["A <\\!-- B","<script> C","<\\/script> D"]');
   });
 });

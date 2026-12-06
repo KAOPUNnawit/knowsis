@@ -62,8 +62,12 @@ export async function jobFile(job: HandoutJob): Promise<string> {
   return JSON.stringify({ version: 1, job, images } satisfies JobFile);
 }
 
-/** Prints a page from a hidden frame once `ready` says it has laid itself out. Chrome names the saved PDF after the page that opened the dialog, so that page takes the frame's title meanwhile. */
-async function printFrame(html: string, ready: (doc: Document) => boolean): Promise<void> {
+/**
+ * Prints a page from a hidden frame once `ready` says it has laid itself out. Chrome names the saved PDF after the page that
+ * opened the dialog, so that page takes the frame's title meanwhile. Refuses with a plain message, and prints nothing,
+ * when the page never lays out or `unfit` says it would print wrong.
+ */
+async function printFrame(html: string, ready: (doc: Document) => boolean, unfit: (doc: Document) => string | undefined = () => undefined): Promise<void> {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
@@ -74,18 +78,36 @@ async function printFrame(html: string, ready: (doc: Document) => boolean): Prom
   for (let i = 0; i < 600 && !ready(doc); i++) {
     await new Promise((done) => setTimeout(done, 100));
   }
+  const refusal = ready(doc) ? unfit(doc) : 'The page did not finish laying out, so nothing was printed. Try again.';
+  if (refusal) {
+    frame.remove();
+    throw new Error(refusal);
+  }
   const title = document.title;
   document.title = doc.title || title;
-  frame.contentWindow!.print();
-  document.title = title;
+  try {
+    frame.contentWindow!.print();
+  } finally {
+    document.title = title;
+  }
   setTimeout(() => frame.remove(), 60_000);
 }
 
 /** Prints a document once its template (the handout's) has fitted every `.page` to A4. */
 export const printDocument = (html: string) => printFrame(html, (doc) => [...doc.querySelectorAll('.page')].every((p) => p.hasAttribute('data-fit')));
 
-/** Prints a deck's PDF once its page has laid out every A4 page and settled the page numbers. */
-export const printDeckPdf = (html: string) => printFrame(html, (doc) => doc.documentElement.hasAttribute('data-fitted'));
+/** Prints a deck's PDF once its page has laid out every A4 page and settled the page numbers; a page that holds more than A4 fits, or numbers that never settled, are refused. */
+export const printDeckPdf = (html: string) =>
+  printFrame(
+    html,
+    (doc) => doc.documentElement.hasAttribute('data-fitted'),
+    (doc) =>
+      doc.querySelector('[data-overflow]')
+        ? 'A page of the PDF holds more than an A4 page fits, so nothing was printed.'
+        : doc.documentElement.hasAttribute('data-unsettled')
+          ? 'The page numbers in the PDF did not settle, so nothing was printed.'
+          : undefined,
+  );
 
 /** Scales the A4 pages inside a preview frame to the frame's width, so a page is never cut off at the side. */
 export function fitPreview(frame: HTMLIFrameElement | undefined): void {
