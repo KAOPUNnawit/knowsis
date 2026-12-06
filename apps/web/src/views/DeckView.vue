@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { checkPublishGate } from '@knowsis/core';
+import type { DeckPdfKind } from '@knowsis/engines';
 import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, runDeck } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
@@ -30,6 +31,7 @@ const busy = ref<string>();
 const progress = ref(0);
 const error = ref<string>();
 const running = computed(() => Boolean(busy.value));
+const printing = ref(false);
 const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
 const cardCount = computed(() => (job.value?.cards ?? []).reduce((n, c) => n + (c?.length ?? 0), 0));
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
@@ -149,8 +151,18 @@ async function run() {
   }
 }
 
-async function printAc() {
-  if (job.value && !printLock.value) await printDeckPdf(await deckPdfHtml(job.value, 'ac'));
+/** One PDF at a time: a second click while the first is being laid out would open a second print dialog. */
+async function printPdf(kind: DeckPdfKind) {
+  if (!job.value || printLock.value || printing.value) return;
+  printing.value = true;
+  error.value = undefined;
+  try {
+    await printDeckPdf(await deckPdfHtml(job.value, kind));
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    printing.value = false;
+  }
 }
 
 async function preview(view: 'student' | 'tutor') {
@@ -168,7 +180,8 @@ async function preview(view: 'student' | 'tutor') {
     <div class="actions">
       <button v-if="job?.done.includes('cards')" class="btn btn-primary" type="button" @click="preview('student')">Preview student deck</button>
       <button v-if="job?.done.includes('cards')" class="btn" type="button" @click="preview('tutor')">Preview tutor deck</button>
-      <button v-if="job?.done.includes('cards')" class="btn" type="button" :disabled="Boolean(printLock) || running" :title="printLock" @click="printAc">Print AC-based learning PDF</button>
+      <button v-if="job?.done.includes('cards')" class="btn" type="button" :disabled="Boolean(printLock) || running || printing" :title="printLock" @click="printPdf('ac')">Print AC-based learning PDF</button>
+      <button v-if="job?.done.includes('cards')" class="btn" type="button" :disabled="Boolean(printLock) || running || printing" :title="printLock" @click="printPdf('tutor')">Print Tutor PDF</button>
       <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/tutoring/review', query: { deck: job.id } }">
         {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
       </RouterLink>

@@ -121,6 +121,16 @@ async function analyseHere(named: { name: string; title?: string }, durationSec:
   await saveLecture(job.value);
   await run();
 }
+
+async function printNotes() {
+  if (!lecture.value) return;
+  error.value = undefined;
+  try {
+    await printDocument(notesHtml(lecture.value));
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  }
+}
 onBeforeUnmount(() => player?.destroy());
 
 async function mountPlayer(videoId: string) {
@@ -252,7 +262,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
       <button class="btn" type="button" :aria-pressed="showDescription" @click="showDescription = !showDescription">YouTube description</button>
       <button class="btn" type="button" @click="download(`${job!.videoId ?? job!.id}.lecture.json`, JSON.stringify(lecture, null, 2), 'application/json')">Lecture Format</button>
       <button class="btn" type="button" @click="download(`${job!.videoId ?? job!.id}.notes.md`, notesMarkdown(lecture), 'text/markdown')">Download notes (Markdown)</button>
-      <button class="btn" type="button" @click="printDocument(notesHtml(lecture))">Print notes to PDF</button>
+      <button class="btn" type="button" @click="printNotes">Print notes to PDF</button>
     </div>
   </header>
 
