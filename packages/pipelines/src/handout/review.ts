@@ -21,6 +21,8 @@ export function keepMarks(oldText: string, newText: string, open: string, close:
   const flat = plain(oldText);
   const marked = oldText.matchAll(new RegExp(`${literal(open)}(.+?)${literal(close)}`, 'gu'));
   const spans = [...marked].flatMap(({ 1: inner = '', index }) => {
+    // An empty, nested or unclosed mark swallows the next one's opener: it has no word of its own, so it is dropped.
+    if (inner.includes(open)) return [];
     const start = plain(oldText.slice(0, index)).length;
     let from = start;
     let to = start + inner.length;

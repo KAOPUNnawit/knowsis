@@ -397,6 +397,18 @@ describe('deck fact-check', () => {
     expect(written('R-C1.k2', 'ความดันเพิ่มขึ้นเมื่อยืนนาน')).toBe('ความดัน<b>เพิ่ม</b>ขึ้นเมื่อยืนนาน');
   });
 
+  it('drops an empty or unclosed mark and keeps the fix whole, as main did', () => {
+    const base = layered();
+    const job: DeckJob = {
+      ...base,
+      cards: [[{ ...card, lines: [...card.lines, '> BP ↑ → {{}} carotid sinus ({{CN IX}}) → {{NTS}} → vagus'] }]],
+      layers: [{ ...base.layers[0]!, cards: [{ ...base.layers[0]!.cards[0]!, explain: ['<b></b>Baroreflex ลด HR <b>ลดลง</b>ทันที'] }] }],
+    };
+    const written = (id: string, text: string) => deckRawText(writeDeckClaim(job, id, text), id);
+    expect(written('R-C1.l8', 'BP ↑ → carotid sinus (CN IX) → NTS → vagus')).toBe('> BP ↑ → carotid sinus (CN IX) → {{NTS}} → vagus');
+    expect(written('R-C1.x1', 'Baroreflex ลด HR ลดลงทันที')).toBe('Baroreflex ลด HR ลดลงทันที');
+  });
+
   it.each([
     ['a number changed before cmH2O', '> Normal CVP is 2-8 cmH<sub>2</sub>O.', 'Normal CVP is 2-12 cmH2O.', '> Normal CVP is 2-12 cmH<sub>2</sub>O.'],
     ['a dose added before H2O', '> Give free H<sub>2</sub>O.', 'Give 2 L of free H2O.', '> Give 2 L of free H<sub>2</sub>O.'],
