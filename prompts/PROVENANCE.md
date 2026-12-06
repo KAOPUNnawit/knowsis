@@ -11,6 +11,8 @@ Each folder holds a source prompt copied unchanged on 4 Dec 2026 from Punnawit W
 | `case-presentation` | KAOPUNnawit/Interactive-Case-Presentation-Prompt | 32f5d98deb963fa965e345f6283004dffc4c7eb2 | 2026-11-27 | public |
 | `anki` | KAOPUNnawit/Anki-AI-Prompt-Med-School | 600133a42d90cea6377cebaa9a0d82b20c070a89 | 2026-11-03 | public |
 | `lecture-review` | KAOPUNnawit/video-transcription-misconcept-detector (`lecture_notes/analyze.py`: SYSTEM and SCHEMA) | c98ff473bb6e866e919231f28a020802eb092ecd | 2026-12-02 | public |
+| `playground/maze` | KAOPUNnawit/pft-labyrinth-escape | 05ba4bfca8d7278d8336f1908ef028fb9915a3f3 | 2026-11-27 | public |
+| `playground/flashcards` | KAOPUNnawit/nsi-recap-flashcards | 833213d4d5e6530e5845d8844a800aece1e78e78 | 2026-11-30 | public |
 
 Also copied:
 
@@ -18,9 +20,15 @@ Also copied:
 - `peer-tutoring/engine/`: the deck engine of KAOPUNnawit/ns-peer-tutoring at ff3df6e9840813fc9351288f71903627a58e7bb3 (2026-11-30), unchanged: `src/base.css`, `src/deck.css`, `src/notes.css`, `src/print.css`, `src/deck-app.js`, `src/notes-app.js`, `src/deck-body.html`, `src/notes-body.html`, `data/lib.js`, and `data/lite.js` up to its first card spec, as `lite-engine.js`. That deck's content (its data, Thai layers and figures) stays in its repository. `packages/engines/src/deck/render.ts` changes only the course names, links, storage keys and the print page's footer, and a test pins each file's SHA-256. `packages/engines/src/deck/print-app.js` is that repository's `print.js` ported to run in the browser.
 - `../data/dramas/`: the drama list and the tools that rebuild it, from lecture-handout-prompt at the commit above.
 - `../companion/src/knowsis_companion/`: audio, speech-to-text, model presets, hardware detection, transcript formats and YouTube description rules from KAOPUNnawit/video-transcription-misconcept-detector at c98ff473bb6e866e919231f28a020802eb092ecd (2026-12-02).
+- `playground/<template>/site/`: the Playground gallery's sites. The Playground's preview has no network and its sites' own files never import each other, so each copy changes only what that needs, and `playground/<template>/PROMPT.md` is the message that opens in the chat box, written for Knowsis. A test fails when a template is not named here.
+  - `playground/maze` (pft-labyrinth-escape at the commit above), 88 KB in all. Changed: `index.html` loses the three Google Fonts tags, "RS I" and the sentences naming the case stages and the AC79 recall file, and loads `js/audio.js` and `js/map.js` with script tags before `js/game.js`. `js/game.js` imports three from the bare name `three` (the app's vendored r187, in place of the repository's r170 file), reads `Sound` and `mapSvg` from `window`, drops the link to the Case 1 presentation, the Map's "Lecture flowchart" tab and the `peekArm` function only that tab used. `js/audio.js` and `js/map.js` become plain scripts that set `window.Sound` and `window.mapSvg`, and `js/map.js` drops `LECTURE_COVERS`, the cover boxes over the lecture slide. `js/stages.js` holds one placeholder stage with placeholder numbers in place of the eleven stages; `js/logic.js` and `style.css` are unchanged.
+  - `playground/flashcards` (nsi-recap-flashcards at the commit above): `index.html` loses the three Google Fonts tags and nothing else. Its 51 nervous-system cards stay as the sample; the card marked "check against your lecture" keeps that mark.
+  - `playground/quiz-show` and `playground/escape-room`: no source repository exists. Written for Knowsis, with placeholder questions and puzzles only.
 
 Deliberately not copied:
 
 - `past-papers/index.tsv` from lecture-handout-prompt: it maps the AC exam-recall drive. In Knowsis, people upload their own past papers; the index stays private.
 - The Demo Spot I question PDF and its item explanations: the exam pictures belong to the Demo Spot organisers.
-- pft-labyrinth-escape and the deck and case engines: they arrive with the Playground and engine tickets.
+- pft-labyrinth-escape's `img/` (2.2 MB of lecture slides and case printouts), its AC79 past-exam stage and the cases and lecture examples that came from faculty material, `tools/validate.js`, and its README. Knowsis is a public repository and the owner has not decided whether these may be committed. They can be added later, in their own PR.
+- nsi-recap-flashcards' README.
+- The deck and case engines: they arrive with their own tickets.

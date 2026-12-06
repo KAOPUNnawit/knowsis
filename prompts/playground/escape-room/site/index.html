@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escape room</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="room">
+  <header class="bar">
+    <h1>Escape room</h1>
+    <p class="keys" role="status">Keys <b id="keys">0</b> of <b id="total">0</b></p>
+  </header>
+
+  <section id="intro" class="stage">
+    <p>The door is locked. Search the room, solve each puzzle and collect every key.</p>
+    <button type="button" class="go" id="start">Enter the room</button>
+  </section>
+
+  <section id="play" hidden>
+    <div class="wall" id="wall" role="group" aria-label="The room"></div>
+    <p id="note" class="note" role="status"></p>
+    <div id="puzzle" class="stage" hidden>
+      <h2 id="where"></h2>
+      <p id="clue"></p>
+      <label for="answer" id="ask"></label>
+      <input id="answer" autocomplete="off">
+      <div class="row">
+        <button type="button" class="go" id="try">Try it</button>
+        <button type="button" id="hint">Hint</button>
+        <button type="button" id="back">Back to the room</button>
+      </div>
+      <p id="says" role="status"></p>
+    </div>
+  </section>
+
+  <section id="out" class="stage" hidden>
+    <h2>You escaped</h2>
+    <p id="time"></p>
+    <button type="button" class="go" id="again">Play again</button>
+  </section>
+</main>
+<script src="puzzles.js"></script>
+<script src="room.js"></script>
+</body>
+</html>

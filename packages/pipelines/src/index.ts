@@ -25,5 +25,7 @@ export * from './deck/order.ts';
 export * from './deck/factcheck.ts';
 export * from './playground/coder.ts';
 export * from './playground/preview.ts';
+export { checkReply } from './playground/rules.ts';
 export * from './playground/site.ts';
+export * from './playground/templates.ts';
 export * from './playground/workspace.ts';
