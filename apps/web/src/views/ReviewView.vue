@@ -15,7 +15,7 @@ import {
   reviewReport,
 } from '@knowsis/pipelines';
 import { computed, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { onBeforeRouteUpdate, useRoute } from 'vue-router';
 import FlagReview, { type ReviewedClaim } from '../components/FlagReview.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import { modelLabel, roles } from '../ai.ts';
@@ -29,14 +29,22 @@ const job = ref<HandoutJob>();
 const selected = ref<string>();
 const busy = ref<string>();
 
-onMounted(async () => {
-  const id = typeof route.query.job === 'string' ? route.query.job : undefined;
-  job.value = id ? await loadJob(id) : (await listJobs()).find((j) => j.flags.length > 0);
-});
+const waiting = (j: HandoutJob) => j.flags.filter((f) => !j.reviews.some((r) => r.flagId === f.id)).length;
+
+async function load(id: unknown) {
+  const all = typeof id === 'string' ? [] : await listJobs();
+  const next = typeof id === 'string' ? await loadJob(id) : (all.find(waiting) ?? all.find((j) => j.flags.length > 0));
+  if (next?.id === job.value?.id) return;
+  preview.value = selected.value = undefined;
+  job.value = next;
+}
+onMounted(() => load(route.query.job));
+// The sidebar's Review link, pressed on this screen, changes only the query.
+onBeforeRouteUpdate((to) => load(to.query.job));
 
 const claims = computed(() => new Map<string, ReviewedClaim>(job.value ? jobClaims(job.value).map((c) => [c.claim.id, c]) : []));
 const gate = computed(() => (job.value ? checkPublishGate(job.value.flags, job.value.reviews) : { ok: false as const, blocking: [] }));
-const open = computed(() => (job.value ? job.value.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length : 0));
+const open = computed(() => (job.value ? waiting(job.value) : 0));
 const lockReason = computed(() =>
   gate.value.ok ? '' : `Publishing stays locked until ${gate.value.blocking.length === 1 ? 'the high-severity flag is' : `${gate.value.blocking.length} high-severity flags are`} approved, edited or rejected.`,
 );
@@ -80,8 +88,9 @@ async function renderPreview() {
   preview.value = handoutHtml(job.value, (page) => urls.get(page));
 }
 function scrollPreview() {
+  if (!job.value) return;
   fitPreview(frame.value);
-  const at = pageOfClaim(job.value!, job.value?.flags.find((f) => f.id === selected.value)?.claimId);
+  const at = pageOfClaim(job.value, job.value.flags.find((f) => f.id === selected.value)?.claimId);
   const page = frame.value?.contentDocument?.querySelectorAll('section.page')[at ?? 0];
   page?.scrollIntoView({ block: 'start' });
 }
@@ -244,6 +253,7 @@ async function downloadZip() {
 
     <FlagReview
       v-if="job.flags.length"
+      :key="job.id"
       v-model:selected="selected"
       :data-subject="job.subject"
       :flags="job.flags"
