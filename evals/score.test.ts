@@ -1,4 +1,4 @@
-import type { Flag } from '@synapse/core';
+import type { Flag } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import { lectureScorecard, scoreLecture, scoreSeeded, seededScorecard } from './score.ts';
 import type { KnownIssue, LectureSet, Seeded, SeededSet } from './sets.ts';

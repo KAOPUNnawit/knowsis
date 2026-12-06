@@ -1,5 +1,5 @@
-// Which lecture links Synapse Web can read today. A public YouTube link goes straight to Gemini; anything else
-// needs the file itself or Synapse Local's Companion, which downloads with the person's own sign-in.
+// Which lecture links Knowsis Web can read today. A public YouTube link goes straight to Gemini; anything else
+// needs the file itself or Knowsis Local's Companion, which downloads with the person's own sign-in.
 
 const YOUTUBE = /^(?:https?:)?\/\/(?:(?:www|m|music)\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|embed\/|v\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/i;
 
@@ -12,7 +12,7 @@ export function youtubeId(link: string): string | undefined {
 }
 
 const ELSEWHERE =
-  'Synapse Web reads public YouTube links. For Google Drive, MDCU E-Learning or another site, upload the video file, or use Synapse Local: its Companion downloads with your own sign-in.';
+  'Knowsis Web reads public YouTube links. For Google Drive, MDCU E-Learning or another site, upload the video file, or use Knowsis Local: its Companion downloads with your own sign-in.';
 
 /**
  * Checks a link before any model sees it. YouTube's oEmbed answers for public and unlisted videos and refuses private
@@ -25,7 +25,7 @@ export async function checkLectureLink(link: string, fetch: typeof globalThis.fe
   try {
     const response = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`);
     if (response.status === 401 || response.status === 403) {
-      return { ok: false, message: 'This video is private, so Gemini cannot read it. Upload the file instead, or use Synapse Local’s Companion.' };
+      return { ok: false, message: 'This video is private, so Gemini cannot read it. Upload the file instead, or use Knowsis Local’s Companion.' };
     }
     if (response.status === 404) return { ok: false, message: 'YouTube has no public video at that link. Check the link, or upload the file instead.' };
     if (!response.ok) return { ok: true, videoId, url };
@@ -37,8 +37,8 @@ export async function checkLectureLink(link: string, fetch: typeof globalThis.fe
   }
 }
 
-/** What the Check button says in Synapse Local for a link Gemini cannot read: the Companion can, so point at its button. */
+/** What the Check button says in Knowsis Local for a link Gemini cannot read: the Companion can, so point at its button. */
 export const FETCH_ON_THIS_COMPUTER = 'Gemini reads only public YouTube links. To fetch this link, press “Start: fetch and transcribe on this computer”.';
 
 export const NOT_PUBLIC =
-  'Gemini reads only public YouTube videos. For an unlisted or private video, upload the file instead, or use Synapse Local’s Companion.';
+  'Gemini reads only public YouTube videos. For an unlisted or private video, upload the file instead, or use Knowsis Local’s Companion.';

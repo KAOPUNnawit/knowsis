@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { describeChoice } from '@synapse/ai/catalog';
-import type { Flag } from '@synapse/core';
+import { describeChoice } from '@knowsis/ai/catalog';
+import type { Flag } from '@knowsis/core';
 import {
   FETCH_ON_THIS_COMPUTER,
   type LectureJob,
@@ -17,7 +17,7 @@ import {
   stamp,
   toVtt,
   youtubeId,
-} from '@synapse/pipelines';
+} from '@knowsis/pipelines';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { gateway, roles } from '../ai.ts';
@@ -78,7 +78,7 @@ function pickFile(event: Event) {
   nextTick(() => attachFile(localFile.value));
 }
 
-/** Synapse Local: the Companion transcribes the file on this computer, then the writer analyses it as usual. */
+/** Knowsis Local: the Companion transcribes the file on this computer, then the writer analyses it as usual. */
 async function startFile() {
   const file = localFile.value;
   if (!file) return;
@@ -98,7 +98,7 @@ async function startFile() {
   }
 }
 
-/** Synapse Local: the Companion fetches the link (Drive, MDCU E-Learning, HLS, a file, a YouTube video you can watch signed in) and transcribes it. */
+/** Knowsis Local: the Companion fetches the link (Drive, MDCU E-Learning, HLS, a file, a YouTube video you can watch signed in) and transcribes it. */
 async function startLink() {
   error.value = undefined;
   checked.value = undefined;
@@ -275,7 +275,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
     </div>
     <p v-if="checked" class="muted small">{{ checked.title }}{{ checked.channel ? ` · ${checked.channel}` : '' }}</p>
     <div v-if="canFetch" class="field local">
-      <span>Or let the Companion fetch the link above on this computer (Synapse Local)</span>
+      <span>Or let the Companion fetch the link above on this computer (Knowsis Local)</span>
       <span class="muted small">It reads Google Drive, MDCU E-Learning, an HLS stream, a video file link, or a YouTube video you can watch while signed in.</span>
       <label class="field">
         <span>Sign-in to use</span>
@@ -288,7 +288,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
       <button class="btn btn-primary" type="button" :disabled="!link.trim() || !!busy" @click="startLink">Start: fetch and transcribe on this computer</button>
     </div>
     <div v-if="local.version" class="field local">
-      <span>Or a lecture file, transcribed on this computer (Synapse Local)</span>
+      <span>Or a lecture file, transcribed on this computer (Knowsis Local)</span>
       <input type="file" accept="video/*,audio/*" aria-label="Lecture file" @change="pickFile" />
       <span class="muted small">The Companion {{ local.version }} runs Whisper with {{ local.capabilities?.auto ?? 'the best backend it finds' }}; the file never leaves this computer.</span>
       <button v-if="localFile" class="btn btn-primary" type="button" @click="startFile">Start: transcribe on this computer</button>

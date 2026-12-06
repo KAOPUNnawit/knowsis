@@ -11,9 +11,9 @@ import {
   nextStage,
   rangeLabel,
   runHandout,
-} from '@synapse/pipelines';
-import { checkPublishGate } from '@synapse/core';
-import { factcheckReport } from '@synapse/factcheck';
+} from '@knowsis/pipelines';
+import { checkPublishGate } from '@knowsis/core';
+import { factcheckReport } from '@knowsis/factcheck';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { gateway, preset } from '../ai.ts';
@@ -246,7 +246,7 @@ const numberingLine = computed(() => {
     <section v-if="!job || starting" class="sheet pad start" aria-labelledby="start-h">
       <h2 id="start-h">Start from a lecture PDF</h2>
       <p class="muted">
-        Synapse draws each page in this browser, reads the printed slide numbers, and plans one topic per handout page in
+        Knowsis draws each page in this browser, reads the printed slide numbers, and plans one topic per handout page in
         the lecturer’s order. The PDF and its pages stay on this device; only the models in your Preset see them.
       </p>
       <label class="field">

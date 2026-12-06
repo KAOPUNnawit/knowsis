@@ -1,4 +1,4 @@
-import { Role } from '@synapse/core';
+import { Role } from '@knowsis/core';
 import { z } from 'zod';
 import modelsJson from './models.json';
 import presetsJson from './presets.json';
@@ -54,7 +54,7 @@ export const PROVIDERS: Record<ProviderId, string> = {
   openai: 'OpenAI',
   openrouter: 'OpenRouter',
   local: 'Models on your computer',
-  companion: 'Synapse Local',
+  companion: 'Knowsis Local',
 };
 
 export function findModel(choice: ModelChoice): ModelInfo | undefined {

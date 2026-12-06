@@ -1,7 +1,7 @@
-import type { Segment } from '@synapse/pipelines';
+import type { Segment } from '@knowsis/pipelines';
 import { reactive } from 'vue';
 
-// Synapse Local: the Companion answers on this computer. Synapse Web: it does not.
+// Knowsis Local: the Companion answers on this computer. Knowsis Web: it does not.
 export const COMPANION = 'http://127.0.0.1:8780';
 
 export interface Capabilities {
@@ -14,7 +14,7 @@ export interface Capabilities {
 
 export const local = reactive<{ checked: boolean; version?: string; capabilities?: Capabilities }>({ checked: false });
 
-/** Asks the Companion whether it is running; quietly answers Synapse Web when nothing listens. */
+/** Asks the Companion whether it is running; quietly answers Knowsis Web when nothing listens. */
 export async function detectCompanion(): Promise<void> {
   try {
     const health = await fetch(`${COMPANION}/health`, { signal: AbortSignal.timeout(1500) });

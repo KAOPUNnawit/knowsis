@@ -1,7 +1,7 @@
 """Transcript formats round-trip, so a saved SRT can be checked again without re-transcribing."""
 
-from synapse_companion.asr import Segment
-from synapse_companion.transcript import hms, load_transcript, to_srt
+from knowsis_companion.asr import Segment
+from knowsis_companion.transcript import hms, load_transcript, to_srt
 
 
 def test_hms_formats_long_lectures():

@@ -1,0 +1,2 @@
+"""Knowsis Companion: the optional local helper for Knowsis Local (see GLOSSARY.md)."""
+__version__ = "0.1.0"

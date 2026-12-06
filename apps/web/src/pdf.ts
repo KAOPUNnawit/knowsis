@@ -1,4 +1,4 @@
-import type { PageInfo } from '@synapse/pipelines';
+import type { PageInfo } from '@knowsis/pipelines';
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 

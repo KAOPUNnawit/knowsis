@@ -1,5 +1,5 @@
-import { type Connections, type Gateway, type Preset, type Roles, describeChoice, familyWarning } from '@synapse/ai';
-import type { JobEvent } from '@synapse/core';
+import { type Connections, type Gateway, type Preset, type Roles, describeChoice, familyWarning } from '@knowsis/ai';
+import type { JobEvent } from '@knowsis/core';
 import {
   type HandoutJob,
   type JobFile,
@@ -13,7 +13,7 @@ import {
   runLecture,
   writeClaim,
   youtubeId,
-} from '@synapse/pipelines';
+} from '@knowsis/pipelines';
 import { type LectureScore, type SeededRun, type Tokens, scoreLecture, scoreSeeded } from './score.ts';
 import type { LectureSet, Seeded, SeededSet } from './sets.ts';
 
@@ -57,7 +57,7 @@ export function plantSeeded(job: HandoutJob, seeded: Seeded[]): HandoutJob {
   const planted = seeded.reduce((j, s) => writeClaim(j, s.claim, s.wrong), job);
   const after = new Map(jobClaims(planted).map((c) => [c.claim.id, c.claim.text]));
   const problems = seeded.flatMap((s) => {
-    if (!before.has(s.claim)) return [`${s.id}: the handout has no Claim ${s.claim}. List its Claims with pnpm --filter @synapse/evals claims.`];
+    if (!before.has(s.claim)) return [`${s.id}: the handout has no Claim ${s.claim}. List its Claims with pnpm --filter @knowsis/evals claims.`];
     if (seeded.some((x) => x !== s && x.claim === s.claim)) return [`${s.id}: another seeded error also uses Claim ${s.claim}. Plant one error per Claim.`];
     if (after.get(s.claim) === before.get(s.claim)) return [`${s.id}: the wrong text leaves Claim ${s.claim} as it was.`];
     if (!s.checkedBy.trim()) return [`${s.id}: checkedBy is empty. A person checks each seeded error against the handout before a run.`];

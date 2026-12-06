@@ -1,4 +1,4 @@
-import type { Flag } from '@synapse/core';
+import type { Flag } from '@knowsis/core';
 import type { KnownIssue, LectureSet, Seeded, SeededSet } from './sets.ts';
 
 const secs = (t: string) => t.split(':').map(Number).reduce((total, n) => total * 60 + n, 0);

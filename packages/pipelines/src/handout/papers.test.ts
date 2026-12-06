@@ -1,5 +1,5 @@
-import { recordedGateway } from '@synapse/ai';
-import { Item } from '@synapse/core';
+import { recordedGateway } from '@knowsis/ai';
+import { Item } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import { type HandoutJob, handoutHtml, newHandoutJob, runHandout } from './job.ts';
 import { decideNumbering } from './numbering.ts';

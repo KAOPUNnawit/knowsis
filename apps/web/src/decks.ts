@@ -1,5 +1,5 @@
-import { type DeckPdfKind, renderDeck, renderDeckPdf } from '@synapse/engines';
-import { type DeckJob, deckDoc } from '@synapse/pipelines';
+import { type DeckPdfKind, renderDeck, renderDeckPdf } from '@knowsis/engines';
+import { type DeckJob, deckDoc } from '@knowsis/pipelines';
 import { fileUrl } from './jobs.ts';
 
 /** The deck's data with its slides as this browser's stored page images. */

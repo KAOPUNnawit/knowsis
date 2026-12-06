@@ -1,6 +1,6 @@
-"""The Companion's local API for Synapse Studio: health, capabilities and transcription with progress.
+"""The Companion's local API for Knowsis Studio: health, capabilities and transcription with progress.
 
-It listens on 127.0.0.1 only and answers only Synapse's own origins, so another website open in the same browser
+It listens on 127.0.0.1 only and answers only Knowsis's own origins, so another website open in the same browser
 cannot use it. Requests without an Origin header (curl, scripts on this computer) are allowed.
 """
 
@@ -40,7 +40,7 @@ def default_transcriber(source: Path, opts: AsrOptions, progress: Callable[[floa
     from .asr import transcribe
     from .audio import extract_wav  # PyAV; imported here so health and capabilities work without it
 
-    with tempfile.TemporaryDirectory(prefix="synapse-companion-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="knowsis-companion-") as tmp:
         wav = Path(tmp) / "audio.wav"
         progress(0.0, "Extracting audio")
         try:
@@ -62,7 +62,7 @@ class Job:
 
 
 def origins() -> list[str]:
-    extra = [o.strip() for o in os.environ.get("SYNAPSE_ORIGINS", "").split(",") if o.strip()]
+    extra = [o.strip() for o in os.environ.get("KNOWSIS_ORIGINS", "").split(",") if o.strip()]
     return [*DEFAULT_ORIGINS, *extra]
 
 
@@ -71,14 +71,14 @@ FETCH_SHARE = 0.2
 
 
 def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher = sources.fetch) -> FastAPI:
-    app = FastAPI(title="Synapse Companion", version=__version__)
+    app = FastAPI(title="Knowsis Companion", version=__version__)
     allowed = origins()
     jobs: dict[str, Job] = {}
     # Starlette runs the middleware added last first, so this origin check wraps the CORS layer and also sees preflights.
     app.add_middleware(CORSMiddleware, allow_origins=allowed, allow_methods=["GET", "POST"], allow_headers=["*"])
 
     @app.middleware("http")
-    async def only_synapse(request: Request, call_next):
+    async def only_knowsis(request: Request, call_next):
         origin = request.headers.get("origin")
         if origin and origin not in allowed:
             return JSONResponse({"detail": f"Origin {origin} may not use the Companion."}, status_code=403)
@@ -90,7 +90,7 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
 
     @app.get("/health")
     def health() -> dict:
-        return {"ok": True, "name": "synapse-companion", "version": __version__, "runMode": "Synapse Local"}
+        return {"ok": True, "name": "knowsis-companion", "version": __version__, "runMode": "Knowsis Local"}
 
     @app.get("/capabilities")
     def capabilities() -> dict:
@@ -145,7 +145,7 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
             raise HTTPException(400, f"Unknown browser {browser}.")
         cleanup = None
         if file is not None:
-            cleanup = Path(tempfile.mkdtemp(prefix="synapse-upload-"))
+            cleanup = Path(tempfile.mkdtemp(prefix="knowsis-upload-"))
             source = cleanup / Path(file.filename or "lecture").name
             with source.open("wb") as out:
                 shutil.copyfileobj(file.file, out)
@@ -158,7 +158,7 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
                 source = sources.classify(link)
             except SourceError as error:
                 raise HTTPException(400, str(error)) from None
-            cleanup = Path(tempfile.mkdtemp(prefix="synapse-link-"))
+            cleanup = Path(tempfile.mkdtemp(prefix="knowsis-link-"))
         else:
             raise HTTPException(400, "Send a file, a path or a link.")
         job_id = uuid.uuid4().hex[:12]

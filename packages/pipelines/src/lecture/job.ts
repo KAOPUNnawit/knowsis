@@ -1,5 +1,5 @@
-import { type Gateway, GatewayError } from '@synapse/ai';
-import { JobEvent, LectureFormat, Review } from '@synapse/core';
+import { type Gateway, GatewayError } from '@knowsis/ai';
+import { JobEvent, LectureFormat, Review } from '@knowsis/core';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
 import { LectureAnalysis, analyzeLecture, toLectureFormat } from './analyze.ts';
@@ -13,7 +13,7 @@ export const LectureJob = z.object({
   id: z.string().min(1),
   kind: z.literal('lecture'),
   createdAt: z.iso.datetime(),
-  /** A public YouTube video, or a file on this computer transcribed by the Companion (Synapse Local). */
+  /** A public YouTube video, or a file on this computer transcribed by the Companion (Knowsis Local). */
   source: z.enum(['youtube', 'file']).default('youtube'),
   /** The YouTube link, or the file's name. */
   url: z.string().min(1),

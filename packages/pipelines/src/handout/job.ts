@@ -1,8 +1,8 @@
-import type { Answer, Gateway } from '@synapse/ai';
-import { describeChoice } from '@synapse/ai/catalog';
-import { Flag, JobEvent, Review } from '@synapse/core';
-import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@synapse/engines';
-import { CheckedVerdict, type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@synapse/factcheck';
+import type { Answer, Gateway } from '@knowsis/ai';
+import { describeChoice } from '@knowsis/ai/catalog';
+import { Flag, JobEvent, Review } from '@knowsis/core';
+import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
+import { CheckedVerdict, type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
 import { handoutClaims, issueFlag } from './claims.ts';
@@ -112,7 +112,7 @@ export function logAnswers(stage: Stage, answers: Answer<unknown>[], now: Date):
       tokens: answer.usage,
     };
     if (!answer.fellBack) return [call];
-    const why = answer.fellBack.by === 'provider' ? 'the provider retried it on' : 'Synapse retried it on';
+    const why = answer.fellBack.by === 'provider' ? 'the provider retried it on' : 'Knowsis retried it on';
     const fallback: JobEvent = {
       at,
       stage,

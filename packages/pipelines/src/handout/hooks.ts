@@ -1,4 +1,4 @@
-import type { Answer, Gateway } from '@synapse/ai';
+import type { Answer, Gateway } from '@knowsis/ai';
 import { z } from 'zod';
 
 /** One row of data/dramas/episodes.tsv. */

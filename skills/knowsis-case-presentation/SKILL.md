@@ -1,13 +1,13 @@
 ---
-name: synapse-peer-tutoring-deck
-description: "Builds a question-first peer-tutoring package from lecture handouts, lab manuals and past papers: a student deck with click-to-reveal cloze blanks, a tutor deck with script and Thai notes, an AC-based learning PDF and a tutor PDF, deployed to GitHub Pages. Use when a peer tutor asks for a tutoring deck, slides or a recording plan for a course block."
+name: knowsis-case-presentation
+description: "Turns a clinical case, lecture handouts and past papers into an interactive GitHub Pages case presentation with a QR code per slide, a tutor view, a hand-in PDF and an APA reference list built only from sources actually opened. Use when a student must present a case or answer assigned case questions."
 ---
 
-# Peer tutoring deck (Synapse)
+# Interactive case presentation (Knowsis)
 
 Follow `references/PROMPT.md` exactly. It is the full, tested procedure; the rules below come on top of it.
 
-## Synapse rules
+## Knowsis rules
 
 - Accuracy outranks coverage: every fact cites its slide, page or timestamp. Never invent a past-paper item, answer key, hook, citation or number.
 - Before you hand anything over, run an independent check: give a fresh subagent, or a model from another family if one is available, only each claim and the slide, page or timestamp it cites, never your own reasoning. List what it marks contradicted or unsupported as flags, with severity, for the person to review.

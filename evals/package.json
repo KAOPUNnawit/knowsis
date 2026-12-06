@@ -1,5 +1,5 @@
 {
-  "name": "@synapse/evals",
+  "name": "@knowsis/evals",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -10,9 +10,9 @@
     "claims": "vitest run --config vitest.eval.config.ts claims.eval"
   },
   "dependencies": {
-    "@synapse/ai": "workspace:*",
-    "@synapse/core": "workspace:*",
-    "@synapse/pipelines": "workspace:*",
+    "@knowsis/ai": "workspace:*",
+    "@knowsis/core": "workspace:*",
+    "@knowsis/pipelines": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

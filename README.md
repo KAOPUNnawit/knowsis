@@ -1,6 +1,6 @@
-# Synapse
+# Knowsis
 
-Synapse turns lectures, handouts and past papers into checked, interactive study material, without VS Code or Git. It is built by first-year medical students at Chulalongkorn University (MDCU) for the Visionaries Pitching 2026 *Future of Learning* track.
+Knowsis turns lectures, handouts and past papers into checked, interactive study material, without VS Code or Git. It is built by first-year medical students at Chulalongkorn University (MDCU) for the Visionaries Pitching 2026 *Future of Learning* track.
 
 Status: pre-alpha. The plan is in [docs/PLAN.md](docs/PLAN.md); the pitch MVP is due 13 Dec 2026.
 
@@ -17,14 +17,14 @@ Every claim cites its slide, page or timestamp. A second model from another fami
 
 ## Two ways to power it
 
-- **Cloud:** your own API key for Claude, Gemini, OpenAI or OpenRouter, or your ChatGPT Plus/Pro plan through OpenAI's official Sign in with ChatGPT (Synapse Local only). Claude and Gemini subscriptions cannot be used inside other apps, so their subscribers run the [Skill Pack](skills/) inside Claude Code, claude.ai, Antigravity or Gemini CLI.
+- **Cloud:** your own API key for Claude, Gemini, OpenAI or OpenRouter, or your ChatGPT Plus/Pro plan through OpenAI's official Sign in with ChatGPT (Knowsis Local only). Claude and Gemini subscriptions cannot be used inside other apps, so their subscribers run the [Skill Pack](skills/) inside Claude Code, claude.ai, Antigravity or Gemini CLI.
 - **Local:** Ollama, LM Studio, llama.cpp or vLLM on your own computer, with local Whisper speech-to-text through the Companion.
 
 ## Repository
 
 | Folder | What lives there |
 | --- | --- |
-| `apps/web` | Synapse Studio, the web app (Vue 3 + Vite) |
+| `apps/web` | Knowsis Studio, the web app (Vue 3 + Vite) |
 | `packages/core` | Domain types and schemas every pipeline shares |
 | `companion` | The optional Python Companion: any-source video, local speech-to-text, PDFs, publishing |
 | `prompts` | The source prompts, each with the repo and commit it came from |
@@ -41,9 +41,9 @@ You need Node 24 and pnpm 11; the Companion needs uv (it installs Python 3.12 it
 ```sh
 pnpm install
 pnpm check            # typecheck and tests
-pnpm dev              # Synapse Studio at http://localhost:5173/synapse/
+pnpm dev              # Knowsis Studio at http://localhost:5173/knowsis/
 cd companion && uv sync --extra dev && uv run pytest
-uv run synapse-companion doctor
+uv run knowsis-companion doctor
 ```
 
 Agents and contributors: read [AGENTS.md](AGENTS.md) first.

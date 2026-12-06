@@ -202,13 +202,13 @@ run_wizard() {
 
 TOTAL_STAGES=5
 
-banner "Synapse: AI keys for local development"
+banner "Knowsis: AI keys for local development"
 
 stage "Anthropic API key (Claude)"
 say "Claude writes handouts in the Best quality preset. Skip this if you have no Anthropic account."
 if confirm "Add an Anthropic API key now?"; then
   open_url "https://console.anthropic.com/settings/keys"
-  step "Sign in, choose Create Key, name it synapse-dev, and copy the key (it starts with sk-ant-)."
+  step "Sign in, choose Create Key, name it knowsis-dev, and copy the key (it starts with sk-ant-)."
   note "If the page has moved, open the Claude Console and find API keys."
   ask_secret ANTHROPIC_API_KEY "Paste the Anthropic key:"
   write_env ANTHROPIC_API_KEY "$ANTHROPIC_API_KEY"
@@ -224,10 +224,10 @@ if confirm "Add a Gemini API key now?"; then
 fi
 
 stage "OpenAI API key (optional)"
-say "Only needed for OpenAI models. ChatGPT plans use Sign in with ChatGPT in Synapse Local instead."
+say "Only needed for OpenAI models. ChatGPT plans use Sign in with ChatGPT in Knowsis Local instead."
 if confirm "Add an OpenAI API key now?"; then
   open_url "https://platform.openai.com/api-keys"
-  step "Choose Create new secret key, name it synapse-dev, and copy it (it starts with sk-)."
+  step "Choose Create new secret key, name it knowsis-dev, and copy it (it starts with sk-)."
   ask_secret OPENAI_API_KEY "Paste the OpenAI key:"
   write_env OPENAI_API_KEY "$OPENAI_API_KEY"
 fi

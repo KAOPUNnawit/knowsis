@@ -1,5 +1,5 @@
-import type { Answer, Gateway } from '@synapse/ai';
-import type { Flag, Item, LectureFormat } from '@synapse/core';
+import type { Answer, Gateway } from '@knowsis/ai';
+import type { Flag, Item, LectureFormat } from '@knowsis/core';
 import { z } from 'zod';
 import prompt from '../../../../prompts/lecture-review/PROMPT.md?raw';
 import type { Segment } from './transcribe.ts';

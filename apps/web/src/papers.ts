@@ -1,4 +1,4 @@
-import { type PaperFile, paperKind, paperYear } from '@synapse/pipelines';
+import { type PaperFile, paperKind, paperYear } from '@knowsis/pipelines';
 import { putFile } from './jobs.ts';
 import { renderPdf } from './pdf.ts';
 

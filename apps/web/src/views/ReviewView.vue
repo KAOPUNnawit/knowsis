@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { describeChoice } from '@synapse/ai/catalog';
-import { ankiFile } from '@synapse/engines';
-import { type Flag, type Review, checkPublishGate } from '@synapse/core';
+import { describeChoice } from '@knowsis/ai/catalog';
+import { ankiFile } from '@knowsis/engines';
+import { type Flag, type Review, checkPublishGate } from '@knowsis/core';
 import {
   type HandoutJob,
   applyReview,
@@ -13,7 +13,7 @@ import {
   rangeLabel,
   rawTextAt,
   reviewReport,
-} from '@synapse/pipelines';
+} from '@knowsis/pipelines';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import FlagReview, { type ReviewedClaim } from '../components/FlagReview.vue';

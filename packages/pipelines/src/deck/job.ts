@@ -1,7 +1,7 @@
-import type { Gateway } from '@synapse/ai';
-import { Flag, JobEvent, Review } from '@synapse/core';
-import { CheckedVerdict } from '@synapse/factcheck';
-import type { DeckDoc, DeckFigure, DeckItem } from '@synapse/engines';
+import type { Gateway } from '@knowsis/ai';
+import { Flag, JobEvent, Review } from '@knowsis/core';
+import { CheckedVerdict } from '@knowsis/factcheck';
+import type { DeckDoc, DeckFigure, DeckItem } from '@knowsis/engines';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
 import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../handout/papers.ts';

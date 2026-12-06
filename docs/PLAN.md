@@ -1,8 +1,8 @@
-# Synapse — Full-Scale Implementation Plan
+# Knowsis — Full-Scale Implementation Plan
 
 Plan as of 4 Dec 2026. Living copy: the team plan doc (private). This file is the copy agents read.
 
-Build Synapse as one open-source, local-first web app that runs your proven prompts as checked, step-by-step pipelines, with any AI model swappable behind it. A pitch MVP lands by 13 Dec and the four pillars reach parity by 31 Jan. The four decisions below were accepted on 4 Dec 2026.
+Build Knowsis as one open-source, local-first web app that runs your proven prompts as checked, step-by-step pipelines, with any AI model swappable behind it. A pitch MVP lands by 13 Dec and the four pillars reach parity by 31 Jan. The four decisions below were accepted on 4 Dec 2026.
 
 ## Decisions needed
 
@@ -10,10 +10,10 @@ Four decisions change what I build first, and each row carries my recommendation
 
 | # | Decision | My recommendation | Alternatives | Why |
 | --- | --- | --- | --- | --- |
-| 1 | How Synapse is built and delivered | Local-first web app: one TypeScript app served free from GitHub Pages (paste your own key, no install), plus the same app on your computer with a small Python Companion for any-source video, local Whisper, local models and ChatGPT sign-in | A local Python app only, built on your detector; or a hosted service with accounts | No server to pay for or maintain, zero install for judges and classmates, and the heavy work stays local |
-| 2 | How subscriptions work | API keys and local models; ChatGPT Plus/Pro through OpenAI's official Sign in with ChatGPT in Local mode; Claude and Gemini plans through a Synapse Skill Pack run inside Claude Code, claude.ai, Antigravity or Gemini CLI | API keys and local models only; or skip ChatGPT sign-in until it leaves preview | Anthropic and Google ban subscription logins in third-party apps; the Skill Pack keeps those users within the rules |
+| 1 | How Knowsis is built and delivered | Local-first web app: one TypeScript app served free from GitHub Pages (paste your own key, no install), plus the same app on your computer with a small Python Companion for any-source video, local Whisper, local models and ChatGPT sign-in | A local Python app only, built on your detector; or a hosted service with accounts | No server to pay for or maintain, zero install for judges and classmates, and the heavy work stays local |
+| 2 | How subscriptions work | API keys and local models; ChatGPT Plus/Pro through OpenAI's official Sign in with ChatGPT in Local mode; Claude and Gemini plans through a Knowsis Skill Pack run inside Claude Code, claude.ai, Antigravity or Gemini CLI | API keys and local models only; or skip ChatGPT sign-in until it leaves preview | Anthropic and Google ban subscription logins in third-party apps; the Skill Pack keeps those users within the rules |
 | 3 | What the pitch demo shows | Three live slices: Handout Pro Max with a second-model fact-check and review; Lecture AI from a YouTube link; switching from a cloud model to a local model on your PC | Handout Pro Max only; or all four pillars at a basic level | Shows the key pillar, the fact-check story and model freedom within 7 minutes and 8 build days |
-| 4 | Repo name, visibility, license | KAOPUNnawit/synapse, public, MIT for code; your private prompts move in and become public; the drama list stays CC BY-SA with attribution | Private until the pitch; or public code with your prompts kept in their private repos | Judges can read real code; OpenAI's sign-in program targets open-source apps; Fandom and Wikipedia text requires CC BY-SA |
+| 4 | Repo name, visibility, license | KAOPUNnawit/knowsis, public, MIT for code; your private prompts move in and become public; the drama list stays CC BY-SA with attribution | Private until the pitch; or public code with your prompts kept in their private repos | Judges can read real code; OpenAI's sign-in program targets open-source apps; Fandom and Wikipedia text requires CC BY-SA |
 
 Defaults I'll use unless you object:
 
@@ -27,14 +27,14 @@ Defaults I'll use unless you object:
 
 ## What we start from
 
-Most of Synapse's "brain" already exists in your repos: the prompts, engines and checks below. The work is giving it a body that anyone can use. Each asset below is ported, not rewritten.
+Most of Knowsis's "brain" already exists in your repos: the prompts, engines and checks below. The work is giving it a body that anyone can use. Each asset below is ported, not rewritten.
 
-| Asset | What it does today | Becomes in Synapse |
+| Asset | What it does today | Becomes in Knowsis |
 | --- | --- | --- |
 | [lecture-handout-prompt](https://github.com/KAOPUNnawit/lecture-handout-prompt) (private) | Five-stage prompt: topic plan, past-paper pool, pages with tape targets, Mermaid, AC items and a drama line; 429-episode drama list; index of 1,068 AC files; study.js reveal layer | Handout Pro Max pipeline, handout engine and drama data |
 | [gi-1-handouts](https://github.com/KAOPUNnawit/gi-1-handouts), [ns-1-handouts](https://github.com/KAOPUNnawit/ns-1-handouts) | Published interactive handouts (19 GI lectures) | Engine reference and test fixtures |
 | [peer-tutoring-prompt](https://github.com/KAOPUNnawit/peer-tutoring-prompt) (private) with [ns-peer-tutoring](https://github.com/KAOPUNnawit/ns-peer-tutoring), [rs-peer-tutoring](https://github.com/KAOPUNnawit/rs-peer-tutoring), [cvs-peer-tutoring](https://github.com/KAOPUNnawit/cvs-peer-tutoring) | Student deck, tutor deck, AC-based learning PDF, tutor PDF, anatomy spot trainer | Peer Tutoring Studio deck pipeline; ns-peer-tutoring becomes the deck engine |
-| [video-transcription-misconcept-detector](https://github.com/KAOPUNnawit/video-transcription-misconcept-detector) | Python and Gradio: PyAV audio, faster-whisper or whisper.cpp (Vulkan, ROCm), Thai loop repair, Claude JSON for topics, issues and the YouTube description | Synapse Companion (media and speech-to-text) plus the Lecture and video fact-check pipelines |
+| [video-transcription-misconcept-detector](https://github.com/KAOPUNnawit/video-transcription-misconcept-detector) | Python and Gradio: PyAV audio, faster-whisper or whisper.cpp (Vulkan, ROCm), Thai loop repair, Claude JSON for topics, issues and the YouTube description | Knowsis Companion (media and speech-to-text) plus the Lecture and video fact-check pipelines |
 | [FlickMan](https://github.com/docchula/FlickMan) and [FlickPlayer](https://github.com/docchula/FlickPlayer) | Production transcription with Gemini (Vertex batch) and Claude batch articles; the AI panel PR #81 was closed on 2 Dec | Integration target for the Lecture Kit, through small PRs |
 | [el-player](https://github.com/docchula/el-player) | video.js player for MDCU E-Learning, Google Drive and YouTube links | Any-source link resolver and player |
 | [Interactive-Case-Presentation-Prompt](https://github.com/KAOPUNnawit/Interactive-Case-Presentation-Prompt) with [acute-limb-ischemia](https://github.com/KAOPUNnawit/acute-limb-ischemia) | Case site with a QR per slide, live answers, tutor view and hand-in PDF | Case pipeline (premade) and case engine |
@@ -68,7 +68,7 @@ Two facts drive the biggest choices: Claude and Gemini subscriptions cannot be u
 
 ## Architecture
 
-_Diagram: Synapse architecture · app, gateway, fact-check, review, local Companion (drawn in the [plan doc](https://claude.ai/artifact/Rii5tWG9mrD9yDz3CxLrcB))._
+_Diagram: Knowsis architecture · app, gateway, fact-check, review, local Companion (drawn in the [plan doc](https://claude.ai/artifact/Rii5tWG9mrD9yDz3CxLrcB))._
 
 Files enter the app, the pipeline runner calls models through one gateway, checks run before the templates render, and a person approves before anything is published.
 
@@ -83,14 +83,14 @@ Every pipeline asks for a role (writer, verifier, transcriber), never a specific
 | Gemini API key | Web and Local | Small free tier; reads public YouTube links directly |
 | OpenRouter key | Web and Local | One key for many models, some free |
 | ChatGPT Plus/Pro plan | Local | Official Sign in with ChatGPT (preview); open-source, locally hosted apps only |
-| Claude Pro/Max plan | Skill Pack inside Claude Code or claude.ai | Not allowed inside Synapse itself |
-| Google AI Pro/Ultra plan | Skill Pack inside Antigravity or Gemini CLI | Not allowed inside Synapse itself; account suspensions reported |
+| Claude Pro/Max plan | Skill Pack inside Claude Code or claude.ai | Not allowed inside Knowsis itself |
+| Google AI Pro/Ultra plan | Skill Pack inside Antigravity or Gemini CLI | Not allowed inside Knowsis itself; account suspensions reported |
 | Ollama, LM Studio, llama.cpp, vLLM | Local | Free; OpenAI-style API, and Ollama and llama.cpp also Anthropic-style |
 
 Three ways to run the same pipelines:
 
-- **Synapse Web:** the app on GitHub Pages. Keys stay in your browser. Handouts, decks, Anki, Playground and public YouTube lectures work with no install.
-- **Synapse Local:** one installer puts the same app on localhost with the Companion. It adds any-source video, local Whisper, local models, ChatGPT sign-in, folder access for large past-paper drives, and batch runs.
+- **Knowsis Web:** the app on GitHub Pages. Keys stay in your browser. Handouts, decks, Anki, Playground and public YouTube lectures work with no install.
+- **Knowsis Local:** one installer puts the same app on localhost with the Companion. It adds any-source video, local Whisper, local models, ChatGPT sign-in, folder access for large past-paper drives, and batch runs.
 - **Skill Pack:** the pipelines as SKILL.md files for agents people already pay for. Output matches the app because both use the same prompts, schemas and engines.
 
 ## Model gateway
@@ -133,8 +133,8 @@ Paste any lecture link or file and get captions, chapters, a summary, a quiz tha
 
 **Developer kit** (the "Build this into your player" tab):
 
-- **Synapse Lecture Format v1:** one JSON file per lecture holding transcript segments, chapters, summary, quiz items with timestamp anchors, flags with review status, glossary and provenance (models used, reviewer).
-- **@synapse/lecture-kit on npm:** web components (synapse-transcript, synapse-chapters, synapse-quiz, synapse-summary) that work in Angular, Vue, React or plain HTML. A three-method player adapter (current time, seek, time updates) ships for HTML5 video, video.js and the YouTube IFrame API.
+- **Knowsis Lecture Format v1:** one JSON file per lecture holding transcript segments, chapters, summary, quiz items with timestamp anchors, flags with review status, glossary and provenance (models used, reviewer).
+- **@knowsis/lecture-kit on npm:** web components (knowsis-transcript, knowsis-chapters, knowsis-quiz, knowsis-summary) that work in Angular, Vue, React or plain HTML. A three-method player adapter (current time, seek, time updates) ships for HTML5 video, video.js and the YouTube IFrame API.
 - **CLI and server recipe:** one command turns a link or file into the JSON; a batch recipe runs Gemini or Claude batches the way FlickMan does.
 - **Starter repo and examples:** plain HTML, Angular in FlickPlayer's style, Vue in el-player's style, and Laravel storage in FlickMan's style.
 - **For Flick:** small separate PRs, captions from the JSON first, rather than one large PR like #81. That matches the reviewers' standard.
@@ -187,8 +187,8 @@ Describe a game or study tool in plain English, watch it appear in a live previe
 One monorepo: TypeScript for everything that runs in a browser, Python only where the speech and video tools live. Each folder is a module with a small interface, so agents and teammates can work on one without reading the rest.
 
 ```text
-synapse/
-  apps/web             Synapse Studio UI (Vue 3 + Vite), built as a static site
+knowsis/
+  apps/web             Knowsis Studio UI (Vue 3 + Vite), built as a static site
   packages/core        domain types (Zod), pipeline runner, project storage
   packages/ai          model gateway: providers, registry, roles, presets, cost, refusals
   packages/factcheck   validators, claim extraction, cross-model verifier, review queue
@@ -207,7 +207,7 @@ synapse/
 - **TypeScript side:** pnpm workspaces, Vue 3 + Vite, Lit for the kit's web components, Zod schemas, AI SDK 7, Vitest, Playwright for browser checks, GitHub Actions (typecheck, test, build, deploy the web app to Pages).
 - **Python side:** Python 3.12 with uv, FastAPI, PyAV, yt-dlp with Deno, faster-whisper and whisper.cpp, PyMuPDF, Playwright, ruff and pytest.
 - **Storage:** IndexedDB in the browser and a projects folder in Local mode; any project exports and imports as a ZIP.
-- **Keys:** browser storage in Web mode and the OS keychain through the Companion in Local mode. Keys go only to the provider, because Synapse has no server of its own.
+- **Keys:** browser storage in Web mode and the OS keychain through the Companion in Local mode. Keys go only to the provider, because Knowsis has no server of its own.
 
 ## Roadmap
 

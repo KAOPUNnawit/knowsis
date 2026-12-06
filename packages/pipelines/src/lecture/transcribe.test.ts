@@ -1,4 +1,4 @@
-import { recordedGateway } from '@synapse/ai';
+import { recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
 import { transcribeWindow } from './transcribe.ts';
 

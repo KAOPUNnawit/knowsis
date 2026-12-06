@@ -1,5 +1,5 @@
 {
-  "name": "@synapse/web",
+  "name": "@knowsis/web",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -12,11 +12,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@synapse/ai": "workspace:*",
-    "@synapse/core": "workspace:*",
-    "@synapse/engines": "workspace:*",
-    "@synapse/factcheck": "workspace:*",
-    "@synapse/pipelines": "workspace:*",
+    "@knowsis/ai": "workspace:*",
+    "@knowsis/core": "workspace:*",
+    "@knowsis/engines": "workspace:*",
+    "@knowsis/factcheck": "workspace:*",
+    "@knowsis/pipelines": "workspace:*",
     "fflate": "^0.8.3",
     "idb-keyval": "^6.3.0",
     "lean-qr": "^2.7.4",

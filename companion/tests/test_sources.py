@@ -7,10 +7,10 @@ import pytest
 import yt_dlp
 from fastapi.testclient import TestClient
 
-from synapse_companion import sources
-from synapse_companion.asr import Segment
-from synapse_companion.server import create_app
-from synapse_companion.sources import BROWSERS, SourceError, classify, explain
+from knowsis_companion import sources
+from knowsis_companion.asr import Segment
+from knowsis_companion.server import create_app
+from knowsis_companion.sources import BROWSERS, SourceError, classify, explain
 
 ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
 

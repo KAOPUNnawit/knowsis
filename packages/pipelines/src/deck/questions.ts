@@ -1,4 +1,4 @@
-import type { Answer, Gateway, Part } from '@synapse/ai';
+import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
 import { AcKey, checkAcKeys } from '../handout/pages.ts';
 import type { PoolItem } from '../handout/papers.ts';

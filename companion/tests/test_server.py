@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from synapse_companion.asr import AsrOptions, Segment
-from synapse_companion.server import create_app, default_transcriber
-from synapse_companion.sources import BROWSERS, NO_AUDIO, Fetched, SourceError
+from knowsis_companion.asr import AsrOptions, Segment
+from knowsis_companion.server import create_app, default_transcriber
+from knowsis_companion.sources import BROWSERS, NO_AUDIO, Fetched, SourceError
 
-SYNAPSE = "https://kaopunnawit.github.io"
+KNOWSIS = "https://kaopunnawit.github.io"
 
 
 def fake_transcriber(source: Path, opts, progress):
@@ -26,30 +26,30 @@ def client():
 
 def test_health_and_capabilities_answer():
     c = client()
-    assert c.get("/health").json() == {"ok": True, "name": "synapse-companion", "version": c.get("/health").json()["version"], "runMode": "Synapse Local"}
+    assert c.get("/health").json() == {"ok": True, "name": "knowsis-companion", "version": c.get("/health").json()["version"], "runMode": "Knowsis Local"}
     caps = c.get("/capabilities").json()
     assert {"gpus", "backends", "auto", "whisperCpp", "models"} <= caps.keys()
     assert caps["cookieBrowsers"] == list(BROWSERS)
 
 
-def test_answers_synapse_origins_and_refuses_others():
+def test_answers_knowsis_origins_and_refuses_others():
     c = client()
-    ok = c.get("/health", headers={"Origin": SYNAPSE})
-    assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == SYNAPSE
+    ok = c.get("/health", headers={"Origin": KNOWSIS})
+    assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == KNOWSIS
     assert c.get("/health", headers={"Origin": "https://evil.example"}).status_code == 403
 
 
 def test_tells_chrome_a_public_page_may_reach_it():
     r = client().options(
         "/health",
-        headers={"Origin": SYNAPSE, "Access-Control-Request-Method": "GET", "Access-Control-Request-Private-Network": "true"},
+        headers={"Origin": KNOWSIS, "Access-Control-Request-Method": "GET", "Access-Control-Request-Private-Network": "true"},
     )
     assert r.headers.get("access-control-allow-private-network") == "true"
 
 
 def test_transcribes_an_upload_with_progress_into_lecture_format_segments():
     c = client()
-    job = c.post("/transcribe", files={"file": ("lecture.mp4", b"not really a video", "video/mp4")}, headers={"Origin": SYNAPSE}).json()
+    job = c.post("/transcribe", files={"file": ("lecture.mp4", b"not really a video", "video/mp4")}, headers={"Origin": KNOWSIS}).json()
     for _ in range(50):
         status = c.get(f"/transcribe/{job['id']}").json()
         if status["status"] != "running":
@@ -105,7 +105,7 @@ def test_each_kind_of_link_is_fetched_then_transcribed_with_its_own_progress(lin
         return Fetched(media, "NS I", 90.5)
 
     c = lecture_client(fetcher)
-    job = c.post("/transcribe", data={"link": link, "browser": "firefox"}, headers={"Origin": SYNAPSE}).json()
+    job = c.post("/transcribe", data={"link": link, "browser": "firefox"}, headers={"Origin": KNOWSIS}).json()
     for _ in range(100):
         midway = c.get(f"/transcribe/{job['id']}").json()
         if midway["message"] == "Downloading: 50%":

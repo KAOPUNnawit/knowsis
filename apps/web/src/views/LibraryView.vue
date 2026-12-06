@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DECK_STAGES, LECTURE_STAGES, STAGES } from '@synapse/pipelines';
+import { DECK_STAGES, LECTURE_STAGES, STAGES } from '@knowsis/pipelines';
 import { onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import { download } from '../files.ts';

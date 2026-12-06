@@ -15,18 +15,18 @@ const ANALYSIS = {
   quiz: [{ question: 'Which tract carries pain?', options: ['Spinothalamic', 'Corticospinal', 'DCML', 'Spinocerebellar'], answer: 'A', explanation: 'Spinothalamic.', start: '00:02:00', end: '00:02:30' }],
 };
 
-test('shows Synapse Web when no Companion answers', async ({ page }) => {
+test('shows Knowsis Web when no Companion answers', async ({ page }) => {
   await page.route('http://127.0.0.1:8780/**', (route) => route.abort('connectionrefused'));
   await page.goto('#/');
-  await expect(page.getByText('Synapse Web')).toBeVisible();
+  await expect(page.getByText('Knowsis Web')).toBeVisible();
 });
 
-test('switches to Synapse Local and transcribes a lecture file on this computer', async ({ page }) => {
+test('switches to Knowsis Local and transcribes a lecture file on this computer', async ({ page }) => {
   await connect(page);
   let polls = 0;
   await page.route('http://127.0.0.1:8780/**', async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'synapse-companion', version: '0.1.0', runMode: 'Synapse Local' }, headers: CORS });
+    if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis Local' }, headers: CORS });
     if (url.pathname === '/capabilities') return route.fulfill({ json: { gpus: ['AMD Radeon RX 9070 XT'], auto: 'whisper.cpp-vulkan', whisperCpp: ['vulkan'] }, headers: CORS });
     if (url.pathname === '/transcribe' && route.request().method() === 'POST') return route.fulfill({ json: { id: 'job1' }, headers: CORS });
     polls++;
@@ -40,7 +40,7 @@ test('switches to Synapse Local and transcribes a lecture file on this computer'
   await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS }));
 
   await page.goto('#/lecture');
-  await expect(page.getByText('Synapse Local · Companion 0.1.0')).toBeVisible();
+  await expect(page.getByText('Knowsis Local · Companion 0.1.0')).toBeVisible();
   await expect(page.getByText(/runs Whisper with whisper.cpp-vulkan/)).toBeVisible();
   await page.getByLabel('Lecture file', { exact: true }).setInputFiles({ name: 'NS tutoring.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a real video') });
   await page.getByRole('button', { name: 'Start: transcribe on this computer' }).click();
@@ -61,7 +61,7 @@ async function fakeCompanion(page: import('@playwright/test').Page, start: (body
   let polls = 0;
   await page.route('http://127.0.0.1:8780/**', async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'synapse-companion', version: '0.1.0', runMode: 'Synapse Local' }, headers: CORS });
+    if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis Local' }, headers: CORS });
     if (url.pathname === '/capabilities') return route.fulfill({ json: { gpus: [], auto: 'faster-whisper-cpu', whisperCpp: [], cookieBrowsers: BROWSERS }, headers: CORS });
     if (url.pathname === '/transcribe' && route.request().method() === 'POST') {
       const body = route.request().postData() ?? '';

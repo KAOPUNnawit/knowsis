@@ -1,4 +1,4 @@
-import { Flag } from '@synapse/core';
+import { Flag } from '@knowsis/core';
 import { z } from 'zod';
 
 const Time = z.string().regex(/^\d{2}:\d{2}:\d{2}$/, 'Write times as hh:mm:ss');
@@ -10,7 +10,7 @@ export type KnownIssue = z.infer<typeof KnownIssue>;
 /** A mistake a person planted in one Claim of a finished handout, and checked against the handout's own pages. */
 export const Seeded = z.object({
   id: z.string().min(1),
-  /** The Claim id, as `pnpm --filter @synapse/evals claims` lists them. */
+  /** The Claim id, as `pnpm --filter @knowsis/evals claims` lists them. */
   claim: z.string().min(1),
   /** The Claim's whole new text, with the mistake in it. */
   wrong: z.string().min(1),

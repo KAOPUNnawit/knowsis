@@ -1,4 +1,4 @@
-import { DeckJob, HandoutJob, LectureJob } from '@synapse/pipelines';
+import { DeckJob, HandoutJob, LectureJob } from '@knowsis/pipelines';
 import { type Zippable, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { z } from 'zod';
 
@@ -14,7 +14,7 @@ export const AnyJob = z
 export type AnyJob = z.infer<typeof AnyJob>;
 
 // A Job ZIP holds job.json ({ format, version, job }) and one entry per stored file the Job refers to.
-const FORMAT = 'synapse-job';
+const FORMAT = 'knowsis-job';
 const VERSION = 1;
 const Envelope = z.object({ format: z.literal(FORMAT), version: z.number().int().positive(), job: z.unknown() });
 
@@ -24,8 +24,8 @@ type Bytes = Uint8Array<ArrayBuffer>;
 /** What a browser can hold in memory while it zips or unzips: a lecture PDF and every page image of a few lectures. */
 export const MAX_BYTES = 1024 * 2 ** 20;
 const MAX_JSON = 64 * 2 ** 20;
-export const TOO_BIG = 'This ZIP is too large for Synapse to open in a browser (the limit is 1 GB). Nothing was imported.';
-const NOT_SYNAPSE = 'This file is not a ZIP that Synapse exported. Choose a file made by Export ZIP. Nothing was imported.';
+export const TOO_BIG = 'This ZIP is too large for Knowsis to open in a browser (the limit is 1 GB). Nothing was imported.';
+const NOT_KNOWSIS = 'This file is not a ZIP that Knowsis exported. Choose a file made by Export ZIP. Nothing was imported.';
 
 /**
  * The keys of every stored file a Job refers to, as the screens write them when a Job starts: the lecture PDF and the
@@ -52,7 +52,7 @@ export const slug = (text: string) => text.toLowerCase().normalize('NFKD').repla
 export function zipName(job: AnyJob): string {
   const [course, topic] =
     job.kind === 'handout' ? [job.plan?.lecture?.course, job.plan?.lecture?.title ?? job.title] : job.kind === 'deck' ? [job.course, 'deck'] : [undefined, job.title];
-  return `${slug([course, topic].filter(Boolean).join(' ')) || job.kind}.synapse.zip`;
+  return `${slug([course, topic].filter(Boolean).join(' ')) || job.kind}.knowsis.zip`;
 }
 
 /** The Job and its files as one ZIP. `files` holds the bytes of each key of `fileKeys(job)`; a missing one stops the export. */
@@ -80,13 +80,13 @@ function extract(zip: Uint8Array, wanted: (name: string) => boolean, limit: numb
       filter: (entry) => {
         if (refused || !wanted(entry.name)) return false;
         total += entry.size;
-        if (entry.compression !== 0 || entry.size !== entry.originalSize || total > zip.length) refused = NOT_SYNAPSE;
+        if (entry.compression !== 0 || entry.size !== entry.originalSize || total > zip.length) refused = NOT_KNOWSIS;
         else if (total > limit) refused = TOO_BIG;
         return !refused;
       },
     });
   } catch {
-    throw new Error(NOT_SYNAPSE);
+    throw new Error(NOT_KNOWSIS);
   }
   if (refused) throw new Error(refused);
   return entries;
@@ -114,8 +114,8 @@ function parseEnvelope(json: Uint8Array | undefined) {
  */
 export function unpackJob(zip: Uint8Array): { job: AnyJob; files: Map<string, Bytes> } {
   const envelope = parseEnvelope(extract(zip, (name) => name === 'job.json', MAX_JSON)['job.json']);
-  if (!envelope) throw new Error(NOT_SYNAPSE);
-  if (envelope.version > VERSION) throw new Error('This ZIP was made by a newer version of Synapse. Update Synapse, then import it again. Nothing was imported.');
+  if (!envelope) throw new Error(NOT_KNOWSIS);
+  if (envelope.version > VERSION) throw new Error('This ZIP was made by a newer version of Knowsis. Update Knowsis, then import it again. Nothing was imported.');
   const parsed = AnyJob.safeParse(envelope.job);
   if (!parsed.success) {
     const where = parsed.error.issues[0]?.path.join('.') || 'the Job';

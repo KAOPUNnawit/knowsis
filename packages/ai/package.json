@@ -1,5 +1,5 @@
 {
-  "name": "@synapse/ai",
+  "name": "@knowsis/ai",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "@ai-sdk/google": "^4.0.130",
     "@ai-sdk/openai": "^4.0.127",
     "@ai-sdk/openai-compatible": "^3.0.98",
-    "@synapse/core": "workspace:*",
+    "@knowsis/core": "workspace:*",
     "ai": "^7.0.187",
     "zod": "^4.6.7"
   },

@@ -1,4 +1,4 @@
-import type { Answer, Gateway } from '@synapse/ai';
+import type { Answer, Gateway } from '@knowsis/ai';
 import { z } from 'zod';
 
 export const Segment = z.object({ start: z.number().nonnegative(), end: z.number().nonnegative(), text: z.string() });

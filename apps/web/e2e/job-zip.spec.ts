@@ -18,7 +18,7 @@ async function exportZip(page: Page, name: string): Promise<{ path: string; entr
   await page.goto('#/');
   const saved = page.waitForEvent('download');
   await page.getByRole('button', { name: `Export ZIP of ${name}` }).click();
-  const path = test.info().outputPath(`${name.replace(/\W+/g, '-')}-${Date.now()}.synapse.zip`);
+  const path = test.info().outputPath(`${name.replace(/\W+/g, '-')}-${Date.now()}.knowsis.zip`);
   await (await saved).saveAs(path);
   return { path, entries: unzipSync(readFileSync(path)) };
 }
@@ -26,7 +26,7 @@ async function exportZip(page: Page, name: string): Promise<{ path: string; entr
 /** Saves a lecture Job the way the Lecture screen does, with one flag the tutor has pinned or not. */
 async function seedLecture(page: Page, lecture: { id: string; title: string; createdAt: string; pinned: boolean }) {
   await page.evaluate(async ({ id, title, createdAt, pinned }) => {
-    const { saveLecture } = await import(/* @vite-ignore */ '/synapse/src/jobs.ts');
+    const { saveLecture } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
     await saveLecture({
       id, kind: 'lecture', createdAt, source: 'file', url: `${title}.mp4`, title, durationSec: 1500,
       done: ['transcribe', 'analyze'], windowsDone: 0, segments: [{ start: 0, end: 5, text: 'hello' }],
@@ -96,17 +96,17 @@ test('a handout Job exported as a ZIP opens in a fresh browser at the same Stage
   expect(Buffer.from(zip[`files/paper/${id}/p1/1`]!).equals(PNG)).toBe(true);
   expect(Buffer.from(zip[`files/pdf/${id}`]!.subarray(0, 5)).toString()).toBe('%PDF-');
   const saved = JSON.parse(strFromU8(zip['job.json']!)) as { format: string; version: number; job: { kind: string; reviews: Array<{ decision: string }> } };
-  expect([saved.format, saved.version, saved.job.kind]).toEqual(['synapse-job', 1, 'handout']);
+  expect([saved.format, saved.version, saved.job.kind]).toEqual(['knowsis-job', 1, 'handout']);
   expect(saved.job.reviews.map((r) => r.decision)).toEqual(['edit', 'reject']);
 
-  // A fresh browser refuses what is not a Synapse ZIP or lacks a file, and stores nothing.
+  // A fresh browser refuses what is not a Knowsis ZIP or lacks a file, and stores nothing.
   const other = await freshPage(browser, { baseURL, viewport, isMobile, hasTouch, userAgent, deviceScaleFactor });
   await other.goto('#/');
   await expect(other.getByText('No Jobs in this browser yet.')).toBeVisible();
   const choose = (data: Uint8Array | string) =>
     other.getByLabel('Import ZIP').setInputFiles(typeof data === 'string' ? data : { name: 'x.zip', mimeType: 'application/zip', buffer: Buffer.from(data) });
   await choose(zipSync({ 'notes.txt': strToU8('hi') }));
-  await expect(other.getByRole('alert')).toHaveText('This file is not a ZIP that Synapse exported. Choose a file made by Export ZIP. Nothing was imported.');
+  await expect(other.getByRole('alert')).toHaveText('This file is not a ZIP that Knowsis exported. Choose a file made by Export ZIP. Nothing was imported.');
   const { [`files/view/${id}/2`]: _gone, ...lacking } = zip;
   await choose(zipSync(lacking, { level: 0 }));
   await expect(other.getByRole('alert')).toHaveText(`This ZIP is missing 1 of the 18 files its Job needs, such as files/view/${id}/2. Nothing was imported.`);

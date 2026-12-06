@@ -1,7 +1,7 @@
 // Served by the dev server for the deck specs: renders the Engine's fixture deck on the app's own origin, so the
 // student and tutor pages share localStorage and BroadcastChannel as a published deck's pages do. ?view=ac-pdf gives
 // the AC-based learning PDF's page, and ?deck=long the larger deck.
-import { renderDeck, renderDeckPdf } from '@synapse/engines';
+import { renderDeck, renderDeckPdf } from '@knowsis/engines';
 import { FIXTURE, LONG_FIXTURE } from '../../../../packages/engines/src/deck/deck.fixture.ts';
 
 const params = new URLSearchParams(location.search);

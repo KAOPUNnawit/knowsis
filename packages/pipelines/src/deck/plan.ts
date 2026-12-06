@@ -1,4 +1,4 @@
-import type { Answer, Gateway, Part, PdfPage } from '@synapse/ai';
+import type { Answer, Gateway, Part, PdfPage } from '@knowsis/ai';
 import { z } from 'zod';
 import type { LectureSource } from '../handout/source.ts';
 

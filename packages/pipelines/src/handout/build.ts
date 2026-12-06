@@ -1,4 +1,4 @@
-import type { HandoutDoc, ItemView, Section, TopicView } from '@synapse/engines';
+import type { HandoutDoc, ItemView, Section, TopicView } from '@knowsis/engines';
 import type { PlacedHook } from './hooks.ts';
 import type { CheckItem, SummaryPage, TopicPage, WrittenSection } from './pages.ts';
 import type { PoolItem } from './papers.ts';

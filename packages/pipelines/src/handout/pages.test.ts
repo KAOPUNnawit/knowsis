@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { type GenerateRequest, recordedGateway } from '@synapse/ai';
+import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
 import { hookCandidates, parseDramas, pickHooks } from './hooks.ts';
 import { type HandoutJob, handoutHtml, newHandoutJob, runHandout } from './job.ts';

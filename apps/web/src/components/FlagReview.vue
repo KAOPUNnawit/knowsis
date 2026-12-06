@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Claim, Flag, Review } from '@synapse/core';
-import type { CheckedVerdict } from '@synapse/factcheck';
+import type { Claim, Flag, Review } from '@knowsis/core';
+import type { CheckedVerdict } from '@knowsis/factcheck';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { modelLabel } from '../ai.ts';
 import { fileUrl } from '../jobs.ts';

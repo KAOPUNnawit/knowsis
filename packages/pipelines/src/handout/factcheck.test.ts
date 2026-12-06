@@ -1,4 +1,4 @@
-import { type GenerateRequest, PRESETS, familyOf, recordedGateway } from '@synapse/ai';
+import { type GenerateRequest, PRESETS, familyOf, recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
 import { type HandoutJob, jobClaims, newHandoutJob, runHandout } from './job.ts';
 import { decideNumbering } from './numbering.ts';

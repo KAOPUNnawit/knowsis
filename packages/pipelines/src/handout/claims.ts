@@ -1,4 +1,4 @@
-import type { Claim, Flag, Locator } from '@synapse/core';
+import type { Claim, Flag, Locator } from '@knowsis/core';
 import type { Issue } from './job.ts';
 import type { TopicPage } from './pages.ts';
 import type { PoolItem } from './papers.ts';

@@ -1,6 +1,6 @@
-# Synapse: guide for agents and contributors
+# Knowsis: guide for agents and contributors
 
-Synapse turns lectures, handouts and past papers into checked study material. Before you change anything, read [docs/PLAN.md](docs/PLAN.md), [GLOSSARY.md](GLOSSARY.md) and the ADRs in [docs/adr](docs/adr). Use the glossary's words in code, issues and PRs.
+Knowsis turns lectures, handouts and past papers into checked study material. Before you change anything, read [docs/PLAN.md](docs/PLAN.md), [GLOSSARY.md](GLOSSARY.md) and the ADRs in [docs/adr](docs/adr). Use the glossary's words in code, issues and PRs.
 
 ## Rules
 
@@ -16,7 +16,7 @@ Synapse turns lectures, handouts and past papers into checked study material. Be
 
 | Path | Module |
 | --- | --- |
-| `apps/web` | Synapse Studio (Vue 3, Vite). Styles: `apps/web/src/styles/synapse.css`, the design system |
+| `apps/web` | Knowsis Studio (Vue 3, Vite). Styles: `apps/web/src/styles/knowsis.css`, the design system |
 | `packages/core` | Domain schemas (Zod): Source, Locator, Claim, Citation, Verdict, Flag, Review, Item, Hook, Lecture Format |
 | `packages/ai` | Model gateway: model catalog, Roles, Presets, refusal fallback, connection test, the recorded-reply test seam |
 | `packages/pipelines` | Pipelines and their Stages: Handout Pro Max and Lecture |
@@ -34,14 +34,14 @@ Synapse turns lectures, handouts and past papers into checked study material. Be
 ```sh
 pnpm install
 pnpm check              # typecheck + tests, the same as CI
-pnpm build              # builds Synapse Studio into apps/web/dist
+pnpm build              # builds Knowsis Studio into apps/web/dist
 pnpm dev                # local dev server
 pnpm build:skills       # Skill Pack into dist/skills/
 cd companion && uv sync --extra dev && uv run pytest && uv run ruff check
-uv run synapse-companion doctor          # GPU and backend report
-uv run synapse-companion transcribe <file> --backend auto
-uv run synapse-companion serve           # Synapse Local API on 127.0.0.1:8780
-SET=cvs-ep1 PRESET=balanced pnpm --filter @synapse/evals eval   # live and paid; see evals/README.md
+uv run knowsis-companion doctor          # GPU and backend report
+uv run knowsis-companion transcribe <file> --backend auto
+uv run knowsis-companion serve           # Knowsis Local API on 127.0.0.1:8780
+SET=cvs-ep1 PRESET=balanced pnpm --filter @knowsis/evals eval   # live and paid; see evals/README.md
 ```
 
 ## Two machines
@@ -53,7 +53,7 @@ SET=cvs-ep1 PRESET=balanced pnpm --filter @synapse/evals eval   # live and paid;
 
 ### Issue tracker
 
-Issues and specs live in GitHub Issues on KAOPUNnawit/synapse, used through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues and specs live in GitHub Issues on KAOPUNnawit/knowsis, used through the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
