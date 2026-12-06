@@ -1,8 +1,5 @@
-import type { Segment } from '@knowsis/pipelines';
+import { COMPANION, type Segment, runCompanionJob } from '@knowsis/pipelines';
 import { reactive } from 'vue';
-
-// Knowsis Local: the Companion answers on this computer. Knowsis Web: it does not.
-export const COMPANION = 'http://127.0.0.1:8780';
 
 export interface Capabilities {
   gpus: string[];
@@ -30,34 +27,11 @@ export async function detectCompanion(): Promise<void> {
   }
 }
 
-interface JobStatus {
-  status: string;
-  progress: number;
-  message: string;
-  segments: Segment[];
-  title: string | null;
-  durationSec: number | null;
-}
-
-/** Starts a transcription job and polls it to the end. `said` prefixes the Companion's own words when it fails to start or fails mid-job. */
-async function runJob(form: FormData, onProgress: (fraction: number, message: string) => void, said = { start: '', fail: '' }): Promise<JobStatus> {
-  const started = await fetch(`${COMPANION}/transcribe`, { method: 'POST', body: form });
-  if (!started.ok) throw new Error(`${said.start}${(await started.json()).detail ?? started.status}`);
-  const { id } = (await started.json()) as { id: string };
-  for (;;) {
-    await new Promise((done) => setTimeout(done, 1000));
-    const status = (await (await fetch(`${COMPANION}/transcribe/${id}`)).json()) as JobStatus;
-    onProgress(status.progress, status.message);
-    if (status.status === 'done') return status;
-    if (status.status === 'error') throw new Error(`${said.fail}${status.message}`);
-  }
-}
-
 /** Sends a lecture file to the Companion's local speech-to-text and waits for its segments. */
 export async function transcribeFile(file: File, onProgress: (fraction: number, message: string) => void): Promise<Segment[]> {
   const form = new FormData();
   form.append('file', file);
-  return (await runJob(form, onProgress, { start: 'The Companion could not start: ', fail: 'Local transcription failed: ' })).segments;
+  return (await runCompanionJob(form, onProgress, { start: 'The Companion could not start: ', fail: 'Local transcription failed: ' })).segments;
 }
 
 /**
@@ -69,6 +43,6 @@ export async function transcribeLink(link: string, browser: string | undefined, 
   const form = new FormData();
   form.append('link', link);
   if (browser) form.append('browser', browser);
-  const { segments, title, durationSec } = await runJob(form, onProgress);
+  const { segments, title, durationSec } = await runCompanionJob(form, onProgress);
   return { segments, title: title ?? undefined, durationSec: durationSec ?? undefined };
 }

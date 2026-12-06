@@ -22,6 +22,7 @@ Knowsis turns lectures, handouts and past papers into checked study material. Be
 | `packages/pipelines` | Pipelines and their Stages: Handout Pro Max and Lecture |
 | `packages/factcheck` | The blind cross-family verifier, Verdict and dose Flags, the fact-check report counts |
 | `packages/engines` | Engines that render Material from data: the handout template (synced from `prompts/handout/PROMPT.md`), the peer-tutoring deck (`prompts/peer-tutoring/engine`), the Anki deck and the question-bank sheet |
+| `packages/cli` | The `pnpm lecture` command: a lecture link or file to a Lecture Format file (`docs/lecture-batch.md`) |
 | `companion` | Python Companion (uv): audio extraction, speech-to-text backends, YouTube description rules |
 | `prompts` | Source prompts with provenance (`prompts/PROVENANCE.md`) |
 | `skills` | Skill Pack sources; `pnpm build:skills` assembles `dist/skills/` |
@@ -37,6 +38,7 @@ pnpm check              # typecheck + tests, the same as CI
 pnpm build              # builds Knowsis Studio into apps/web/dist
 pnpm dev                # local dev server
 pnpm build:skills       # Skill Pack into dist/skills/
+pnpm lecture <link or file> --duration 1:38:05   # a Lecture Format file in ./lectures
 cd companion && uv sync --extra dev && uv run pytest && uv run ruff check
 uv run knowsis-companion doctor          # GPU and backend report
 uv run knowsis-companion transcribe <file> --backend auto

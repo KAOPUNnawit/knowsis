@@ -1,4 +1,4 @@
-import { type Connections, type Gateway, type Preset, type Roles, describeChoice, familyWarning } from '@knowsis/ai';
+import { type Gateway, type Preset, type Roles, describeChoice, familyWarning } from '@knowsis/ai';
 import type { JobEvent } from '@knowsis/core';
 import {
   type HandoutJob,
@@ -16,21 +16,6 @@ import {
 } from '@knowsis/pipelines';
 import { type LectureScore, type SeededRun, type Tokens, scoreLecture, scoreSeeded } from './score.ts';
 import type { LectureSet, Seeded, SeededSet } from './sets.ts';
-
-const KEYS = { anthropic: 'ANTHROPIC_API_KEY', google: 'GEMINI_API_KEY', openai: 'OPENAI_API_KEY', openrouter: 'OPENROUTER_API_KEY' } as const;
-
-/** The Connections an eval run uses: keys and the local server address from the environment, named as in .env.example. */
-export function connectionsFromEnv(env: Record<string, string | undefined>): Connections {
-  const connections: Connections = {};
-  for (const [provider, name] of Object.entries(KEYS) as Array<[keyof typeof KEYS, string]>) {
-    const apiKey = env[name]?.trim();
-    if (apiKey) connections[provider] = { apiKey };
-  }
-  // Ollama's OpenAI-compatible API lives under /v1; .env.example names the server's root.
-  const local = env.OLLAMA_BASE_URL?.trim().replace(/\/+$/, '');
-  if (local) connections.local = { baseURL: local.endsWith('/v1') ? local : `${local}/v1` };
-  return connections;
-}
 
 const sum = (events: JobEvent[]): Tokens =>
   events.reduce((t, e) => ({ input: t.input + (e.tokens?.input ?? 0), output: t.output + (e.tokens?.output ?? 0) }), { input: 0, output: 0 });
