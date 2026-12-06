@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
+import { LONG_LABEL } from '../../../packages/engines/src/deck/deck.fixture.ts';
 import { letters, printed, squash } from './deck/pdf.ts';
 
 test.setTimeout(120_000);
@@ -93,4 +94,20 @@ test('the long Tutor PDF keeps every page whole, and every page number points at
   expect(await page.locator('.quiz[data-for="R-C1"] .quizh .muted', { hasText: 'continued' }).count()).toBe(quizPages - 1);
   expect(await page.locator('.quiz[data-for="R-C1"] .pq').count()).toBe(30);
   expect(squash(text.join(''))).toContain('AskR30.');
+});
+
+test('a 120-character recording-plan label prints whole on the cover and the section page, and nothing runs past the page edge', async ({ page }) => {
+  expect(LONG_LABEL).toHaveLength(120);
+  const { text } = await printed(page, 'tutor-pdf', 'label');
+  // The plan's label wraps inside its cell, so the Covers and Length columns stay on the page.
+  const cover = squash(text[0]!);
+  for (const phrase of [LONG_LABEL, 'Thebaroreceptorreflex.', '10min']) expect(cover, phrase).toContain(squash(phrase));
+  expect(squash(text[1]!)).toContain(squash(`${LONG_LABEL}·10 min`));
+  const past = await page.locator('.pg').evaluateAll((pages) =>
+    pages.flatMap((pg, i) => {
+      const edge = pg.getBoundingClientRect().right;
+      return [...pg.querySelectorAll('.tplan td, .tplan th, .tsecpage .chip')].filter((el) => el.getBoundingClientRect().right > edge + 1).map((el) => `page ${i + 1}: ${el.textContent!.slice(0, 30)}`);
+    }),
+  );
+  expect(past).toEqual([]);
 });

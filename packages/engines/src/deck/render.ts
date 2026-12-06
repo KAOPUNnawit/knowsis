@@ -250,12 +250,15 @@ const cssString = (text: string) => text.replace(/[\\"<\r\n]/g, (c) => `\\${c.ch
 
 // Each .pg is one printed page: a little under the printable 297 − 12 − 13 mm, so Chrome never spills a sliver onto an
 // extra page. print.css's own page breaks give way inside it, and the cover's QR blocks keep their size on a narrow screen.
+// print.css sets the plan's label cell and the section chip to nowrap, which cuts a long recording-plan label off at the page edge;
+// the selector repeats print.css's own so that it wins.
 const PDF_CSS = `.pg { box-sizing: border-box; height: 270mm; overflow: hidden; break-after: page; }
 .pg:last-child { break-after: auto; }
 .pg > :first-child { margin-top: 0; }
 .pg .cpage, .pg .part, .pg .tsecpage { break-before: auto; }
 .cover .qrlink { justify-items: end; }
-.cover .qrlink .qrcap, .cover .qrlink img { display: block; }`;
+.cover .qrlink .qrcap, .cover .qrlink img { display: block; }
+table.tplan td:first-child, .tsecpage .chip { white-space: normal; }`;
 
 /**
  * The deck's printable PDF as one self-contained HTML file: open it in Chrome and Save as PDF. The page lays itself
