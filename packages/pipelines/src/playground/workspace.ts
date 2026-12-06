@@ -5,6 +5,10 @@ export const LIBRARIES = ['three'] as const;
 export type Library = (typeof LIBRARIES)[number];
 export const libraryPath = (name: Library) => `vendor/${name}.js`;
 
+/** The import map's entries for the libraries a site has: each bare name, pointing where `url` puts that library's file. */
+export const libraryImports = (files: Record<string, string>, url: (path: string, text: string) => string) =>
+  Object.fromEntries(LIBRARIES.filter((name) => libraryPath(name) in files).map((name) => [name, url(libraryPath(name), files[libraryPath(name)]!)]));
+
 export const Turn = z.object({ from: z.enum(['person', 'coder']), text: z.string() });
 
 /** One site being built: its files, the chat, and the console errors its preview reported since the coder last looked. */

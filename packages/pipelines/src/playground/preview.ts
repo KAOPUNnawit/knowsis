@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { LINK, SCRIPT, attr, local } from './rules.ts';
-import { LIBRARIES, libraryPath } from './workspace.ts';
+import { libraryImports } from './workspace.ts';
 
 /**
  * What the preview may load: its own inline code and data: images, nothing from the network. No directive stops the frame
@@ -71,7 +71,7 @@ export function previewDoc(files: Record<string, string>, key: string): string {
     const url = dataUrl('image/svg+xml', svg);
     doc = doc.replace(new RegExp(`(["'(])(?:\\./)?${escapeRegExp(path)}(?=["')])`, 'g'), (_, open: string) => open + url);
   }
-  const imports = Object.fromEntries(LIBRARIES.filter((name) => libraryPath(name) in files).map((name) => [name, dataUrl('text/javascript', files[libraryPath(name)]!)]));
+  const imports = libraryImports(files, (_, text) => dataUrl('text/javascript', text));
   const head = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"><script>${bridge(key)}</script><script type="importmap">${JSON.stringify({ imports })}</script>`;
   // Before all of the site's markup, so nothing it writes can run first or swallow the policy. The parser folds the site's own head into this one.
   return `<!doctype html><head>${head}</head>${doc}`;

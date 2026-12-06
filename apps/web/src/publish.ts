@@ -9,10 +9,13 @@ watch(() => publishing.token, (token) => (token ? localStorage.setItem('synapse.
 /** Where to make a token: fine-grained, all repositories, Administration, Contents and Pages read and write. */
 export const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
 
+/** One file of a site: text, or bytes for a file that is not text (a PDF, an image). */
 export interface SiteFile {
   path: string;
-  content: string;
+  content: string | Uint8Array;
 }
+
+const bytes = ({ content }: SiteFile) => (typeof content === 'string' ? strToU8(content) : content);
 
 async function github(token: string, method: string, path: string, body?: unknown): Promise<Response> {
   let response: Response;
@@ -49,16 +52,16 @@ export const pagesUrl = (owner: string, repo: string, path: string) => `https://
  */
 export async function publishToPages(
   token: string,
-  site: { owner: string; repo: string; files: SiteFile[] },
+  site: { owner: string; repo: string; description: string; files: SiteFile[] },
   onStep: (text: string) => void,
 ): Promise<'built' | 'building'> {
-  const { owner, repo, files } = site;
+  const { owner, repo, description, files } = site;
   const at = `/repos/${owner}/${repo}`;
   onStep('Checking the repository…');
   let found = await github(token, 'GET', at);
   if (found.status === 404) {
     onStep('Creating the repository…');
-    found = await github(token, 'POST', '/user/repos', { name: repo, description: 'Lecture handouts made with Knowsis', private: false, auto_init: true });
+    found = await github(token, 'POST', '/user/repos', { name: repo, description, private: false, auto_init: true });
     if (found.status === 422) throw new Error(`GitHub will not use the name ${repo}. Pick another name.`);
   }
   if (!found.ok) throw new Error(`GitHub could not open ${owner}/${repo} (${found.status}).`);
@@ -69,7 +72,7 @@ export async function publishToPages(
     const sha = earlier.ok ? ((await earlier.json()) as { sha: string }).sha : undefined;
     const saved = await github(token, 'PUT', `${at}/contents/${file.path}`, {
       message: `Publish ${file.path}`,
-      content: base64(strToU8(file.content)),
+      content: base64(bytes(file)),
       branch,
       ...(sha ? { sha } : {}),
     });
@@ -90,16 +93,24 @@ export async function publishToPages(
   return 'building';
 }
 
+const NOTES = {
+  handout: "The handout shows the lecturer's slides. Publish it only with permission.",
+  site: `This site is exactly as you wrote it. Knowsis did not fact-check it, so check any medical content yourself before you share it.
+
+To try it on your computer first, unzip it, run \`python3 -m http.server\` in the folder and open http://localhost:8000. Double-clicking index.html does not work, because a browser will not let a page opened from a file load its libraries.`,
+};
+
 /** The same files as one ZIP, with the steps to put them on GitHub Pages by hand. */
-export function siteZip(files: SiteFile[]): Uint8Array {
-  const readme = `# Put this handout on GitHub Pages
+export function siteZip(files: SiteFile[], kind: keyof typeof NOTES): Uint8Array {
+  const start = files.find((f) => f.path === 'index.html') ?? files[0];
+  const readme = `# Put this ${kind} on GitHub Pages
 
 1. On github.com, make a new public repository.
-2. Choose Add file, then Upload files, and upload ${files.map((f) => f.path).join(' and ')}.
+2. Choose Add file, then Upload files, and upload ${new Intl.ListFormat('en').format(files.map((f) => f.path))}.${files.some((f) => f.path.includes('/')) ? ' Keep each file in its folder.' : ''}
 3. In Settings, open Pages. Under Build and deployment, choose Deploy from a branch, then main and / (root), and Save.
-4. After a minute, open https://<your GitHub name>.github.io/<repository>/${files[0]?.path ?? ''}.
+4. After a minute, open https://<your GitHub name>.github.io/<repository>/${start?.path ?? ''}.
 
-The handout shows the lecturer's slides. Publish it only with permission.
+${NOTES[kind]}
 `;
-  return zipSync(Object.fromEntries([...files, { path: 'README.md', content: readme }].map((f) => [f.path, strToU8(f.content)])));
+  return zipSync(Object.fromEntries([...files, { path: 'README.md', content: readme }].map((f) => [f.path, bytes(f)])));
 }
