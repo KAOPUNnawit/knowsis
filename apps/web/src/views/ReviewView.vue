@@ -100,9 +100,15 @@ async function downloadJobFile() {
   download(`${fileStem(job.value)}.job.json`, await jobFile(job.value), 'application/json');
 }
 
+const printError = ref<string>();
 async function exportPdf() {
   if (!job.value || !gate.value.ok || !preview.value) return;
-  await printDocument(preview.value);
+  printError.value = undefined;
+  try {
+    await printDocument(preview.value);
+  } catch (e) {
+    printError.value = e instanceof Error ? e.message : String(e);
+  }
 }
 
 const dialog = ref<InstanceType<typeof PublishDialog>>();
@@ -234,6 +240,7 @@ async function downloadZip() {
       </div>
     </header>
     <p v-if="!gate.ok" class="inset lock" role="status">{{ lockReason }}</p>
+    <p v-if="printError" class="inset lock" role="alert">{{ printError }}</p>
 
     <FlagReview
       v-if="job.flags.length"
