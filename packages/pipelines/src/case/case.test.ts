@@ -311,4 +311,91 @@ describe('case Pipeline', () => {
     expect(retry.calls.filter((c) => c.task === 'factcheck.evidence')).toHaveLength(1);
     expect(textOf(retry.calls[0]!)).toContain('claim q2.');
   });
+
+  it('fact-checks refs-styled lists on model slides, cover.say, table.caption, search.heading, trace labels and poll options', async () => {
+    const gateway = recordedGateway({
+      'case.web': [[]],
+      'case.plan': [plan],
+      'case.flow': [{ flow: FIXTURE.flow, cites: [page('phys')] }],
+      'case.slide': (request) => {
+        const id = /Write slide ([\w-]+),/.exec(textOf(request))![1]!;
+        const w = written(id);
+        if (id === 'end') {
+          return {
+            ...w,
+            slide: {
+              ...(w.slide as Extract<CaseSlide, { kind: 'end' }>),
+              body: [
+                { block: 'list', style: 'refs', items: ['Invented claim hidden in a refs list'] },
+                { block: 'table', caption: 'Key hemodynamic table caption', head: ['Sign'], rows: [['Cold limb']] },
+                { block: 'search', heading: 'PubMed strategy heading', items: ['acute limb ischemia'], text: 'Searched guidelines.' },
+              ],
+            },
+          };
+        }
+        return w;
+      },
+      'factcheck.evidence': (request) => ({
+        verdicts: [...textOf(request).matchAll(/^- claim ([^\s:]+)/gm)].map((m) =>
+          m[1] === 'end.body.0.items.0'
+            ? { claim: m[1]!, verdict: 'contradicted', rationale: 'Not in evidence.', quote: null, fix: null }
+            : { claim: m[1]!, verdict: 'supported', rationale: 'ok', quote: null, fix: null },
+        ),
+      }),
+    });
+    const job = await run(gateway);
+    const claims = caseClaims(job);
+    const byId = new Map(claims.map((c) => [c.claim.id, c]));
+
+    // FAIL 1: refs-styled list on a model-written slide produces a Claim and a Flag closing the gate.
+    expect(byId.get('end.body.0.items.0')?.claim.text).toContain('Invented claim hidden in a refs list');
+    expect(job.flags.some((f) => f.claimId === 'end.body.0.items.0' && f.severity === 'high')).toBe(true);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+
+    // FAIL 3: cover.say, table.caption, and search.heading all produce Claims with Citations.
+    expect(byId.get('cover.say')?.claim.text).toContain(plain(plan.cover.say));
+    expect(byId.get('cover.say')?.claim.citations.length).toBeGreaterThan(0);
+    expect(byId.get('end.body.1.caption')?.claim.text).toContain('Key hemodynamic table caption');
+    expect(byId.get('end.body.2.heading')?.claim.text).toContain('PubMed strategy heading');
+
+    // Note 4: trace note Claim includes t.t in context.
+    const traceSlide = slideOf('f7') as Extract<CaseSlide, { kind: 'trace' }>;
+    const t0 = traceSlide.traces[0]!;
+    expect(byId.get('f7.traces.0.note')?.claim.text).toBe(`${plain(t0.note)} (${plain(t0.t)}, slide “${plain(traceSlide.title)}”)`);
+
+    // Note 5: poll and flowpoll answer Claims include the option list.
+    const pollSlide = slideOf('q2') as Extract<CaseSlide, { kind: 'poll' }>;
+    const flowpollSlide = slideOf('f3') as Extract<CaseSlide, { kind: 'flowpoll' }>;
+    expect(byId.get(`q2.o.${pollSlide.a}`)?.claim.text).toContain(`Options: A. ${plain(pollSlide.o[0]!)}; B. ${plain(pollSlide.o[1]!)}`);
+    expect(byId.get(`f3.o.${flowpollSlide.a}`)?.claim.text).toContain(`Options: A. ${plain(flowpollSlide.o[0]!)}; B. ${plain(flowpollSlide.o[1]!)}`);
+
+    // Approving a review edit on cover.say writes back cleanly into plan.cover.say.
+    const coverFlag = { id: 'flag-cover.say', origin: 'verifier' as const, severity: 'high' as const, kind: 'contradicted' as const, message: 'Cover: wrong', claimId: 'cover.say', suggestion: `Fixed intro (slide "${plain(plan.title)}")` };
+    const reviewed = applyCaseReview({ ...job, flags: [...job.flags, coverFlag] }, { flagId: 'flag-cover.say', decision: 'approve', reviewer: 'Presenter', at: '2026-12-06T10:00:00.000Z' });
+    expect(reviewed.plan!.cover.say).toBe('Fixed intro');
+  });
+
+  it('does not crash factcheckCase on a malformed flow edge or out-of-range poll answer index, and closes the publish gate with high Flags', async () => {
+    const gateway = recordedGateway({
+      'case.web': [[]],
+      'case.plan': [plan],
+      'case.flow': () => ({ flow: { ...FIXTURE.flow, edges: [...FIXTURE.flow.edges, ['af', 'ghost_node'] as [string, string]] }, cites: [page('phys')] }),
+      'case.slide': (request) => {
+        const id = /Write slide ([\w-]+),/.exec(textOf(request))![1]!;
+        const w = written(id);
+        if (id === 'q2') return { ...w, slide: { ...(w.slide as Extract<CaseSlide, { kind: 'poll' }>), a: 9 } };
+        return w;
+      },
+      'factcheck.evidence': (request) => ({
+        verdicts: [...textOf(request).matchAll(/^- claim ([^\s:]+)/gm)].map((m) => ({ claim: m[1]!, verdict: 'supported', rationale: 'ok', quote: null, fix: null })),
+      }),
+    });
+    const job = await run(gateway);
+    const claims = caseClaims(job);
+    expect(claims.some((c) => c.claim.id === 'q2.o.9')).toBe(false);
+    expect(claims.some((c) => c.claim.id === `flow.e${FIXTURE.flow.edges.length}`)).toBe(false);
+    expect(job.flags.some((f) => f.origin === 'rule' && f.severity === 'high' && f.message.includes('ghost_node'))).toBe(true);
+    expect(job.flags.some((f) => f.origin === 'rule' && f.severity === 'high' && f.message.includes('the answer is not one of the options'))).toBe(true);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
 });

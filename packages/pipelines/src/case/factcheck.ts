@@ -24,14 +24,17 @@ export interface CaseClaim {
 
 type Line = { path: string; text: string; label: string; writable: boolean };
 type Block = Extract<CaseSlide, { kind: 'concept' }>['body'][number];
+const LETTERS = 'ABCDEFGH';
 
 function blockLines(b: Block, at: string, add: (path: string, text: string, label: string, writable?: boolean) => void): void {
   switch (b.block) {
     case 'table':
+      if (b.caption) add(`${at}.caption`, b.caption, 'table caption');
       return b.rows.forEach((row, r) => add(`${at}.rows.${r}`, row.map((c, j) => (b.head[j] ? `${b.head[j]}: ${c}` : c)).join('; '), `table row ${r + 1}`, false));
     case 'list':
     case 'search':
-      b.items.forEach((t, k) => (b.block === 'list' && b.style === 'refs' ? undefined : add(`${at}.items.${k}`, t, `item ${k + 1}`)));
+      if (b.block === 'search') add(`${at}.heading`, b.heading, 'heading');
+      b.items.forEach((t, k) => add(`${at}.items.${k}`, t, `item ${k + 1}`));
       if (b.block === 'search') add(`${at}.text`, b.text, 'note');
       return;
     case 'note':
@@ -58,7 +61,10 @@ function slideLines(s: CaseSlide): Line[] {
       break;
     case 'poll':
     case 'flowpoll':
-      out.push({ path: `o.${s.a}`, text: `Question: ${plain(s.q)} Answer: ${plain(s.o[s.a]!)}`, label: 'answer', writable: false });
+      if (s.o[s.a] !== undefined) {
+        const opts = s.o.map((o, i) => `${LETTERS[i]}. ${plain(o)}`).join('; ');
+        out.push({ path: `o.${s.a}`, text: `Question: ${plain(s.q)} Options: ${opts}. Answer: ${LETTERS[s.a]}. ${plain(s.o[s.a]!)}`, label: 'answer', writable: false });
+      }
       break;
     case 'tap':
       [...s.text.matchAll(/\[\[\+(.+?)\]\]/g)].forEach((m, k) => add(`finding.${k}`, `“${m[1]}” is one of the case's symptoms or signs`, `finding ${k + 1}`, false));
@@ -69,7 +75,7 @@ function slideLines(s: CaseSlide): Line[] {
     case 'trace':
       s.traces.forEach((t, k) => {
         add(`traces.${k}.line`, t.line, `trace ${k + 1}`);
-        add(`traces.${k}.note`, t.note, `trace ${k + 1} note`);
+        out.push({ path: `traces.${k}.note`, text: `${plain(t.note)} (${plain(t.t)}, ${about})`, label: `trace ${k + 1} note`, writable: true });
       });
       break;
   }
@@ -83,10 +89,18 @@ export function caseClaims(job: CaseJob): CaseClaim[] {
     const refs = validRefs(job, cites);
     out.push({ claim: { id: `${group}.${line.path}`, text: line.text, citations: refs.map((r) => ({ locator: lookup(job, r)!.locator })), outsideKnowledge: false }, label, group, refs, writable: line.writable });
   };
+  if (job.plan) {
+    const pages = [{ source: 'case', page: 1 }, ...job.plan.flow, ...job.plan.slides.flatMap((s) => s.pages)];
+    push('cover', pages, { path: 'say', text: `${plain(job.plan.cover.say)} (slide “${plain(job.plan.title)}”)`, label: 'SAY line', writable: true }, 'Cover slide, SAY line');
+  }
   if (job.flow) {
     const { nodes, edges } = job.flow.flow;
     const box = (name: string) => `${nodes[name]!.t}${nodes[name]!.sub ? ` (${nodes[name]!.sub})` : ''}`;
-    edges.forEach(([from, to], k) => push('flow', job.flow!.cites, { path: `e${k}`, text: `${box(from)} → ${box(to)} (mechanism flowchart of “${job.plan!.title}”)`, label: 'arrow', writable: false }, `Flowchart arrow ${k + 1}`));
+    edges.forEach(([from, to], k) => {
+      if (Object.hasOwn(nodes, from) && Object.hasOwn(nodes, to)) {
+        push('flow', job.flow!.cites, { path: `e${k}`, text: `${box(from)} → ${box(to)} (mechanism flowchart of “${job.plan!.title}”)`, label: 'arrow', writable: false }, `Flowchart arrow ${k + 1}`);
+      }
+    });
   }
   for (const { slide, cites } of job.slides.flatMap((e) => (e ? [e] : []))) {
     for (const line of slideLines(slide)) push(slide.id, cites, line, `Slide ${slide.id}, ${line.label}`);
@@ -139,20 +153,23 @@ export async function factcheckCase(job: CaseJob, deps: CaseDeps): Promise<CaseJ
 }
 
 // A fix that repeats the context a claim carries in its closing parenthesis is trimmed back.
-const CONTEXT = /\s*\((?:question|slide) ["“'‘][\s\S]*$/;
+const CONTEXT = /\s*\([^()]*\b(?:question|slide) ["“'‘][\s\S]*$/;
 const MARKS = [['{{', '}}'], ['<b>', '</b>'], ['<i>', '</i>'], ['<sub>', '</sub>'], ['<sup>', '</sup>'], ['<code>', '</code>']] as const;
 
 /** Writes text where a Claim id points, in a plain line; the old line's marks come back wherever their words survive. Nothing changes for a Claim a fix cannot be written into. */
 function writeCaseClaim(job: CaseJob, claimId: string, text: string): CaseJob {
   const [id = '', ...path] = claimId.split('.');
-  const at = job.slides.findIndex((e) => e?.slide.id === id);
   const claim = caseClaims(job).find((c) => c.claim.id === claimId);
-  const slide = structuredClone(job.slides[at]?.slide) as Record<string, unknown> | undefined;
   const fix = text.replace(CONTEXT, '').trim();
-  if (!slide || !claim?.writable || !fix) return job;
+  if (!claim?.writable || !fix) return job;
+  const restore = (from: string) => MARKS.reduce((t, [open, close]) => keepMarks(from, t, open, close), fix);
+  if (id === 'cover' && job.plan) return { ...job, plan: { ...job.plan, cover: { ...job.plan.cover, say: restore(job.plan.cover.say) } } };
+  const at = job.slides.findIndex((e) => e?.slide.id === id);
+  const slide = structuredClone(job.slides[at]?.slide) as Record<string, unknown> | undefined;
+  if (!slide) return job;
   const holder = path.slice(0, -1).reduce<Record<string, unknown>>((node, key) => node[key] as Record<string, unknown>, slide);
   const last = path.at(-1)!;
-  holder[last] = MARKS.reduce((t, [open, close]) => keepMarks(String(holder[last]), t, open, close), fix);
+  holder[last] = restore(String(holder[last]));
   return { ...job, slides: job.slides.map((e, k) => (k === at ? { ...e!, slide: slide as CaseSlide } : e)) };
 }
 
