@@ -75,12 +75,12 @@ async function send() {
 const dialog = ref<InstanceType<typeof PublishDialog>>();
 const repo = ref('');
 const publishBusy = ref<string>();
-const publishError = ref<string>();
-const published = ref<{ url: string; building: boolean }>();
+// A publish belongs to the site it started on: the person may close the dialog and open another site while it runs.
+const publishError = ref<{ id: string; message: string }>();
+const published = ref<{ id: string; url: string; building: boolean }>();
 
 function open(id: string) {
   ws.value = saved.value.find((w) => w.id === id);
-  published.value = undefined;
   running.value = false;
   loads.value++;
   error.value = undefined;
@@ -88,27 +88,24 @@ function open(id: string) {
 
 function start() {
   ws.value = undefined;
-  published.value = undefined;
   message.value = '';
   error.value = undefined;
 }
 
 // The published files are the workspace's own, with an import map in place of the preview's bridge and policy.
 const site = () => Object.entries(siteFiles(files.value)).map(([path, content]) => ({ path, content }));
-// A repository name takes ASCII letters, digits and dashes. A title with none of them, such as a Thai one, gives way to
-// the site's own id, so two such sites never share a repository.
-const siteName = () => (ws.value?.title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || ws.value!.id;
+// A repository name takes ASCII letters, digits and dashes. It ends with the site's own id, so two sites never share a
+// repository by default, whatever their titles.
+const siteName = () => [ws.value!.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60), ws.value!.id].filter(Boolean).join('-');
 
 function openPublish() {
   repo.value = siteName();
-  publishError.value = undefined;
   dialog.value?.open();
 }
 
 async function publishPages() {
-  // The person may close the dialog and open another site while this runs, so it keeps to the site it started on.
   const name = repo.value;
-  const id = ws.value?.id;
+  const id = ws.value!.id;
   const files = site();
   if (!name) return;
   publishError.value = undefined;
@@ -116,11 +113,10 @@ async function publishPages() {
     publishBusy.value = 'Signing in to GitHub…';
     const owner = await githubLogin(publishing.token);
     const status = await publishToPages(publishing.token, { owner, repo: name, description: 'A site made with Knowsis', files }, (text) => (publishBusy.value = text));
-    if (ws.value?.id !== id) return;
-    published.value = { url: pagesUrl(owner, name, ''), building: status === 'building' };
-    dialog.value?.close();
+    published.value = { id, url: pagesUrl(owner, name, ''), building: status === 'building' };
+    if (ws.value?.id === id) dialog.value?.close();
   } catch (e) {
-    if (ws.value?.id === id) publishError.value = e instanceof Error ? e.message : String(e);
+    publishError.value = { id, message: e instanceof Error ? e.message : String(e) };
   } finally {
     publishBusy.value = undefined;
   }
@@ -148,7 +144,7 @@ function downloadZip() {
       <button v-if="ws" class="btn" type="button" @click="start">New site</button>
     </div>
   </header>
-  <p v-if="published" class="inset" role="status">
+  <p v-if="published && published.id === ws?.id" class="inset" role="status">
     Published at <a :href="published.url" target="_blank" rel="noopener">{{ published.url }}</a><template v-if="published.building">; GitHub Pages is still building, so the link works in a few minutes</template>.
   </p>
 
@@ -206,7 +202,7 @@ function downloadZip() {
     repo-label="Repository for this site"
     zip-note="The site’s files and the steps to publish them yourself, in one ZIP. It also runs from any static web server."
     :busy="publishBusy"
-    :error="publishError"
+    :error="publishError?.id === ws?.id ? publishError?.message : undefined"
     @publish="publishPages"
     @zip="downloadZip"
   >
