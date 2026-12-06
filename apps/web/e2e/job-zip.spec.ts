@@ -62,7 +62,7 @@ test('a handout Job exported as a ZIP opens in a fresh browser at the same Stage
   // The first browser builds a handout with a past-paper photo and reviews both flags.
   await page.goto('#/handout');
   await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
-  await page.locator('input[type=file][multiple]').setInputFiles([{ name: 'AC72 key.png', mimeType: 'image/png', buffer: PNG }]);
+  await page.getByLabel('Choose files', { exact: true }).setInputFiles([{ name: 'AC72 key.png', mimeType: 'image/png', buffer: PNG }]);
   await page.getByRole('button', { name: 'Start the handout' }).click();
   await page.getByRole('link', { name: 'Review 2 flags' }).click({ timeout: 60_000 });
   await page.getByLabel('Your name, for the review log').fill('Tutor Ploy');

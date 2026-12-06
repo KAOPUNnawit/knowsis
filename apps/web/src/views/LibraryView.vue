@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { DECK_STAGES, LECTURE_STAGES, STAGES } from '@knowsis/pipelines';
-import { onMounted, ref } from 'vue';
+import { DECK_STAGES, type HandoutJob, LECTURE_STAGES, PLAN_WAIT, STAGES, approvePlan, waitingFor } from '@knowsis/pipelines';
+import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { download } from '../files.ts';
-import { exportJob, importJob, listAllJobs } from '../jobs.ts';
+import { current, runBatch, running, stateLine, turns, unread } from '../handouts.ts';
+import { exportJob, importJob, listAllJobs, saveJob } from '../jobs.ts';
 import { type AnyJob, zipName } from '../job-zip.ts';
 
 // Phase 0 shell: the courses come from the real MDCU material this project started from.
@@ -24,9 +25,29 @@ const notice = ref<{ text: string; failed: boolean }>();
 onMounted(async () => {
   jobs.value = await listAllJobs();
 });
+watch(turns, async () => (jobs.value = await listAllJobs()));
+
+const queued = (job: AnyJob): job is HandoutJob & { batch: string } => job.kind === 'handout' && Boolean(job.batch);
+const batches = computed(() => {
+  const all = new Map<string, HandoutJob[]>();
+  for (const job of jobs.value.filter(queued)) all.set(job.batch, [...(all.get(job.batch) ?? []), current(job)]);
+  return [...all].map(([id, list]) => ({ id, total: list.length, toRun: list.filter((j) => !waitingFor(j)).length }));
+});
+
+/** Starts the batch's runner here, unless another tab has it. */
+async function resume(batch: string, retry = false) {
+  notice.value = (await runBatch(batch, retry)) ? undefined : { text: 'This batch is running in another tab of Knowsis.', failed: false };
+}
+
+async function approve(job: HandoutJob & { batch: string }) {
+  await saveJob(approvePlan(job));
+  jobs.value = await listAllJobs();
+  await resume(job.batch);
+}
 
 const title = (job: AnyJob) => (job.kind === 'deck' ? job.course : job.title);
 const progress = (job: AnyJob) => {
+  if (job.kind === 'handout') job = current(job);
   const flags = job.kind === 'handout' && job.flags.length ? ` · ${job.reviews.length} of ${job.flags.length} flags reviewed` : '';
   return `${KIND[job.kind]} · ${job.done.length} of ${STAGE_COUNT[job.kind]} Stages done${flags}`;
 };
@@ -75,12 +96,23 @@ async function importZip(event: Event) {
       <label class="btn">Import ZIP<input class="sr" type="file" accept=".zip,application/zip" @change="importZip" /></label>
     </div>
     <p v-if="notice" class="inset" :class="{ err: notice.failed }" :role="notice.failed ? 'alert' : 'status'">{{ notice.text }}</p>
+    <p v-if="unread.length" class="inset err" role="alert">Not queued, because the PDF could not be read: {{ unread.join('; ') }}</p>
     <div class="sheet rows">
+      <div v-for="batch in batches" :key="batch.id" class="row">
+        <div class="what">
+          <b>Batch of {{ batch.total }} handouts</b>
+          <span class="meta">{{ batch.toRun }} still to run here, {{ batch.total - batch.toRun }} waiting for you</span>
+        </div>
+        <span v-if="running.has(batch.id)" class="tag">Running</span>
+        <button v-else-if="batch.toRun" class="btn btn-primary" type="button" @click="resume(batch.id, true)">Resume the batch</button>
+      </div>
       <div v-for="job in jobs" :key="job.id" class="row">
         <div class="what">
           <b>{{ title(job) }}</b>
           <span class="meta">{{ progress(job) }}</span>
+          <span v-if="queued(job)" class="meta">{{ stateLine(job) }}</span>
         </div>
+        <button v-if="queued(job) && waitingFor(current(job)) === PLAN_WAIT" class="btn btn-primary" type="button" :aria-label="`Approve the topic plan of ${title(job)}`" @click="approve(job)">Approve plan</button>
         <RouterLink class="btn btn-quiet" :to="{ path: SCREEN[job.kind], query: { job: job.id } }">Open</RouterLink>
         <button class="btn" type="button" :aria-label="`Export ZIP of ${title(job)}`" @click="exportZip(job)">Export ZIP</button>
       </div>

@@ -3,30 +3,20 @@ import { type HandoutJob, STAGES, type Stage, handoutHtml, nextStage, rangeLabel
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, onMounted, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { preset } from '../ai.ts';
 import { fitPreview } from '../files.ts';
-import { pageUrls, runStages, startHandout } from '../handouts.ts';
+import { STAGE_TEXT, pageUrls, queueHandouts, runBatch, runStages, startHandout, unread } from '../handouts.ts';
 import { listJobs, opened, saveJob } from '../jobs.ts';
 import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
 
-const STAGE_TEXT: Record<Stage, [string, string]> = {
-  inventory: ['Inventory and numbering', 'Printed slide numbers read from page images'],
-  plan: ['Topic plan', 'Topics in the lecturer’s order, skipped pages with reasons'],
-  papers: ['Past-paper pool', 'Items on this lecture, repeats merged across years'],
-  pages: ['Pages', 'Cited bullets, tape targets, items and a hook'],
-  build: ['Build and check', 'Page fit, diagrams and equations'],
-  factcheck: ['Fact-check', 'A model from another family checks every claim blind'],
-  review: ['Review', 'You approve, edit or reject each flag'],
-  export: ['Export', 'GoodNotes PDF and study page'],
-};
-
 const route = useRoute();
+const router = useRouter();
 const job = ref<HandoutJob>();
 const subject = ref('');
 const starting = ref(false);
-const lecture = ref<File>();
+const lectures = ref<File[]>([]);
 const paperFiles = ref<File[]>([]);
 const busy = ref<string>();
 const progress = ref(0);
@@ -72,7 +62,7 @@ function stageNote(stage: Stage): string {
 }
 
 function pickLecture(event: Event) {
-  lecture.value = (event.target as HTMLInputElement).files?.[0];
+  lectures.value = [...((event.target as HTMLInputElement).files ?? [])];
 }
 
 function pickPapers(event: Event) {
@@ -91,14 +81,23 @@ const ui = {
 };
 
 async function start() {
-  const file = lecture.value;
+  const [file, ...more] = lectures.value;
   if (!file) return;
   error.value = undefined;
+  // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
+  const options = { ...(subject.value ? { subject: subject.value } : {}), profile: profile.value, papers: paperFiles.value };
   try {
-    // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
-    job.value = await startHandout(file, { ...(subject.value ? { subject: subject.value } : {}), profile: profile.value, papers: paperFiles.value }, ui.progress);
+    if (more.length) {
+      const batch = await queueHandouts(lectures.value, options, ui.progress);
+      busy.value = undefined;
+      if (unread.value.length === lectures.value.length) throw new Error(`No PDF could be read: ${unread.value.join('; ')}`);
+      void runBatch(batch);
+      await router.push('/');
+      return;
+    }
+    job.value = await startHandout(file, options, ui.progress);
     starting.value = false;
-    lecture.value = undefined;
+    lectures.value = [];
     paperFiles.value = [];
     await saveJob(job.value);
     await run();
@@ -190,8 +189,9 @@ const numberingLine = computed(() => {
       </p>
       <label class="field">
         <span>Lecture PDF</span>
-        <input type="file" accept="application/pdf" :disabled="running" @change="pickLecture" />
+        <input type="file" accept="application/pdf" multiple :disabled="running" @change="pickLecture" />
       </label>
+      <p class="muted small">Choose 10 to 20 PDFs to queue a block: one Job each, run one at a time, each checked and reviewed on its own.</p>
       <div class="field">
         <span id="papers-l">Past papers and answer keys (optional)</span>
         <p class="muted small">PDFs or photos. Choose files, or a course folder from the AC drive so its MDCU year folders give each paper its year.</p>
@@ -209,7 +209,7 @@ const numberingLine = computed(() => {
         </select>
       </label>
       <div class="actions">
-        <button class="btn btn-primary" type="button" :disabled="!lecture || running" @click="start">Start the handout</button>
+        <button class="btn btn-primary" type="button" :disabled="!lectures.length || running" @click="start">{{ lectures.length > 1 ? `Queue ${lectures.length} handouts` : 'Start the handout' }}</button>
         <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
       </div>
     </section>

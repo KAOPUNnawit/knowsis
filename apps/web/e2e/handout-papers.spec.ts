@@ -46,7 +46,7 @@ test('reads past papers, merges a repeat across years and puts it on its page', 
 
   await tab.goto('#/handout');
   await tab.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
-  await tab.locator('input[type=file][multiple]').setInputFiles([
+  await tab.getByLabel('Choose files', { exact: true }).setInputFiles([
     { name: 'AC_Heme_metabolism_MCQs_recalled_by_the_mdcu72_class_final_version.pdf', mimeType: 'application/pdf', buffer: await paperPdf(browser, 'AC Heme MCQs MDCU72', [{ n: 7, ...AIP }]) },
     { name: 'Heme-MCQ md70.pdf', mimeType: 'application/pdf', buffer: await paperPdf(browser, 'Heme MCQ MDCU70', [{ n: 15, ...AIP }]) },
     { name: 'Hematology recall.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('PK') },
