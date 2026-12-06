@@ -11,14 +11,14 @@ const STARTERS = { 'Plain HTML': 'html', Vue: 'vue', Angular: 'angular' };
   <div class="pad kit">
     <p>The Lecture Kit shows this lecture’s transcript, chapters, summary and quiz beside your own video player. Pressing a line or an explanation plays that moment.</p>
     <ol class="steps">
-      <li><button class="btn" type="button" @click="$emit('download')">Download lecture.json</button></li>
-      <li>Build the kit, as <a :href="KIT" target="_blank" rel="noopener">its README</a> shows.</li>
+      <li>Get the kit and build it, as <a :href="KIT" target="_blank" rel="noopener">its README</a> shows.</li>
+      <li>Put this lecture in place of <code>examples/html/lecture.json</code>. <button class="btn" type="button" @click="$emit('download')">Download lecture.json</button></li>
       <li>
-        Start from a working page:
+        Run one of the starters, then build on it:
         <template v-for="(folder, name, i) in STARTERS" :key="folder">{{ i ? ', ' : '' }}<a :href="`${KIT}/examples/${folder}`" target="_blank" rel="noopener">{{ name }}</a></template>.
       </li>
     </ol>
-    <h3>The plain HTML page</h3>
+    <h3>The plain HTML starter</h3>
     <pre tabindex="0"><code>{{ starter }}</code></pre>
   </div>
 </template>
