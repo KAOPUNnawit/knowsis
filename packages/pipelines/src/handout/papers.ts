@@ -1,7 +1,10 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
+import { MDCU_MEDICINE, type SpecialtyProfile } from '@knowsis/core';
 import { z } from 'zod';
 import type { Topic } from './plan.ts';
 import type { LectureSource } from './source.ts';
+
+const YEAR = /^[A-Za-z]{1,8}\d{2}(–\d{2})?$/;
 
 /** A past-paper or answer-key file the person uploaded, with its text layer per page. */
 export const PaperFile = z.object({
@@ -9,8 +12,8 @@ export const PaperFile = z.object({
   name: z.string().min(1),
   /** The folder path the file came from, when known: the AC drive keeps the class year in it (MDCU72). */
   path: z.string(),
-  /** AC72, or AC73–79 for a compiled recall; null when neither the name nor the path gives a year. */
-  year: z.string().regex(/^AC\d{2}(–\d{2})?$/).nullable(),
+  /** AC72, or AC73–79 for a compiled recall (the exam's label, then the class year); null when neither the name nor the path gives a year. */
+  year: z.string().regex(YEAR).nullable(),
   kind: z.enum(['paper', 'key']),
   pages: z.array(z.object({ page: z.number().int().positive(), text: z.string() })),
 });
@@ -23,7 +26,7 @@ export const PoolItem = z.object({
   stem: z.string().min(1),
   options: z.array(z.string().min(1)).nullable(),
   gloss: z.string().nullable(),
-  years: z.array(z.string().regex(/^AC\d{2}(–\d{2})?$/)).min(1),
+  years: z.array(z.string().regex(YEAR)).min(1),
   keyAnswer: z.string().nullable(),
   sources: z.array(z.object({ file: z.string(), number: z.string() })).min(1),
 });
@@ -37,13 +40,21 @@ export const PaperReport = z.object({
 });
 export type PaperReport = z.infer<typeof PaperReport>;
 
-/** Reads the class year from a file's name or folder, the way the AC drive names them (MDCU72, md70, AC 81). */
-export function paperYear(name: string, path = ''): string | null {
+/**
+ * Reads the class year from a file's name or folder, the way the AC drive names them (MDCU72, md70, AC 81): one of the
+ * profile's file name prefixes, then the year, written with the exam's label. Before a single year, a prefix of one or
+ * two letters (md) must start a word, so "cmd72" names no year.
+ */
+export function paperYear(name: string, path = '', exam: SpecialtyProfile['exam'] = MDCU_MEDICINE.exam): string | null {
   const text = `${path} ${name}`;
-  const range = /(?:AC|MDCU|md)\s?(\d{2})\s?[-–]\s?(\d{2})\b/i.exec(text);
-  if (range) return `AC${range[1]}–${range[2]}`;
-  const single = /(?:MDCU|AC|\bmd)\s?-?(\d{2})(?!\d)/i.exec(text);
-  return single ? `AC${single[1]}` : null;
+  const prefix = exam.fileNames.join('|');
+  const range = new RegExp(`(?:${prefix})\\s?(\\d{2})\\s?[-–]\\s?(\\d{2})\\b`, 'i').exec(text);
+  if (range) return `${exam.label}${range[1]}–${range[2]}`;
+  // A short prefix (md) must start a word, or it matches inside other words; the exam's own label (AC) may follow
+  // anything, as in "GI_AC72".
+  const wordStart = exam.fileNames.map((n) => (n.length < 3 && n.toUpperCase() !== exam.label.toUpperCase() ? `\\b${n}` : n)).join('|');
+  const single = new RegExp(`(?:${wordStart})\\s?-?(\\d{2})(?!\\d)`, 'i').exec(text);
+  return single ? `${exam.label}${single[1]}` : null;
 }
 
 export const paperKind = (name: string): PaperFile['kind'] => (/key|เฉลย|\bans(wers?)?\b/i.test(name) ? 'key' : 'paper');

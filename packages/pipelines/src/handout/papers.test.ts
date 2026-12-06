@@ -32,6 +32,8 @@ describe('AC drive file names', () => {
     ['AC Spot test GI -md70.pdf', '', 'AC70'],
     ['GI [TEST].pdf', 'Y1_2/3000268 ALIMENTARY SYS I/MDCU68', 'AC68'],
     ['AC73-79 GI compiled by chapter.pdf', '', 'AC73–79'],
+    ['GI_AC72.pdf', '', 'AC72'],
+    ['KEYAC 79 Repro I.docx', '', 'AC79'],
     ['lecture notes.pdf', 'Downloads', null],
   ])('reads the year of %s', (name, path, year) => {
     expect(paperYear(name, path)).toBe(year);

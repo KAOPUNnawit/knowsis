@@ -4,8 +4,6 @@ import {
   type LectureSource,
   STAGES,
   type Stage,
-  type Subject,
-  SUBJECTS,
   handoutHtml,
   newHandoutJob,
   nextStage,
@@ -23,18 +21,7 @@ import { fitPreview } from '../files.ts';
 import { measureHandout } from '../measure.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
-
-const SUBJECT_NAMES: Record<Subject, string> = {
-  cvs: 'Cardiovascular, hematology',
-  gi: 'Gastrointestinal, hepatobiliary',
-  resp: 'Respiratory',
-  ns: 'Nervous system, special senses',
-  renal: 'Renal, acid-base',
-  endo: 'Endocrine, metabolism, biochemistry',
-  msk: 'Musculoskeletal, dermatology',
-  repro: 'Reproductive, embryology',
-  immuno: 'Immunology, microbiology',
-};
+import { profile } from '../profiles.ts';
 
 const STAGE_TEXT: Record<Stage, [string, string]> = {
   inventory: ['Inventory and numbering', 'Printed slide numbers read from page images'],
@@ -49,7 +36,7 @@ const STAGE_TEXT: Record<Stage, [string, string]> = {
 
 const route = useRoute();
 const job = ref<HandoutJob>();
-const subject = ref<Subject | ''>('');
+const subject = ref('');
 const starting = ref(false);
 const lecture = ref<File>();
 const paperFiles = ref<File[]>([]);
@@ -109,6 +96,8 @@ async function start() {
   if (!file) return;
   error.value = undefined;
   const id = `h-${Date.now().toString(36)}`;
+  // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
+  const chosen = profile.value;
   try {
     busy.value = `Reading ${file.name}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -121,9 +110,9 @@ async function start() {
       await putFile(`full:${id}:${p.info.page}`, p.full);
       await putFile(`view:${id}:${p.info.page}`, p.view);
     }
-    const papers = await readPaperFiles(id, paperFiles.value, (text) => (busy.value = text));
+    const papers = await readPaperFiles(id, paperFiles.value, (text) => (busy.value = text), chosen.exam);
     const source: LectureSource = { id, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) };
-    job.value = newHandoutJob(id, source, { ...(subject.value ? { subject: subject.value } : {}), papers });
+    job.value = newHandoutJob(id, source, { ...(subject.value ? { subject: subject.value } : {}), profile: chosen, papers });
     starting.value = false;
     lecture.value = undefined;
     paperFiles.value = [];
@@ -266,7 +255,7 @@ const numberingLine = computed(() => {
         <span>Subject block (sets the accent colour)</span>
         <select v-model="subject" class="select">
           <option value="">General or mixed</option>
-          <option v-for="s in SUBJECTS" :key="s" :value="s">{{ SUBJECT_NAMES[s] }}</option>
+          <option v-for="s in profile.subjects" :key="s.id" :value="s.id">{{ s.name }}</option>
         </select>
       </label>
       <div class="actions">
@@ -314,7 +303,7 @@ const numberingLine = computed(() => {
           <div class="sheet scroll">
             <table class="table">
               <thead>
-                <tr><th scope="col">#</th><th scope="col">Topic</th><th scope="col">{{ job.numbering.source === 'slides' ? 'Slides' : 'Pages' }}</th><th scope="col">AC items</th><th scope="col">Diagram</th><th scope="col">Page</th></tr>
+                <tr><th scope="col">#</th><th scope="col">Topic</th><th scope="col">{{ job.numbering.source === 'slides' ? 'Slides' : 'Pages' }}</th><th scope="col">{{ job.profile.exam.label }} items</th><th scope="col">Diagram</th><th scope="col">Page</th></tr>
               </thead>
               <tbody>
                 <tr v-for="(topic, i) in job.plan.topics" :key="i" :class="{ now: running && next === 'pages' && !job.pages[i] && job.pages.findIndex((p) => !p) === i }">
