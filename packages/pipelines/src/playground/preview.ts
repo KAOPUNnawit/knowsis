@@ -50,8 +50,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 
 /** A stylesheet's url()s, written from the site's root: the browser resolves them against the stylesheet's folder, which inlining loses. */
 const rootUrls = (css: string, path: string) =>
-  css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (whole, _, ref: string) =>
-    /^(?:[a-z][\w+.-]*:|[\\/#])/i.test(ref) ? whole : `url("${new URL(ref, `http://site/${path}`).pathname.slice(1)}")`);
+  css.replace(/url\(\s*(["']?)([\w.-][\w./-]*)\1\s*\)/gi, (_, quote: string, ref: string) => `url(${quote}${new URL(ref, `http://site/${path}`).pathname.slice(1)}${quote})`);
 
 /**
  * The preview's document, built from the workspace files: styles and scripts inlined, svg files as data: URLs,
