@@ -73,6 +73,12 @@ describe('a Job ZIP round trip', () => {
     expect(back.files).toEqual(files);
   });
 
+  it('opens a handout ZIP made before batch ids, and keeps the batch id of one made after', () => {
+    expect(unpackJob(packJob(handout(), stored(handout()))).job).not.toHaveProperty('batch');
+    const queued = { ...handout(), batch: 'b-mxaj015c' };
+    expect(unpackJob(packJob(queued, stored(queued))).job).toEqual(queued);
+  });
+
   it('names each file by the key a screen stores it under', () => {
     expect(fileKeys(handout())).toEqual([
       'pdf:h-1', 'full:h-1:1', 'view:h-1:1', 'full:h-1:2', 'view:h-1:2', 'full:h-1:3', 'view:h-1:3',
