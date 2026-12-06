@@ -65,7 +65,7 @@ async function lecture(argv: string[], env: Env, injected?: Gateway): Promise<st
 
   let job = readJob(jobPath);
   if (job && length && length !== job.durationSec) {
-    throw new Error(`${jobPath} was started with --duration ${stamp(job.durationSec)}. Delete it to start this lecture again with ${stamp(length)}.`);
+    throw new Error(`${jobPath} was started with a length of ${stamp(job.durationSec)}. Delete it to start this lecture again with ${stamp(length)}.`);
   }
   if (!job) {
     job = video ? await youtubeJob(input, id, length) : await companionJob(input, isFile, id, values.browser, length);

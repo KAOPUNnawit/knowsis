@@ -182,7 +182,7 @@ describe('what it says when it cannot start', () => {
     await youtube(recorded());
     const again = recorded();
     expect(await run([LINK, '--duration', '1:00:00'], again)).toBe(1);
-    expect(said.at(-1)).toMatch(/QYNaUkXtS-E\.job\.json was started with --duration 25:00\. Delete it to start this lecture again with 1:00:00/);
+    expect(said.at(-1)).toMatch(/QYNaUkXtS-E\.job\.json was started with a length of 25:00\. Delete it to start this lecture again with 1:00:00/);
     expect(again.calls).toHaveLength(0);
     expect(lectureFile().source.durationSec).toBe(1500);
   });

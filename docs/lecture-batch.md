@@ -13,7 +13,7 @@ The command runs the same Lecture Pipeline as the Lecture screen. No Stage is wr
 pnpm lecture https://youtu.be/QYNaUkXtS-E --duration 1:38:05 --out lectures/cvs
 ```
 
-It writes two files into `--out`, named after the video id, the file name, or for another link a short code made from it:
+It writes two files into `--out`, named after the video id, the file name followed by a short code made from its full path, or for another link a short code made from the link:
 
 - `QYNaUkXtS-E.lecture.json`, the Lecture Format file, checked against its schema before it is written.
 - `QYNaUkXtS-E.job.json`, the Job. It is the resume file.
@@ -30,7 +30,7 @@ The file is a draft. Its Flags are the model's, and no person has reviewed them 
 
 ## Resume without paying twice
 
-The Job is saved after every 15-minute window and after the analysis, so a stopped run loses at most the window in flight. Run the same command again and it continues from the Job. A finished Job makes no model call and no network request, and writes the same file again.
+The Job is saved after every 15-minute window and after the analysis, so a stopped run loses at most the window in flight. Run the same command again and it continues from the Job. A file's Job is tied to its full path, so moving or renaming the file or its folder starts that lecture again. A finished Job makes no model call and no network request, and writes the same file again.
 
 If the Companion transcribes a file or link, the Job is saved as soon as the transcript arrives, so a stop during the analysis does not repeat the transcription. A stop during the Companion's own transcription restarts it, which costs time and no money.
 
