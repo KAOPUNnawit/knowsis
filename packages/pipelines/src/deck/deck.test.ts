@@ -46,6 +46,12 @@ describe('section plan', () => {
     expect(problems).toEqual([]);
   });
 
+  it.each([['a page past the end', { to: 5 }], ['a file that is not there', { source: 'other' }]])('stops at a plan that keeps naming %s', async (_, wrong) => {
+    const lost = { sections: [{ ...goodPlan.sections[0]!, ...wrong }, goodPlan.sections[1]!] };
+    const gateway = recordedGateway({ 'deck.plan': [lost, lost, lost] });
+    await expect(planSections(gateway, { sources, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]) })).rejects.toThrow('named pages that the lecture does not have');
+  });
+
   it('wants every file covered', () => {
     expect(checkSectionPlan({ sections: [goodPlan.sections[0]!] } as never, sources)).toEqual(['No section covers Rabbit lab.pdf. Build from every file.']);
   });

@@ -3,6 +3,7 @@ import { CaseDoc, CaseSlide } from '@knowsis/core';
 import { z } from 'zod';
 import { BUILT_T, RESERVED, type Evidence, docIssues, evidence, lookup, sectionOf } from './doc.ts';
 import type { CaseDeps, CaseJob } from './job.ts';
+import { pagePicture } from '../handout/source.ts';
 
 /** A place a line can cite: a course file's id and PDF page, the case ("case", 1) or a web page a tool opened (its address, 1). */
 export const Ref = z.object({ source: z.string().min(1), page: z.number().int().positive() });
@@ -114,7 +115,7 @@ ${PAGES}`;
 const partsOf = (pages: Evidence[]): Part[] =>
   pages.flatMap((p): Part[] => [
     { type: 'text', text: `--- ${p.label} ---\n${p.text.trim() || '(no text layer)'}` },
-    ...(p.image ? [{ type: 'image' as const, data: p.image, mediaType: 'image/jpeg' as const }] : []),
+    ...(p.image ? [pagePicture(p.image, pages)] : []),
   ]);
 
 const brief = (job: CaseJob): Part => ({

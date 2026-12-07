@@ -29,6 +29,13 @@ describe('blind verifier', () => {
     expect(textbook.content.filter((p) => p.type === 'image')).toHaveLength(0);
   });
 
+  it('needs the picture of evidence that has no text, such as a spot-test station', async () => {
+    const gateway = recordedGateway({ 'factcheck.evidence': [{ verdicts: [] }] });
+    const image = new Uint8Array([1]);
+    await verifyClaims(gateway, { groups: [{ claims, pages: [{ page: 1, text: '', image }, { page: 2, text: 'Neck vessels', image }] }], outside: [] });
+    expect(gateway.calls[0]!.content.flatMap((p) => (p.type === 'image' ? [p.needed] : []))).toEqual([true, undefined]);
+  });
+
   it('marks a claim the verifier skipped as uncertain', async () => {
     const gateway = recordedGateway({ 'factcheck.evidence': [{ verdicts: [] }] });
     const { verdicts } = await verifyClaims(gateway, { groups: [{ claims: claims.slice(0, 1), pages }], outside: [] });

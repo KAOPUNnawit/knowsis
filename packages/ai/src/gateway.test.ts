@@ -58,13 +58,26 @@ const openaiResponse = (text: string) => ({
   output: [{ type: 'message', id: 'm1', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
   usage: { input_tokens: 5, output_tokens: 1, total_tokens: 6 },
 });
-const chatCompletion = (text: string, model: string) => ({
+const chatCompletion = (text: string, model: string, promptTokens = 500) => ({
   id: 'c1',
   object: 'chat.completion',
   created: 1,
   model,
   choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
-  usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
+  usage: { prompt_tokens: promptTokens, completion_tokens: 1, total_tokens: promptTokens + 1 },
+});
+
+/** Gemini's 429: the same words for every limit, with the limit and the wait in `details`. */
+const geminiLimit = (per: 'Minute' | 'Day', value = '10') => ({
+  error: {
+    code: 429,
+    message: `You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: ${value}`,
+    status: 'RESOURCE_EXHAUSTED',
+    details: [
+      { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: `GenerateRequestsPer${per}PerProjectPerModel-FreeTier`, quotaValue: value }] },
+      { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '31s' },
+    ],
+  },
 });
 
 const KEYS = {
@@ -328,6 +341,66 @@ describe('PDF input', () => {
     const parts = contentOf(seen[0]!.body);
     expect(parts.map((p) => p.type)).toEqual(['text', 'text']);
   });
+
+  it('leaves a page image out for a model that reads none, and stops a request that needs its image', async () => {
+    const { fetch, seen: all } = fakeFetch(() => ({ json: chatCompletion(json(topic), 'gpt-oss:20b') }));
+    const chats = () => all.filter((r) => r.url.endsWith('/chat/completions'));
+    const picture = { type: 'image' as const, data: new Uint8Array([1]), mediaType: 'image/jpeg' as const };
+    const text = { type: 'text' as const, text: 'PDF page 1. Text layer: Heme' };
+    const gateway = createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch });
+    await gateway.generate({ ...ask, content: [text, picture] });
+    expect(contentOf(chats()[0]!.body)).toBe(text.text);
+    await expect(gateway.generate({ ...ask, content: [text, { ...picture, needed: true }] })).rejects.toThrow('gpt-oss 20B cannot read images. Pick a model that can for this Role.');
+    expect(chats()).toHaveLength(1);
+
+    const unknown = createGateway({ connections, roles: localRoles('qwen9-vl:8b'), fetch });
+    await unknown.generate({ ...ask, content: [text, picture] });
+    expect(contentOf(chats()[1]!.body).map((p) => p.type)).toEqual(['text', 'image_url']);
+  });
+
+  it('stops a scanned PDF, which has no text, at a model that cannot see its pages', async () => {
+    const { fetch, seen } = fakeFetch(() => ({ json: chatCompletion(json(topic), 'gpt-oss:20b') }));
+    const scan = { ...pdf, pages: pdf.pages.map((p) => ({ ...p, text: ' ' })) };
+    await expect(createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate({ ...ask, content: [scan] })).rejects.toThrow('is scanned, with no text, and gpt-oss 20B cannot read images');
+    expect(seen).toEqual([]);
+    await createGateway({ connections, roles: localRoles('gemma4:12b'), fetch }).generate({ ...ask, content: [scan] });
+  });
+
+  // Ollama keeps half its context and a few tokens of a prompt it cut: measured as 2,051 of 4,096 and 8,195 of 16,384.
+  it.each([
+    [4096, 2051, 'cut'],
+    [16_384, 8195, 'cut'],
+    [32_768, 8195, 'whole'],
+    [16_384, 9000, 'whole'],
+  ])('asks Ollama its context, %i tokens: a prompt of %i is %s', async (context, tokens, read) => {
+    const answer = (text: string) =>
+      createGateway({
+        connections,
+        roles: localRoles('gpt-oss:20b'),
+        fetch: fakeFetch((r) => (r.url.endsWith('/api/ps') ? { json: { models: [{ name: 'gpt-oss:20b', context_length: context }] } } : { json: chatCompletion(text, 'gpt-oss:20b', tokens) })).fetch,
+      }).generate(ask);
+    if (read === 'whole') return expect((await answer(json(topic))).data).toEqual(topic);
+    await expect(answer(json(topic))).rejects.toMatchObject({ problem: 'small-context' });
+    // An answer that also came out in the wrong shape blames the context, not the model.
+    await expect(answer('{"title":')).rejects.toMatchObject({ problem: 'small-context' });
+  });
+
+  it.each([
+    ['English', 'Heme synthesis starts in the mitochondria. '.repeat(100)],
+    ['Thai', 'การสังเคราะห์ฮีมเริ่มต้นในไมโทคอนเดรีย'.repeat(100)],
+  ])('refuses the answer of a local server that read only part of a long %s prompt', async (_, text) => {
+    const reply = (tokens: number) => createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch: fakeFetch(() => ({ json: chatCompletion(json(topic), 'gpt-oss:20b', tokens) })).fetch }).generate({ ...ask, content: [{ type: 'text', text }] });
+    await expect(reply(200)).rejects.toMatchObject({ problem: 'small-context', message: expect.stringContaining('OLLAMA_CONTEXT_LENGTH=32768') });
+    expect((await reply(2000)).data).toEqual(topic);
+  });
+
+  it('passes on why a local server refused', async () => {
+    const { fetch } = fakeFetch(() => ({ status: 404, json: { error: { message: 'model "gpt-oss:20b" not found, try pulling it first', type: 'not_found_error' } } }));
+    await expect(createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate(ask)).rejects.toMatchObject({
+      problem: 'no-model',
+      message: 'The model server on your computer refused gpt-oss:20b: model "gpt-oss:20b" not found, try pulling it first',
+    });
+  });
 });
 
 describe('video input', () => {
@@ -343,6 +416,38 @@ describe('video input', () => {
     });
     const claude = createGateway({ connections, roles: { ...roles, transcriber: best.roles.writer }, fetch });
     await expect(claude.generate(ask)).rejects.toThrow(/cannot watch YouTube videos/);
+  });
+});
+
+describe('a rate limit', () => {
+  afterEach(() => void vi.useRealTimers());
+  const roles: Roles = { ...best.roles, writer: { provider: 'google', model: 'gemini-4-hydrogen' } };
+  /** Sends one request, letting every wait run at once, and counts the calls the provider saw. */
+  const run = async (reply: (n: number) => Reply) => {
+    vi.useFakeTimers();
+    const started = Date.now();
+    const { fetch, seen } = fakeFetch(() => reply(seen.length));
+    const outcome = createGateway({ connections, roles, fetch }).generate({ ...request, role: 'writer' }).then((a) => a.data, (e: GatewayError) => e);
+    await vi.runAllTimersAsync();
+    return { outcome: await outcome, calls: seen.length, seconds: (Date.now() - started) / 1000 };
+  };
+
+  it('per minute is waited out as long as Gemini says, and the answer comes', async () => {
+    const { outcome, calls, seconds } = await run((n) => (n <= 3 ? { status: 429, json: geminiLimit('Minute') } : { json: gemini(json(topic)) }));
+    expect(outcome).toEqual(topic);
+    expect(calls).toBe(4);
+    expect(seconds).toBeGreaterThanOrEqual(32);
+  });
+
+  it('per minute that never lifts stops after a few waits, and never says the account is empty', async () => {
+    const { outcome } = await run(() => ({ status: 429, json: geminiLimit('Minute') }));
+    expect(outcome).toMatchObject({ problem: 'rate-limit', message: 'Google Gemini is limiting requests right now. Wait a minute and try again.' });
+  });
+
+  it('per day stops without waiting', async () => {
+    const { outcome, seconds } = await run(() => ({ status: 429, json: geminiLimit('Day') }));
+    expect(outcome).toMatchObject({ problem: 'no-credit' });
+    expect(seconds).toBeLessThan(30);
   });
 });
 
@@ -369,12 +474,30 @@ describe('connection test', () => {
     ['google', 400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } }, 'bad-key'],
     ['openai', 429, { error: { message: 'You exceeded your current quota.', type: 'insufficient_quota', code: 'insufficient_quota' } }, 'no-credit'],
     ['openai', 429, { error: { message: 'Rate limit reached for requests.', type: 'requests', code: 'rate_limit_exceeded' } }, 'rate-limit'],
+    ['google', 429, geminiLimit('Minute'), 'rate-limit'],
+    ['google', 429, geminiLimit('Minute', '0'), 'no-credit'],
+    ['google', 429, geminiLimit('Day'), 'no-credit'],
+    ['google', 429, { error: { code: 429, message: 'Your project has exceeded its monthly spending cap.', status: 'RESOURCE_EXHAUSTED' } }, 'no-credit'],
+    ['openai', 429, { error: { message: 'Your account is not active, please check your billing details on our website.', type: 'billing_not_active', code: 'billing_not_active' } }, 'no-credit'],
+    ['openai', 429, { error: { message: 'Rate limit reached on requests per day (RPD): Limit 200.', type: 'requests', code: 'rate_limit_exceeded' } }, 'no-credit'],
+    ['openrouter', 429, { error: { code: 429, message: 'Rate limit exceeded: free-models-per-day' } }, 'no-credit'],
     ['openrouter', 402, { error: { code: 402, message: 'Insufficient credits' } }, 'no-credit'],
     ['anthropic', 529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, 'provider-down'],
   ] as const)('explains %s HTTP %i in plain language (%s)', async (provider, status, body, problem) => {
     const { fetch } = fakeFetch(() => ({ status, json: body }));
     const result = await testConnection(provider, connections, { fetch });
     expect(result).toMatchObject({ ok: false, problem });
+  });
+
+  it.each([[4096, false], [32_768, true]])('checks how much Ollama reads at a time: %i tokens', async (context, ok) => {
+    const { fetch } = fakeFetch((req) =>
+      req.url === 'http://localhost:11434/api/ps'
+        ? { json: { models: [{ name: 'gpt-oss:20b', context_length: context }] } }
+        : req.url.endsWith('/models')
+          ? { json: { data: [{ id: 'gpt-oss:20b' }] } }
+          : { json: chatCompletion('OK', 'gpt-oss:20b') },
+    );
+    expect(await testConnection('local', connections, { fetch })).toMatchObject(ok ? { ok } : { ok, problem: 'small-context', message: expect.stringContaining('reads only 4,096 tokens') });
   });
 
   it('says the local server is not running when nothing answers', async () => {
