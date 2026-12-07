@@ -108,7 +108,8 @@ async function test(provider: TestableProvider) {
   const plain = JSON.parse(JSON.stringify(ai.connections));
   const result = await testConnection(provider, plain, prefer ? { prefer } : {});
   tests[provider] = result;
-  if (provider === 'local' && result.ok && result.models) ai.choices.localModels = result.models;
+  // A server whose context is too small still lists its models, so they can be picked once it is widened.
+  if (provider === 'local' && result.models) ai.choices.localModels = result.models;
 }
 
 /** The last test's outcome in one plain sentence. */

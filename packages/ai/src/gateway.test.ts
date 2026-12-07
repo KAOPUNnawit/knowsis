@@ -312,7 +312,7 @@ describe('PDF input', () => {
     name: 'heme.pdf',
     pages: [
       { page: 1, text: 'Heme metabolism', image: new Uint8Array([1, 2, 3]) },
-      { page: 2, text: 'ALA synthase is rate limiting', image: new Uint8Array([4, 5, 6]) },
+      { page: 2, text: 'ALA synthase is rate limiting in heme synthesis, and drugs that use cytochrome P450 induce it.', image: new Uint8Array([4, 5, 6]) },
     ],
   };
   const ask = { ...request, role: 'planner' as const, content: [pdf] };
@@ -358,31 +358,59 @@ describe('PDF input', () => {
     expect(contentOf(chats()[1]!.body).map((p) => p.type)).toEqual(['text', 'image_url']);
   });
 
-  it('stops a scanned PDF, which has no text, at a model that cannot see its pages', async () => {
+  it.each([' ', 'MDCU 2026'])('stops a scanned PDF, whose text layer is only %j, at a model that cannot see its pages', async (footer) => {
     const { fetch, seen } = fakeFetch(() => ({ json: chatCompletion(json(topic), 'gpt-oss:20b') }));
-    const scan = { ...pdf, pages: pdf.pages.map((p) => ({ ...p, text: ' ' })) };
+    const scan = { ...pdf, pages: pdf.pages.map((p) => ({ ...p, text: footer })) };
     await expect(createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate({ ...ask, content: [scan] })).rejects.toThrow('is scanned, with no text, and gpt-oss 20B cannot read images');
     expect(seen).toEqual([]);
     await createGateway({ connections, roles: localRoles('gemma4:12b'), fetch }).generate({ ...ask, content: [scan] });
   });
 
+  // Ollama's /api/show lists "vision" among a model's capabilities when it reads images.
+  it('asks Ollama whether a model the catalogue does not know reads images', async () => {
+    const capabilities: Record<string, string[]> = { 'qwen2.5vl:7b': ['completion', 'vision'], 'llama3.1:8b': ['completion'] };
+    const { fetch, seen } = fakeFetch((r) => (r.url.endsWith('/api/show') ? { json: { capabilities: capabilities[(r.body as { model: string }).model] } } : { json: chatCompletion(json(topic), 'local') }));
+    const chats = () => seen.filter((r) => r.url.endsWith('/chat/completions'));
+    const scan = { ...pdf, pages: pdf.pages.map((p) => ({ ...p, text: '' })) };
+    await createGateway({ connections, roles: localRoles('qwen2.5vl:7b'), fetch }).generate({ ...ask, content: [scan] });
+    expect(contentOf(chats()[0]!.body).map((p) => p.type)).toEqual(['text', 'image_url', 'text', 'image_url']);
+
+    const blind = createGateway({ connections, roles: localRoles('llama3.1:8b'), fetch });
+    await blind.generate(ask);
+    expect(contentOf(chats()[1]!.body).map((p) => p.type)).toEqual(['text', 'text']);
+    await expect(blind.generate({ ...ask, content: [scan] })).rejects.toThrow('is scanned, with no text');
+    await expect(blind.generate({ ...ask, content: [{ type: 'image', data: new Uint8Array([1]), mediaType: 'image/jpeg', needed: true }] })).rejects.toThrow('cannot read images');
+    expect(chats()).toHaveLength(2);
+  });
+
   // Ollama keeps half its context and a few tokens of a prompt it cut: measured as 2,051 of 4,096 and 8,195 of 16,384.
+  // A whole prompt can be that long too. Asked not to cut (`truncate: false`), Ollama refuses only a prompt longer than its context.
+  const exceeds = { status: 400, json: { error: 'request (17010 tokens) exceeds the available context size (16384 tokens), try increasing it' } };
   it.each([
-    [4096, 2051, 'cut'],
-    [16_384, 8195, 'cut'],
-    [32_768, 8195, 'whole'],
-    [16_384, 9000, 'whole'],
-  ])('asks Ollama its context, %i tokens: a prompt of %i is %s', async (context, tokens, read) => {
-    const answer = (text: string) =>
-      createGateway({
-        connections,
-        roles: localRoles('gpt-oss:20b'),
-        fetch: fakeFetch((r) => (r.url.endsWith('/api/ps') ? { json: { models: [{ name: 'gpt-oss:20b', context_length: context }] } } : { json: chatCompletion(text, 'gpt-oss:20b', tokens) })).fetch,
-      }).generate(ask);
-    if (read === 'whole') return expect((await answer(json(topic))).data).toEqual(topic);
-    await expect(answer(json(topic))).rejects.toMatchObject({ problem: 'small-context' });
+    [4096, 2051, 'cut', 'OLLAMA_CONTEXT_LENGTH=32768'],
+    [16_384, 8195, 'cut', 'OLLAMA_CONTEXT_LENGTH=32768'],
+    [32_768, 16_387, 'cut', 'OLLAMA_CONTEXT_LENGTH=65536'],
+    [16_384, 8195, 'whole', ''],
+    [32_768, 8195, 'whole', ''],
+    [16_384, 9000, 'whole', ''],
+  ])('asks Ollama its context, %i tokens: a prompt Ollama read as %i tokens was %s', async (context, tokens, read, widen) => {
+    const answer = (text: string) => {
+      const { fetch, seen } = fakeFetch((r) =>
+        r.url.endsWith('/api/ps')
+          ? { json: { models: [{ name: 'gpt-oss:20b', context_length: context }] } }
+          : r.url.endsWith('/api/chat')
+            ? read === 'cut' ? exceeds : { json: { done: true } }
+            : { json: chatCompletion(text, 'gpt-oss:20b', tokens) },
+      );
+      const asked = () => seen.find((r) => r.url.endsWith('/api/chat'))?.body;
+      return { asked, done: createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate(ask) };
+    };
+    if (read === 'whole') return expect((await answer(json(topic)).done).data).toEqual(topic);
+    const first = answer(json(topic));
+    await expect(first.done).rejects.toMatchObject({ problem: 'small-context', message: expect.stringContaining(widen) });
+    expect(first.asked()).toMatchObject({ model: 'gpt-oss:20b', truncate: false });
     // An answer that also came out in the wrong shape blames the context, not the model.
-    await expect(answer('{"title":')).rejects.toMatchObject({ problem: 'small-context' });
+    await expect(answer('{"title":').done).rejects.toMatchObject({ problem: 'small-context' });
   });
 
   it.each([
@@ -497,7 +525,8 @@ describe('connection test', () => {
           ? { json: { data: [{ id: 'gpt-oss:20b' }] } }
           : { json: chatCompletion('OK', 'gpt-oss:20b') },
     );
-    expect(await testConnection('local', connections, { fetch })).toMatchObject(ok ? { ok } : { ok, problem: 'small-context', message: expect.stringContaining('reads only 4,096 tokens') });
+    // The models come back either way, so they can be picked once the context is widened.
+    expect(await testConnection('local', connections, { fetch })).toMatchObject({ ok, models: ['gpt-oss:20b'], ...(ok ? {} : { problem: 'small-context', message: expect.stringContaining('reads only 4,096 tokens') }) });
   });
 
   it('says the local server is not running when nothing answers', async () => {

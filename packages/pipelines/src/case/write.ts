@@ -1,9 +1,8 @@
-import type { Answer, Gateway, GenerateRequest, Part } from '@knowsis/ai';
+import { type Answer, type Gateway, type GenerateRequest, type Part, pagePicture } from '@knowsis/ai';
 import { CaseDoc, CaseSlide } from '@knowsis/core';
 import { z } from 'zod';
 import { BUILT_T, RESERVED, type Evidence, docIssues, evidence, lookup, sectionOf } from './doc.ts';
 import type { CaseDeps, CaseJob } from './job.ts';
-import { pagePicture } from '../handout/source.ts';
 
 /** A place a line can cite: a course file's id and PDF page, the case ("case", 1) or a web page a tool opened (its address, 1). */
 export const Ref = z.object({ source: z.string().min(1), page: z.number().int().positive() });
