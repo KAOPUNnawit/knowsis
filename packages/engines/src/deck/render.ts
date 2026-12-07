@@ -11,6 +11,8 @@ import notesBody from '../../../../prompts/peer-tutoring/engine/notes-body.html?
 import notesCss from '../../../../prompts/peer-tutoring/engine/notes.css?raw';
 import printCss from '../../../../prompts/peer-tutoring/engine/print.css?raw';
 import { escapeHtml } from '../handout/render.ts';
+import flowApp from './flow-app.js?raw';
+import flowCss from './flow.css?raw';
 import printApp from './print-app.js?raw';
 
 // The peer-tutoring deck Engine (ADR 0003): the student and tutor decks of ns-peer-tutoring, copied unchanged into
@@ -159,9 +161,25 @@ const RESET_SCRIPT = `document.getElementById('resetBtn').addEventListener('clic
 const FONTS =
   '<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">';
 
+const FLOW_ID_RE = /^[a-z0-9][a-z0-9_]{0,40}$/;
+const FLOW_KINDS = new Set(['start', 'decision', 'outcome']);
+const isSafeFlowId = (id: string) => FLOW_ID_RE.test(id) && id !== '__proto__' && id !== 'prototype' && id !== 'constructor' && !(id in Object.prototype);
+function checkedFlows(flows: DeckDocFlow[] | undefined): DeckDocFlow[] {
+  for (const f of flows ?? []) {
+    if (!isSafeFlowId(f.id)) throw new Error(`Invalid flowchart id: ${f.id.slice(0, 40)}`);
+    for (const n of f.nodes) {
+      if (!isSafeFlowId(n.id)) throw new Error(`Invalid flowchart node id: ${n.id.slice(0, 40)}`);
+      if (!FLOW_KINDS.has(n.kind)) throw new Error(`Invalid flowchart node kind: ${String(n.kind).slice(0, 40)}`);
+    }
+    for (const c of f.cases) if (!isSafeFlowId(c.id)) throw new Error(`Invalid flowchart case id: ${c.id.slice(0, 40)}`);
+  }
+  return flows ?? [];
+}
+
 /** The data scripts both pages share: the deck's sections, cards and Thai layers, the tutor layers when asked, and `window.DECK`. */
 function deckScripts(doc: DeckDoc, tutor: boolean) {
   if (!/^[a-z0-9-]+$/i.test(doc.key)) throw new Error('A deck key is letters, digits and hyphens only.');
+  const flows = checkedFlows(doc.flows);
   const links = (doc.links ?? []).map((l) => ({
     href: url(l.href),
     caption: safe(l.caption),
@@ -200,9 +218,10 @@ function deckScripts(doc: DeckDoc, tutor: boolean) {
           })};`,
         ]
       : []),
+    ...(flows.length ? [`window.DECK_FLOWS = ${json(flows)};`] : []),
     `window.DECK = ${json(meta)};`,
   ];
-  return { meta, scripts };
+  return { meta, scripts, hasFlows: flows.length > 0 };
 }
 
 // notes.css cuts the tutor deck's subtitle off on a narrow screen; it wraps instead. Where the buttons would leave it a
@@ -212,8 +231,12 @@ const TUTOR_CSS = '.brand small { white-space: normal; }\n@media (max-width: 800
 /** One deck as a single self-contained HTML file: the student deck, or the tutor deck with every answer open. */
 export function renderDeck(doc: DeckDoc, view: 'student' | 'tutor'): string {
   const tutor = view === 'tutor';
-  const { meta, scripts } = deckScripts(doc, tutor);
-  const data = [...scripts, tutor ? patch('notes-app.js', notesApp, TUTOR_APP) : `${patch('deck-app.js', deckApp, STUDENT_APP)}\n${RESET_SCRIPT}`].join('\n');
+  const { meta, scripts, hasFlows } = deckScripts(doc, tutor);
+  const data = [
+    ...scripts,
+    tutor ? patch('notes-app.js', notesApp, TUTOR_APP) : `${patch('deck-app.js', deckApp, STUDENT_APP)}\n${RESET_SCRIPT}`,
+    ...(hasFlows ? [flowApp] : []),
+  ].join('\n');
   const brand: Patch = ['<b>NS I Peer Support 82</b>', `<b>${meta.brand}</b>`];
   const body = tutor
     ? patch('notes-body.html', notesBody, [brand])
@@ -233,7 +256,7 @@ export function renderDeck(doc: DeckDoc, view: 'student' | 'tutor'): string {
 ${FONTS}
 <style>
 ${baseCss}
-${tutor ? `${notesCss}\n${TUTOR_CSS}` : deckCss}
+${tutor ? `${notesCss}\n${TUTOR_CSS}` : deckCss}${hasFlows ? `\n${flowCss}` : ''}
 </style>
 </head>
 <body>
@@ -283,7 +306,7 @@ table.tplan td:first-child, .tsecpage .chip { white-space: normal; }`;
  */
 export function renderDeckPdf(doc: DeckDoc, kind: DeckPdfKind, options: { links?: DeckDoc['links'] } = {}): string {
   const { label } = PDFS[kind];
-  const { scripts } = deckScripts({ ...doc, links: options.links ?? [] }, kind === 'tutor');
+  const { scripts, hasFlows } = deckScripts({ ...doc, links: options.links ?? [] }, kind === 'tutor');
   const css = patch('print.css', printCss, [['content: "NS I Anatomy, Physiology & Physics · Peer support 82 · AC-based learning"', `content: "${cssString(`${doc.title} · ${label}`)}"`]]);
   return `<!doctype html>
 <html lang="en" data-theme="light">
@@ -295,13 +318,13 @@ ${FONTS}
 <style>
 ${baseCss}
 ${css}
-${PDF_CSS}
+${PDF_CSS}${hasFlows ? `\n${flowCss}` : ''}
 </style>
 </head>
 <body>
 <main class="sheet"></main>
 <script>
-${[...scripts, `window.PRINT = ${json({ kind, label })};`, printApp].join('\n')}
+${[...scripts, `window.PRINT = ${json({ kind, label })};`, ...(hasFlows ? [flowApp] : []), printApp].join('\n')}
 </script>
 </body>
 </html>
