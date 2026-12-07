@@ -7,6 +7,7 @@ import { errorText } from '../errors.ts';
 import { printSpotTest } from '../files.ts';
 import { fileBytes, listSpots, opened, putFile, saveSpot } from '../jobs.ts';
 import { renderPdf } from '../pdf.ts';
+import { followRun, runOnce } from '../runs.ts';
 import { readSpotPdf, spotHtml, spotPrintLock, spotTitle } from '../spots.ts';
 
 const STAGE_TEXT: Record<SpotStage, [string, string]> = {
@@ -27,6 +28,7 @@ const progress = ref(0);
 const error = ref<string>();
 const readNote = ref<string>();
 const printing = ref(false);
+followRun(job, busy, progress);
 const running = computed(() => Boolean(busy.value));
 const next = computed(() => (job.value ? nextSpotStage(job.value) : undefined));
 const printLock = computed(() => (job.value ? spotPrintLock(job.value) : ''));
@@ -96,24 +98,19 @@ async function start() {
 }
 
 async function run() {
-  const current = job.value;
-  if (!current) return;
+  const id = job.value?.id;
+  if (!id) return;
   error.value = undefined;
   try {
     busy.value = 'Starting…';
-    job.value = await runSpot(current, {
-      gateway: await gateway(),
-      photo: (page) => fileBytes(`photo:${current.id}:${page}`),
-      image: (source, page) => fileBytes(`view:${current.id}:${source}:${page}`),
-      save: async (j) => {
-        job.value = j;
-        await saveSpot(j);
-      },
-      progress: (text, fraction) => {
-        busy.value = text;
-        progress.value = fraction;
-      },
-    });
+    await runOnce(id, { list: listSpots, save: saveSpot }, async (current, report) =>
+      runSpot(current, {
+        gateway: await gateway(),
+        photo: (page) => fileBytes(`photo:${id}:${page}`),
+        image: (source, page) => fileBytes(`view:${id}:${source}:${page}`),
+        ...report,
+      }),
+    );
   } catch (e) {
     error.value = errorText(e, 'Running the spot test');
   } finally {
