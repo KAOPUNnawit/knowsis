@@ -1,6 +1,6 @@
 import { type GenerateRequest, PRESETS, familyOf, recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
-import { type HandoutJob, jobClaims, newHandoutJob, runHandout } from './job.ts';
+import { HandoutJob, jobClaims, newHandoutJob, runHandout } from './job.ts';
 import { decideNumbering } from './numbering.ts';
 import type { TopicPage } from './pages.ts';
 import type { TopicPlan } from './plan.ts';
@@ -97,6 +97,21 @@ describe('fact-check Stage', () => {
     const job = await runHandout({ ...written(), verdicts: [skipped] }, d, 'factcheck');
     expect(JSON.stringify(gateway.calls[0]!.content)).toContain('claim t1.s1.b1');
     expect(job.verdicts.filter((v) => v.claimId === 't1.s1.b1').map((v) => v.verdict)).toEqual(['supported']);
+  });
+
+  it.each([0, -1, 9])('flags lines that cite page %i, which the lecture lacks, in a handout that still reads back', async (made) => {
+    const lines = [{ text: 'A fact.', contrast: null, pages: [made] }, { text: 'Lead inhibits [[⟨ALA synthase⟩]].', contrast: null, pages: [made, 3] }];
+    const quiz = { stem: 'Quiz?', options: null, answer: 'Yes', explanation: 'Slide.', pages: [2] };
+    const job: HandoutJob = { ...written(), pages: [{ ...page, sections: [{ heading: 'Porphyrias', bullets: lines }] }], summaries: [{ title: 'Summary', sections: [{ heading: 'All', bullets: lines }], quiz: [quiz, quiz] }] };
+    const contradict = (req: GenerateRequest<unknown>) => ({ verdicts: verdictsFor(req).verdicts.map((v) => ({ ...v, verdict: 'contradicted' })) });
+    const gateway = recordedGateway({ 'factcheck.evidence': contradict, 'factcheck.outside': contradict });
+    const image = async (p: number) => {
+      if (p < 1 || p > 4) throw new Error(`No page ${p}`);
+      return new Uint8Array([1]);
+    };
+    const done = await runHandout(job, { gateway, pdf: async () => new Uint8Array(), image, save: async () => {} }, 'factcheck');
+    expect(HandoutJob.parse(JSON.parse(JSON.stringify(done)))).toEqual(done);
+    expect(done.flags.map((f) => f.id)).toEqual(expect.arrayContaining(['flag-t1.s1.b1', 'flag-t1.s1.b2', 'flag-sum1.s1.b1', 'flag-sum1.s1.b2']));
   });
 
   it('gives the verifier no writer reasoning or draft notes', async () => {
