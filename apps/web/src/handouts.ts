@@ -8,6 +8,7 @@ import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob } from './jobs.
 import { measureHandout } from './measure.ts';
 import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
+import { tryLock } from './runs.ts';
 
 export const STAGE_TEXT: Record<Stage, [string, string]> = {
   inventory: ['Inventory and numbering', 'Printed slide numbers read from page images'],
@@ -100,22 +101,7 @@ export async function queueHandouts(files: File[], options: { subject?: string; 
   return batch;
 }
 
-const held = new Set<string>();
 const rerun = new Set<string>();
-
-/** Acquires an exclusive lock without waiting: Web Locks across tabs, or an in-memory set when Web Locks is absent. */
-async function tryLock<T>(name: string, run: () => Promise<T>): Promise<{ locked: true } | { locked: false; value: T }> {
-  if (globalThis.navigator?.locks) {
-    return navigator.locks.request(name, { ifAvailable: true }, async (lock) => (lock ? { locked: false as const, value: await run() } : { locked: true as const }));
-  }
-  if (held.has(name)) return { locked: true };
-  held.add(name);
-  try {
-    return { locked: false, value: await run() };
-  } finally {
-    held.delete(name);
-  }
-}
 
 export const lockedNotice = (id: string): string =>
   live[id]?.step !== undefined ? 'This handout is already running in this tab.' : 'This handout is already running in another tab of Knowsis.';

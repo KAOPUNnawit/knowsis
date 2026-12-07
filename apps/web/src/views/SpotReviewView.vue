@@ -16,7 +16,7 @@ onMounted(async () => {
   job.value = spots.find((s) => s.id === route.query.job) ?? spots.find((s) => s.flags.length > 0);
 });
 
-const FIXED = 'The PDF prints this map or table as the writer made it. Your decision is logged, but an edit changes nothing on the page.';
+const FIXED = 'The PDF prints this line as the writer made it. Your decision is logged, but an edit changes nothing on the page.';
 const claims = computed(() => new Map<string, ReviewedClaim>(job.value ? spotClaims(job.value).map(({ claim, label, writable }) => [claim.id, { claim, label, ...(writable ? {} : { note: FIXED }) }]) : []));
 const lock = computed(() => (job.value ? spotPrintLock(job.value) : ''));
 const open = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);

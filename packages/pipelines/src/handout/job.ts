@@ -2,7 +2,7 @@ import type { Answer, Gateway } from '@knowsis/ai';
 import { describeChoice } from '@knowsis/ai/catalog';
 import { Flag, JobEvent, MDCU_MEDICINE, Review, SpecialtyProfile } from '@knowsis/core';
 import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
-import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
 import { handoutClaims, issueFlag } from './claims.ts';
@@ -367,39 +367,49 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
   },
 };
 
+// Each finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet; a
+// stand-in for a Claim the verifier skipped counts as none.
 RUNNERS.factcheck = async (job, deps) => {
   const { plan } = job;
   if (!plan) throw new Error('The fact-check needs written pages.');
   const claims = jobClaims(job);
+  const kept = job.verdicts.filter((v) => !isStandIn(v) && claims.some((c) => c.claim.id === v.claimId));
+  const todo = claims.filter((c) => !kept.some((v) => v.claimId === c.claim.id));
   const evidence = async (pages: number[]) =>
     Promise.all(pages.map(async (page) => ({ page, text: job.source.pages[page - 1]?.text ?? '', image: await deps.image(page, 'view') })));
   const cited = (c: (typeof claims)[number]) => c.claim.citations.flatMap((x) => (x.locator.kind === 'page' ? [x.locator.page] : []));
   const groups: ClaimGroup[] = [];
   for (const [t, topic] of plan.topics.entries()) {
-    const mine = claims.filter((c) => c.topic === t + 1 && (c.kind === 'bullet' || c.kind === 'answer') && !c.claim.outsideKnowledge);
+    const mine = todo.filter((c) => c.topic === t + 1 && (c.kind === 'bullet' || c.kind === 'answer') && !c.claim.outsideKnowledge);
     if (mine.length) groups.push({ claims: mine.map((c) => c.claim), pages: await evidence(Array.from({ length: topic.to - topic.from + 1 }, (_, i) => topic.from + i)) });
   }
-  for (const n of [...new Set(claims.filter((c) => c.kind === 'summary').map((c) => c.summary!))]) {
-    const mine = claims.filter((c) => c.kind === 'summary' && c.summary === n);
+  for (const n of [...new Set(todo.filter((c) => c.kind === 'summary').map((c) => c.summary!))]) {
+    const mine = todo.filter((c) => c.kind === 'summary' && c.summary === n);
     const pages = [...new Set(mine.flatMap(cited))].sort((a, b) => a - b);
     groups.push({ claims: mine.map((c) => c.claim), pages: await evidence(pages) });
   }
-  for (const hook of claims.filter((c) => c.kind === 'hook')) groups.push({ claims: [hook.claim], pages: [], text: hook.evidence! });
-  const outside = claims.filter((c) => c.claim.outsideKnowledge).map((c) => c.claim);
-  const { verdicts, answers } = await verifyClaims(deps.gateway, { groups, outside }, (done, total) =>
-    deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total),
-  );
+  for (const hook of todo.filter((c) => c.kind === 'hook')) groups.push({ claims: [hook.claim], pages: [], text: hook.evidence! });
+  const outside = todo.filter((c) => c.claim.outsideKnowledge).map((c) => c.claim);
+  const fresh: CheckedVerdict[] = [];
+  const paid: Answer<unknown>[] = [];
+  const checked = (): HandoutJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, clock(deps))] });
+  await verifyClaims(deps.gateway, { groups, outside }, async (done, total, finished) => {
+    fresh.push(...finished.verdicts);
+    paid.push(finished.answer);
+    await deps.save(checked());
+    deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
+  });
   const byId = new Map(claims.map((c) => [c.claim.id, c]));
   const flags = [
     ...job.flags.filter((f) => f.kind === 'answer-uncertain'),
     ...job.issues.map(issueFlag),
     ...claims.flatMap((c) => doseFlag(c.claim, c.label) ?? []),
-    ...verdicts.flatMap((v) => {
+    ...[...kept, ...fresh].flatMap((v) => {
       const c = byId.get(v.claimId)!;
       return verdictFlag(v, c.claim, c.label) ?? [];
     }),
   ];
-  return { ...job, verdicts, flags, log: [...job.log, ...logAnswers('factcheck', answers, clock(deps))] };
+  return { ...checked(), flags };
 };
 
 /** The next Stage to run, or undefined when every Stage that exists so far is done. */

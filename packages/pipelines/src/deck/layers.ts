@@ -1,6 +1,6 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
-import type { LectureSource } from '../handout/source.ts';
+import { type LectureSource, pagePicture } from '../handout/source.ts';
 import type { ConceptCard } from './cards.ts';
 import type { Section } from './plan.ts';
 
@@ -110,7 +110,7 @@ export async function writeLayers(
   const base: Part[] = [];
   for (let page = section.from; page <= section.to; page++) {
     base.push({ type: 'text', text: `--- ${source.name}, PDF page ${page} ---\n${source.pages[page - 1]?.text.trim() || '(no text layer)'}` });
-    base.push({ type: 'image', data: await input.image(page), mediaType: 'image/jpeg' });
+    base.push(pagePicture(await input.image(page), source.pages.slice(section.from - 1, section.to)));
   }
   const cards = input.cards.map((c) => `- card ${c.id} "${c.title}": ${c.lines.join(' / ')}`).join('\n');
   const questions = input.questions.map((q) => `- question ${q.id}${q.core ? ' (core)' : ''}${q.uncertain ? ' (answer uncertain)' : ''}: ${q.text}`).join('\n') || '(none)';
