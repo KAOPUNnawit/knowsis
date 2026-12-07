@@ -11,19 +11,31 @@ export interface ReadStation {
 const WIDTH = 1600;
 const distance = (data: Uint8ClampedArray, i: number) => 765 - data[i]! - data[i + 1]! - data[i + 2]!;
 
-/** The average colour of what is drawn in a box, leaving out the white paper. */
-function inkIn({ data, width }: ImageData, [x0, y0, x1, y1]: number[]): TextRun['ink'] {
+/**
+ * The average colour of what is drawn in a text's box, leaving out the white paper, and whether a picture lies behind it:
+ * letters never fill most of a square of their own height.
+ */
+function inkIn({ data, width }: ImageData, [x0, y0, x1, y1]: number[]): { ink: TextRun['ink']; behind: boolean } {
   const sum = [0, 0, 0];
-  let n = 0;
-  for (let y = Math.max(0, Math.floor(y0!)); y < y1!; y++) {
-    for (let x = Math.max(0, Math.floor(x0!)); x < Math.min(width, x1!); x++) {
-      const i = (y * width + x) * 4;
-      if (!(distance(data, i) > 240)) continue;
-      for (const c of [0, 1, 2]) sum[c]! += data[i + c]!;
-      n++;
+  let dark = 0;
+  let behind = false;
+  const [left, right, top, bottom] = [Math.max(0, Math.floor(x0!)), Math.min(width, Math.ceil(x1!)), Math.max(0, Math.floor(y0!)), Math.ceil(y1!)];
+  const side = bottom - top;
+  for (let from = left; from < right; from += side) {
+    const to = Math.min(from + side, right);
+    let drawn = 0;
+    for (let y = top; y < bottom; y++) {
+      for (let x = from; x < to; x++) {
+        const i = (y * width + x) * 4;
+        if (distance(data, i) > 60) drawn++;
+        if (!(distance(data, i) > 240)) continue;
+        for (const c of [0, 1, 2]) sum[c]! += data[i + c]!;
+        dark++;
+      }
     }
+    behind ||= drawn > (to - from) * side * 0.7;
   }
-  return n ? [sum[0]! / n, sum[1]! / n, sum[2]! / n] : [0, 0, 0];
+  return { ink: dark ? [sum[0]! / dark, sum[1]! / dark, sum[2]! / dark] : [0, 0, 0], behind };
 }
 
 /** The box that holds everything drawn, or undefined for a blank page. */
@@ -41,11 +53,15 @@ function drawnBox({ data, width, height }: ImageData) {
   return x1 < 0 ? undefined : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 
-/** Reads every station of a typed spot-test key, in the key's order. Pages with no question or no picture are left out. */
-export async function readSpotPdf(bytes: Uint8Array, onPage: (done: number, total: number) => void = () => {}): Promise<ReadStation[]> {
+/**
+ * Reads every station of a typed spot-test key, in the key's order. `unread` gives the pages that hold a question but
+ * cannot be read for certain, or have no picture.
+ */
+export async function readSpotPdf(bytes: Uint8Array): Promise<{ stations: ReadStation[]; unread: number[] }> {
   const task = openPdf(bytes);
   const doc = await task.promise;
   const stations: ReadStation[] = [];
+  const unread: number[] = [];
   try {
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
@@ -65,17 +81,19 @@ export async function readSpotPdf(bytes: Uint8Array, onPage: (done: number, tota
       const runs = (await page.getTextContent()).items.flatMap((item) => {
         if (!('str' in item) || !item.str.trim()) return [];
         const run = { text: item.str, x: item.transform[4] as number, y: item.transform[5] as number, width: item.width, height: item.height };
-        return [{ ...run, ink: inkIn(drawn, box(run)) }];
+        return [{ ...run, ...inkIn(drawn, box(run)) }];
       });
       const station = readStation(runs);
-      if (station) {
+      const readable = station && 'items' in station && !runs.some((run) => run.behind && station.typed.includes(run));
+      let picture: ReturnType<typeof drawnBox>;
+      if (readable) {
         // What is left after the typed text is the picture, whole: no arrow or letter can be cropped off it.
         context.fillStyle = '#ffffff';
         for (const run of station.typed) {
           const [left, top, right, bottom] = box(run) as [number, number, number, number];
           context.fillRect(left - 2, top - 2, right - left + 4, bottom - top + 4);
         }
-        const picture = drawnBox(context.getImageData(0, 0, canvas.width, canvas.height));
+        picture = drawnBox(context.getImageData(0, 0, canvas.width, canvas.height));
         if (picture) {
           const photo = document.createElement('canvas');
           [photo.width, photo.height] = [picture.width, picture.height];
@@ -83,11 +101,11 @@ export async function readSpotPdf(bytes: Uint8Array, onPage: (done: number, tota
           stations.push({ page: n, items: station.items, photo: await toJpeg(photo) });
         }
       }
+      if (station && !picture) unread.push(n);
       page.cleanup();
-      onPage(n, doc.numPages);
     }
   } finally {
     await task.destroy();
   }
-  return stations;
+  return { stations, unread };
 }

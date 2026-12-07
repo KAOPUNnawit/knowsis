@@ -1,13 +1,14 @@
 import { expect, test } from '@playwright/test';
 
-// A made-up key: a cover, a station with a picture, and a station whose picture is missing.
+// A made-up key: a cover, a station with a picture, one whose picture is missing, and one whose picture lies behind its text.
 const KEY = `<style>@page { size: 960px 540px; margin: 0 } body { margin: 0; font: 22px Arial } section { position: relative; width: 960px; height: 540px; break-after: page } p { position: absolute; margin: 0 } svg { position: absolute; left: 500px; top: 60px }</style>
 <section><p style="left:300px;top:240px">DEMO SPOT</p></section>
 <section><p style="left:40px;top:30px">Station 2</p>
   <p style="left:60px;top:90px">1. Identify structure A</p><p style="left:90px;top:130px">a. First placeholder</p><p style="left:90px;top:170px;color:#e8463a">b. Second placeholder</p>
   <p style="left:60px;top:210px">2. Identify structure B</p><p style="left:90px;top:250px;color:#e8463a">a. Third placeholder</p><p style="left:90px;top:290px">b. Fourth placeholder</p>
   <svg width="400" height="400"><rect x="100" y="100" width="200" height="200" fill="#4a90d9"/><path d="M10 10L150 150" stroke="#00a000" stroke-width="10"/><text x="360" y="390" font-size="40" fill="#8000c0">B</text></svg></section>
-<section><p style="left:60px;top:90px">3. A question with no picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>`;
+<section><p style="left:60px;top:90px">3. A question with no picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>
+<section><svg width="400" height="400" style="left:120px;top:60px"><rect width="400" height="400" fill="#f4d9d9"/></svg><p style="left:60px;top:90px">4. A question over its picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>`;
 
 test('reads a spot-test key’s questions and answers, and keeps each picture whole', async ({ page, browser }) => {
   const printer = await browser.newPage();
@@ -16,10 +17,10 @@ test('reads a spot-test key’s questions and answers, and keeps each picture wh
   await printer.close();
 
   await page.goto('#/');
-  const stations = await page.evaluate(async (base64) => {
+  const { stations, unread } = await page.evaluate(async (base64) => {
     const { readSpotPdf } = await import(/* @vite-ignore */ '/knowsis/src/spots.ts');
     const read = await readSpotPdf(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
-    return Promise.all(read.map(async ({ page: n, items, photo }: { page: number; items: unknown; photo: Blob }) => {
+    const stations = await Promise.all(read.stations.map(async ({ page: n, items, photo }: { page: number; items: unknown; photo: Blob }) => {
       const image = await createImageBitmap(photo);
       const canvas = new OffscreenCanvas(image.width, image.height);
       const context = canvas.getContext('2d')!;
@@ -36,8 +37,11 @@ test('reads a spot-test key’s questions and answers, and keeps each picture wh
       }
       return { page: n, items, width: image.width, height: image.height, count };
     }));
+    return { stations, unread: read.unread };
   }, pdf);
 
+  // A station with no picture, and one whose picture lies behind its text, are named for a person to look at.
+  expect(unread).toEqual([3, 4]);
   expect(stations).toHaveLength(1);
   const [station] = stations;
   expect(station!.page).toBe(2);

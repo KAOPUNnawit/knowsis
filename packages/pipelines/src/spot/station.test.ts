@@ -9,6 +9,12 @@ const run = (text: string, x: number, y: number, ink = BLACK): TextRun => ({ tex
 const option = (letter: string, text: string, y: number, ink = BLACK, letterInk = ink) => [run(`${letter}.`, 100, y, letterInk), run(text, 123, y, ink)];
 const question = (number: string, stem: string, y: number) => [run(`${number}.`, 50, y), run(stem, 83, y)];
 
+const read = (runs: TextRun[]) => {
+  const station = readStation(runs);
+  if (!station || 'unreadable' in station) throw new Error(station?.unreadable ?? 'no station');
+  return station;
+};
+
 describe('a spot-test key’s page', () => {
   const page = [
     run('Station 4', 40, 500),
@@ -22,41 +28,41 @@ describe('a spot-test key’s page', () => {
   ];
 
   it('gives each question with its options and the answer printed in colour', () => {
-    expect(readStation(page)!.items).toEqual([
+    expect(read(page).items).toEqual([
       { number: '5', stem: 'Identify A', options: ['First', 'Second part'], answer: 'B' },
       { number: '6', stem: 'What is it for', options: ['One', 'Two', 'Three'], answer: 'C' },
     ]);
   });
 
   it('reads the same whatever order the runs come in', () => {
-    expect(readStation(page.toReversed())!.items).toEqual(readStation(page)!.items);
+    expect(read(page.toReversed()).items).toEqual(read(page).items);
   });
 
   it('leaves the picture’s own labels out of the typed text, even level with an option', () => {
-    const labels = [run('A', 600, 430), run('B', 700, 455), run('A. B.', 600, 200)];
-    const { items, typed } = readStation([...page, ...labels])!;
-    expect(items).toEqual(readStation(page)!.items);
+    const labels = [run('A', 600, 430), run('B', 700, 455), run('C', 600, 200)];
+    const { items, typed } = read([...page, ...labels]);
+    expect(items).toEqual(read(page).items);
     expect(typed).toHaveLength(page.length);
     for (const label of labels) expect(typed).not.toContain(label);
   });
 
   it('joins a word the PDF split, and keeps the spaces between words', () => {
-    const { items } = readStation([...question('5', 'Identify A', 460), run('a.', 100, 430), run('Fo', 123, 430), run('rmation', 143, 430), run('of', 218, 430), ...option('b', 'Other', 400)])!;
+    const { items } = read([...question('5', 'Identify A', 460), run('a.', 100, 430), run('Fo', 123, 430), run('rmation', 143, 430), run('of', 218, 430), ...option('b', 'Other', 400)]);
     expect(items[0]!.options).toEqual(['Formation of', 'Other']);
   });
 
   it('joins a question or an option that runs onto a second line', () => {
-    const { items } = readStation([...question('5', 'Which part has this', 460), run('lining?', 83, 430), ...option('a', 'The upper part of', 400, RED), run('the cavity', 123, 370, RED), ...option('b', 'The lower part', 340)])!;
+    const { items } = read([...question('5', 'Which part has this', 460), run('lining?', 83, 430), ...option('a', 'The upper part of', 400, RED), run('the cavity', 123, 370, RED), ...option('b', 'The lower part', 340)]);
     expect(items[0]).toEqual({ number: '5', stem: 'Which part has this lining?', options: ['The upper part of the cavity', 'The lower part'], answer: 'A' });
   });
 
   it('judges an option by its text, not by a letter left in colour', () => {
-    const { items } = readStation([...question('40', 'Which is it', 460), ...option('a', 'A', 430), ...option('b', 'B', 400, BLACK, RED), ...option('c', 'C', 370, RED)])!;
+    const { items } = read([...question('40', 'Which is it', 460), ...option('a', 'A', 430), ...option('b', 'B', 400, BLACK, RED), ...option('c', 'C', 370, RED)]);
     expect(items[0]!.answer).toBe('C');
   });
 
   it('gives no answer when the key marks none, or more than one', () => {
-    const ask = (...inks: Array<TextRun['ink']>) => readStation([...question('1', 'Which', 460), ...inks.flatMap((ink, i) => option('abcd'[i]!, `Option ${i}`, 430 - 30 * i, ink))])!.items[0]!.answer;
+    const ask = (...inks: Array<TextRun['ink']>) => read([...question('1', 'Which', 460), ...inks.flatMap((ink, i) => option('abcd'[i]!, `Option ${i}`, 430 - 30 * i, ink))]).items[0]!.answer;
     expect(ask(BLACK, BLACK, BLACK)).toBeNull();
     expect(ask(RED, BLACK, RED)).toBeNull();
     expect(ask(BLACK, RED, BLACK)).toBe('B');
@@ -66,5 +72,37 @@ describe('a spot-test key’s page', () => {
     expect(readStation([run('DEMO SPOT', 100, 300)])).toBeUndefined();
     expect(readStation([run('1. Read the instructions', 100, 300)])).toBeUndefined();
     expect(readStation([])).toBeUndefined();
+  });
+
+  it('keeps a decimal that starts a second line', () => {
+    const { items } = read([...question('5', 'Which lies about', 460), run('2.5 cm below A', 83, 430), ...option('a', 'First', 400), ...option('b', 'Second', 370, RED)]);
+    expect(items[0]!.stem).toBe('Which lies about 2.5 cm below A');
+  });
+
+  it('leaves a large letter beside an option in the picture', () => {
+    const letter: TextRun = { ...run('A', 190, 425), width: 33, height: 50 };
+    const { items, typed } = read([...question('5', 'Identify A', 460), ...option('a', 'One', 430), ...option('b', 'Two', 400, RED), { ...letter, x: 240 }]);
+    expect(items[0]!.options).toEqual(['One', 'Two']);
+    expect(typed.some((r) => r.height === 50)).toBe(false);
+  });
+});
+
+// Each of these once gave a wrong answer or wrong wording, so the whole page is refused.
+describe('a page that does not read for certain', () => {
+  const two = [...option('a', 'First', 430), ...option('b', 'Second', 400, RED)];
+  it.each<[string, TextRun[]]>([
+    ['two questions side by side', [...question('1', 'Identify A', 460), ...two, ...[...question('2', 'Identify B', 460), ...option('a', 'Third', 430), ...option('b', 'Fourth', 400, RED)].map((r) => ({ ...r, x: r.x + 300 }))]],
+    ['options in two columns', [...question('1', 'Identify A', 460), ...option('a', 'First', 430), run('c.', 220, 430, RED), run('Third', 243, 430, RED), ...option('b', 'Second', 400), run('d.', 220, 400), run('Fourth', 243, 400)]],
+    ['options in two columns so close that they join', [...question('1', 'Identify A', 460), ...option('a', 'First', 430), run('c. Third', 181, 430, RED), ...option('b', 'Second', 400), run('d. Fourth', 191, 400)]],
+    ['a coloured note under the options', [...question('1', 'Identify A', 460), ...option('a', 'First', 430), ...option('b', 'Second', 400), run('Answer: A, see lecture 3', 123, 370, RED)]],
+    ['a question whose second line starts under its number', [...question('1', 'All of these pass through A,', 460), run('EXCEPT', 50, 430), ...option('a', 'First', 400), ...option('b', 'Second', 370, RED)]],
+    ['questions numbered 1.1 and 1.2', [run('1.1', 50, 490), run('Identify A', 90, 490), ...question('2', 'Identify B', 460), ...two, run('2.2 Identify C', 50, 370), ...option('a', 'Third', 340), ...option('b', 'Fourth', 310, RED)]],
+    ['a numbered list inside a question', [...question('5', 'Which are right about A?', 520), ...question('1', 'It is an artery', 490), ...question('2', 'It is a vein', 460), ...two]],
+    ['an option that lost its dot', [...question('1', 'Identify A', 460), ...option('a', 'First', 430, RED), ...option('b', 'Second', 400), run('c Third', 100, 370), ...option('d', 'Fourth', 340)]],
+    ['a subscript, which has its own size', [...question('1', 'Which ion', 460), run('a.', 100, 430, RED), run('HCO', 123, 430, RED), { ...run('3', 153, 426, RED), width: 6, height: 12 }, run('ion', 164, 430, RED), ...option('b', 'Second', 400)]],
+    ['a question with one option', [...question('1', 'Identify A', 460), ...option('a', 'First', 430, RED)]],
+    ['question numbers that skip', [...question('1', 'Identify A', 460), ...two, ...question('4', 'Identify B', 370), ...option('a', 'Third', 340), ...option('b', 'Fourth', 310, RED)]],
+  ])('is refused: %s', (_, runs) => {
+    expect(readStation(runs)).toEqual({ unreadable: expect.any(String) });
   });
 });
