@@ -30,7 +30,7 @@ export async function readNumbering(
     const pages = Array.from({ length: Math.min(BATCH, source.pageCount - start + 1) }, (_, i) => start + i);
     const content: Part[] = [];
     for (const page of pages) {
-      content.push({ type: 'text', text: `PDF page ${page}:` }, { type: 'image', data: await image(page), mediaType: 'image/jpeg' });
+      content.push({ type: 'text', text: `PDF page ${page}:` }, { type: 'image', data: await image(page), mediaType: 'image/jpeg', needed: true });
     }
     content.push({ type: 'text', text: `Return one entry for each of PDF pages ${pages[0]}–${pages.at(-1)}.` });
     const answer = await gateway.generate({ role: 'vision', task: 'handout.numbers', schema: SlideNumbers, system: SYSTEM, content });

@@ -131,7 +131,7 @@ export async function readPaper(
   for (const page of file.pages) {
     content.push({ type: 'text', text: `--- ${file.name}, page ${page.page} ---\n${page.text || '(no text layer)'}` });
     // Keys mark answers by highlighting, and scanned papers have no text: both need the page image.
-    if (file.kind === 'key' || page.text.length < 80) content.push({ type: 'image', data: await input.image(page.page), mediaType: 'image/jpeg' });
+    if (file.kind === 'key' || page.text.length < 80) content.push({ type: 'image', data: await input.image(page.page), mediaType: 'image/jpeg', needed: true });
   }
   content.push({ type: 'text', text: `File: ${file.name} (${file.kind === 'key' ? 'answer key' : 'past paper'}). Return the items on this lecture.` });
   const answers = [];

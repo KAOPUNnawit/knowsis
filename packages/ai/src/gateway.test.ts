@@ -58,13 +58,13 @@ const openaiResponse = (text: string) => ({
   output: [{ type: 'message', id: 'm1', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
   usage: { input_tokens: 5, output_tokens: 1, total_tokens: 6 },
 });
-const chatCompletion = (text: string, model: string) => ({
+const chatCompletion = (text: string, model: string, promptTokens = 500) => ({
   id: 'c1',
   object: 'chat.completion',
   created: 1,
   model,
   choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
-  usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
+  usage: { prompt_tokens: promptTokens, completion_tokens: 1, total_tokens: promptTokens + 1 },
 });
 
 const KEYS = {
@@ -328,6 +328,38 @@ describe('PDF input', () => {
     const parts = contentOf(seen[0]!.body);
     expect(parts.map((p) => p.type)).toEqual(['text', 'text']);
   });
+
+  it('leaves a page image out for a model that reads none, and stops a request that needs its image', async () => {
+    const { fetch, seen } = fakeFetch(() => ({ json: chatCompletion(json(topic), 'gpt-oss:20b') }));
+    const picture = { type: 'image' as const, data: new Uint8Array([1]), mediaType: 'image/jpeg' as const };
+    const text = { type: 'text' as const, text: 'PDF page 1. Text layer: Heme' };
+    const gateway = createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch });
+    await gateway.generate({ ...ask, content: [text, picture] });
+    expect(contentOf(seen[0]!.body)).toBe(text.text);
+    await expect(gateway.generate({ ...ask, content: [text, { ...picture, needed: true }] })).rejects.toThrow('gpt-oss 20B cannot read images. Pick a model that can for this Role.');
+    expect(seen).toHaveLength(1);
+
+    const unknown = createGateway({ connections, roles: localRoles('qwen9-vl:8b'), fetch });
+    await unknown.generate({ ...ask, content: [text, picture] });
+    expect(contentOf(seen[1]!.body).map((p) => p.type)).toEqual(['text', 'image_url']);
+  });
+
+  it.each([
+    ['English', 'Heme synthesis starts in the mitochondria. '.repeat(100)],
+    ['Thai', 'การสังเคราะห์ฮีมเริ่มต้นในไมโทคอนเดรีย'.repeat(100)],
+  ])('refuses the answer of a local server that read only part of a long %s prompt', async (_, text) => {
+    const reply = (tokens: number) => createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch: fakeFetch(() => ({ json: chatCompletion(json(topic), 'gpt-oss:20b', tokens) })).fetch }).generate({ ...ask, content: [{ type: 'text', text }] });
+    await expect(reply(200)).rejects.toMatchObject({ problem: 'small-context', message: expect.stringContaining('OLLAMA_CONTEXT_LENGTH=32768') });
+    expect((await reply(2000)).data).toEqual(topic);
+  });
+
+  it('passes on why a local server refused', async () => {
+    const { fetch } = fakeFetch(() => ({ status: 404, json: { error: { message: 'model "gpt-oss:20b" not found, try pulling it first', type: 'not_found_error' } } }));
+    await expect(createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate(ask)).rejects.toMatchObject({
+      problem: 'no-model',
+      message: 'The model server on your computer refused gpt-oss:20b: model "gpt-oss:20b" not found, try pulling it first',
+    });
+  });
 });
 
 describe('video input', () => {
@@ -375,6 +407,17 @@ describe('connection test', () => {
     const { fetch } = fakeFetch(() => ({ status, json: body }));
     const result = await testConnection(provider, connections, { fetch });
     expect(result).toMatchObject({ ok: false, problem });
+  });
+
+  it.each([[4096, false], [32_768, true]])('checks how much Ollama reads at a time: %i tokens', async (context, ok) => {
+    const { fetch } = fakeFetch((req) =>
+      req.url === 'http://localhost:11434/api/ps'
+        ? { json: { models: [{ name: 'gpt-oss:20b', context_length: context }] } }
+        : req.url.endsWith('/models')
+          ? { json: { data: [{ id: 'gpt-oss:20b' }] } }
+          : { json: chatCompletion('OK', 'gpt-oss:20b') },
+    );
+    expect(await testConnection('local', connections, { fetch })).toMatchObject(ok ? { ok } : { ok, problem: 'small-context', message: expect.stringContaining('reads only 4,096 tokens') });
   });
 
   it('says the local server is not running when nothing answers', async () => {
