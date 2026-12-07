@@ -549,6 +549,48 @@ describe('keys', () => {
   });
 });
 
+describe('own keys', () => {
+  // Recorded on main before judge mode existed: a person's own-key request must not change by a byte.
+  it('sends the same Anthropic and Gemini requests, byte for byte, straight to each provider', async () => {
+    const sent: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const { 'user-agent': _version, ...headers } = Object.fromEntries(new Headers(init?.headers).entries());
+      sent.push({ url, headers, body: init?.body });
+      return Response.json(url.includes('anthropic') ? claude(json(topic)) : gemini(json(topic)));
+    }) as typeof globalThis.fetch;
+    const balanced = PRESETS.find((p) => p.id === 'balanced')!;
+    const gateway = createGateway({ connections, roles: balanced.roles, fetch });
+
+    await gateway.generate(request);
+    await gateway.generate({ ...request, role: 'verifier' });
+
+    expect(sent).toMatchInlineSnapshot(`
+      [
+        {
+          "body": "{"model":"claude-sonnet-5-5","max_tokens":32000,"output_config":{"format":{"type":"json_schema","schema":{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"title":{"type":"string"},"slides":{"type":"array","items":{"type":"string"}}},"additionalProperties":false,"required":["title","slides"]}}},"fallbacks":"default","system":[{"type":"text","text":"Plan the topic."}],"messages":[{"role":"user","content":[{"type":"text","text":"Slides 1–3"}]}]}",
+          "headers": {
+            "anthropic-beta": "server-side-fallback-2026-07-01",
+            "anthropic-dangerous-direct-browser-access": "true",
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+            "x-api-key": "sk-ant-test-AAAA1111",
+          },
+          "url": "https://api.anthropic.com/v1/messages",
+        },
+        {
+          "body": "{"generationConfig":{"maxOutputTokens":32000,"responseMimeType":"application/json","responseJsonSchema":{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","required":["title","slides"],"properties":{"title":{"type":"string"},"slides":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}},"contents":[{"role":"user","parts":[{"text":"Slides 1–3"}]}],"systemInstruction":{"parts":[{"text":"Plan the topic."}]}}",
+          "headers": {
+            "content-type": "application/json",
+            "x-goog-api-key": "AIza-test-BBBB2222",
+          },
+          "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+        },
+      ]
+    `);
+  });
+});
+
 describe('recorded gateway', () => {
   it('replays recorded replies in order and records each request', async () => {
     const gateway = recordedGateway({ test: [topic, { title: 'Porphyrias', slides: ['4'] }] });
