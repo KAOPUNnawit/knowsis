@@ -1,7 +1,7 @@
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vitest/config';
 
-// Vercel serves the Studio at its domain's root; GitHub Pages and the dev server serve it under /knowsis/.
+// Vercel serves the Studio at its domain's root; the dev server and the Playwright specs use /knowsis/.
 export default defineConfig({
   base: process.env.VERCEL ? '/' : '/knowsis/',
   plugins: [vue()],
