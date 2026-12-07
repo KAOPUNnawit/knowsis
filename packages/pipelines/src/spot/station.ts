@@ -11,6 +11,10 @@ export const SpotItem = z.object({
 });
 export type SpotItem = z.infer<typeof SpotItem>;
 
+/** One station of a typed spot-test key: the page that shows it, and its questions. */
+export const SpotStation = z.object({ page: z.number().int().positive(), items: z.array(SpotItem).min(1) });
+export type SpotStation = z.infer<typeof SpotStation>;
+
 /** A piece of a page's text layer, in PDF points (y counts up from the bottom), with the colour it is drawn in. */
 export interface TextRun {
   text: string;

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS, DECK, claudeJson, connect, deckPdf, geminiRouter, paperPdf } from './fixtures.ts';
+import { CORS, DECK, claudeJson, connect, deckPdf, geminiRouter, paperPdf, spotKeyPdf } from './fixtures.ts';
 
 const PLAN = {
   lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
@@ -25,6 +25,7 @@ test('reads past papers, merges a repeat across years and puts it on its page', 
     const raw = route.request().postData() ?? '';
     let reply: unknown;
     if (raw.includes('planning a follow-along lecture handout')) reply = PLAN;
+    else if (raw.includes('You place the stations')) reply = { stations: [{ station: 1, topic: 2 }] };
     else if (raw.includes('You read one past-paper (AC) file')) {
       const number = raw.includes('mdcu72') ? '7' : '15';
       const miscopied = { number: '9', stem: 'A stem the paper does not have?', options: ['One', 'Two'], topic: 3, answer: null, gloss: null };
@@ -49,9 +50,10 @@ test('reads past papers, merges a repeat across years and puts it on its page', 
   await tab.getByLabel('Choose files', { exact: true }).setInputFiles([
     { name: 'AC_Heme_metabolism_MCQs_recalled_by_the_mdcu72_class_final_version.pdf', mimeType: 'application/pdf', buffer: await paperPdf(browser, 'AC Heme MCQs MDCU72', [{ n: 7, ...AIP }]) },
     { name: 'Heme-MCQ md70.pdf', mimeType: 'application/pdf', buffer: await paperPdf(browser, 'Heme MCQ MDCU70', [{ n: 15, ...AIP }]) },
+    { name: 'AC79 spot test key.pdf', mimeType: 'application/pdf', buffer: await spotKeyPdf(browser) },
     { name: 'Hematology recall.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('PK') },
   ]);
-  await expect(tab.getByText('3 files chosen')).toBeVisible();
+  await expect(tab.getByText('4 files chosen')).toBeVisible();
   await tab.getByRole('button', { name: 'Start the handout' }).click();
 
   await expect(tab.getByRole('button', { name: 'Preview pages' })).toBeVisible({ timeout: 60_000 });
@@ -68,4 +70,12 @@ test('reads past papers, merges a repeat across years and puts it on its page', 
   const topic3 = tab.frameLocator('iframe.preview').locator('section.page').nth(3);
   await expect(topic3).toContainText('AC70 · AC72');
   await expect(topic3.locator('.key')).toContainText('1. C Precursors pile up');
+
+  // The spot station is on the page of the topic that teaches it, after its own item, with the key's picture and answers.
+  const topic2 = tab.frameLocator('iframe.preview').locator('section.page').nth(2);
+  await expect(topic2.locator('.spotq')).toHaveCount(2);
+  await expect(topic2.locator('.spotq').first()).toContainText('Identify structure A AC79 · Spot 1');
+  await expect(topic2.locator('.key')).toContainText('2. B Second placeholder');
+  await expect(topic2.locator('.key')).toContainText('3. A Third placeholder');
+  await expect.poll(() => topic2.getByAltText('Spot 1').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(500);
 });

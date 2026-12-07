@@ -12,6 +12,7 @@ import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummari
 import { PaperFile, PaperReport, PoolItem, buildPool, capPerTopic, readPaper, topicOutline } from './papers.ts';
 import { TopicPlan, planTopics } from './plan.ts';
 import { LectureSource, Numbering } from './source.ts';
+import { PlacedStation, placeStations, splitStations, stationId } from './spots.ts';
 
 /** The eight Stages of Handout Pro Max, in order. A Stage runs only when every Stage before it is done. */
 export const STAGES = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck', 'review', 'export'] as const;
@@ -47,6 +48,10 @@ export const HandoutJob = z.object({
   papers: z.array(PaperFile).default([]),
   pool: z.array(PoolItem).default([]),
   paperReport: PaperReport.optional(),
+  /** The spot-test stations that this lecture's topics teach. */
+  spots: z.array(PlacedStation).default([]),
+  /** The ids of stations that would squeeze their topic's page, so they print on the Spot review pages. */
+  spotReview: z.array(z.string()).default([]),
   /** One entry per plan topic; null until that topic's page is written, so a reload resumes mid-Stage. */
   pages: z.array(TopicPage.nullable()).default([]),
   // The writer must return one or two summary pages; a Job holds none until the pages Stage writes them.
@@ -77,11 +82,14 @@ export interface HandoutDeps {
   measure?: (html: string) => Promise<Measure>;
   /** A page of an uploaded past-paper file as JPEG, for keys and scanned papers. */
   paperImage?: (file: string, page: number) => Promise<Uint8Array>;
-  imageUrl?: (page: number) => string | undefined;
+  imageUrl?: PictureUrl;
   /** Progress inside a long Stage, for the screen. */
   progress?: (text: string, fraction: number) => void;
   now?: () => Date;
 }
+
+/** The address of a picture the handout shows: a lecture page by its number, or a spot station by its id. */
+export type PictureUrl = (name: number | string) => string | undefined;
 
 /** The handout's Claims, from the Job's current page data. */
 export const jobClaims = (job: HandoutJob) =>
@@ -131,6 +139,8 @@ const withIssues = (job: HandoutJob, stage: Stage, issues: Issue[]): HandoutJob 
 
 const docInput = (job: HandoutJob) => ({
   pool: job.pool,
+  spots: job.spots,
+  spotReview: job.spotReview,
   title: job.title,
   subject: job.subject,
   source: job.source,
@@ -143,8 +153,8 @@ const docInput = (job: HandoutJob) => ({
 });
 
 /** The rendered handout of a Job whose pages are written. */
-export function handoutHtml(job: HandoutJob, image?: (page: number) => string | undefined, study?: { css: string; js: string }): string {
-  return renderHandout(toHandoutDoc(docInput(job)), { profile: job.profile, ...(image ? { image } : {}), ...(study ? { study } : {}) });
+export function handoutHtml(job: HandoutJob, image?: PictureUrl, study?: { css: string; js: string }): string {
+  return renderHandout(toHandoutDoc(docInput(job)), { profile: job.profile, ...(image ? { image, station: image } : {}), ...(study ? { study } : {}) });
 }
 
 /** The handout as an Anki deck in the Anki prompt's card format; with images, each back ends with its slides. */
@@ -152,6 +162,23 @@ export const handoutAnki = (job: HandoutJob, options: { images?: boolean } = {})
 
 /** The handout's Items as the question-bank sheet the Anatomy Zombie Quiz loads. */
 export const handoutQuestionBank = (job: HandoutJob): QuestionBank => questionBank(toHandoutDoc(docInput(job)));
+
+/**
+ * Moves each station that makes its topic's page lay out tighter than `bare` (the page with no station) to the Spot
+ * review pages, the least asked first, until every page prints as it would without stations.
+ */
+async function settleStations(job: HandoutJob, bare: Measure, deps: HandoutDeps): Promise<HandoutJob> {
+  let current: HandoutJob = { ...job, spotReview: [] };
+  while (current.spots.length) {
+    const measure = await deps.measure!(handoutHtml(current, deps.imageUrl));
+    const { onTopic } = splitStations(current.spots, current.pool, current.spotReview);
+    const squeezed = (measure.fit ?? []).flatMap((fit, index) => (fit === bare.fit?.[index] && !measure.overflow.includes(index) ? [] : [topicAtPage(current, index)]));
+    const moved = squeezed.flatMap((topic) => onTopic.findLast((s) => s.topic === (topic ?? -1) + 1) ?? []);
+    if (!moved.length) break;
+    current = { ...current, spotReview: [...current.spotReview, ...moved.map((s) => stationId(s.file, s.page))] };
+  }
+  return current;
+}
 
 type Runner = (job: HandoutJob, deps: HandoutDeps) => Promise<HandoutJob>;
 const clock = (deps: HandoutDeps) => deps.now?.() ?? new Date();
@@ -180,6 +207,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     const report: PaperReport = { read: [], skipped: [], dropped: [], merged: 0 };
     const read: Array<{ file: PaperFile; items: Awaited<ReturnType<typeof readPaper>>['kept'] }> = [];
     let log = job.log;
+    const spotKeys: PaperFile[] = [];
     for (const file of job.papers) {
       if (!file.pages.length) {
         report.skipped.push({ file: file.name, reason: 'Not a PDF or a photo.' });
@@ -187,6 +215,10 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       }
       if (!file.year) {
         report.skipped.push({ file: file.name, reason: 'No class year in its name or folder (the AC drive uses MDCU72 or AC72).' });
+        continue;
+      }
+      if (file.stations?.length) {
+        spotKeys.push(file);
         continue;
       }
       if (!file.pages.some((p) => p.text.trim()) && !deps.paperImage) {
@@ -206,7 +238,11 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     }
     const { pool, merged } = buildPool(read);
     const { kept, excluded } = capPerTopic(pool);
-    report.merged = merged;
+    const spots = await placeStations(deps.gateway, { files: spotKeys, outline: topicOutline(plan.topics, job.source), topicCount: plan.topics.length });
+    report.read.push(...spotKeys.map((file) => ({ file: file.name, year: file.year!, kind: file.kind, kept: spots.placed.filter((s) => s.file === file.id).length })));
+    report.dropped.push(...spots.dropped);
+    log = [...log, ...logAnswers('papers', spots.answers, clock(deps))];
+    report.merged = merged + spots.merged;
     report.dropped.push(
       ...excluded.map((item) => ({
         file: item.sources[0]!.file,
@@ -214,7 +250,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
         reason: `Topic ${item.topic} already has four items; kept those asked in more years and the newest.`,
       })),
     );
-    return { ...job, pool: kept, paperReport: report, log };
+    return { ...job, pool: kept, spots: spots.placed, paperReport: report, log };
   },
 
   async pages(job, deps) {
@@ -282,7 +318,8 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     let current = job;
     const notes: string[] = [];
     for (let round = 0; ; round++) {
-      const measure = await deps.measure(handoutHtml(current, deps.imageUrl));
+      // Stations never squeeze a page, so its own content is fitted first, without them.
+      const measure = await deps.measure(handoutHtml({ ...current, spots: [] }, deps.imageUrl));
       const pages = [...current.pages];
       for (const index of measure.diagramErrors) {
         const topic = topicAtPage(current, index);
@@ -302,7 +339,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
         if (measure.mathError) issues.push({ stage: 'build', message: `An equation did not render: ${measure.mathError}` });
         const at = clock(deps).toISOString();
         const log = [...current.log, ...notes.map((message): JobEvent => ({ at, stage: 'build', kind: 'note', message }))];
-        return withIssues({ ...current, pages, log }, 'build', issues);
+        return settleStations(withIssues({ ...current, pages, log }, 'build', issues), measure, deps);
       }
       const answers = [];
       for (const { topic } of fixable) {

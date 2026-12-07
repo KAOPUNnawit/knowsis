@@ -1,19 +1,8 @@
 import { expect, test } from '@playwright/test';
-
-// A made-up key: a cover, a station with a picture, and a station whose picture is missing.
-const KEY = `<style>@page { size: 960px 540px; margin: 0 } body { margin: 0; font: 22px Arial } section { position: relative; width: 960px; height: 540px; break-after: page } p { position: absolute; margin: 0 } svg { position: absolute; left: 500px; top: 60px }</style>
-<section><p style="left:300px;top:240px">DEMO SPOT</p></section>
-<section><p style="left:40px;top:30px">Station 2</p>
-  <p style="left:60px;top:90px">1. Identify structure A</p><p style="left:90px;top:130px">a. First placeholder</p><p style="left:90px;top:170px;color:#e8463a">b. Second placeholder</p>
-  <p style="left:60px;top:210px">2. Identify structure B</p><p style="left:90px;top:250px;color:#e8463a">a. Third placeholder</p><p style="left:90px;top:290px">b. Fourth placeholder</p>
-  <svg width="400" height="400"><rect x="100" y="100" width="200" height="200" fill="#4a90d9"/><path d="M10 10L150 150" stroke="#00a000" stroke-width="10"/><text x="360" y="390" font-size="40" fill="#8000c0">B</text></svg></section>
-<section><p style="left:60px;top:90px">3. A question with no picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>`;
+import { spotKeyPdf } from './fixtures.ts';
 
 test('reads a spot-test key’s questions and answers, and keeps each picture whole', async ({ page, browser }) => {
-  const printer = await browser.newPage();
-  await printer.setContent(KEY);
-  const pdf = (await printer.pdf({ preferCSSPageSize: true, printBackground: true })).toString('base64');
-  await printer.close();
+  const pdf = (await spotKeyPdf(browser)).toString('base64');
 
   await page.goto('#/');
   const stations = await page.evaluate(async (base64) => {
