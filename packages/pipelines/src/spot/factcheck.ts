@@ -123,6 +123,12 @@ export function applySpotReview(job: SpotJob, review: Review): SpotJob {
   return { ...next, written: next.written.map((w, n) => (n === claim.station ? { ...written, answers } : w)) };
 }
 
+/** The explanation a writable Claim id points at, without the context its Claim carries, for the Review screen's Edit box; undefined for a map link, a table row or a doubt about the key. */
+export function spotRawText(job: SpotJob, claimId: string): string | undefined {
+  const claim = spotClaims(job).find((c) => c.claim.id === claimId);
+  return claim?.writable ? job.written[claim.station]?.answers[Number(/\.q(\d+)$/.exec(claimId)![1])]?.explanation : undefined;
+}
+
 /** The note an approved or edited doubt prints under the key's answer; none for a rejected or undecided one. */
 export function keyNote(job: SpotJob, station: number, item: string): string | undefined {
   const id = `flag-key-${station}-${item}`;

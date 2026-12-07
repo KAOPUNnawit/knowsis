@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { type Browser, type Page, type TestInfo, expect, test } from '@playwright/test';
 import { CORS, claudeJson, connect, geminiRouter, spotKeyPdf } from './fixtures.ts';
 
@@ -173,4 +174,61 @@ test('names the page A4 cannot hold and prints nothing', async ({ page, browser 
   await expect(page.getByRole('alert')).toHaveText('A4 cannot hold page 4 (Station 1), so nothing was printed.');
   expect(await prints(page)).toEqual([]);
   await expect(page.getByRole('button', { name: 'Print the PDF' })).toBeEnabled();
+});
+
+test('reviews each flag against its picture or handout page, prints the decisions, and carries the Job in a ZIP to a fresh browser', async ({ page, browser, baseURL }, info) => {
+  await recordPrints(page);
+  // The verifier contradicts the explanation of Q1 (the stand-in replies do so for any claim that says "contradict"), and the writer doubts station 4's key.
+  const said = 'B marks the second branch, though the contradict check disagrees.';
+  await replies(page, { explanation: said, doubt: true });
+  await fillForm(page, browser);
+  await page.getByRole('button', { name: 'Build the test' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Print the PDF' })).toBeDisabled();
+
+  await page.getByRole('link', { name: 'Review 4 flags' }).click();
+  await expect(page.locator('.flag')).toHaveCount(4);
+  // The doubt about the key comes first and shows the station's picture, which no handout page cites.
+  await expect(page.locator('.evidence figcaption')).toHaveText("Cited source · Station 4, the key's picture");
+  await expect.poll(() => page.locator('.page-img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator('.claim')).toContainText('Station 4, Q5: the key marks A (Placeholder 5); the writer would answer B (Another).');
+  await shot(page, info, 'review');
+  await page.getByRole('button', { name: 'Approve as is' }).click();
+
+  // Then the contradicted explanation, with the handout page it cites and without the context its Claim carries.
+  await expect(page.locator('.evidence figcaption')).toHaveText('Cited source · Neck vessels.pdf, p. 2');
+  await expect(page.locator('.claim').first()).toHaveText(said);
+  await expect(page.getByRole('status')).toHaveText('Printing stays locked until the high-severity flag is approved, edited or rejected.');
+  await page.getByRole('button', { name: 'Approve fix' }).click();
+  await expect(page.getByText('Every high-severity flag has a decision, so the PDF can be printed.')).toBeVisible();
+  await noSideScroll(page);
+
+  await page.locator('.crumbs').getByRole('link', { name: 'Spot test' }).click();
+  await expect(page.getByRole('button', { name: 'Print the PDF' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Print the PDF' }).click();
+  await expect.poll(async () => (await prints(page)).length).toBe(1);
+  const printedKey = page.frameLocator('iframe[aria-hidden="true"]').locator('.page.key');
+  await expect(printedKey.first()).toContainText('The corrected wording from the page.');
+  await expect(printedKey.first()).not.toContainText('contradict');
+  await expect(printedKey.nth(1)).toContainText('Key note: B (Another) may also be right: The label could also be read as the other nerve.');
+
+  await page.goto('#/');
+  await expect(page.locator('.row', { hasText: 'Mock spot 82' })).toContainText('Spot test · 2 of 2 Stages done · 2 of 4 flags reviewed');
+  const download = page.waitForEvent('download', (d) => d.suggestedFilename().endsWith('.knowsis.zip'));
+  await page.getByRole('button', { name: 'Export ZIP of Mock spot 82' }).click();
+  const zip = readFileSync((await (await download).path())!);
+
+  // A new browser holds nothing, so the pictures and handout pages it prints come out of the ZIP.
+  const fresh = await browser.newContext({ baseURL });
+  const other = await fresh.newPage();
+  await recordPrints(other);
+  await other.goto('#/');
+  await other.locator('input[type="file"][accept*=".zip"]').setInputFiles({ name: 'spot.knowsis.zip', mimeType: 'application/zip', buffer: zip });
+  await expect(other.getByRole('status')).toContainText('Imported the spot test "Mock spot 82"');
+  await other.locator('.row', { hasText: 'Mock spot 82' }).getByRole('link', { name: 'Open' }).click();
+  await expect(other.getByRole('button', { name: 'Print the PDF' })).toBeEnabled();
+  await other.getByRole('button', { name: 'Print the PDF' }).click();
+  await expect.poll(async () => (await prints(other)).length).toBe(1);
+  expect(await other.frameLocator('iframe[aria-hidden="true"]').locator('img').evaluateAll((imgs) => (imgs as HTMLImageElement[]).map((img) => img.naturalWidth > 0))).toEqual(Array(9).fill(true));
+  await fresh.close();
 });

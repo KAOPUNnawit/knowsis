@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { checkPublishGate } from '@knowsis/core';
 import { type LectureSource, SPOT_STAGES, type SpotJob, type SpotStage, newSpotJob, nextSpotStage, runSpot } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
@@ -8,7 +7,7 @@ import { errorText } from '../errors.ts';
 import { printSpotTest } from '../files.ts';
 import { fileBytes, listSpots, opened, putFile, saveSpot } from '../jobs.ts';
 import { renderPdf } from '../pdf.ts';
-import { readSpotPdf, spotHtml, spotTitle } from '../spots.ts';
+import { readSpotPdf, spotHtml, spotPrintLock, spotTitle } from '../spots.ts';
 
 const STAGE_TEXT: Record<SpotStage, [string, string]> = {
   write: ['Answer pages', 'Explain each key answer, and draw its map or table'],
@@ -30,12 +29,8 @@ const readNote = ref<string>();
 const printing = ref(false);
 const running = computed(() => Boolean(busy.value));
 const next = computed(() => (job.value ? nextSpotStage(job.value) : undefined));
-const printLock = computed(() => {
-  const current = job.value;
-  if (!current?.done.includes('factcheck')) return 'Printing waits for the fact-check.';
-  const gate = checkPublishGate(current.flags, current.reviews);
-  return gate.ok ? '' : `Printing stays locked until ${gate.blocking.length === 1 ? 'the high-severity flag is' : `${gate.blocking.length} high-severity flags are`} approved, edited or rejected.`;
-});
+const printLock = computed(() => (job.value ? spotPrintLock(job.value) : ''));
+const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
 
 onMounted(async () => {
   job.value = opened(await listSpots(), route.query.job);
@@ -148,6 +143,9 @@ async function print() {
     </div>
     <div class="actions">
       <button v-if="job" class="btn btn-primary" type="button" :disabled="Boolean(printLock) || running || printing" :title="printLock" @click="print">{{ printing ? 'Preparing PDF…' : 'Print the PDF' }}</button>
+      <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/spot/review', query: { job: job.id } }">
+        {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
+      </RouterLink>
       <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
       <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New test</button>
     </div>

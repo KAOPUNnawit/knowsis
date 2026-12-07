@@ -1,3 +1,4 @@
+import { checkPublishGate } from '@knowsis/core';
 import { renderSpotTest } from '@knowsis/engines';
 import { type SpotItem, type SpotJob, type TextRun, pageId, paperYear, photoId, readStation, spotDoc, spotLabel } from '@knowsis/pipelines';
 import { fileUrl } from './jobs.ts';
@@ -140,4 +141,11 @@ export async function spotHtml(job: SpotJob): Promise<string> {
     urls.set(id, url);
   }
   return renderSpotTest(spotDoc(job), (id) => urls.get(id));
+}
+
+/** Why a spot test cannot be printed yet, or an empty text when it can: the fact-check must be done and every high Flag must have a Review. */
+export function spotPrintLock(job: SpotJob): string {
+  if (!job.done.includes('factcheck')) return 'Printing waits for the fact-check.';
+  const gate = checkPublishGate(job.flags, job.reviews);
+  return gate.ok ? '' : `Printing stays locked until ${gate.blocking.length === 1 ? 'the high-severity flag is' : `${gate.blocking.length} high-severity flags are`} approved, edited or rejected.`;
 }
