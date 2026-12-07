@@ -1,4 +1,6 @@
-import { type SpotItem, type TextRun, readStation } from '@knowsis/pipelines';
+import { renderSpotTest } from '@knowsis/engines';
+import { type SpotItem, type SpotJob, type TextRun, pageId, paperYear, photoId, readStation, spotDoc, spotLabel } from '@knowsis/pipelines';
+import { fileUrl } from './jobs.ts';
 import { openPdf, toJpeg } from './pdf.ts';
 
 /** A spot-test station from a key's page: its questions, and the page's picture with every arrow and label. */
@@ -118,4 +120,24 @@ export async function readSpotPdf(bytes: Uint8Array): Promise<{ stations: ReadSt
   }
   unread.sort((a, b) => a - b);
   return unread.length < stations.length ? { stations, unread } : { stations: [], unread: [...stations.map((s) => s.page), ...unread].sort((a, b) => a - b) };
+}
+
+/** What a test is called until the tutor names it: the key's file name, read as the handouts read a mock spot test's. */
+export const spotTitle = (fileName: string) =>
+  spotLabel({ id: 'key', name: fileName, path: '', year: paperYear(fileName), kind: 'key', pages: [] }) ?? fileName.replace(/\.pdf$/i, '');
+
+/** The test as one printable page. Its pictures, the key's and the handout pages it shows, are this browser's stored files. */
+export async function spotHtml(job: SpotJob): Promise<string> {
+  const stored: Array<[id: string, key: string]> = [
+    ...job.stations.map((s): [string, string] => [photoId(s.page), `photo:${job.id}:${s.page}`]),
+    ...job.written.flatMap((w) => w?.lecture ?? []).map((ref): [string, string] => [pageId(ref), `full:${job.id}:${ref.source}:${ref.page}`]),
+  ];
+  const urls = new Map<string, string>();
+  for (const [id, key] of stored) {
+    if (urls.has(id)) continue;
+    const url = await fileUrl(key);
+    if (!url) throw new Error(`The picture ${key} is missing from this browser, so nothing was printed. Start the test again.`);
+    urls.set(id, url);
+  }
+  return renderSpotTest(spotDoc(job), (id) => urls.get(id));
 }

@@ -11,6 +11,7 @@ export const router = createRouter({
     { path: '/handout', name: 'handout', component: () => import('./views/HandoutView.vue') },
     { path: '/case', name: 'case', component: () => import('./views/CaseView.vue') },
     { path: '/case/review', name: 'case-review', component: () => import('./views/CaseReviewView.vue') },
+    { path: '/spot', name: 'spot', component: () => import('./views/SpotView.vue') },
     { path: '/playground', name: 'playground', component: () => import('./views/PlaygroundView.vue') },
     { path: '/review', name: 'review', component: () => import('./views/ReviewView.vue') },
     { path: '/connections', name: 'connections', component: () => import('./views/ConnectionsView.vue') },

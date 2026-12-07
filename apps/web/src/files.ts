@@ -114,6 +114,20 @@ export const printDeckPdf = (html: string) =>
           : undefined,
   );
 
+/** Prints a spot test once its maps are drawn and every A4 page is laid out; a page that holds more than A4 fits is named and nothing is printed. */
+export const printSpotTest = (html: string) =>
+  printFrame(
+    html,
+    (doc) => doc.documentElement.hasAttribute('data-fitted'),
+    (doc) => {
+      const over = [...doc.querySelectorAll('.page')].flatMap((page, i) => {
+        const station = page.querySelector('.nth')?.textContent?.split(' /')[0];
+        return page.hasAttribute('data-overflow') ? [`page ${i + 1}${station ? ` (${station})` : ''}`] : [];
+      });
+      return over.length ? `A4 cannot hold ${over.join(' or ')}, so nothing was printed.` : undefined;
+    },
+  );
+
 /** Prints a case hand-in PDF once every slide page has rendered and flowchart edges are drawn at 1280×720. */
 export const printCasePdf = (html: string) =>
   printFrame(
