@@ -4,6 +4,8 @@ Knowsis turns lectures, handouts and past papers into checked, interactive study
 
 Status: pre-alpha. The plan is in [docs/PLAN.md](docs/PLAN.md); the pitch MVP is due 13 Dec 2026.
 
+Knowsis Studio runs at https://knowsis.vercel.app.
+
 ## What it does
 
 | Pillar | You give it | You get |

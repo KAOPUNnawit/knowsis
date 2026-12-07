@@ -36,6 +36,7 @@ def test_answers_knowsis_origins_and_refuses_others():
     c = client()
     ok = c.get("/health", headers={"Origin": KNOWSIS})
     assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == KNOWSIS
+    assert c.get("/health", headers={"Origin": "https://knowsis.vercel.app"}).status_code == 200
     assert c.get("/health", headers={"Origin": "https://evil.example"}).status_code == 403
 
 
