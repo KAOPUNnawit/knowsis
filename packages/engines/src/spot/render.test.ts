@@ -3,6 +3,7 @@ import { type SpotTestDoc, type SpotTestStation, renderSpotTest } from './render
 
 const station = (n: number, chapter: string, over: Partial<SpotTestStation> = {}): SpotTestStation => ({
   id: `s${n}`,
+  number: n,
   chapter,
   questions: [
     { number: 2 * n - 1, stem: `Identify structure ${n}`, options: ['First thing', 'Second thing'], answer: 'B', explanation: `Why ${n}.` },
@@ -47,6 +48,12 @@ describe('the spot-test PDF', () => {
     expect(pages[1]).toContain('made by AI and may contain mistakes');
   });
 
+  it('numbers a station by its place in the key, which can skip one that could not be read', () => {
+    const skipped = pagesOf({ ...doc, stations: [station(1, 'Nerves'), station(3, 'Nerves')] });
+    expect(skipped.slice(2).map((p) => /Station (\d+) \/ (\d+)/.exec(p)!.slice(1).join('/'))).toEqual(['1/3', '1/3', '3/3', '3/3']);
+    expect(skipped[0]).toContain('<td>1, 3</td><td>Q1–Q2, Q5–Q6</td><td>3, 5</td>');
+  });
+
   it('draws a table, or a map whose links go between boxes that exist', () => {
     const table = pagesOf({ ...doc, stations: [station(1, 'Nerves', { board: { title: 'At a glance', columns: ['Part', 'Look'], rows: [['Root', 'pale']] } })] })[3]!;
     expect(table).toContain('<h3>At a glance<i>Made by AI: may contain mistakes</i></h3>');
@@ -59,8 +66,9 @@ describe('the spot-test PDF', () => {
     const source = /<pre class="mermaid">([\s\S]*?)<\/pre>/.exec(map)![1]!.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').split('\n');
     expect(source.slice(0, 5)).toEqual(['flowchart LR', 'n0["Trunk #40;V3#41;<br/><small>mixed</small>"]:::nerve', 'n1["Artery"]:::artery', 'n0 -.- n1', 'n1 <--> n0']);
     expect(source.join('\n')).not.toContain('n9');
-    // Its colour key names only the kinds it uses.
+    // Its key names only the kinds and links it uses.
     expect(map.match(/<i style="--c/g)).toHaveLength(2);
+    expect(map).toContain('runs beside, not connected');
   });
 
   it('never lets text become markup, or a map’s text become more map', () => {
