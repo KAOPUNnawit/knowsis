@@ -90,6 +90,10 @@ describe('seeded-errors set', () => {
       ]),
     );
     expect(() => plantSeeded(job(), [seeded[0]!, { ...seeded[0]!, id: 's9' }])).toThrow(/another seeded error also uses Claim t1\.s1\.b1/);
+    // An answer planted in the old form, without "Answer: B. <why>", names its seeded error too.
+    const check = { stem: 'Which enzyme does lead inhibit?', options: ['ALA synthase', 'ALA dehydratase'], answer: 'B', explanation: 'Slide 3.', pages: [3] };
+    const asked = { ...job(), pages: [{ ...page, checks: [check] }] };
+    expect(() => plantSeeded(asked, [{ ...seeded[0]!, id: 's4', claim: 't1.check.1', wrong: 'A, the first enzyme.' }])).toThrow(/s4: This question: write the fix as "Answer: <letter A to B>/);
     expect(made).toEqual([]);
   });
 

@@ -108,7 +108,37 @@ describe('reviews', () => {
       expect(rawTextAt(both, 't1.ac.ac-1')).toBe('Answer: AC. Both are marked on the key.');
       const edit = (editedText: string) => applyReview(both, { flagId: 'f', decision: 'edit', editedText, reviewer: 'Tutor Ploy', at });
       expect(edit('Answer: AC. ALAS and UROD are both marked.').pages[0]!.acKey[0]).toEqual({ id: 'ac-1', answer: 'AC', explanation: 'ALAS and UROD are both marked.', basis: 'key', recallNote: null });
-      expect(() => edit('Answer: BC. PBGD and UROD.')).toThrow('write the fix as "Answer: <letter A to C>. <why>"');
+      expect(() => edit('Answer: BC. PBGD and UROD.')).toThrow('write the fix as "Answer: <letter A to C or AC>. <why>"');
+    });
+
+    it('moves a key of several letters to one and back, and the report shows what the key says', () => {
+      const base = asked();
+      const both: HandoutJob = {
+        ...base,
+        pool: [{ ...base.pool[0]!, keyAnswer: 'AC' }],
+        pages: [{ ...base.pages[0]!, acKey: [{ id: 'ac-1', answer: 'AC', explanation: 'Both are marked on the key.', basis: 'key', recallNote: null }] }],
+      };
+      const moved = fixed('t1.ac.ac-1', 'Answer: C. Only UROD is deficient in PCT.', both);
+      expect(moved.pages[0]!.acKey[0]).toMatchObject({ answer: 'C', basis: 'handout', recallNote: 'The official key says AC.' });
+      expect(reviewReport(moved, { writer: 'w', verifier: 'v' })).toContain('Answer: C. Only UROD is deficient in PCT. Recall note: The official key says AC. |');
+      expect(fixed('t1.ac.ac-1', 'Answer: AC. Both are marked on the key.', moved).pages[0]!.acKey[0]).toMatchObject({ answer: 'AC', basis: 'key', recallNote: null });
+    });
+
+    it('reads an open answer to the full stop that ends it, past titles such as St. and Dr.', () => {
+      const open = (answer: string, keyAnswer: string | null = null): HandoutJob => {
+        const base = asked();
+        return { ...base, pool: [{ ...base.pool[0]!, options: null, keyAnswer }], pages: [{ ...base.pages[0]!, acKey: [{ id: 'ac-1', answer, explanation: 'Old reason.', basis: keyAnswer ? 'key' : 'handout', recallNote: null }] }] };
+      };
+      const key = (job: HandoutJob) => job.pages[0]!.acKey[0];
+      expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', open('West Nile virus')))).toMatchObject({ answer: 'St. Louis encephalitis', explanation: 'A mosquito spreads it.' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer: Dr. Snow. He mapped the pump.', open('Koch')))).toMatchObject({ answer: 'Dr. Snow', explanation: 'He mapped the pump.' });
+      // An open item keyed by a letter, whose options the paper lost.
+      expect(key(fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('B')))).toMatchObject({ answer: 'C', explanation: 'because the slide says so.' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer: C. because the slide says so. See slide 3.', open('B', 'B')))).toMatchObject({ answer: 'C', basis: 'handout', recallNote: 'The official key says B.' });
+      // An open official key moved off and back is the key again, whole.
+      const keyed = open('St. Louis encephalitis', 'St. Louis encephalitis');
+      const off = fixed('t1.ac.ac-1', 'Answer: West Nile virus. The slide says so.', keyed);
+      expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', off))).toMatchObject({ answer: 'St. Louis encephalitis', basis: 'key', recallNote: null });
     });
 
     it('keeps a short answer whole when it starts with an initial, as in S. aureus', () => {
