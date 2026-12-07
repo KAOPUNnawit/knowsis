@@ -8,7 +8,7 @@ export const squash = (s: string) => s.replace(/\s+/g, '');
 export const letters = (s: string) => squash(s).replace(/[\u0000\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\uF700-\uF71F]/g, '');
 
 /** Opens a deck PDF's page from fixture.html, waits until it has laid itself out whole, prints it and reads each page's text. */
-export async function printed(page: Page, view: 'ac-pdf' | 'tutor-pdf', deck: 'fixture' | 'long' | 'label') {
+export async function printed(page: Page, view: 'ac-pdf' | 'tutor-pdf', deck: 'fixture' | 'long' | 'label' | 'flow') {
   await page.goto(`e2e/deck/fixture.html?view=${view}${deck === 'fixture' ? '' : `&deck=${deck}`}`);
   await expect(page.locator('html')).toHaveAttribute('data-fitted', '1', { timeout: 60_000 });
   expect(await page.locator('[data-overflow]').count()).toBe(0);

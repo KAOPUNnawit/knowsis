@@ -4,6 +4,7 @@ import { type CheckedVerdict, type ClaimGroup, doseFlag, isStandIn, verdictFlag,
 import { logAnswers } from '../handout/job.ts';
 import { keepMarks, reviewedText } from '../handout/review.ts';
 import { PLACEMENT, PREFIX, leakedBlanks } from './cards.ts';
+import { type DeckFlow, checkDeckFlow } from './flow.ts';
 import type { DeckDeps, DeckJob } from './job.ts';
 import { sectionQuestions } from './order.ts';
 
@@ -31,10 +32,52 @@ const cells = (row: string) => plain(row).replace(/^\|\s*|\s*\|\s*$/g, '').split
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const LETTERS = 'ABCDEFGH';
 const letters = (options: string[]) => options.map((o, i) => `${LETTERS[i]}. ${o}`).join('; ');
-// Claims carry their card, question or section in a closing parenthesis; a fix that repeats it, in any quote marks, is trimmed back.
-const CONTEXT = /\s*\((?:card |question [^:]*: |section )["“'‘][\s\S]*$/;
+// Claims carry their card, question, section or flowchart in a closing parenthesis; a fix that repeats it, in any quote marks, is trimmed back.
+const CONTEXT = /\s*\((?:card |question [^:]*: |section |flowchart )["“'‘][\s\S]*$/;
 // The marks a deck text can carry. The verifier sees the text without them, so a fix gets each back where its word survives.
 const MARKS = [['{{', '}}'], ['<b>', '</b>'], ['<i>', '</i>'], ['<sub>', '</sub>'], ['<sup>', '</sup>']] as const;
+const FLOW_REF = /^@flow:(\w+)$/;
+function flowOwner(job: DeckJob, flow: DeckFlow): { section: number; cardId?: string } {
+  for (const [i, cards] of job.cards.entries()) {
+    const hit = (cards ?? []).find((c) => c.lines.some((l) => FLOW_REF.exec(l.trim())?.[1] === flow.id));
+    if (hit) return { section: i, cardId: hit.id };
+  }
+  const byPage = (job.plan?.sections ?? []).findIndex((s) => s.source === flow.cite.sourceId && flow.cite.page >= s.from && flow.cite.page <= s.to);
+  return { section: byPage >= 0 ? byPage : 0 };
+}
+
+/** High-severity rule Flags for flowcharts that fail flowtest or cards referencing a missing flowchart. */
+export function flowRuleFlags(job: DeckJob): Flag[] {
+  const flows = job.flows ?? [];
+  const byId = new Map(flows.map((f) => [f.id, f]));
+  const flags: Flag[] = flows.flatMap((flow) => {
+    const { cardId } = flowOwner(job, flow);
+    const source = job.sources.find((s) => s.id === flow.cite.sourceId);
+    const problems = checkDeckFlow(flow, source?.pages[flow.cite.page - 1]?.text ?? '');
+    if (!source || flow.cite.page > source.pageCount) {
+      problems.unshift({ kind: 'inconsistent', message: `Flowchart "${flow.id}": cites page ${flow.cite.page} of missing or shorter source "${flow.cite.sourceId}".` });
+    }
+    return problems.map((p, idx): Flag => ({
+      id: `flag-flow-${flow.id}-${idx + 1}`,
+      origin: 'rule',
+      severity: 'high',
+      kind: p.kind,
+      message: p.message,
+      ...(cardId ? { claimId: cardId } : {}),
+      locator: flow.cite,
+    }));
+  });
+  for (const card of job.cards.flatMap((c) => c ?? [])) {
+    for (const l of card.lines) {
+      const id = FLOW_REF.exec(l.trim())?.[1];
+      if (id && !byId.has(id)) {
+        flags.push({ id: `flag-flow-missing-${card.id}-${id}`, origin: 'rule', severity: 'high', kind: 'inconsistent', claimId: card.id, message: `Card ${card.id} places "@flow:${id}", but no flowchart with id "${id}" exists in this deck.` });
+      }
+    }
+  }
+  return flags;
+}
+
 const pagesOf = (cards: Array<{ figures: Array<{ page: number }> }>) => cards.flatMap((c) => c.figures.map((f) => f.page));
 
 /**
@@ -99,6 +142,26 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
       layers.summary.forEach((t, n) => add(`${section.id}.u${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, summary point ${n + 1}`, false, onCards));
     }
   });
+  for (const flow of job.flows ?? []) {
+    const { section: sIdx, cardId } = flowOwner(job, flow);
+    const secId = job.plan?.sections[sIdx]?.id ?? flow.cite.sourceId;
+    const head = cardId ?? flow.id;
+    const cite = [{ locator: flow.cite }];
+    const nodeById = new Map(flow.nodes.map((n) => [n.id, n]));
+    const push = (id: string, text: string, label: string) => out.push({ claim: { id, text, citations: cite, outsideKnowledge: false }, label, section: sIdx });
+    for (const n of flow.nodes) {
+      push(`${head}.fn.${flow.id}.${n.id}`, `${n.label} (flowchart “${flow.title}”, ${n.kind} box)`, `Section ${secId}, flowchart “${flow.title}”, box “${n.label}”`);
+      if (n.note) push(`${head}.fnn.${flow.id}.${n.id}`, `${n.note} (flowchart “${flow.title}”, note on box “${n.label}”)`, `Section ${secId}, flowchart “${flow.title}”, note on box “${n.label}”`);
+    }
+    flow.edges.forEach((e, ei) => {
+      const cond = [e.label, e.cutoff].filter(Boolean).join(' · ');
+      push(`${head}.fe.${flow.id}.${ei + 1}`, `${nodeById.get(e.from)?.label ?? e.from} → ${nodeById.get(e.to)?.label ?? e.to}${cond ? ` when ${cond}` : ''} (flowchart “${flow.title}”)`, `Section ${secId}, flowchart “${flow.title}”, branch ${ei + 1}`);
+    });
+    for (const c of flow.cases) {
+      push(`${head}.fcv.${flow.id}.${c.id}`, `${c.vignette} (flowchart “${flow.title}”, case “${c.label}”)`, `Section ${secId}, flowchart “${flow.title}”, case “${c.label}”`);
+      push(`${head}.fce.${flow.id}.${c.id}`, `Case “${c.label}”: ${c.vignette} → ${nodeById.get(c.expected)?.label ?? c.expected} (flowchart “${flow.title}”)`, `Section ${secId}, flowchart “${flow.title}”, case “${c.label}” outcome`);
+    }
+  }
   return out;
 }
 
@@ -158,11 +221,12 @@ export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJ
   const flags = [
     ...uncertain,
     ...job.issues.map(issueFlag),
+    ...flowRuleFlags(job),
     ...claims.flatMap((c) => doseFlag(c.claim, c.label) ?? []),
     ...verdicts.flatMap((v): Flag[] => {
       const c = byId.get(v.claimId)!;
       const flag = verdictFlag(v, c.claim, c.label);
-      if (!flag || !c.tableRow || !flag.suggestion) return flag ? [flag] : [];
+      if (!flag || (!c.tableRow && placeOf(job, v.claimId)) || !flag.suggestion) return flag ? [flag] : [];
       const { suggestion, ...rest } = flag;
       return [{ ...rest, message: `${rest.message} Suggested wording: ${suggestion}` }];
     }),
@@ -196,8 +260,32 @@ function readAnswer(text: string, options: string[] | null, old: string): { answ
   return answer && explanation ? { answer, explanation } : undefined;
 }
 
+const FLOW_CLAIM = /^.+\.(fn|fnn|fe|fcv|fce)\.([a-z0-9_]+)\.([a-z0-9_]+)$/;
+
 /** Where a Claim id points in the deck: the text there now, and how to write new text in its place. */
 function placeOf(job: DeckJob, claimId: string): Place | undefined {
+  const fm = FLOW_CLAIM.exec(claimId);
+  if (fm) {
+    const [, kind = '', flowId = '', key = ''] = fm;
+    if (kind === 'fe' || kind === 'fce') return undefined;
+    const flows = job.flows ?? [];
+    const fi = flows.findIndex((f) => f.id === flowId);
+    const flow = flows[fi];
+    if (!flow) return undefined;
+    const updateFlow = (change: (f: DeckFlow) => DeckFlow): DeckJob => ({ ...job, flows: swap(flows, fi, change) });
+    if (kind === 'fn' || kind === 'fnn') {
+      const ni = flow.nodes.findIndex((n) => n.id === key);
+      const node = flow.nodes[ni];
+      if (!node || (kind === 'fnn' && !node.note)) return undefined;
+      return kind === 'fn'
+        ? { text: node.label, write: (text) => updateFlow((f) => ({ ...f, nodes: swap(f.nodes, ni, (n) => ({ ...n, label: text })) })) }
+        : { text: node.note!, write: (text) => updateFlow((f) => ({ ...f, nodes: swap(f.nodes, ni, (n) => ({ ...n, note: text })) })) };
+    }
+    const ci = flow.cases.findIndex((c) => c.id === key);
+    const item = flow.cases[ci];
+    if (!item) return undefined;
+    return { text: item.vignette, write: (text) => updateFlow((f) => ({ ...f, cases: swap(f.cases, ci, (c) => ({ ...c, vignette: text })) })) };
+  }
   const m = ID.exec(claimId);
   if (!m) return undefined;
   const [, at = '', part = '', num = ''] = m;
