@@ -3,10 +3,10 @@
 // the AC-based learning PDF's page, ?view=tutor-pdf the Tutor PDF's, ?deck=long the larger deck and ?deck=label the one
 // whose recording plan has a 120-character label.
 import { renderDeck, renderDeckPdf } from '@knowsis/engines';
-import { FIXTURE, LABEL_FIXTURE, LONG_FIXTURE } from '../../../../packages/engines/src/deck/deck.fixture.ts';
+import { FIXTURE, FLOW_FIXTURE, LABEL_FIXTURE, LONG_FIXTURE, XSS_FLOW_FIXTURE } from '../../../../packages/engines/src/deck/deck.fixture.ts';
 
 const params = new URLSearchParams(location.search);
-const doc = { long: LONG_FIXTURE, label: LABEL_FIXTURE }[params.get('deck') ?? ''] ?? FIXTURE;
+const doc = { long: LONG_FIXTURE, label: LABEL_FIXTURE, flow: FLOW_FIXTURE, 'flow-xss': XSS_FLOW_FIXTURE }[params.get('deck') ?? ''] ?? FIXTURE;
 const pdfLink = (name: string, caption: string) => ({ href: `https://example.github.io/cvs1-deck/${name}`, caption, label: name, download: true });
 const view = params.get('view');
 document.open();

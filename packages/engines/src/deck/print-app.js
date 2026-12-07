@@ -45,8 +45,12 @@
     BLANKS[id] = ans;
     return out + h.slice(i);
   }
-  /* Slides that reveal answers print open, like the rest of the lecture figures. */
-  const forPrint = (h) => String(h).replace(/ loading="lazy"/g, '').replace(/<details class="figans">[\s\S]*?<\/summary>([\s\S]*?)<\/details>/g, '$1');
+  /* Slides that reveal answers print open, and flowcharts render as a static SVG copy without controls. */
+  const forPrint = (h) =>
+    String(h)
+      .replace(/ loading="lazy"/g, '')
+      .replace(/<details class="figans">[\s\S]*?<\/summary>([\s\S]*?)<\/details>/g, '$1')
+      .replace(/<div class="flowx" data-flow="(\w+)"><\/div>/g, (_, id) => (window.FLOWS ? window.FLOWS.printHtml(id) : ''));
   units.forEach((u) => (u.body = blankify(forPrint(u.c.html), u.c.id)));
   const nB = Object.values(BLANKS).reduce((n, a) => n + a.length, 0);
 

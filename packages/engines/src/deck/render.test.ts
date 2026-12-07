@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FIXTURE } from './deck.fixture.ts';
+import { FIXTURE, FLOW_FIXTURE, XSS_FLOW_FIXTURE } from './deck.fixture.ts';
 import { type DeckDoc, deckSlug, renderDeck, renderDeckPdf } from './render.ts';
 
 const student = renderDeck(FIXTURE, 'student');
@@ -149,5 +149,38 @@ describe('Tutor PDF page', () => {
     expect(html.match(/<\/script/gi)).toHaveLength(1);
     expect(script(html)).not.toMatch(/<!--/);
     expect(html).toContain('"d":["A <\\!-- B","<script> C","<\\/script> D"]');
+  });
+});
+
+describe('deck flowcharts (interactive and static PDF)', () => {
+  it('embeds flowchart data, CSS and renderer only when flows are present', () => {
+    expect(student).not.toContain('window.DECK_FLOWS');
+    const live = renderDeck(FLOW_FIXTURE, 'student');
+    const liveTutor = renderDeck(FLOW_FIXTURE, 'tutor');
+    const acPdf = renderDeckPdf(FLOW_FIXTURE, 'ac');
+    const tutorPdf = renderDeckPdf(FLOW_FIXTURE, 'tutor');
+    for (const html of [live, liveTutor, acPdf, tutorPdf]) {
+      expect(html).toContain('window.DECK_FLOWS = [{"id":"audiogram"');
+      expect(html).toContain('.flowx {');
+      expect(html).toContain('window.FLOWS = {');
+      expect(html).toContain('"@flow:audiogram"');
+    }
+    expect(acPdf).toContain('window.FLOWS.printHtml(id)');
+    expect(tutorPdf).toContain('window.FLOWS.printHtml(id)');
+  });
+
+  it('neutralizes hostile XSS and script-breakout payloads across every flowchart field and rejects unsafe ids', () => {
+    for (const html of [renderDeck(XSS_FLOW_FIXTURE, 'student'), renderDeckPdf(XSS_FLOW_FIXTURE, 'ac')]) {
+      expect(html.match(/<\/script/gi)).toHaveLength(1);
+      expect(script(html)).not.toContain('</script>');
+      expect(html).not.toContain('onclick=');
+    }
+    const badFlowId: DeckDoc = { ...FLOW_FIXTURE, flows: [{ ...FLOW_FIXTURE.flows![0]!, id: 'constructor' }] };
+    expect(() => renderDeck(badFlowId, 'student')).toThrow(/Invalid flowchart id/);
+    const badNodeId: DeckDoc = {
+      ...FLOW_FIXTURE,
+      flows: [{ ...FLOW_FIXTURE.flows![0]!, nodes: [{ id: '__proto__', label: 'x', kind: 'start' }] }],
+    };
+    expect(() => renderDeck(badNodeId, 'student')).toThrow(/Invalid flowchart node id/);
   });
 });
