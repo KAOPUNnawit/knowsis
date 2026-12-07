@@ -25,7 +25,7 @@ test('reads past papers, merges a repeat across years and puts it on its page', 
     const raw = route.request().postData() ?? '';
     let reply: unknown;
     if (raw.includes('planning a follow-along lecture handout')) reply = PLAN;
-    else if (raw.includes('You place the stations')) reply = { stations: [{ station: 1, topic: 2 }] };
+    else if (raw.includes('You place the stations')) reply = { stations: [{ station: 1, topic: 2 }, { station: 4, topic: null }, { station: 5, topic: null }] };
     else if (raw.includes('You read one past-paper (AC) file')) {
       const number = raw.includes('mdcu72') ? '7' : '15';
       const miscopied = { number: '9', stem: 'A stem the paper does not have?', options: ['One', 'Two'], topic: 3, answer: null, gloss: null };

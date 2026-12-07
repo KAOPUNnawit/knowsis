@@ -7,8 +7,8 @@ import type { Topic } from './plan.ts';
 
 const MOCK = /^Mock spot( \d{2})?$/;
 
-/** A spot test that a "mock spot" or "demo spot" in its name or folder says is no past exam. */
-export const isMock = (file: PaperFile) => /(?:mock|demo)[\s_-]*spot/i.test(`${file.path}/${file.name}`);
+/** A spot test that a "mock spot" or "demo spot", either way round, in its name or folder says is no past exam. */
+export const isMock = (file: PaperFile) => /(?:mock|demo)[\s_-]*spot|spot[\s_-]*(?:test[\s_-]*)?(?:mock|demo)/i.test(`${file.path}/${file.name}`);
 
 /** What the handout calls a spot test: its exam's year, or "Mock spot 82" for a "mock spot 82.pdf". Null when its name gives neither. */
 export function spotLabel(file: PaperFile): string | null {

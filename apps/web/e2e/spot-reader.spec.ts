@@ -30,7 +30,7 @@ test('reads a spot-test key’s questions and answers, and keeps each picture wh
 
   // A station with no picture but a page number, and one whose picture lies behind its text, are named for a person to look at.
   expect(unread).toEqual([3, 4]);
-  expect(stations).toHaveLength(1);
+  expect(stations.map((s) => s.page)).toEqual([2, 5, 6]);
   const [station] = stations;
   expect(station!.page).toBe(2);
   expect(station!.items).toEqual([
@@ -44,4 +44,19 @@ test('reads a spot-test key’s questions and answers, and keeps each picture wh
   // It is cropped to what is drawn: about 390 by 390 of the page's 960 points, at 1600 px wide.
   expect(station!.width).toBeGreaterThan(580);
   expect(station!.width).toBeLessThan(680);
+});
+
+test('trusts none of a key whose pages mostly do not hold one station each', async ({ page, browser }) => {
+  // Questions that run on from page to page, with a picture after each, as in a text document.
+  const printer = await browser.newPage();
+  await printer.setContent(`<style>body { font: 16px Arial } p { margin: 0 }</style>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<p>${n}. Identify structure A</p><p style="margin-left:24px;color:#e8463a">a. First</p><p style="margin-left:24px">b. Second</p><svg width="300" height="180"><rect width="300" height="180" fill="#4a90d9"/></svg>`).join('')}`);
+  const pdf = (await printer.pdf({ format: 'A4', printBackground: true })).toString('base64');
+  await printer.close();
+  await page.goto('#/');
+  const read = await page.evaluate(async (base64) => {
+    const { readSpotPdf } = await import(/* @vite-ignore */ '/knowsis/src/spots.ts');
+    const { stations, unread } = await readSpotPdf(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+    return { stations: stations.length, unread };
+  }, pdf);
+  expect(read).toEqual({ stations: 0, unread: [1, 2] });
 });

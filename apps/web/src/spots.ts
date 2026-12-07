@@ -55,7 +55,8 @@ function drawnBox({ data, width, height }: ImageData) {
 
 /**
  * Reads every station of a typed spot-test key, in the key's order. `unread` gives the pages that hold a question but
- * cannot be read for certain, or have no picture.
+ * cannot be read for certain, or have no picture. A key whose pages mostly cannot be read is not laid out one station a
+ * page, so none of it is trusted.
  */
 export async function readSpotPdf(bytes: Uint8Array): Promise<{ stations: ReadStation[]; unread: number[] }> {
   const task = openPdf(bytes);
@@ -91,6 +92,7 @@ export async function readSpotPdf(bytes: Uint8Array): Promise<{ stations: ReadSt
         }
       };
       const station = readStation(runs);
+      if (station && 'continues' in station && stations.at(-1)?.page === n - 1) unread.push(stations.pop()!.page);
       const readable = station && 'items' in station && !runs.some((run) => run.behind && station.typed.includes(run));
       const drawnNow = () => drawnBox(context.getImageData(0, 0, canvas.width, canvas.height));
       let photo: HTMLCanvasElement | undefined;
@@ -114,5 +116,6 @@ export async function readSpotPdf(bytes: Uint8Array): Promise<{ stations: ReadSt
   } finally {
     await task.destroy();
   }
-  return { stations, unread };
+  unread.sort((a, b) => a - b);
+  return unread.length < stations.length ? { stations, unread } : { stations: [], unread: [...stations.map((s) => s.page), ...unread].sort((a, b) => a - b) };
 }

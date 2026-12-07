@@ -49,6 +49,7 @@ describe('placing a spot test’s stations', () => {
     ['Demo Spot MDCU82.pdf', 'AC82', 'Mock spot 82'],
     ['mock spot test 2026.pdf', null, 'Mock spot'],
     ['MDCU82 mock spot key.pdf', 'AC82', 'Mock spot 82'],
+    ['Spot mock AC82.pdf', 'AC82', 'Mock spot 82'],
     ['AC79 spot key.pdf', 'AC79', 'AC79'],
     ['spot key.pdf', null, null],
   ])('labels %s', (name, year, label) => {

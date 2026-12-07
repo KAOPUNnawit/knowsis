@@ -214,7 +214,7 @@ const numberingLine = computed(() => {
       <p class="muted small">Choose 10 to 20 PDFs to queue a block: one Job each, run one at a time, each checked and reviewed on its own.</p>
       <div class="field">
         <span id="papers-l">Past papers and answer keys (optional)</span>
-        <p class="muted small">PDFs or photos. Choose files, or a course folder from the AC drive so its MDCU year folders give each paper its year. A typed spot-test key with “spot” in its name adds its stations to the handout; name a mock test “mock spot 82”.</p>
+        <p class="muted small">PDFs or photos. Choose files, or a course folder from the AC drive so its MDCU year folders give each paper its year. A typed spot-test key with “spot” in its name, one station a page and the answers in colour, adds its stations to the handout; name a mock test “mock spot 82”.</p>
         <div class="actions">
           <label class="btn">Choose files<input class="sr" type="file" multiple accept="application/pdf,image/*" aria-describedby="papers-l" :disabled="running" @change="pickPapers" /></label>
           <label class="btn">Choose a folder<input class="sr" type="file" webkitdirectory aria-describedby="papers-l" :disabled="running" @change="pickPapers" /></label>

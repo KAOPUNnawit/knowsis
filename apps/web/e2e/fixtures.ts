@@ -80,7 +80,7 @@ export async function paperPdf(browser: Browser, heading: string, items: Array<{
   return pdf;
 }
 
-// A made-up key: a cover, a station with a picture, one whose picture is missing, and one whose picture lies behind its text.
+// A made-up key: a cover, a station with a picture, one whose picture is missing, one whose picture lies behind its text, and two more that read.
 const SPOT_KEY = `<style>@page { size: 960px 540px; margin: 0 } body { margin: 0; font: 22px Arial } section { position: relative; width: 960px; height: 540px; break-after: page } p { position: absolute; margin: 0 } svg { position: absolute; left: 500px; top: 60px }</style>
 <section><p style="left:300px;top:240px">DEMO SPOT</p></section>
 <section><p style="left:40px;top:30px">Station 2</p>
@@ -88,7 +88,8 @@ const SPOT_KEY = `<style>@page { size: 960px 540px; margin: 0 } body { margin: 0
   <p style="left:60px;top:210px">2. Identify structure B</p><p style="left:90px;top:250px;color:#e8463a">a. Third placeholder</p><p style="left:90px;top:290px">b. Fourth placeholder</p>
   <svg width="400" height="400"><rect x="100" y="100" width="200" height="200" fill="#4a90d9"/><path d="M10 10L150 150" stroke="#00a000" stroke-width="10"/><text x="360" y="390" font-size="40" fill="#8000c0">B</text></svg></section>
 <section><p style="left:880px;top:500px">3</p><p style="left:60px;top:90px">3. A question with no picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>
-<section><svg width="400" height="400" style="left:120px;top:60px"><rect width="400" height="400" fill="#f4d9d9"/></svg><p style="left:60px;top:90px">4. A question over its picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>`;
+<section><svg width="400" height="400" style="left:120px;top:60px"><rect width="400" height="400" fill="#f4d9d9"/></svg><p style="left:60px;top:90px">4. A question over its picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>
+${[5, 6].map((n) => `<section><p style="left:60px;top:90px">${n}. Identify structure C</p><p style="left:90px;top:130px;color:#e8463a">a. Placeholder ${n}</p><p style="left:90px;top:170px">b. Another</p><svg width="400" height="400"><rect width="200" height="200" fill="#4a90d9"/></svg></section>`).join('')}`;
 
 export async function spotKeyPdf(browser: Browser): Promise<Buffer> {
   const page = await browser.newPage();
