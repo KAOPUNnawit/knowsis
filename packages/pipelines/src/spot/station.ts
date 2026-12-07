@@ -105,7 +105,8 @@ export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRu
 
   const questions: Array<{ number: number; stem: Block; options: Block[] }> = [];
   // A page counts as one station only when it says so: a layout can put several stations' pictures anywhere, but it names each one.
-  const typed = lines.slice(0, start).filter((line) => /^station\b/i.test(line.text));
+  // The line is the name alone, "Station 5": a "Station No." header or a "Station 1–3" title names no one station.
+  const typed = lines.slice(0, start).filter((line) => /^station\s*\d{1,3}$/i.test(line.text));
   if (typed.length !== 1) return { unreadable: 'The page does not name one station, as “Station 5”, above its questions.' };
   const first = lines[start]!;
   const near = (a: number, b: number) => Math.abs(a - b) < first.height * 0.6;
