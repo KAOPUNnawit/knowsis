@@ -45,7 +45,9 @@ export async function placeStations(
   for (const file of input.files) {
     dropped.push(...(file.unread ?? []).map((page) => ({ file: file.name, number: `on page ${page}`, reason: 'The page could not be read for certain, or has no picture.' })));
     if (!file.stations?.length) continue;
-    const stations = file.stations.map((station, i) => ({ ...station, number: i + 1 }));
+    // A page that could not be read is still a station of the key, so it counts.
+    const order = [...file.stations.map((s) => s.page), ...(file.unread ?? [])].sort((a, b) => a - b);
+    const stations = file.stations.map((station) => ({ ...station, number: order.indexOf(station.page) + 1 }));
     const list = stations.map(({ number, items }) => `Station ${number}\n${items.map((item) => `- ${item.stem} Options: ${item.options.join(' / ')}. Answer: ${answerText(item) || 'not given'}`).join('\n')}`);
     const answer = await gateway.generate({
       role: 'planner',
@@ -56,7 +58,9 @@ export async function placeStations(
     });
     answers.push(answer);
     for (const { number, page, items } of stations) {
-      const topic = answer.data.stations.find((s) => s.station === number)?.topic;
+      const placement = answer.data.stations.find((s) => s.station === number);
+      if (!placement) dropped.push({ file: file.name, number: `station ${number}`, reason: 'The model did not say which topic teaches it.' });
+      const topic = placement?.topic;
       if (!topic || topic < 1 || topic > input.topicCount) continue;
       if (items.some((item) => !item.answer)) dropped.push({ file: file.name, number: `station ${number}`, reason: 'The key marks no single answer to one of its questions.' });
       else all.push({ file: file.id, page, items, name: `Spot ${number}`, topic, years: [file.year!] });
@@ -70,7 +74,7 @@ export async function placeStations(
         p.topic === station.topic &&
         !p.years.includes(station.years[0]!) &&
         p.items.length === station.items.length &&
-        p.items.every((item, i) => named(item) && sameText(answerText(item), answerText(station.items[i]!))),
+        p.items.every((item, i) => named(item) && sameText(item.stem, station.items[i]!.stem) && sameText(answerText(item), answerText(station.items[i]!))),
     );
     if (twin) twin.years.push(...station.years);
     else placed.push(station);

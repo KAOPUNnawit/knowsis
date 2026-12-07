@@ -174,7 +174,12 @@ async function settleStations(job: HandoutJob, bare: Measure, deps: HandoutDeps)
     const { onTopic } = splitStations(current.spots, current.pool, current.spotReview);
     const squeezed = (measure.fit ?? []).flatMap((fit, index) => (fit === bare.fit?.[index] && !measure.overflow.includes(index) ? [] : [topicAtPage(current, index)]));
     const moved = squeezed.flatMap((topic) => onTopic.findLast((s) => s.topic === (topic ?? -1) + 1) ?? []);
-    if (!moved.length) break;
+    if (!moved.length) {
+      // The pages after the handout's own are the Spot review pages.
+      const long = measure.overflow.filter((index) => index >= (bare.fit?.length ?? Infinity));
+      const issues = long.map((index): Issue => ({ stage: 'build', message: `Handout page ${index + 1} (Spot review) is too long for one A4 page.` }));
+      return { ...current, issues: [...current.issues, ...issues] };
+    }
     current = { ...current, spotReview: [...current.spotReview, ...moved.map((s) => stationId(s.file, s.page))] };
   }
   return current;
@@ -217,7 +222,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
         report.skipped.push({ file: file.name, reason: 'No class year in its name or folder (the AC drive uses MDCU72 or AC72).' });
         continue;
       }
-      if (file.stations || file.unread) {
+      if (file.stations?.length) {
         spotKeys.push(file);
         continue;
       }
