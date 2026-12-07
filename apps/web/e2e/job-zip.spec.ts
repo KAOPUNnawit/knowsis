@@ -156,6 +156,8 @@ test('a deck and a lecture Job make the same trip, files and all', async ({ page
   ]);
   await page.getByRole('button', { name: 'Build the deck' }).click();
   await expect(page.locator('.step.done')).toHaveCount(1, { timeout: 60_000 });
+  // The next Stage has failed, so no step still shows its progress.
+  await expect(page.locator('.now')).toHaveCount(0);
   const stepsBefore = (await page.locator('ol.steps').textContent())!;
 
   await seedLecture(page, { id: 'l-e2e', title: 'CVS EP.1 Physiology', createdAt: '2026-12-05T10:00:00.000Z', pinned: true });
