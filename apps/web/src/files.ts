@@ -67,10 +67,15 @@ export async function jobFile(job: HandoutJob): Promise<string> {
  * opened the dialog, so that page takes the frame's title meanwhile. Refuses with a plain message, and prints nothing,
  * when the page never lays out or `unfit` says it would print wrong.
  */
-async function printFrame(html: string, ready: (doc: Document) => boolean, unfit: (doc: Document) => string | undefined = () => undefined): Promise<void> {
+async function printFrame(
+  html: string,
+  ready: (doc: Document) => boolean,
+  unfit: (doc: Document) => string | undefined = () => undefined,
+  style = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0',
+): Promise<void> {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
-  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
+  frame.style.cssText = style;
   frame.srcdoc = html;
   document.body.append(frame);
   await new Promise((done) => frame.addEventListener('load', done, { once: true }));
@@ -107,6 +112,15 @@ export const printDeckPdf = (html: string) =>
         : doc.documentElement.hasAttribute('data-unsettled')
           ? 'The page numbers in the PDF did not settle, so nothing was printed.'
           : undefined,
+  );
+
+/** Prints a case hand-in PDF once every slide page has rendered and flowchart edges are drawn at 1280×720. */
+export const printCasePdf = (html: string) =>
+  printFrame(
+    html,
+    (doc) => doc.documentElement.hasAttribute('data-ready'),
+    undefined,
+    'position:fixed;left:-2000px;top:0;width:1280px;height:720px;border:0;opacity:0;pointer-events:none',
   );
 
 /** Scales the A4 pages inside a preview frame to the frame's width, so a page is never cut off at the side. */

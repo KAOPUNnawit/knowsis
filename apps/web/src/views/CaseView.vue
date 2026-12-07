@@ -3,11 +3,14 @@ import { checkPublishGate } from '@knowsis/core';
 import { CASE_STAGES, type CaseJob, type CaseStage, type LectureSource, newCaseJob, nextCaseStage, runCase } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import PublishDialog from '../components/PublishDialog.vue';
 import { gateway } from '../ai.ts';
-import { caseUrl } from '../cases.ts';
+import { casePdfHtml, caseRepoName, caseSiteFiles, caseUrl, checkCasePdfSize } from '../cases.ts';
 import { errorText } from '../errors.ts';
+import { download, printCasePdf } from '../files.ts';
 import { fileBytes, listCases, opened, putFile, saveCase } from '../jobs.ts';
 import { renderPdf } from '../pdf.ts';
+import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 
 const STAGE_TEXT: Record<CaseStage, [string, string]> = {
   web: ['Web sources', 'Open credible guidelines and review pages'],
@@ -28,14 +31,21 @@ const busy = ref<string>();
 const progress = ref(0);
 const error = ref<string>();
 const running = computed(() => Boolean(busy.value));
+const printing = ref(false);
 const next = computed(() => (job.value ? nextCaseStage(job.value) : undefined));
 const writtenSlides = computed(() => (job.value?.slides ?? []).filter(Boolean).length);
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
-const publishLock = computed(() => {
+const gateLock = (verb: 'Printing' | 'Publishing') => {
   const current = job.value;
-  if (!current?.done.includes('factcheck')) return 'Publishing waits for the fact-check.';
+  if (!current?.done.includes('factcheck')) return `${verb} waits for the fact-check.`;
   const gate = checkPublishGate(current.flags, current.reviews);
-  return gate.ok ? '' : `Publishing stays locked until ${gate.blocking.length === 1 ? 'the high-severity flag is' : `${gate.blocking.length} high-severity flags are`} approved, edited or rejected.`;
+  return gate.ok ? '' : `${verb} stays locked until ${gate.blocking.length === 1 ? 'the high-severity flag is' : `${gate.blocking.length} high-severity flags are`} approved, edited or rejected.`;
+};
+const printLock = computed(() => gateLock('Printing'));
+const publishLock = computed(() => gateLock('Publishing'));
+const tutorLiveUrl = computed(() => {
+  const url = job.value?.published?.url;
+  return url ? new URL('tutor.html', url.endsWith('/') ? url : `${url}/`).href : '';
 });
 
 onMounted(async () => {
@@ -85,6 +95,12 @@ async function start() {
     job.value = newCaseJob(id, sources, { course: course.value.trim(), text: caseText.value.trim(), ...(parsedMinutes ? { minutes: parsedMinutes } : {}) });
     starting.value = false;
     files.value = [];
+    presenterName.value = '';
+    presenterId.value = '';
+    presenterGroup.value = '';
+    pdfFile.value = undefined;
+    publishError.value = undefined;
+    stillBuilding.value = false;
     await saveCase(job.value);
     await run();
   } catch (e) {
@@ -121,6 +137,90 @@ async function run() {
 }
 
 const preview = (view: 'student' | 'tutor') => job.value && window.open(caseUrl(job.value, view), '_blank');
+
+// Hand-in PDF dialog: presenter details live only in ephemeral component state, never saved into CaseJob or published.
+const pdfDialog = ref<HTMLDialogElement>();
+const presenterName = ref('');
+const presenterId = ref('');
+const presenterGroup = ref('');
+const limitMb = ref<string | number>(10);
+const pdfFile = ref<File>();
+const pdfError = ref<string>();
+const sizeCheck = computed(() => (pdfFile.value ? checkCasePdfSize(pdfFile.value.size, Number(limitMb.value)) : undefined));
+
+function openPdfDialog() {
+  if (!job.value || printLock.value) return;
+  pdfError.value = undefined;
+  pdfDialog.value?.showModal();
+}
+
+const pickSavedPdf = (event: Event) => {
+  pdfFile.value = (event.target as HTMLInputElement).files?.[0];
+};
+
+async function printHandIn() {
+  if (!job.value || printLock.value || printing.value) return;
+  printing.value = true;
+  pdfError.value = undefined;
+  try {
+    await printCasePdf(casePdfHtml(job.value, { name: presenterName.value, id: presenterId.value, group: presenterGroup.value }));
+  } catch (e) {
+    pdfError.value = errorText(e, 'Printing the hand-in PDF');
+  } finally {
+    printing.value = false;
+  }
+}
+
+const publishDialog = ref<InstanceType<typeof PublishDialog>>();
+const repo = ref('');
+const publishBusy = ref<string>();
+const publishError = ref<string>();
+const stillBuilding = ref(false);
+
+function openPublish() {
+  if (!job.value || publishLock.value) return;
+  repo.value = caseRepoName(job.value);
+  publishError.value = undefined;
+  publishDialog.value?.open();
+}
+
+async function publishPages() {
+  const current = job.value;
+  if (!current || publishLock.value || !repo.value) return;
+  publishError.value = undefined;
+  try {
+    publishBusy.value = 'Signing in to GitHub…';
+    const owner = await githubLogin(publishing.token);
+    const next: CaseJob = { ...current, published: { url: pagesUrl(owner, repo.value, ''), at: new Date().toISOString() } };
+    publishBusy.value = 'Building the presentation…';
+    const status = await publishToPages(
+      publishing.token,
+      { owner, repo: repo.value, description: 'Interactive case presentation made with Knowsis', files: caseSiteFiles(next) },
+      (text) => (publishBusy.value = text),
+    );
+    await saveCase(next);
+    if (job.value?.id === current.id) {
+      stillBuilding.value = status === 'building';
+      job.value = next;
+      publishDialog.value?.close();
+    }
+  } catch (e) {
+    publishError.value = errorText(e, 'Publishing the case');
+  } finally {
+    publishBusy.value = undefined;
+  }
+}
+
+function downloadZip() {
+  const current = job.value;
+  if (!current || publishLock.value) return;
+  publishError.value = undefined;
+  try {
+    download(`${caseRepoName(current)}.zip`, new Blob([siteZip(caseSiteFiles(current), 'case').slice()], { type: 'application/zip' }));
+  } catch (e) {
+    publishError.value = errorText(e, 'Packing the case ZIP');
+  }
+}
 </script>
 
 <template>
@@ -129,15 +229,20 @@ const preview = (view: 'student' | 'tutor') => job.value && window.open(caseUrl(
       <p class="crumbs"><span>Case presentation</span></p>
       <h1>{{ job?.plan?.title ?? 'Case presentation' }}</h1>
       <p class="lede">Turn a case and your course files into an interactive slide deck with a tutor view, per-slide QR codes and a checked sources list.</p>
+      <p v-if="job?.published" class="lede live" role="status">
+        Published at <a :href="job.published.url" target="_blank" rel="noopener">{{ job.published.url }}</a> (<a :href="tutorLiveUrl" target="_blank" rel="noopener">tutor view</a>)<template v-if="stillBuilding">; GitHub Pages is still building, so the link works in a few minutes</template>.
+      </p>
     </div>
     <div class="actions">
       <button v-if="job?.done.includes('slides')" class="btn" type="button" @click="preview('student')">Preview student deck</button>
       <button v-if="job?.done.includes('slides')" class="btn" type="button" @click="preview('tutor')">Preview tutor view</button>
+      <button v-if="job?.done.includes('slides')" class="btn" type="button" :disabled="Boolean(printLock) || running || printing" :title="printLock" @click="openPdfDialog">Hand-in PDF</button>
+      <button v-if="job?.done.includes('slides')" class="btn btn-primary" type="button" :disabled="Boolean(publishLock) || running || Boolean(publishBusy)" :title="publishLock" @click="openPublish">{{ publishBusy ?? 'Publish' }}</button>
       <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/case/review', query: { job: job.id } }">
         {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
       </RouterLink>
       <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
-      <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New case</button>
+      <button v-if="job && !starting" class="btn" type="button" :disabled="running || Boolean(publishBusy)" @click="starting = true">New case</button>
     </div>
   </header>
 
@@ -209,13 +314,53 @@ const preview = (view: 'student' | 'tutor') => job.value && window.open(caseUrl(
       </section>
     </div>
   </div>
+
+  <dialog v-if="job" ref="pdfDialog" class="sheet pad modal" aria-labelledby="case-pdf-h">
+    <div class="stack">
+      <h2 id="case-pdf-h">Hand-in PDF</h2>
+      <p class="muted small">Every answer prints open. Your details go only on this PDF’s cover and are never saved in Knowsis or published.</p>
+      <label class="field"><span>Presenter name (PDF cover only)</span><input v-model="presenterName" class="select" placeholder="Optional" /></label>
+      <label class="field"><span>Student ID (PDF cover only)</span><input v-model="presenterId" class="select" placeholder="Optional" /></label>
+      <label class="field"><span>Group (PDF cover only)</span><input v-model="presenterGroup" class="select" placeholder="Optional" /></label>
+      <button class="btn btn-primary" type="button" :disabled="printing || Boolean(printLock)" :title="printLock" @click="printHandIn">{{ printing ? 'Preparing PDF…' : 'Print hand-in PDF' }}</button>
+      <p v-if="pdfError" class="inset err" role="alert">{{ pdfError }}</p>
+      <h3>Check course size limit</h3>
+      <label class="field"><span>Course size limit (MB)</span><input v-model="limitMb" class="select" type="number" min="0.1" step="0.5" /></label>
+      <label class="field"><span>Saved hand-in PDF</span><input class="pick" type="file" accept="application/pdf" @change="pickSavedPdf" /></label>
+      <p v-if="sizeCheck" class="inset" :class="{ err: !sizeCheck.ok }" :role="sizeCheck.ok ? 'status' : 'alert'">{{ sizeCheck.message }}</p>
+      <div class="actions"><button class="btn btn-quiet" type="button" @click="pdfDialog?.close()">Close</button></div>
+    </div>
+  </dialog>
+
+  <PublishDialog
+    v-if="job"
+    :key="job.id"
+    ref="publishDialog"
+    v-model:repo="repo"
+    heading="Publish this case"
+    repo-label="Repository for this case"
+    :confirm="`This presentation uses my course files (${job.sources.map((s) => s.name).join(', ')}). I have permission to put it on a public website, and I understand no personal details are included.`"
+    zip-note="The student presentation (with per-slide QR codes), the tutor view and the steps to publish them yourself, in one ZIP. No personal details are included."
+    :busy="publishBusy"
+    :error="publishError"
+    @publish="publishPages"
+    @zip="downloadZip"
+  >
+    <p class="muted small">Publishes <span class="mono">index.html</span> (with per-slide QR codes pointing to this site) and <span class="mono">tutor.html</span> to a public repository. Personal details are never published.</p>
+  </PublishDialog>
 </template>
 
 <style scoped>
-.start { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
+.start, .stack { display: flex; flex-direction: column; gap: 10px; }
+.start { margin-bottom: 20px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .area { font: inherit; line-height: 1.5; padding: 10px; }
 .small { font-size: 13px; }
 .lock { color: var(--warn); }
+.err { color: var(--bad); }
+.live { overflow-wrap: anywhere; }
+.pick { max-width: 100%; }
+.modal { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--rule); }
+.modal::backdrop { background: rgb(15 20 30 / 0.35); }
 .issues { margin: 0; padding-left: 36px; display: flex; flex-direction: column; gap: 6px; }
 </style>
