@@ -247,6 +247,8 @@ test('starts a second lecture once one has finished, and keeps the first in the 
 
 test('two flags on one transcript line can each be decided', async ({ page }) => {
   await page.goto('#/');
+  // A second address before the first screen has opened can be lost.
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await page.evaluate(async () => {
     const { saveLecture } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
     const at = '2026-12-06T10:00:00.000Z';
