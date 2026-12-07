@@ -162,13 +162,15 @@ describe('spot-test Pipeline: the fact-check', () => {
     const { d, gateway } = deps();
     await runSpot(job(), d);
     const checks = gateway.calls.filter((c) => c.task === 'factcheck.evidence');
-    expect(checks.map(claimIds)).toEqual([['s1.q0', 's1.q1', 's1.r0', 's1.r1'], ['s3.q0', 's3.l0']]);
+    expect(checks.map(claimIds)).toEqual([['s1.q0', 's1.q1', 's1.p0', 's1.r0', 's1.r1'], ['s3.q0', 's3.p0', 's3.l0']]);
+    expect(checks[0]!.system).toContain('write any fix so it still explains that answer');
     const first = textOf(checks[0]!);
     expect(first).toContain("Evidence: the station's picture.");
     expect(first).toContain('Evidence: Nervous tissue.pdf page 2. Text layer: Neurons: the axon hillock has no Nissl bodies');
     expect(first).not.toContain('Ear.pdf');
     expect(first).toContain('- claim s1.q1: Astrocytes are star-shaped glia. Neurons are larger, and microglia are small and dark. (explains Q2 “Identify the cell at B”, whose key is A · Astrocyte)');
     expect(first).toContain('- claim s1.r1: Reading a Nissl stain: Part: Axon hillock; Nissl bodies: none');
+    expect(first).toContain('- claim s1.p0: Nervous tissue.pdf page 2 shows Neuron with its axon hillock');
     expect(textOf(checks[1]!)).toContain('- claim s3.l0: Spiral organ → Cochlear nerve (connection map “Hearing”)');
     expect(checks[0]!.content.filter((p) => p.type === 'image')).toHaveLength(2);
   });

@@ -66,6 +66,9 @@ async function start() {
     busy.value = `Reading ${key.value.name}`;
     const { stations, unread } = await readSpotPdf(new Uint8Array(await key.value.arrayBuffer()));
     readNote.value = `Read ${stations.length} station${stations.length === 1 ? '' : 's'} of the key.${unread.length ? ` Could not read page${unread.length === 1 ? '' : 's'} ${unread.join(', ')}; ${unread.length === 1 ? 'it is' : 'they are'} left out and listed for you to decide.` : ''}`;
+    const input = { title: title.value.trim(), course: course.value.trim(), chapters: names, stations: stations.map(({ page, items }) => ({ page, items })), unread };
+    // Refuses a key with nothing to print before any handout is rendered.
+    newSpotJob(id, { ...input, sources: [] });
     const sources: LectureSource[] = [];
     for (const [n, file] of handouts.value.entries()) {
       const sourceId = `f${n + 1}`;
@@ -80,8 +83,7 @@ async function start() {
       sources.push({ id: sourceId, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) });
     }
     for (const s of stations) await putFile(`photo:${id}:${s.page}`, s.photo);
-    const input = { title: title.value.trim(), course: course.value.trim(), chapters: names, stations: stations.map(({ page, items }) => ({ page, items })), unread, sources };
-    job.value = newSpotJob(id, input);
+    job.value = newSpotJob(id, { ...input, sources });
     starting.value = false;
     key.value = undefined;
     handouts.value = [];
