@@ -5,6 +5,7 @@ import {
   FETCH_ON_THIS_COMPUTER,
   type LectureJob,
   type Segment,
+  checkAgainstHandout,
   checkLectureLink,
   fileLectureJob,
   handoutTerms,
@@ -24,7 +25,7 @@ import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
 import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
-import { listJobs, listLectures, opened, saveLecture } from '../jobs.ts';
+import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture } from '../jobs.ts';
 import { followRun, runOnce } from '../runs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
@@ -46,6 +47,8 @@ const localFile = ref<File>();
 const browser = ref('');
 const handouts = ref<Array<{ id: string; title: string; terms: string[] }>>([]);
 const handoutId = ref('');
+const sources = ref<Array<{ id: string; title: string }>>([]);
+const checkWith = ref('');
 let player: VideoPlayer | undefined;
 
 const lecture = computed(() => job.value?.lecture);
@@ -61,10 +64,12 @@ const browserName = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
 onMounted(async () => {
   void detectCompanion();
-  handouts.value = (await listJobs())
-    .map((j) => ({ id: j.id, title: j.plan?.lecture?.title ?? j.title, terms: handoutTerms(j) }))
-    .filter((h) => h.terms.length);
+  const saved = await listJobs();
+  sources.value = saved.map((j) => ({ id: j.id, title: j.plan?.lecture?.title ?? j.title }));
+  handouts.value = sources.value.map((s, i) => ({ ...s, terms: handoutTerms(saved[i]!) })).filter((h) => h.terms.length);
   job.value = opened(await listLectures(), route.query.job);
+  // The handout a check already ran against comes first, so reopening the screen never starts that check over by default.
+  checkWith.value = saved.find((j) => j.source.id === job.value?.check?.sourceId)?.id ?? job.value?.handout?.id ?? sources.value[0]?.id ?? '';
   if (job.value?.videoId) await mountPlayer(job.value.videoId);
 });
 
@@ -208,6 +213,26 @@ async function run() {
   }
 }
 
+/** Checks what the tutor says against a handout's own pages (#47); its Flags join the lecture's, for the same Review and pin. */
+async function checkHandout() {
+  const id = job.value?.id;
+  const handout = sources.value.find((h) => h.id === checkWith.value);
+  if (!id || !handout) return;
+  error.value = undefined;
+  try {
+    busy.value = 'Starting…';
+    const saved = await loadJob(handout.id);
+    if (!saved) throw new Error('That handout is no longer saved in this browser.');
+    await runOnce(id, { list: listLectures, save: saveLecture }, async (current, report) =>
+      checkAgainstHandout(current, saved.source, { gateway: await gateway(), image: (page) => fileBytes(`full:${handout.id}:${page}`), ...report }),
+    );
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busy.value = undefined;
+  }
+}
+
 async function decide(flag: Flag, decision: 'approve' | 'reject') {
   if (!job.value) return;
   const reviewer = localStorage.getItem('synapse.reviewer') || 'Tutor';
@@ -238,7 +263,10 @@ const KIND: Record<string, string> = {
   oversimplified: 'Oversimplified',
   inconsistent: 'Inconsistent',
   possible_asr_error: 'Check the audio',
+  contradicted: 'Not what the handout says',
+  uncertain: 'The handout does not settle it',
 };
+const page = (f: Flag) => (f.evidence?.kind === 'page' ? ` · handout page ${f.evidence.page}` : '');
 const resumable = computed(() => job.value && !job.value.done.includes('analyze') && !busy.value);
 </script>
 
@@ -389,10 +417,10 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
           <button class="ts num link" type="button" :aria-label="`Play from ${t(s.start)}`" @click="seek(s.start)">{{ t(s.start) }}</button>
           <span lang="th" class="said" @click="seek(s.start)">{{ s.text }}</span>
           <div v-for="f in flagsAt(s.start)" :key="f.id" class="fix">
-            <span class="top"><span class="v v-warn">{{ KIND[f.kind] ?? f.kind }}</span><span class="sev">{{ f.severity }}</span></span>
-            <p lang="th">{{ f.suggestion }}</p>
+            <span class="top"><span class="v v-warn">{{ KIND[f.kind] ?? f.kind }}</span><span class="sev">{{ f.severity }}{{ page(f) }}</span></span>
+            <p lang="th">{{ f.suggestion ?? f.message }}</p>
             <div v-if="!reviewOf(f)" class="actions">
-              <button class="btn btn-primary" type="button" @click="decide(f, 'approve')">Approve and pin</button>
+              <button v-if="f.suggestion" class="btn btn-primary" type="button" @click="decide(f, 'approve')">Approve and pin</button>
               <button class="btn" type="button" @click="decide(f, 'reject')">Dismiss</button>
             </div>
             <span v-else class="v v-ok">{{ reviewOf(f)!.decision === 'reject' ? 'Dismissed' : 'Pinned to the description' }}</span>
@@ -421,10 +449,21 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         </div>
       </div>
       <div v-else class="pad stack">
+        <div v-if="sources.length" class="field">
+          <span>Check what is said against a handout</span>
+          <div class="actions">
+            <select v-model="checkWith" class="select" aria-label="Handout to check against">
+              <option v-for="h in sources" :key="h.id" :value="h.id">{{ h.title }}</option>
+            </select>
+            <button class="btn" type="button" :disabled="!checkWith || !!busy" @click="checkHandout">Check against this handout</button>
+          </div>
+          <span class="muted small">A second model sees each statement with only the handout pages that cover it. Another handout starts the check over.</span>
+          <span v-if="job?.check" class="muted small">Checked {{ job.check.verdicts.length }} of the {{ job.check.statements.filter((s) => s.pages.length).length }} statements the handout covers.</span>
+        </div>
         <div v-for="f in flags" :key="f.id" class="qrow">
-          <p><button class="link mono" type="button" @click="seek((f.locator as { start: number }).start)">{{ t((f.locator as { start: number }).start) }}</button> <span class="v v-warn">{{ KIND[f.kind] ?? f.kind }}</span> {{ f.severity }}</p>
+          <p><button class="link mono" type="button" @click="seek((f.locator as { start: number }).start)">{{ t((f.locator as { start: number }).start) }}</button> <span class="v v-warn">{{ KIND[f.kind] ?? f.kind }}</span> {{ f.severity }}{{ page(f) }}</p>
           <p lang="th" class="small">{{ f.message }}</p>
-          <p lang="th" class="small"><b>Fix:</b> {{ f.suggestion }}</p>
+          <p v-if="f.suggestion" lang="th" class="small"><b>Fix:</b> {{ f.suggestion }}</p>
           <span v-if="reviewOf(f)" class="v v-ok">{{ reviewOf(f)!.decision === 'reject' ? 'Dismissed' : 'Pinned' }}</span>
         </div>
       </div>
