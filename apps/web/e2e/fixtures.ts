@@ -87,7 +87,7 @@ const SPOT_KEY = `<style>@page { size: 960px 540px; margin: 0 } body { margin: 0
   <p style="left:60px;top:90px">1. Identify structure A</p><p style="left:90px;top:130px">a. First placeholder</p><p style="left:90px;top:170px;color:#e8463a">b. Second placeholder</p>
   <p style="left:60px;top:210px">2. Identify structure B</p><p style="left:90px;top:250px;color:#e8463a">a. Third placeholder</p><p style="left:90px;top:290px">b. Fourth placeholder</p>
   <svg width="400" height="400"><rect x="100" y="100" width="200" height="200" fill="#4a90d9"/><path d="M10 10L150 150" stroke="#00a000" stroke-width="10"/><text x="360" y="390" font-size="40" fill="#8000c0">B</text></svg></section>
-<section><p style="left:60px;top:90px">3. A question with no picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>
+<section><p style="left:880px;top:500px">3</p><p style="left:60px;top:90px">3. A question with no picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>
 <section><svg width="400" height="400" style="left:120px;top:60px"><rect width="400" height="400" fill="#f4d9d9"/></svg><p style="left:60px;top:90px">4. A question over its picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>`;
 
 export async function spotKeyPdf(browser: Browser): Promise<Buffer> {

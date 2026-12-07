@@ -12,7 +12,7 @@ import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummari
 import { PaperFile, PaperReport, PoolItem, buildPool, capPerTopic, readPaper, topicOutline } from './papers.ts';
 import { TopicPlan, planTopics } from './plan.ts';
 import { LectureSource, Numbering } from './source.ts';
-import { PlacedStation, placeStations, splitStations, spotLabel, stationId } from './spots.ts';
+import { PlacedStation, isMock, placeStations, splitStations, spotLabel, stationId } from './spots.ts';
 
 /** The eight Stages of Handout Pro Max, in order. A Stage runs only when every Stage before it is done. */
 export const STAGES = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck', 'review', 'export'] as const;
@@ -174,7 +174,12 @@ async function settleStations(job: HandoutJob, bare: Measure, deps: HandoutDeps)
     const { onTopic } = splitStations(current.spots, current.pool, current.spotReview);
     const squeezed = (measure.fit ?? []).flatMap((fit, index) => (fit === bare.fit?.[index] && !measure.overflow.includes(index) ? [] : [topicAtPage(current, index)]));
     const moved = squeezed.flatMap((topic) => onTopic.findLast((s) => s.topic === (topic ?? -1) + 1) ?? []);
-    if (!moved.length) break;
+    if (!moved.length) {
+      // The pages after the handout's own are the Spot review pages.
+      const long = measure.overflow.filter((index) => index >= (bare.fit?.length ?? Infinity));
+      const issues = long.map((index): Issue => ({ stage: 'build', message: `Handout page ${index + 1} (Spot review) is too long for one A4 page.` }));
+      return { ...current, issues: [...current.issues, ...issues] };
+    }
     current = { ...current, spotReview: [...current.spotReview, ...moved.map((s) => stationId(s.file, s.page))] };
   }
   return current;
@@ -213,7 +218,11 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
         report.skipped.push({ file: file.name, reason: 'Not a PDF or a photo.' });
         continue;
       }
-      const spot = file.stations || file.unread;
+      const spot = Boolean(file.stations?.length);
+      if (!spot && isMock(file)) {
+        report.skipped.push({ file: file.name, reason: 'A mock test, which is no past exam, with no typed station to read.' });
+        continue;
+      }
       if (!(spot ? spotLabel(file) : file.year)) {
         report.skipped.push({ file: file.name, reason: 'No class year in its name or folder (the AC drive uses MDCU72 or AC72).' });
         continue;

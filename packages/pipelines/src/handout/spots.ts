@@ -7,10 +7,14 @@ import type { Topic } from './plan.ts';
 
 const MOCK = /^Mock spot( \d{2})?$/;
 
-/** What the handout calls a spot test: its exam's year, or "Mock spot 82" for a "mock spot 82.pdf", which is no past exam. Null when its name says neither. */
+/** A spot test that a "mock spot" or "demo spot" in its name or folder says is no past exam. */
+export const isMock = (file: PaperFile) => /(?:mock|demo)[\s_-]*spot/i.test(`${file.path}/${file.name}`);
+
+/** What the handout calls a spot test: its exam's year, or "Mock spot 82" for a "mock spot 82.pdf". Null when its name gives neither. */
 export function spotLabel(file: PaperFile): string | null {
-  const mock = /(?:mock|demo)[\s_-]*spot(?:\D*(\d{2})(?!\d))?/i.exec(`${file.path} ${file.name}`);
-  return mock ? ['Mock spot', mock[1]].filter(Boolean).join(' ') : file.year;
+  if (!isMock(file)) return file.year;
+  const [, year] = /(?:spot|mdcu|md|ac|ps)[\s_-]*(\d{2})(?!\d)/i.exec(`${file.path}/${file.name}`) ?? [];
+  return year ? `Mock spot ${year}` : 'Mock spot';
 }
 
 /** A spot station that one of the lecture's topics teaches. Its questions, answers and picture are the key's own. */
@@ -54,7 +58,9 @@ export async function placeStations(
   for (const file of input.files) {
     dropped.push(...(file.unread ?? []).map((page) => ({ file: file.name, number: `on page ${page}`, reason: 'The page could not be read for certain, or has no picture.' })));
     if (!file.stations?.length) continue;
-    const stations = file.stations.map((station, i) => ({ ...station, number: i + 1 }));
+    // A page that could not be read is still a station of the key, so it counts.
+    const order = [...file.stations.map((s) => s.page), ...(file.unread ?? [])].sort((a, b) => a - b);
+    const stations = file.stations.map((station) => ({ ...station, number: order.indexOf(station.page) + 1 }));
     const list = stations.map(({ number, items }) => `Station ${number}\n${items.map((item) => `- ${item.stem} Options: ${item.options.join(' / ')}. Answer: ${answerText(item) || 'not given'}`).join('\n')}`);
     const answer = await gateway.generate({
       role: 'planner',
@@ -65,7 +71,9 @@ export async function placeStations(
     });
     answers.push(answer);
     for (const { number, page, items } of stations) {
-      const topic = answer.data.stations.find((s) => s.station === number)?.topic;
+      const placement = answer.data.stations.find((s) => s.station === number);
+      if (!placement) dropped.push({ file: file.name, number: `station ${number}`, reason: 'The model did not say which topic teaches it.' });
+      const topic = placement?.topic;
       if (!topic || topic < 1 || topic > input.topicCount) continue;
       if (items.some((item) => !item.answer)) dropped.push({ file: file.name, number: `station ${number}`, reason: 'The key marks no single answer to one of its questions.' });
       else all.push({ file: file.id, page, items, name: `Spot ${number}`, topic, years: [spotLabel(file)!] });
@@ -80,7 +88,7 @@ export async function placeStations(
         !p.years.includes(station.years[0]!) &&
         ![...p.years, ...station.years].some((year) => MOCK.test(year)) &&
         p.items.length === station.items.length &&
-        p.items.every((item, i) => named(item) && sameText(answerText(item), answerText(station.items[i]!))),
+        p.items.every((item, i) => named(item) && sameText(item.stem, station.items[i]!.stem) && sameText(answerText(item), answerText(station.items[i]!))),
     );
     if (twin) twin.years.push(...station.years);
     else placed.push(station);

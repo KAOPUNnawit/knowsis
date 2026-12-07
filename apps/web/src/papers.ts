@@ -25,7 +25,7 @@ export async function readPaperFiles(jobId: string, files: File[], onFile: (text
       for (const p of pages) await putFile(`paper:${jobId}:${fileId}:${p.info.page}`, p.view);
       const { stations, unread } = /spot/i.test(`${path} ${file.name}`) ? await readSpotPdf(bytes) : { stations: [], unread: [] };
       for (const s of stations) await putFile(`spot:${jobId}:${fileId}:${s.page}`, s.photo);
-      const spot = stations.length || unread.length ? { stations: stations.map(({ page, items }) => ({ page, items })), unread } : {};
+      const spot = stations.length ? { stations: stations.map(({ page, items }) => ({ page, items })), unread } : {};
       papers.push({ ...base, pages: pages.map((p) => ({ page: p.info.page, text: p.info.text })), ...spot });
     } else if (file.type.startsWith('image/')) {
       await putFile(`paper:${jobId}:${fileId}:1`, file);

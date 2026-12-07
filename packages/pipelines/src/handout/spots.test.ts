@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { SpotItem } from '../spot/station.ts';
 import { HandoutJob, runHandout } from './job.ts';
 import type { PaperFile, PoolItem } from './papers.ts';
-import { type PlacedStation, placeStations, splitStations, spotLabel, stationView } from './spots.ts';
+import { type PlacedStation, isMock, placeStations, splitStations, spotLabel, stationView } from './spots.ts';
 
 const item = (number: string, options: string[], answer: string | null): SpotItem => ({ number, stem: `Identify structure ${number}`, options, answer });
 const station = (page: number, ...items: SpotItem[]) => ({ page, items });
@@ -31,11 +31,16 @@ describe('placing a spot test’s stations', () => {
     expect((await place([key('p1', 'AC79', [nerve, artery])], [0, 3])).placed).toEqual([]);
   });
 
-  it('names each page of the key that could not be read, and asks nothing when none could', async () => {
-    const { placed, dropped, gateway } = await place([{ ...key('p1', 'AC79', []), unread: [3, 4] }]);
-    expect(placed).toEqual([]);
-    expect(dropped.map((d) => d.number)).toEqual(['on page 3', 'on page 4']);
-    expect(gateway.calls).toHaveLength(0);
+  it('names each page of the key that could not be read, and counts it in the numbers of the stations after it', async () => {
+    const { placed, dropped } = await place([{ ...key('p1', 'AC79', [station(2, ...nerve.items), station(4, ...artery.items)]), unread: [3] }], [1, null, 1]);
+    expect(placed.map((s) => [s.page, s.name])).toEqual([[2, 'Spot 1'], [4, 'Spot 3']]);
+    expect(dropped.map((d) => d.number)).toEqual(['on page 3']);
+  });
+
+  it('reports a station that the model left out of its reply', async () => {
+    const { placed, dropped } = await place([key('p1', 'AC79', [nerve, artery])], [1]);
+    expect(placed).toHaveLength(1);
+    expect(dropped).toEqual([{ file: 'AC79 spot key.pdf', number: 'station 2', reason: 'The model did not say which topic teaches it.' }]);
   });
 
   it.each([
@@ -43,10 +48,16 @@ describe('placing a spot test’s stations', () => {
     ['AnswerKey_demoSPOT.pdf', null, 'Mock spot'],
     ['Demo Spot MDCU82.pdf', 'AC82', 'Mock spot 82'],
     ['mock spot test 2026.pdf', null, 'Mock spot'],
+    ['MDCU82 mock spot key.pdf', 'AC82', 'Mock spot 82'],
     ['AC79 spot key.pdf', 'AC79', 'AC79'],
     ['spot key.pdf', null, null],
   ])('labels %s', (name, year, label) => {
     expect(spotLabel({ ...key('p1', 'AC79', []), name, year })).toBe(label);
+  });
+
+  it('takes no real exam for a mock because of where its folder and name meet', () => {
+    expect(isMock({ ...key('p1', 'AC79', []), path: 'Anatomy/Demo', name: 'spot MDCU79 key.pdf' })).toBe(false);
+    expect(isMock({ ...key('p1', 'AC79', []), path: 'Anatomy/Mock spot', name: 'key.pdf' })).toBe(true);
   });
 
   it('never counts a mock test as a year that asked a structure', async () => {
@@ -65,13 +76,16 @@ describe('placing a spot test’s stations', () => {
   });
 
   it('merges what two years asked alike onto the newer picture, and nothing else', async () => {
-    const again = station(9, item('7', ['Second nerve.', 'Third nerve'], 'A'));
+    const again = station(9, item('1', ['Second nerve.', 'Third nerve'], 'A'));
     const { placed, merged } = await place([key('p1', 'AC77', [nerve]), key('p2', 'AC81', [again]), key('p3', 'AC79', [artery])], [1], [1], [1]);
     expect(placed.map((s) => [s.file, s.name, s.years])).toEqual([['p2', 'Spot 1', ['AC81', 'AC77']], ['p3', 'Spot 1', ['AC79']]]);
     expect(merged).toBe(1);
     // A letter of the picture names no structure, so the same letter in two years is not the same question.
     const letter = station(4, item('3', ['A', 'B'], 'B'));
     expect((await place([key('p1', 'AC77', [letter]), key('p2', 'AC81', [letter])], [1], [1])).placed).toHaveLength(2);
+    // Nor is the same answer to another question.
+    const not = { ...again, items: [{ ...again.items[0]!, stem: 'Which nerve is NOT here?' }] };
+    expect((await place([key('p1', 'AC77', [nerve]), key('p2', 'AC81', [not])], [1], [1])).placed).toHaveLength(2);
     // Nor are two stations of one year, or of two topics.
     expect((await place([key('p1', 'AC77', [nerve, nerve])], [1, 1])).placed).toHaveLength(2);
     expect((await place([key('p1', 'AC77', [nerve]), key('p2', 'AC81', [nerve])], [1], [2])).placed).toHaveLength(2);
@@ -124,16 +138,17 @@ describe('building a handout with stations', () => {
   });
 
   /** Lays pages out as a browser would: a page with more stations than `room` is set tighter. */
-  const build = (room: number[], overflow = false) => {
+  const build = (room: number[], overflow = false, spots = job.spots, long = false) => {
     const measured: string[] = [];
     const measure = async (html: string) => {
       measured.push(html);
       const pages = html.split('<section class="page').slice(1);
       const tight = pages.map((p, i) => (p.match(/spotq first/g)?.length ?? 0) > (room[i] ?? 99));
+      if (long) return { overflow: pages.flatMap((p, i) => (p.includes('<h1>Spot review') ? [i] : [])), diagramErrors: [], fit: pages.map(() => '10pt') };
       return { overflow: overflow ? tight.flatMap((t, i) => (t ? [i] : [])) : [], diagramErrors: [], fit: tight.map((t) => (t && !overflow ? '9pt' : '10pt')) };
     };
     const none = async () => new Uint8Array();
-    return runHandout(job, { gateway: recordedGateway({}), pdf: none, image: none, save: async () => {}, measure }, 'build').then((done) => ({ done, measured }));
+    return runHandout({ ...job, spots }, { gateway: recordedGateway({}), pdf: none, image: none, save: async () => {}, measure }, 'build').then((done) => ({ done, measured }));
   };
 
   it('leaves the stations that fit on their pages', async () => {
@@ -147,6 +162,11 @@ describe('building a handout with stations', () => {
     const { done } = await build([0, 1, 1]);
     expect(done.spotReview).toEqual(['p1-2']);
     expect(done.issues).toEqual([]);
+  });
+
+  it('flags a Spot review page that is too long, whose answers would be cut', async () => {
+    const { done } = await build([], false, [spot(1, 1), spot(2, 1), spot(3, 1)], true);
+    expect(done.issues).toEqual([{ stage: 'build', message: 'Handout page 4 (Spot review) is too long for one A4 page.' }]);
   });
 
   it('moves every station off a page with no room, and never asks the writer to shorten it', async () => {
