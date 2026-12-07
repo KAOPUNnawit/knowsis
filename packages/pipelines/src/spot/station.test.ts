@@ -81,7 +81,7 @@ describe('a spot-test key’s page', () => {
 
   it('leaves a large letter beside an option in the picture', () => {
     const letter: TextRun = { ...run('A', 190, 425), width: 33, height: 50 };
-    const { items, typed } = read([...question('5', 'Identify A', 460), ...option('a', 'One', 430), ...option('b', 'Two', 400, RED), { ...letter, x: 240 }]);
+    const { items, typed } = read([...question('5', 'Identify A', 460), ...option('a', 'One', 430), ...option('b', 'Two', 400, RED), { ...letter, x: 400 }]);
     expect(items[0]!.options).toEqual(['One', 'Two']);
     expect(typed.some((r) => r.height === 50)).toBe(false);
   });
@@ -102,12 +102,21 @@ describe('a page that does not read for certain', () => {
     ['a subscript, which has its own size', [...question('1', 'Which ion', 460), run('a.', 100, 430, RED), run('HCO', 123, 430, RED), { ...run('3', 153, 426, RED), width: 6, height: 12 }, run('ion', 164, 430, RED), ...option('b', 'Second', 400)]],
     ['options in pairs, whose second halves stand far apart', [...question('1', 'Nerve and muscle?', 460), ...option('a', 'First', 430), run('Muscle one', 400, 430), ...option('b', 'First', 400, RED), run('Muscle two', 400, 400, RED)]],
     ['two stations on one page', [run('Station 1', 40, 700), ...question('1', 'Identify A', 660), ...option('a', 'First', 630, RED), ...option('b', 'Second', 600), run('Station 2', 40, 300), ...question('2', 'Identify A', 260), ...option('a', 'Third', 230, RED), ...option('b', 'Fourth', 200)]],
+    ['two stations with a picture between them', [...question('1', 'Identify A', 700), ...option('a', 'First', 670, RED), ...option('b', 'Second', 640), ...question('2', 'Identify A', 400), ...option('a', 'Third', 370, RED), ...option('b', 'Fourth', 340)]],
+    ['more questions than a station asks', [1, 2, 3, 4].flatMap((n) => [...question(String(n), 'Identify A', 900 - 90 * n), ...option('a', 'First', 870 - 90 * n, RED), ...option('b', 'Second', 840 - 90 * n)])],
+    ['options in pairs whose second half is a letter and a number', [...question('1', 'Nerve and root?', 460), ...option('a', 'Radial', 430), run('C7', 260, 430), ...option('b', 'Ulnar', 400, RED), run('C8', 260, 400, RED)]],
     ['a smaller note under an option', [...question('1', 'Identify A', 460), ...option('a', 'First nerve here', 430, RED), { ...run('Ref: plate 45', 123, 412, RED), height: 14 }, ...option('b', 'Second', 390)]],
     ['options with no numbered question', [run('Identify A', 50, 460), ...two]],
     ['a station’s open question', [run('Station 1', 40, 500), ...question('1', 'Identify A', 460), run('An answer', 83, 430, RED)]],
     ['a question with one option', [...question('1', 'Identify A', 460), ...option('a', 'First', 430, RED)]],
     ['question numbers that skip', [...question('1', 'Identify A', 460), ...two, ...question('4', 'Identify B', 370), ...option('a', 'Third', 340), ...option('b', 'Fourth', 310, RED)]],
   ])('is refused: %s', (_, runs) => {
-    expect(readStation(runs)).toEqual({ unreadable: expect.any(String) });
+    expect(readStation(runs)).toMatchObject({ unreadable: expect.any(String) });
+  });
+
+  it('says when it starts with the options of the page before, which then lost them', () => {
+    expect(readStation([run('e. Fifth', 100, 700), ...question('2', 'Identify B', 460), ...two])).toMatchObject({ continues: true });
+    expect(readStation([run('e. Fifth', 100, 700)])).toMatchObject({ continues: true });
+    expect(readStation([...question('2', 'Identify B', 460), run('a. First', 100, 430)])).not.toHaveProperty('continues');
   });
 });

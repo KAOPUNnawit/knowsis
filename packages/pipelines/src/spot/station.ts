@@ -50,6 +50,7 @@ function linesOf(runs: TextRun[]): Line[] {
 }
 
 const LETTERS = 'ABCDEFGH';
+const MAX_QUESTIONS = 3;
 const QUESTION = /^(\d{1,3})\s?[.)](?!\d)\s?(\S.*)$/;
 const OPTION = /^([A-H])\s?[.)]\s?(\S.*)$/i;
 const length = (text: string) => text.replace(/\s/g, '').length;
@@ -82,21 +83,21 @@ function blockOf(line: Line, text: string): Block {
 }
 
 /**
- * Reads one page of a typed spot-test key: one column of numbered questions with lettered options, the answer printed in
- * colour. It is for an exam, so it never guesses: below the first question, a page with any text that does not fit that
+ * Reads one page of a typed spot-test key, which holds one station: a picture, and one column of up to three numbered
+ * questions with lettered options, the answer printed in colour. It is for an exam, so it never guesses: below the first question, a page with any text that does not fit that
  * shape, but for a picture's labels of a letter or two, is `unreadable` as a whole. `typed` is the text that is not part
- * of the picture; undefined means the page holds no question.
+ * of the picture. `continues` means the page starts with options that belong to the page before. Undefined means it holds
+ * no question.
  */
-export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRun[] } | { unreadable: string } | undefined {
+export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRun[] } | { unreadable: string; continues?: true } | undefined {
   const lines = linesOf(runs);
   const unreadable = (line: Line) => ({ unreadable: `“${line.text}” does not fit the questions and options around it.` });
   const start = lines.findIndex((line) => QUESTION.test(line.text));
-  const options = lines.filter((line) => OPTION.test(line.text));
-  if (start < 0 || !options.length) {
-    // Options with no numbered question, or a question with no options at a station: there is something here to read.
-    const missed = options.length > 1 ? options[0] : start >= 0 && lines.some((line) => /^station\b/i.test(line.text)) ? lines[start] : undefined;
-    return missed && unreadable(missed);
-  }
+  const option = lines.findIndex((line) => OPTION.test(line.text));
+  if (option >= 0 && (start < 0 || option < start)) return { ...unreadable(lines[option]!), continues: true };
+  if (start < 0) return undefined;
+  // A question with no options is something to read at a station, and an instruction anywhere else.
+  if (option < 0) return lines.some((line) => /^station\b/i.test(line.text)) ? unreadable(lines[start]!) : undefined;
 
   const questions: Array<{ number: number; stem: Block; options: Block[] }> = [];
   const typed = lines.slice(0, start).filter((line) => /^station\b/i.test(line.text));
@@ -110,10 +111,12 @@ export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRu
     const asked = QUESTION.exec(line.text);
     const option = OPTION.exec(line.text);
     const same = Math.abs(line.height - first.height) < first.height * 0.15;
-    if (asked && same && (!question || (Number(asked[1]) === question.number + 1 && question.options.length >= 2 && near(blockOf(line, asked[2]!).x, questions[0]!.stem.x)))) {
+    // A wider gap has room for a picture, which would make this the next station.
+    const follows = !open || open.last.y - line.y < first.height * 4;
+    if (asked && same && follows && questions.length < MAX_QUESTIONS && (!question || (Number(asked[1]) === question.number + 1 && question.options.length >= 2 && near(blockOf(line, asked[2]!).x, questions[0]!.stem.x)))) {
       open = blockOf(line, asked[2]!);
       questions.push({ number: Number(asked[1]), stem: open, options: [] });
-    } else if (option && same && question && option[1]!.toUpperCase() === LETTERS[question.options.length] && line.x > first.x && near(blockOf(line, option[2]!).x, questions[0]!.options[0]?.x ?? blockOf(line, option[2]!).x)) {
+    } else if (option && same && follows && question && option[1]!.toUpperCase() === LETTERS[question.options.length] && line.x > first.x && near(blockOf(line, option[2]!).x, questions[0]!.options[0]?.x ?? blockOf(line, option[2]!).x)) {
       open = blockOf(line, option[2]!);
       question.options.push(open);
     } else if (
@@ -132,8 +135,8 @@ export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRu
   }
 
   for (const line of typed) {
-    // Text that touches a typed line and is not in it, such as a subscript, is a part of it that was not read.
-    const loose = lines.find((l) => !typed.includes(l) && l.x < line.right + line.height * 1.2 && l.right > line.x && l.y < line.y + line.height * 0.9 && l.y > line.y - line.height * 0.6);
+    // Text beside a typed line and not in it, such as a subscript or the other half of a pair, is a part of it that was not read.
+    const loose = lines.find((l) => !typed.includes(l) && l.x < line.right + line.height * 8 && l.right > line.x && l.y < line.y + line.height * 0.9 && l.y > line.y - line.height * 0.6);
     if (loose) return unreadable(loose);
   }
   const items: SpotItem[] = [];
