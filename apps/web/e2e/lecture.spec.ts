@@ -244,3 +244,30 @@ test('starts a second lecture once one has finished, and keeps the first in the 
   await expect(heading).toHaveText('CVS EP.1 สรีรวิทยา');
   await expect(page.locator('.tx-line')).toContainText(['hypercalcemia ก็จะ block excitability']);
 });
+
+test('two flags on one transcript line can each be decided', async ({ page }) => {
+  await page.goto('#/');
+  // A second address before the first screen has opened can be lost.
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.evaluate(async () => {
+    const { saveLecture } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const at = '2026-12-06T10:00:00.000Z';
+    const flag = (id: string, suggestion: string) => ({ id, origin: 'lecture-check', severity: 'medium', kind: 'factual_error', message: 'Wrong.', suggestion, locator: { kind: 'time', sourceId: 'l', start: 905, end: 905 } });
+    await saveLecture({
+      id: 'l-two', kind: 'lecture', createdAt: at, source: 'file', url: 'a.mp4', title: 'CVS EP.1', durationSec: 1500, done: ['transcribe', 'analyze'], windowsDone: 0, segments: [],
+      lecture: {
+        version: 1, source: { title: 'CVS EP.1', durationSec: 1500, language: 'th' }, segments: [{ start: 905, end: 910, text: 'hypercalcemia' }], chapters: [],
+        summary: { overview: '', bullets: [] }, quiz: [], flags: [flag('f-1', 'The first fix'), flag('f-2', 'The second fix')], provenance: { models: {}, createdAt: at },
+      },
+      reviews: [], log: [],
+    } as never);
+  });
+  await page.goto('#/lecture?job=l-two');
+  const fixes = page.locator('.tx-line .fix');
+  await expect(fixes).toHaveCount(2);
+  await fixes.filter({ hasText: 'The second fix' }).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(fixes.filter({ hasText: 'The second fix' })).toContainText('Dismissed');
+  await fixes.filter({ hasText: 'The first fix' }).getByRole('button', { name: 'Approve and pin' }).click();
+  await expect(fixes.filter({ hasText: 'The first fix' })).toContainText('Pinned to the description');
+  await expect(page.getByText('Amber marks: 2 flagged moments, 0 still to decide.')).toBeVisible();
+});

@@ -49,7 +49,7 @@ let player: VideoPlayer | undefined;
 const lecture = computed(() => job.value?.lecture);
 const flags = computed(() => lecture.value?.flags ?? []);
 const reviewOf = (f: Flag) => job.value?.reviews.find((r) => r.flagId === f.id);
-const flagAt = (start: number) => flags.value.find((f) => f.locator?.kind === 'time' && f.locator.start === start);
+const flagsAt = (start: number) => flags.value.filter((f) => f.locator?.kind === 'time' && f.locator.start === start);
 const undecided = computed(() => flags.value.filter((f) => !reviewOf(f)).length);
 const description = computed(() => (job.value ? lectureDescription(job.value) : ''));
 const question = computed(() => lecture.value?.quiz[quizAt.value]);
@@ -391,17 +391,17 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         <button type="button" :aria-pressed="tab === 'kit'" @click="tab = 'kit'">Build this into your player</button>
       </div>
       <div v-if="tab === 'transcript'" class="tx">
-        <div v-for="s in lecture.segments" :key="s.start" class="tx-line" :class="{ flagged: flagAt(s.start) }">
+        <div v-for="s in lecture.segments" :key="s.start" class="tx-line" :class="{ flagged: flagsAt(s.start).length }">
           <button class="ts num link" type="button" :aria-label="`Play from ${t(s.start)}`" @click="seek(s.start)">{{ t(s.start) }}</button>
           <span lang="th" class="said" @click="seek(s.start)">{{ s.text }}</span>
-          <div v-if="flagAt(s.start)" class="fix">
-            <span class="top"><span class="v v-warn">{{ KIND[flagAt(s.start)!.kind] ?? flagAt(s.start)!.kind }}</span><span class="sev">{{ flagAt(s.start)!.severity }}</span></span>
-            <p lang="th">{{ flagAt(s.start)!.suggestion }}</p>
-            <div v-if="!reviewOf(flagAt(s.start)!)" class="actions">
-              <button class="btn btn-primary" type="button" @click="decide(flagAt(s.start)!, 'approve')">Approve and pin</button>
-              <button class="btn" type="button" @click="decide(flagAt(s.start)!, 'reject')">Dismiss</button>
+          <div v-for="f in flagsAt(s.start)" :key="f.id" class="fix">
+            <span class="top"><span class="v v-warn">{{ KIND[f.kind] ?? f.kind }}</span><span class="sev">{{ f.severity }}</span></span>
+            <p lang="th">{{ f.suggestion }}</p>
+            <div v-if="!reviewOf(f)" class="actions">
+              <button class="btn btn-primary" type="button" @click="decide(f, 'approve')">Approve and pin</button>
+              <button class="btn" type="button" @click="decide(f, 'reject')">Dismiss</button>
             </div>
-            <span v-else class="v v-ok">{{ reviewOf(flagAt(s.start)!)!.decision === 'reject' ? 'Dismissed' : 'Pinned to the description' }}</span>
+            <span v-else class="v v-ok">{{ reviewOf(f)!.decision === 'reject' ? 'Dismissed' : 'Pinned to the description' }}</span>
           </div>
         </div>
       </div>
