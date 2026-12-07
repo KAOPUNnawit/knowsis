@@ -327,10 +327,14 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
       // An open answer gets its own marks back first, so a fix that only drops them does not move it.
       const key = options ? said.answer : withMarks(answer.answer, said.answer);
       const moved = key !== answer.answer;
+      // As in the handout, an answer moved off the official key rests on the slides, and its recall note says what the key says.
+      const official = q.item.keyAnswer;
+      const offKey = !!official && bare(key) !== bare(official);
+      const after = { basis: official ? (offKey ? ('handout' as const) : ('key' as const)) : answer.basis, recallNote: offKey ? `The official key says ${bare(official)}.` : null };
       // The recall note, the Thai reasons and the SAY line argued for the old key; without them the deck shows the new explanation.
       // Marks come back inside the explanation only, so an old bold "B" can never land on the key letter.
       const explanation = withMarks(answer.explanation, said.explanation);
-      const answers = swap(job.answers, i, (list) => list!.map((a) => (a.id === answer.id ? { ...answer, ...said, answer: key, explanation, ...(moved ? { recallNote: null } : {}) } : a)));
+      const answers = swap(job.answers, i, (list) => list!.map((a) => (a.id === answer.id ? { ...answer, ...said, answer: key, explanation, ...(moved ? after : {}) } : a)));
       if (!moved) return { ...job, answers };
       return { ...withLayers(i, (l) => ({ ...l, questions: l.questions.map((x) => (x.id === at ? { ...x, bullets: [], say: null } : x)) })), answers };
     };

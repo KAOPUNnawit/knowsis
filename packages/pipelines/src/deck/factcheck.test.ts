@@ -350,6 +350,21 @@ describe('deck fact-check', () => {
     expect(note({ ...keyed, answers: [keyed.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'B' } : a))] })).toBeUndefined();
   });
 
+  it('an approved fix that moves an answer off the official key says so, and moving it back restores the key', () => {
+    const base = layered();
+    const keyed: DeckJob = {
+      ...base,
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, keyAnswer: 'A' } : item)),
+      answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'A', basis: 'key' as const, recallNote: 'The recall is doubtful.' } : a))],
+    };
+    const stored = (job: DeckJob) => job.answers[0]!.find((a) => a.id === 'ac-1')!;
+    const moved = writeDeckClaim(keyed, 'R1.a', 'Answer: B. The carotid sinus nerve is a branch of CN IX.')!;
+    expect(stored(moved)).toMatchObject({ answer: 'B', basis: 'handout', recallNote: 'The official key says A.' });
+    expect(deckDoc(moved, (s, p) => `img/${s}-${p}.jpg`).sections[0]!.items.find((it) => it.id === 'R1')).toMatchObject({ flag: 'The official key says A.' });
+    const back = writeDeckClaim(moved, 'R1.a', 'Answer: A. The vagus carries it.')!;
+    expect(stored(back)).toMatchObject({ answer: 'A', basis: 'key', recallNote: null });
+  });
+
   it('writing every claim’s own text back changes nothing in the deck', () => {
     const job = layered();
     for (const { claim } of deckClaims(job)) expect(writeDeckClaim(job, claim.id, deckRawText(job, claim.id)!)).toEqual(job);
