@@ -1,4 +1,4 @@
-import { DeckJob, HandoutJob, LectureJob, Workspace } from '@knowsis/pipelines';
+import { CaseJob, DeckJob, HandoutJob, LectureJob, Workspace } from '@knowsis/pipelines';
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import { type AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
 
@@ -87,14 +87,26 @@ export async function listWorkspaces(): Promise<Workspace[]> {
   return all.flatMap((r) => (r.success ? [r.data] : [])).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-const stores = { handout: jobs, deck: decks, lecture: lectures } as const;
+const cases = createStore('knowsis-cases', 'cases');
+
+export async function saveCase(job: CaseJob): Promise<void> {
+  await set(job.id, JSON.parse(JSON.stringify(job)), cases);
+}
+
+export async function listCases(): Promise<CaseJob[]> {
+  const ids = (await keys(cases)) as string[];
+  const all = await Promise.all(ids.map(async (id) => CaseJob.safeParse(await get(id, cases))));
+  return all.flatMap((r) => (r.success ? [r.data] : [])).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+const stores = { handout: jobs, deck: decks, lecture: lectures, case: cases } as const;
 
 /** The Job a screen opens: the one its link names, else the newest. */
 export const opened = <T extends { id: string }>(all: T[], id: unknown): T | undefined => all.find((j) => j.id === id) ?? all[0];
 
-/** Every saved handout, deck and lecture, newest first. */
+/** Every saved handout, deck, lecture and case, newest first. */
 export async function listAllJobs(): Promise<AnyJob[]> {
-  const all = [...(await listJobs()), ...(await listDecks()), ...(await listLectures())];
+  const all = [...(await listJobs()), ...(await listDecks()), ...(await listLectures()), ...(await listCases())];
   return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
