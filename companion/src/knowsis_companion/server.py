@@ -1,7 +1,8 @@
 """The Companion's local API for Knowsis Studio: health, capabilities and transcription with progress.
 
 It listens on 127.0.0.1 only and answers only Knowsis's own origins, so another website open in the same browser
-cannot use it. Requests without an Origin header (curl, scripts on this computer) are allowed.
+cannot use it. Requests without an Origin header (curl, scripts on this computer) are allowed, and only they may name a
+file on this computer. It answers only to this computer's own names, so a domain rebound to 127.0.0.1 cannot reach it.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from typing import Callable
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__, hardware, sources
 from .asr import BACKENDS, AsrOptions, Segment, resolve_backend, whisper_cpp_variants
@@ -88,6 +90,8 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
             response.headers["Access-Control-Allow-Private-Network"] = "true"
         return response
 
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"])
+
     @app.get("/health")
     def health() -> dict:
         return {"ok": True, "name": "knowsis-companion", "version": __version__, "runMode": "Knowsis Local"}
@@ -130,6 +134,7 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
 
     @app.post("/transcribe")
     async def start(
+        request: Request,
         file: UploadFile | None = File(None),
         path: str | None = Form(None),
         link: str | None = Form(None),
@@ -150,6 +155,8 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
             with source.open("wb") as out:
                 shutil.copyfileobj(file.file, out)
         elif path:
+            if request.headers.get("origin"):
+                raise HTTPException(403, "A web page may not name a file on this computer. Send the file itself.")
             source = Path(path).expanduser()
             if not source.is_file():
                 raise HTTPException(400, f"No file at {source}.")

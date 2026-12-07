@@ -11,6 +11,7 @@ The Knowsis pipelines as Agent Skills (SKILL.md), for people who pay for Claude,
 | `knowsis-anki-cards` | Lecture slides into Anki cloze cards |
 | `knowsis-spot-trainer` | A gross-lab checklist and an atlas into a spot trainer |
 | `knowsis-spot-qa` | A spot-test question file into a question and answer PDF |
+| `knowsis-playground` | A person's notes into a study game from one of four templates |
 
 Each skill adds the Knowsis rules (cite everything, an independent second check, a person reviews before publishing) on top of its source prompt in [../prompts](../prompts).
 
@@ -20,7 +21,7 @@ Each skill adds the Knowsis rules (cite everything, an independent second check,
 pnpm build:skills
 ```
 
-This writes one folder per skill to `dist/skills/`, each holding `SKILL.md` and a `references/` folder with its prompt and data, plus a `.zip` of each when the `zip` command exists. Each built `SKILL.md` ends with the repository and commit its prompt came from, read from [../prompts/PROVENANCE.md](../prompts/PROVENANCE.md); the build stops when a skill's prompt has no row there.
+This writes one folder per skill to `dist/skills/`, each holding `SKILL.md` and a `references/` folder with its prompt and data (and, for the deck and case skills, a copy of the reference engine), plus a `.zip` of each when the `zip` command exists. Each built `SKILL.md` ends with the repository and commit its prompt came from, read from [../prompts/PROVENANCE.md](../prompts/PROVENANCE.md); the build stops when a skill's prompt has no row there.
 
 ## Install
 

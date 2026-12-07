@@ -271,3 +271,68 @@ test('two flags on one transcript line can each be decided', async ({ page }) =>
   await expect(fixes.filter({ hasText: 'The first fix' })).toContainText('Pinned to the description');
   await expect(page.getByText('Amber marks: 2 flagged moments, 0 still to decide.')).toBeVisible();
 });
+
+test('checks a session against a handout: each Flag shows its handout page, and only a fix can be pinned', async ({ page }) => {
+  await connect(page);
+  const listing = {
+    statements: [
+      { time: '15:05', quote: 'hypercalcemia', claim: 'Hypercalcemia blocks excitability like hyperkalemia', pages: [2] },
+      { time: '20:00', quote: 'QT ยาวขึ้น', claim: 'Hypocalcemia lengthens the QT interval', pages: [1] },
+    ],
+  };
+  const verdicts = [
+    { claim: 's1', verdict: 'contradicted', rationale: 'Page 2 says calcium raises the threshold.', quote: 'Ca raises the threshold potential', fix: 'Ca²⁺ raises the threshold potential.' },
+    { claim: 's2', verdict: 'uncertain', rationale: 'Page 1 names QT without saying which way it moves.', quote: null, fix: null },
+  ];
+  const sent: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(listing), headers: CORS }));
+  await page.route('https://generativelanguage.googleapis.com/**', (route) => {
+    const raw = route.request().postData() ?? '';
+    sent.push(raw);
+    return route.fulfill({ json: geminiJson({ verdicts: verdicts.filter((v) => raw.includes(`claim ${v.claim}`)) }), headers: CORS });
+  });
+  await page.goto('#/');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.evaluate(async () => {
+    const { putFile, saveJob, saveLecture } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const at = '2026-12-07T10:00:00.000Z';
+    const pages = ['ECG: QT interval', 'Ca raises the threshold potential'].map((text, i) => ({ page: i + 1, text, landscape: true }));
+    const segments = [{ start: 905, end: 910, text: 'hypercalcemia ก็จะ block excitability เหมือน hyperkalemia' }, { start: 1200, end: 1205, text: 'hypocalcemia ทำให้ QT ยาวขึ้น' }];
+    await saveJob({ id: 'h-cvs', kind: 'handout', title: 'CVS handout', createdAt: at, source: { id: 'src-cvs', name: 'cvs.pdf', pageCount: 2, pages }, papers: [], done: [] } as never);
+    for (const p of [1, 2]) await putFile(`full:h-cvs:${p}`, new Uint8Array([255, 216, 255, 217]));
+    // A newer handout, which the list shows first.
+    await saveJob({ id: 'h-new', kind: 'handout', title: 'Renal handout', createdAt: '2026-12-07T11:00:00.000Z', source: { id: 'src-new', name: 'renal.pdf', pageCount: 1, pages: [pages[0]!] }, papers: [], done: [] } as never);
+    await saveLecture({
+      id: 'l-check', kind: 'lecture', createdAt: at, source: 'file', url: 'session.mp4', title: 'CVS EP.1', durationSec: 1500, done: ['transcribe', 'analyze'], windowsDone: 0, segments,
+      analysis: { title: 'CVS EP.1', overview: 'ติว CVS', topics: [], youtube: { intro: 'ติว CVS', chapters: [{ time: '00:00:00', title: 'Intro' }], hashtags: [] }, issues: [], summary: [], quiz: [], glossary: [] },
+      lecture: {
+        version: 1, source: { title: 'CVS EP.1', durationSec: 1500, language: 'th' }, chapters: [], summary: { overview: '', bullets: [] }, quiz: [], flags: [], provenance: { models: {}, createdAt: at }, segments,
+      },
+      reviews: [], log: [],
+    } as never);
+  });
+  await page.goto('#/lecture?job=l-check');
+  await page.getByRole('button', { name: /^Flags/ }).click();
+  await page.getByLabel('Handout to check against').selectOption('h-cvs');
+  await page.getByRole('button', { name: 'Check against this handout' }).click();
+  await expect(page.getByText('Checked 2 of the 2 statements the handout covers.')).toBeVisible();
+  // The verifier saw each claim with only the page it cites.
+  expect(sent.find((r) => r.includes('claim s1'))).not.toContain('ECG: QT interval');
+  await expect(page.locator('.qrow').filter({ hasText: 'Not what the handout says' })).toContainText('handout page 2');
+
+  await page.getByRole('button', { name: 'Transcript' }).click();
+  const fixes = page.locator('.tx-line .fix');
+  await expect(fixes).toHaveCount(2);
+  const unsettled = fixes.filter({ hasText: 'The handout does not settle it' });
+  await expect(unsettled).toContainText('Page 1 names QT');
+  await expect(unsettled.getByRole('button', { name: 'Approve and pin' })).toHaveCount(0);
+  await unsettled.getByRole('button', { name: 'Dismiss' }).click();
+  await fixes.filter({ hasText: 'Not what the handout says' }).getByRole('button', { name: 'Approve and pin' }).click();
+  await page.getByRole('button', { name: 'YouTube description' }).click();
+  await expect(page.locator('#yt-text')).toHaveValue(/15:05 Ca²⁺ raises the threshold potential\./);
+
+  // After a reload the list still names the handout the check used, so one click does not start it over.
+  await page.reload();
+  await page.getByRole('button', { name: /^Flags/ }).click();
+  await expect(page.getByLabel('Handout to check against')).toHaveValue('h-cvs');
+});

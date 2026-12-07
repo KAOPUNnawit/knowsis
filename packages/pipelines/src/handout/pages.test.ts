@@ -63,7 +63,7 @@ describe('writer', () => {
   const numbering = decideNumbering(40, new Map(Array.from({ length: 40 }, (_, i) => [i + 1, String(i + 1)])));
   const topics = [{ title: 'Synthesis', from: 2, to: 30 }, topic];
 
-  it('needs the pictures of a topic whose pages have no text', async () => {
+  it('needs the pictures of a topic whose pages have no text, or only a footer', async () => {
     const pictures = async (texts: string[]) => {
       const gateway = recordedGateway({ 'handout.page': [page, page, page] });
       const pages = source.pages.map((p, i) => ({ ...p, text: texts[(i + 1) % 2]! }));
@@ -71,7 +71,9 @@ describe('writer', () => {
       return gateway.calls[0]!.content.flatMap((p) => (p.type === 'image' ? [p.needed] : []));
     };
     expect(new Set(await pictures(['', ' ']))).toEqual(new Set([true]));
-    expect(new Set(await pictures(['', 'Heme']))).toEqual(new Set([undefined]));
+    expect(new Set(await pictures(['MDCU 2026', 'Faculty of Medicine, Chulalongkorn University · MDCU 2026']))).toEqual(new Set([true]));
+    const slide = 'Heme is made in the liver and the bone marrow, and ALA synthase is the step that limits its rate.';
+    expect(new Set(await pictures(['', slide]))).toEqual(new Set([undefined]));
   });
 
   it('sends the topic’s pages and the outline, and repairs a page that breaks a rule', async () => {

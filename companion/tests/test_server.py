@@ -21,7 +21,7 @@ def fake_transcriber(source: Path, opts, progress):
 
 
 def client():
-    return TestClient(create_app(fake_transcriber))
+    return TestClient(create_app(fake_transcriber), base_url="http://127.0.0.1:8780")
 
 
 def test_health_and_capabilities_answer():
@@ -37,6 +37,19 @@ def test_answers_knowsis_origins_and_refuses_others():
     ok = c.get("/health", headers={"Origin": KNOWSIS})
     assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == KNOWSIS
     assert c.get("/health", headers={"Origin": "https://evil.example"}).status_code == 403
+
+
+def test_answers_only_this_computer_s_own_names_so_a_rebound_domain_cannot_reach_it():
+    c = client()
+    assert c.get("/health", headers={"Host": "localhost:8780"}).status_code == 200
+    assert c.get("/health", headers={"Host": "[::1]:8780"}).status_code == 200
+    assert c.get("/health", headers={"Host": "rebound.example:8780"}).status_code == 400
+
+
+def test_takes_a_file_path_only_from_this_computer_not_from_a_web_page():
+    c = client()
+    assert c.post("/transcribe", data={"path": __file__}, headers={"Origin": KNOWSIS}).status_code == 403
+    assert c.post("/transcribe", data={"path": __file__}).status_code == 200
 
 
 def test_tells_chrome_a_public_page_may_reach_it():
@@ -71,7 +84,7 @@ ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
 
 
 def lecture_client(fetcher):
-    return TestClient(create_app(fake_transcriber, fetcher))
+    return TestClient(create_app(fake_transcriber, fetcher), base_url="http://127.0.0.1:8780")
 
 
 def finished(c, job_id):

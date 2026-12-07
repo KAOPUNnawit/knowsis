@@ -453,6 +453,6 @@ describe('past-paper Stage in the Job', () => {
     });
     const deps = { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, paperImage: async () => new Uint8Array([2]) };
     const done = await runHandout(job(), deps, 'pages');
-    expect(done.flags).toEqual([expect.objectContaining({ kind: 'answer-uncertain', severity: 'medium', claimId: 'ac-1' })]);
+    expect(done.flags).toEqual([expect.objectContaining({ kind: 'answer-uncertain', severity: 'medium', claimId: 't1.ac.ac-1' })]);
   });
 });

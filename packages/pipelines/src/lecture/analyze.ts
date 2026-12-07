@@ -110,7 +110,8 @@ export interface LectureMeta {
 /**
  * Turns the transcript and the analysis into one Lecture Format file. Every time is snapped to a real transcript
  * line; a quiz item, issue or glossary entry whose time matches no line is left out rather than pointed at the wrong moment,
- * and so is a glossary term the lecturer does not say within a minute of its time.
+ * and so is a quiz item whose answer letter names none of its options, and a glossary term the lecturer does not say within a
+ * minute of its time.
  */
 export function toLectureFormat(meta: LectureMeta, segments: Segment[], analysis: LectureAnalysis): LectureFormat {
   const locator = (start: number, end: number) => ({ kind: 'time' as const, sourceId: meta.id, start, end: Math.max(end, start) });
@@ -120,7 +121,7 @@ export function toLectureFormat(meta: LectureMeta, segments: Segment[], analysis
     .sort((a, b) => a.start - b.start);
   const quiz = analysis.quiz.flatMap((q, i) => {
     const start = snap(q.start, segments);
-    if (start === undefined) return [];
+    if (start === undefined || 'ABCDE'.indexOf(q.answer) >= q.options.length) return [];
     const end = Math.max(seconds(q.end) ?? start, start);
     const item: Item = {
       id: `q${i + 1}`,

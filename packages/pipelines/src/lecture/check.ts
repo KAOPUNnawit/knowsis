@@ -20,7 +20,12 @@ export const Statement = z.object({
 export type Statement = z.infer<typeof Statement>;
 
 /** The tutor check kept on a Lecture Job, so a reload resumes with the statements listed and the Verdicts already given. */
-export const LectureCheck = z.object({ statements: z.array(Statement), verdicts: z.array(CheckedVerdict) });
+export const LectureCheck = z.object({
+  /** The handout's source, so a check against another handout starts over. */
+  sourceId: z.string().min(1).optional(),
+  statements: z.array(Statement),
+  verdicts: z.array(CheckedVerdict),
+});
 export type LectureCheck = z.infer<typeof LectureCheck>;
 
 const Listing = z.object({
@@ -133,10 +138,16 @@ export async function checkAgainstHandout(job: LectureJob, source: LectureSource
   const clock = () => deps.now?.() ?? new Date();
   const stage = (answers: Answer<unknown>[]) => logAnswers('factcheck', answers, clock()).map((e) => ({ ...e, stage: 'check' }));
   let current = job;
+  // A check saved before it named its handout resumes as it is.
+  if (current.check?.sourceId && current.check.sourceId !== source.id) {
+    const { check: _, ...rest } = current;
+    const old = new Set(lecture.flags.filter((f) => f.origin === 'verifier').map((f) => f.id));
+    current = { ...rest, lecture: { ...lecture, flags: lecture.flags.filter((f) => !old.has(f.id)) }, reviews: current.reviews.filter((r) => !old.has(r.flagId)) };
+  }
   if (!current.check) {
     deps.progress?.('Listing what the tutor states…', 0.05);
     const { statements, answer } = await listStatements(deps.gateway, { job, source });
-    current = { ...job, check: { statements, verdicts: [] }, log: [...job.log, ...stage([answer])] };
+    current = { ...current, check: { sourceId: source.id, statements, verdicts: [] }, log: [...current.log, ...stage([answer])] };
     await deps.save(current);
   }
   const { statements, verdicts: given } = current.check!;
@@ -158,7 +169,7 @@ export async function checkAgainstHandout(job: LectureJob, source: LectureSource
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): LectureJob => {
-    const check = { statements, verdicts: [...kept, ...fresh] };
+    const check = { sourceId: source.id, statements, verdicts: [...kept, ...fresh] };
     const flags = [...lecture.flags.filter((f) => f.origin !== 'verifier'), ...flagsOf(job, source, check)];
     return { ...current, check, lecture: { ...lecture, flags }, log: [...current.log, ...stage(paid)] };
   };
