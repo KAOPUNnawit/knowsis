@@ -1,14 +1,16 @@
 import type { Gateway } from '@knowsis/ai';
 import { Flag, JobEvent, Review } from '@knowsis/core';
+import { CheckedVerdict } from '@knowsis/factcheck';
 import type { SpotTestDoc } from '@knowsis/engines';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
 import { LectureSource } from '../handout/source.ts';
 import { SpotStation } from './station.ts';
-import { type PageRef, WrittenStation, answerText, writeStation } from './write.ts';
+import { factcheckSpot, keyNote, spotFlags } from './factcheck.ts';
+import { type PageRef, WrittenStation, writeStation } from './write.ts';
 
-/** The spot-test Pipeline's Stages, in order. */
-export const SPOT_STAGES = ['write'] as const;
+/** The spot-test Pipeline's Stages, in order: each station's answer page, then the blind fact-check. */
+export const SPOT_STAGES = ['write', 'factcheck'] as const;
 export type SpotStage = (typeof SPOT_STAGES)[number];
 
 /** A rule a station still breaks, or why it is left out. `station` is its number in the key. */
@@ -30,6 +32,7 @@ export const SpotJob = z.object({
   done: z.array(z.enum(SPOT_STAGES)),
   /** One entry per station; null until written, so a reload resumes mid-Stage. */
   written: z.array(WrittenStation.nullable()),
+  verdicts: z.array(CheckedVerdict).default([]),
   flags: z.array(Flag).default([]),
   reviews: z.array(Review).default([]),
   issues: z.array(SpotIssue).default([]),
@@ -67,27 +70,6 @@ export function newSpotJob(
   return SpotJob.parse({ id, kind: 'spot', createdAt: (now ?? new Date()).toISOString(), title, course, chapters, stations: kept, sources, done: [], written: kept.map(() => null), issues });
 }
 
-/** The Flags a person decides: every doubt about the key, then every rule a station still breaks. The PDF keeps the key's answers. */
-function spotFlags(job: SpotJob): Flag[] {
-  const doubts = job.stations.flatMap((station, i) =>
-    (job.written[i]?.answers ?? []).flatMap(({ doubt }, k): Flag[] => {
-      const item = station.items[k];
-      const other = item?.options['ABCDEFGH'.indexOf(doubt?.answer ?? '')];
-      // A doubt that still names the key's own letter, or no option, after the writer's repairs says nothing to decide.
-      if (!doubt || !item || !other || doubt.answer === item.answer) return [];
-      return [{
-        id: `flag-key-${station.number}-${item.number}`,
-        origin: 'rule',
-        severity: 'high',
-        kind: 'answer-uncertain',
-        message: `Station ${station.number}, Q${item.number}: the key marks ${item.answer}${answerText(item).length > 1 ? ` (${answerText(item)})` : ''}; the writer would answer ${doubt.answer}${other.length > 1 ? ` (${other})` : ''}. ${doubt.reason} The PDF keeps the key's answer.`,
-      }];
-    }),
-  );
-  const rules = job.issues.map((issue, n): Flag => ({ id: `flag-rule-${issue.station}-${n + 1}`, origin: 'rule', severity: 'medium', kind: 'layout', message: `Station ${issue.station}: ${issue.message}` }));
-  return [...doubts, ...rules];
-}
-
 const logged = (job: SpotJob, stage: SpotStage, answers: Parameters<typeof logAnswers>[1], deps: SpotDeps) => [
   ...job.log,
   ...logAnswers('pages', answers, deps.now?.() ?? new Date()).map((e) => ({ ...e, stage })),
@@ -117,6 +99,7 @@ const RUNNERS: Record<SpotStage, (job: SpotJob, deps: SpotDeps) => Promise<SpotJ
     }
     return { ...current, flags: spotFlags(current) };
   },
+  factcheck: factcheckSpot,
 };
 
 export const nextSpotStage = (job: SpotJob) => SPOT_STAGES.find((s) => !job.done.includes(s));
@@ -137,7 +120,7 @@ export async function runSpot(job: SpotJob, deps: SpotDeps, until?: SpotStage): 
 export const photoId = (page: number) => `key-${page}`;
 export const pageId = (ref: PageRef) => `${ref.source}-${ref.page}`;
 
-/** The test as the spot-test Engine prints it: the key's own questions and answers, with what the writer wrote beside them. */
+/** The test as the spot-test Engine prints it: the key's own questions and answers, with what the writer wrote and the key notes a person approved beside them. */
 export function spotDoc(job: SpotJob): SpotTestDoc {
   return {
     title: job.title,
@@ -149,7 +132,7 @@ export function spotDoc(job: SpotJob): SpotTestDoc {
         number: station.number,
         id: photoId(station.page),
         chapter: written?.chapter ?? job.chapters[0]!,
-        questions: station.items.map((item, k) => ({ number: Number(item.number), stem: item.stem, options: item.options, answer: item.answer!, explanation: written?.answers[k]?.explanation ?? '' })),
+        questions: station.items.map((item, k) => ({ number: Number(item.number), stem: item.stem, options: item.options, answer: item.answer!, explanation: written?.answers[k]?.explanation ?? '', note: keyNote(job, station.number, item.number) })),
         board: board ? (board.kind === 'map' ? { title: board.title, nodes: board.nodes, links: board.links } : { title: board.title, columns: board.columns, rows: board.rows }) : undefined,
         lecture: (written?.lecture ?? []).map((ref) => ({ id: pageId(ref), handout: job.sources.find((s) => s.id === ref.source)!.name.replace(/\.pdf$/i, ''), page: ref.page, shows: ref.shows })),
       };

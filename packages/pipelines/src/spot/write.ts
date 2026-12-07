@@ -34,7 +34,7 @@ export type WrittenStation = z.infer<typeof WrittenStation>;
 
 const LETTERS = 'ABCDEFGH';
 export const answerText = (item: SpotItem) => item.options[LETTERS.indexOf(item.answer ?? '')] ?? '';
-const keyed = (item: SpotItem) => (answerText(item).length > 1 ? `${item.answer} · ${answerText(item)}` : (item.answer ?? ''));
+export const keyed = (item: SpotItem) => (answerText(item).length > 1 ? `${item.answer} · ${answerText(item)}` : (item.answer ?? ''));
 
 const STOP = new Set('identify structure which what this that with from into these those label labelled arrow pointed following function called name shown picture question answer does where their there other than they have been'.split(' '));
 const wordsOf = (text: string) => new Set((text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !STOP.has(w)));
