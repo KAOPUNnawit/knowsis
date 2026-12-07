@@ -8,6 +8,7 @@ import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../hando
 import { LectureSource } from '../handout/source.ts';
 import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
 import { factcheckDeck } from './factcheck.ts';
+import { DeckFlow, toDeckDocFlow } from './flow.ts';
 import { SectionPlan, planSections } from './plan.ts';
 import { type LayerQuestion, SectionLayers, VideoPlan, planVideos, writeLayers } from './layers.ts';
 import { allCards, sectionQuestions } from './order.ts';
@@ -32,6 +33,8 @@ export const DeckJob = z.object({
   plan: SectionPlan.optional(),
   /** One entry per planned section; null until its cards are written, so a reload resumes mid-Stage. */
   cards: z.array(z.array(Card).nullable()).default([]),
+  /** Optional interactive flowcharts for decision procedures taught in the deck's slides (ADR 0003). */
+  flows: z.array(DeckFlow).optional(),
   /** Past papers and keys the tutor uploaded; the pool's items name the card they test by its number in deck order. */
   papers: z.array(PaperFile).default([]),
   pool: z.array(PoolItem).default([]),
@@ -90,12 +93,16 @@ const RUNNERS: Record<DeckStage, Runner> = {
       if (current.cards[i]) continue;
       deps.progress?.(`Writing the cards of section ${section.id}, ${i + 1} of ${job.plan.sections.length}`, i / job.plan.sections.length);
       const source = job.sources.find((s) => s.id === section.source)!;
-      const { cards, problems, answers } = await writeCards(deps.gateway, { section, source, image: (p) => deps.image(source.id, p, 'full') });
+      const { cards, flows, problems, answers } = await writeCards(deps.gateway, { section, source, image: (p) => deps.image(source.id, p, 'full') });
       const all = [...current.cards];
       all[i] = cards;
+      const nextFlows = flows.length
+        ? [...(current.flows ?? []).filter((f) => !flows.some((n) => n.id === f.id)), ...flows]
+        : current.flows;
       current = {
         ...current,
         cards: all,
+        ...(nextFlows ? { flows: nextFlows } : {}),
         issues: issuesFor(current, 'cards', section.id, problems),
         log: [...current.log, ...logAnswers('pages', answers, clock(deps)).map((e) => ({ ...e, stage: 'cards' }))],
       };
@@ -307,6 +314,7 @@ export function deckDoc(job: DeckJob, image: (sourceId: string, page: number) =>
     title: job.course,
     subtitle: `${job.course} · ${sections.length} topic${sections.length === 1 ? '' : 's'}`,
     sections,
+    ...(job.flows?.length ? { flows: job.flows.map((f) => toDeckDocFlow(f, job.sources)) } : {}),
     ...(job.published ? publishedLinks(job.published.url, job.course) : {}),
   };
 }

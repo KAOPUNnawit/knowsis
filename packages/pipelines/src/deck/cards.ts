@@ -1,6 +1,7 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
 import type { LectureSource } from '../handout/source.ts';
+import { type DeckFlow, ModelDeckFlow, checkDeckFlow, toDeckFlow } from './flow.ts';
 import type { Section } from './plan.ts';
 
 export const ConceptCards = z.object({
@@ -16,6 +17,8 @@ export const ConceptCards = z.object({
     )
     .min(1)
     .max(12),
+  /** Optional interactive flowcharts for decision procedures taught in this section's slides. */
+  flows: z.array(ModelDeckFlow).optional(),
 });
 export type ConceptCard = z.infer<typeof ConceptCards>['cards'][number] & { id: string };
 
@@ -38,8 +41,14 @@ export function leakedBlanks(card: Pick<ConceptCard, 'title' | 'lines' | 'figure
 }
 
 /** The deck prompt's card rules as code. Each broken rule is a sentence the writer can act on; empty means the cards hold. */
-export function checkCards(cards: Array<Omit<ConceptCard, 'id'>>, section: Section): string[] {
+export function checkCards(
+  cards: Array<Omit<ConceptCard, 'id'>>,
+  section: Section,
+  flows: ModelDeckFlow[] = [],
+  source?: LectureSource,
+): string[] {
   const problems: string[] = [];
+  const flowIds = new Set(flows.map((f) => f.id));
   cards.forEach((card, i) => {
     const who = `card ${i + 1} ("${card.title}")`;
     const answers = [...card.lines.join('\n').matchAll(BLANK)].map((m) => m[1]!.trim());
@@ -54,7 +63,12 @@ export function checkCards(cards: Array<Omit<ConceptCard, 'id'>>, section: Secti
       for (const n of (placed?.[1] ?? placed?.[2] ?? '').split(' ').filter(Boolean).map(Number)) {
         if (n < 1 || n > card.figures.length) problems.push(`${who} places figure ${n}, but lists ${card.figures.length}.`);
       }
-      if (/^@(X\d+|flow:\w+)$/.test(line.trim())) problems.push(`${who} places "${line.trim()}", but a card has no flow widget. Remove that line.`);
+      const flowRef = /^@flow:(\w+)$/.exec(line.trim());
+      if (/^@X\d+$/.test(line.trim()) || (flowRef && flows.length === 0)) {
+        problems.push(`${who} places "${line.trim()}", but a card has no flow widget. Remove that line.`);
+      } else if (flowRef && !flowIds.has(flowRef[1]!)) {
+        problems.push(`${who} places "${line.trim()}", which matches no flowchart in this section.`);
+      }
       // The Engine prints a label and a table's header row as written, so a blank there shows its answer.
       if (line.startsWith('## ') && line.includes('{{')) problems.push(`${who}: the label "${line.slice(3)}" has a blank. Never blank a "## " label.`);
       if (line.startsWith('|') && !card.lines[k - 1]?.startsWith('|') && line.includes('{{')) problems.push(`${who}: the first row of a table has a blank. Never blank a table's header row.`);
@@ -63,6 +77,16 @@ export function checkCards(cards: Array<Omit<ConceptCard, 'id'>>, section: Secti
     if (words > MAX_WORDS) problems.push(`${who} has ${words} words; keep it to about 40–70, cutting minor details.`);
     for (const answer of leakedBlanks(card)) problems.push(`${who}: the blank "${answer}" also shows unblanked on the card. Reword the other place.`);
   });
+  const seenFlows = new Set<string>();
+  for (const flow of flows) {
+    if (seenFlows.has(flow.id)) problems.push(`Flowchart "${flow.id}": duplicate flowchart id in this section.`);
+    else seenFlows.add(flow.id);
+    if (flow.page < section.from || flow.page > section.to) {
+      problems.push(`Flowchart "${flow.id}" cites PDF page ${flow.page}, outside this section's pages ${section.from}–${section.to}.`);
+    }
+    const slideText = source?.pages[flow.page - 1]?.text ?? '';
+    for (const p of checkDeckFlow(toDeckFlow(flow, source?.id ?? section.source), slideText)) problems.push(p.message);
+  }
   return problems;
 }
 
@@ -79,13 +103,14 @@ Write about 5 to 12 cards. Each explains one idea that its questions test. Keep 
 - Cut the minor details. Keep only the numbers a rule or calculation needs: cut-offs, normal ranges, formulas.
 - Blanks: 3 to 8 per card, written {{like this}}, only on the key idea a question tests: a mechanism word, a direction, a structure, a cut-off a rule depends on. Never blank a minor number. Never blank inside the title, a figure caption, a '## ' label or a table's first row. Never blank a word that also appears unblanked anywhere on the card, captions included; reword the other place instead.
 - Figures are real slides, always the whole slide: list each as the PDF page it shows, with a short caption. Never draw or invent a figure. A line '@F1' places figure 1 inline; otherwise figures sit beside the text. A line '---' sends what follows full width under the text.
+- Where a slide teaches a decision procedure or flowchart, add structured data in flows citing that PDF page (boxes, order and cut-offs from that slide only, plus preset cases walking from a start node to their expected outcome node; ids are lowercase letters, digits and underscores) and place it full width at the bottom of its card with '---' then '@flow:<id>'. Never write code.
 - Write in English, and keep each technical term exactly as the slides print it.`;
 
 /** One section's concept cards from its pages; code checks the card rules and sends broken ones back, at most twice. */
 export async function writeCards(
   gateway: Gateway,
   input: { section: Section; source: LectureSource; image: (page: number) => Promise<Uint8Array> },
-): Promise<{ cards: ConceptCard[]; problems: string[]; answers: Answer<z.infer<typeof ConceptCards>>[] }> {
+): Promise<{ cards: ConceptCard[]; flows: DeckFlow[]; problems: string[]; answers: Answer<z.infer<typeof ConceptCards>>[] }> {
   const { section, source } = input;
   const base: Part[] = [];
   for (let page = section.from; page <= section.to; page++) {
@@ -95,16 +120,23 @@ export async function writeCards(
   base.push({ type: 'text', text: `Section ${section.id}, ${section.kind}: ${section.title}. ${section.blurb}` });
   const answers: Answer<z.infer<typeof ConceptCards>>[] = [];
   let cards: Array<Omit<ConceptCard, 'id'>> = [];
+  let rawFlows: ModelDeckFlow[] = [];
   let problems: string[] = [];
   for (let attempt = 0; attempt < 3; attempt++) {
     const repair: Part[] = attempt
-      ? [{ type: 'text', text: `Your last cards broke these rules:\n- ${problems.join('\n- ')}\n\nYour last cards:\n${JSON.stringify({ cards })}\n\nReturn all the corrected cards.` }]
+      ? [{ type: 'text', text: `Your last cards broke these rules:\n- ${problems.join('\n- ')}\n\nYour last cards:\n${JSON.stringify({ cards, ...(rawFlows.length ? { flows: rawFlows } : {}) })}\n\nReturn all the corrected cards.` }]
       : [{ type: 'text', text: 'Write the concept cards for this section.' }];
     const answer = await gateway.generate({ role: 'writer', task: 'deck.cards', schema: ConceptCards, system: SYSTEM, content: [...base, ...repair] });
     answers.push(answer);
     cards = answer.data.cards;
-    problems = checkCards(cards, section);
+    rawFlows = answer.data.flows ?? [];
+    problems = checkCards(cards, section, rawFlows, source);
     if (problems.length === 0) break;
   }
-  return { cards: cards.map((c, i) => ({ ...c, id: `${section.id}-C${i + 1}` })), problems, answers };
+  return {
+    cards: cards.map((c, i) => ({ ...c, id: `${section.id}-C${i + 1}` })),
+    flows: rawFlows.map((f) => toDeckFlow(f, source.id)),
+    problems,
+    answers,
+  };
 }

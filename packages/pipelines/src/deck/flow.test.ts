@@ -1,0 +1,213 @@
+import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
+import { checkPublishGate, type Review } from '@knowsis/core';
+import { describe, expect, it } from 'vitest';
+import type { LectureSource } from '../handout/source.ts';
+import { checkCards, writeCards } from './cards.ts';
+import { applyDeckReview, deckClaims, flowRuleFlags } from './factcheck.ts';
+import { type DeckFlow, DeckFlow as DeckFlowSchema, type ModelDeckFlow, checkDeckFlow, cutoffInSlide, isSafeFlowId } from './flow.ts';
+import { type DeckJob, DeckJob as DeckJobSchema, deckDoc, newDeckJob, runDeck } from './job.ts';
+
+const SLIDE_TEXT = 'Pure-tone audiogram: Bone conduction normal when BC ≤ 25 dB HL. Air-bone gap ≥ 10 dB indicates mixed loss; < 10 dB indicates sensorineural loss.';
+
+const audioSource: LectureSource = {
+  id: 'aud',
+  name: 'Sound slides.pdf',
+  pageCount: 2,
+  pages: [
+    { page: 1, text: 'Hearing overview', landscape: true },
+    { page: 2, text: SLIDE_TEXT, landscape: true },
+  ],
+};
+
+const validModelFlow = (): ModelDeckFlow => ({
+  id: 'audiogram',
+  title: 'Reading a pure-tone audiogram',
+  page: 2,
+  nodes: [
+    { id: 'q1', label: 'Bone conduction normal?', kind: 'start', note: 'BC tests cochlea and CN VIII.' },
+    { id: 'q2', label: 'Air-bone gap present?', kind: 'decision', note: 'Compare AC and BC thresholds.' },
+    { id: 'norm', label: 'Normal or conductive', kind: 'outcome', note: 'Check AC next.' },
+    { id: 'mix', label: 'Mixed hearing loss', kind: 'outcome', note: 'Both outer/middle and inner ear affected.' },
+    { id: 'snhl', label: 'Sensorineural hearing loss', kind: 'outcome', note: 'Inner ear or CN VIII affected.' },
+  ],
+  edges: [
+    { from: 'q1', to: 'norm', label: 'yes', cutoff: 'BC ≤ 25 dB HL' },
+    { from: 'q1', to: 'q2', label: 'no', cutoff: 'BC ≤ 25 dB' },
+    { from: 'q2', to: 'mix', label: 'gap present', cutoff: '≥ 10 dB' },
+    { from: 'q2', to: 'snhl', label: 'no gap', cutoff: '< 10 dB' },
+  ],
+  cases: [
+    { id: 'case_snhl', label: 'Sensorineural (p.2)', vignette: 'BC 42 dB HL, AC 43 dB HL.', path: ['q1', 'q2', 'snhl'], expected: 'snhl', cite: 'Sound slides p.2' },
+    { id: 'case_mix', label: 'Mixed (p.2)', vignette: 'BC 30 dB HL, AC 58 dB HL.', path: ['q1', 'q2', 'mix'], expected: 'mix', cite: 'Sound slides p.2' },
+  ],
+});
+
+const validFlow = (): DeckFlow => ({
+  id: 'audiogram',
+  title: 'Reading a pure-tone audiogram',
+  cite: { kind: 'page', sourceId: 'aud', page: 2 },
+  nodes: validModelFlow().nodes.map(({ note, ...n }) => ({ ...n, ...(note ? { note } : {}) })),
+  edges: validModelFlow().edges.map(({ label, cutoff, ...e }) => ({ ...e, ...(label ? { label } : {}), ...(cutoff ? { cutoff } : {}) })),
+  cases: validModelFlow().cases.map(({ cite, ...c }) => ({ ...c, ...(cite ? { cite } : {}) })),
+});
+
+const verifier = (verdicts: Record<string, { verdict: string; fix?: string }>) => (request: GenerateRequest<unknown>) => {
+  const text = request.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
+  const ids = [...text.matchAll(/^- claim ([^\s:]+)/gm)].map((m) => m[1]!);
+  return {
+    verdicts: ids.map((id) => ({
+      claim: id,
+      verdict: verdicts[id]?.verdict ?? 'supported',
+      rationale: 'Checked against cited slide.',
+      quote: null,
+      fix: verdicts[id]?.fix ?? null,
+    })),
+  };
+};
+
+describe('DeckFlow schema and id safety', () => {
+  it('accepts safe lowercase slugs and rejects Object.prototype keys, hyphens, and HTML', () => {
+    for (const ok of ['audiogram', 'nmj_1', 'q1', 'a0_b1']) expect(isSafeFlowId(ok), ok).toBe(true);
+    for (const bad of ['constructor', '__proto__', 'prototype', 'toString', 'valueOf', 'hasOwnProperty', 'bad-id', 'Upper', '<img src=x>', '', '_lead']) {
+      expect(isSafeFlowId(bad), bad).toBe(false);
+    }
+    expect(DeckFlowSchema.safeParse(validFlow()).success).toBe(true);
+    expect(DeckFlowSchema.safeParse({ ...validFlow(), id: 'constructor' }).success).toBe(false);
+    expect(DeckFlowSchema.safeParse({ ...validFlow(), nodes: [{ id: '__proto__', label: 'x', kind: 'start' }, { id: 'ok', label: 'y', kind: 'outcome' }] }).success).toBe(false);
+  });
+
+  it('keeps saved DeckJobs without flows parsing identically', () => {
+    const legacy = newDeckJob('j1', [audioSource], { course: 'NS I', brand: 'Peer support 82' });
+    const parsed = DeckJobSchema.parse(legacy);
+    expect(parsed.flows).toBeUndefined();
+  });
+});
+
+describe('checkDeckFlow (flowtest)', () => {
+  it('passes a valid flowchart whose cut-offs match the cited slide and cases reach their expected outcomes', () => {
+    expect(checkDeckFlow(validFlow(), SLIDE_TEXT)).toEqual([]);
+    expect(cutoffInSlide('BC <= 25 dB HL', SLIDE_TEXT)).toBe(true);
+    expect(cutoffInSlide('< 1', 'Threshold < 10 dB')).toBe(false);
+  });
+
+  it('rejects broken edges, cycles, wrong case ends, missing slide cut-offs, and prototype-key ids', () => {
+    const broken = validFlow();
+    broken.id = 'constructor';
+    broken.edges.push({ from: 'q2', to: 'missing_node', label: 'oops', cutoff: 'BC ≤ 99 dB' });
+    broken.edges.push({ from: 'q2', to: 'q1', label: 'back' });
+    broken.cases[0]!.path = ['q2', 'snhl'];
+    broken.cases[1]!.expected = 'norm';
+    broken.cases.push({ id: 'bad_end', label: 'Stops at decision', vignette: 'Test', path: ['q1', 'q2'], expected: 'q2' });
+
+    const problems = checkDeckFlow(broken, SLIDE_TEXT);
+    const messages = problems.map((p) => p.message).join('\n');
+    expect(messages).toContain('cannot be a reserved prototype key');
+    expect(messages).toContain('references unknown node "missing_node"');
+    expect(messages).toContain('cut-off "BC ≤ 99 dB"');
+    expect(problems.some((p) => p.kind === 'unsupported' && p.message.includes('BC ≤ 99 dB'))).toBe(true);
+    expect(messages).toContain('contains a cycle');
+    expect(messages).toContain('not a start node');
+    expect(messages).toContain('path ends at "mix", expected "norm"');
+    expect(messages).toContain('not an outcome node');
+  });
+});
+
+describe('deck cards and pipeline wiring with flowcharts', () => {
+  const section = { id: 'S', short: 'Sound', title: 'Pure-tone audiometry', kind: 'Lecture' as const, blurb: 'Reading audiograms.', source: 'aud', from: 1, to: 2 };
+  const cardWithFlow = {
+    title: 'Pure-tone audiogram',
+    lines: ['> {{Bone conduction}} tests cochlea; {{air conduction}} tests whole path', '- Gap >= 10 dB → {{mixed}} loss', '---', '@flow:audiogram'],
+    figures: [{ page: 2, caption: 'Audiogram decision chart' }],
+  };
+
+  it('accepts @flow:<id> when a matching valid flow exists, and sends broken flowcharts back for repair', async () => {
+    expect(checkCards([cardWithFlow], section, [validModelFlow()], audioSource)).toEqual([]);
+
+    const brokenFlow = validModelFlow();
+    brokenFlow.edges[0]!.cutoff = 'BC ≤ 80 dB';
+    const gateway = recordedGateway({
+      'deck.cards': [
+        { cards: [cardWithFlow], flows: [brokenFlow] },
+        { cards: [cardWithFlow], flows: [validModelFlow()] },
+      ],
+    });
+    const result = await writeCards(gateway, { section, source: audioSource, image: async () => new Uint8Array([1]) });
+    expect(result.problems).toEqual([]);
+    expect(result.flows).toHaveLength(1);
+    expect(result.flows[0]!.cite).toEqual({ kind: 'page', sourceId: 'aud', page: 2 });
+    expect(JSON.stringify(gateway.calls[1]!.content)).toContain('BC ≤ 80 dB');
+  });
+
+  it('threads flows into DeckJob and DeckDoc, and omits flows when a deck has none', () => {
+    const job: DeckJob = {
+      ...newDeckJob('f2', [audioSource], { course: 'NS I', brand: 'Peer support 82' }),
+      plan: { sections: [section] },
+      cards: [[{ ...cardWithFlow, id: 'S-C1' }]],
+      flows: [validFlow()],
+    };
+    const doc = deckDoc(job, (s, p) => `img/${s}-${p}.jpg`);
+    expect(doc.flows).toHaveLength(1);
+    expect(doc.flows![0]).toMatchObject({ id: 'audiogram', cite: 'Sound slides.pdf, p.2' });
+
+    const plainDoc = deckDoc({ ...job, flows: undefined }, (s, p) => `img/${s}-${p}.jpg`);
+    expect(plainDoc.flows).toBeUndefined();
+  });
+});
+
+describe('deck fact-check with flowcharts', () => {
+  const section = { id: 'S', short: 'Sound', title: 'Pure-tone audiometry', kind: 'Lecture' as const, blurb: 'Reading audiograms.', source: 'aud', from: 1, to: 2 };
+  const baseJob = (flows?: DeckFlow[]): DeckJob => ({
+    ...newDeckJob('fc1', [audioSource], { course: 'NS I', brand: 'Peer support 82' }),
+    done: ['plan', 'cards', 'papers', 'answers', 'layers'],
+    plan: { sections: [section] },
+    cards: [[{
+      id: 'S-C1',
+      title: 'Pure-tone audiogram',
+      lines: ['> {{Bone conduction}} tests cochlea; {{air conduction}} tests whole path', '- Gap >= 10 dB → {{mixed}} loss', '---', ...(flows ? ['@flow:audiogram'] : [])],
+      figures: [{ page: 2, caption: 'Audiogram decision chart' }],
+    }]],
+    ...(flows ? { flows } : {}),
+  });
+
+  it('turns every flowchart node, edge/cut-off, and preset case into Claims citing the slide, and supports Review write-back', async () => {
+    const job = baseJob([validFlow()]);
+    const claims = deckClaims(job);
+    const flowClaims = claims.filter((c) => c.claim.id.startsWith('S-C1.f'));
+    expect(flowClaims).toHaveLength(5 + 4 + 2);
+    for (const c of flowClaims) {
+      expect(c.claim.citations).toEqual([{ locator: { kind: 'page', sourceId: 'aud', page: 2 } }]);
+      expect(c.claim.outsideKnowledge).toBe(false);
+    }
+    expect(flowClaims.find((c) => c.claim.id === 'S-C1.fe.audiogram.1')!.claim.text).toContain('BC ≤ 25 dB HL');
+    expect(flowClaims.find((c) => c.claim.id === 'S-C1.fc.audiogram.case_snhl')!.claim.text).toContain('Sensorineural hearing loss');
+
+    const gateway = recordedGateway({
+      'factcheck.evidence': verifier({
+        'S-C1.fn.audiogram.snhl': { verdict: 'contradicted', fix: 'Sensorineural loss (cochlea/CN VIII) (flowchart “Reading a pure-tone audiogram”, outcome box)' },
+      }),
+    });
+    const checked = await runDeck(job, { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
+    expect(checked.flags.map((f) => [f.id, f.severity])).toEqual([['flag-S-C1.fn.audiogram.snhl', 'high']]);
+    expect(checkPublishGate(checked.flags, checked.reviews).ok).toBe(false);
+
+    const review: Review = { flagId: 'flag-S-C1.fn.audiogram.snhl', decision: 'approve', reviewer: 'Tutor', at: '2026-12-07T00:00:00.000Z' };
+    const updated = applyDeckReview(checked, review);
+    expect(updated.flows![0]!.nodes.find((n) => n.id === 'snhl')!.label).toBe('Sensorineural loss (cochlea/CN VIII)');
+    expect(checkPublishGate(updated.flags, updated.reviews).ok).toBe(true);
+  });
+
+  it('raises high-severity rule Flags blocking publish when flowtest fails, and leaves non-flowchart decks unchanged', async () => {
+    const broken = validFlow();
+    broken.edges[0]!.cutoff = 'BC ≤ 77 dB';
+    broken.cases[0]!.expected = 'mix';
+    const job = baseJob([broken]);
+    const ruleFlags = flowRuleFlags(job);
+    expect(ruleFlags.length).toBe(2);
+    expect(ruleFlags.every((f) => f.origin === 'rule' && f.severity === 'high')).toBe(true);
+    expect(checkPublishGate(ruleFlags, []).ok).toBe(false);
+
+    const noFlow = baseJob();
+    expect(flowRuleFlags(noFlow)).toEqual([]);
+    expect(deckClaims(noFlow).some((c) => c.claim.id.includes('.f'))).toBe(false);
+  });
+});
