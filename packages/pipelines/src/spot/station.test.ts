@@ -100,6 +100,11 @@ describe('a page that does not read for certain', () => {
     ['a numbered list inside a question', [...question('5', 'Which are right about A?', 520), ...question('1', 'It is an artery', 490), ...question('2', 'It is a vein', 460), ...two]],
     ['an option that lost its dot', [...question('1', 'Identify A', 460), ...option('a', 'First', 430, RED), ...option('b', 'Second', 400), run('c Third', 100, 370), ...option('d', 'Fourth', 340)]],
     ['a subscript, which has its own size', [...question('1', 'Which ion', 460), run('a.', 100, 430, RED), run('HCO', 123, 430, RED), { ...run('3', 153, 426, RED), width: 6, height: 12 }, run('ion', 164, 430, RED), ...option('b', 'Second', 400)]],
+    ['options in pairs, whose second halves stand far apart', [...question('1', 'Nerve and muscle?', 460), ...option('a', 'First', 430), run('Muscle one', 400, 430), ...option('b', 'First', 400, RED), run('Muscle two', 400, 400, RED)]],
+    ['two stations on one page', [run('Station 1', 40, 700), ...question('1', 'Identify A', 660), ...option('a', 'First', 630, RED), ...option('b', 'Second', 600), run('Station 2', 40, 300), ...question('2', 'Identify A', 260), ...option('a', 'Third', 230, RED), ...option('b', 'Fourth', 200)]],
+    ['a smaller note under an option', [...question('1', 'Identify A', 460), ...option('a', 'First nerve here', 430, RED), { ...run('Ref: plate 45', 123, 412, RED), height: 14 }, ...option('b', 'Second', 390)]],
+    ['options with no numbered question', [run('Identify A', 50, 460), ...two]],
+    ['a station’s open question', [run('Station 1', 40, 500), ...question('1', 'Identify A', 460), run('An answer', 83, 430, RED)]],
     ['a question with one option', [...question('1', 'Identify A', 460), ...option('a', 'First', 430, RED)]],
     ['question numbers that skip', [...question('1', 'Identify A', 460), ...two, ...question('4', 'Identify B', 370), ...option('a', 'Third', 340), ...option('b', 'Fourth', 310, RED)]],
   ])('is refused: %s', (_, runs) => {

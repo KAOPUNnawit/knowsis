@@ -83,14 +83,20 @@ function blockOf(line: Line, text: string): Block {
 
 /**
  * Reads one page of a typed spot-test key: one column of numbered questions with lettered options, the answer printed in
- * colour. It is for an exam, so it never guesses: a page with any line that does not fit that shape is `unreadable` as a
- * whole. `typed` is the text that is not part of the picture; undefined means the page holds no question with options.
+ * colour. It is for an exam, so it never guesses: below the first question, a page with any text that does not fit that
+ * shape, but for a picture's labels of a letter or two, is `unreadable` as a whole. `typed` is the text that is not part
+ * of the picture; undefined means the page holds no question.
  */
 export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRun[] } | { unreadable: string } | undefined {
   const lines = linesOf(runs);
-  const start = lines.findIndex((line) => QUESTION.test(line.text));
-  if (start < 0 || !lines.slice(start).some((line) => OPTION.test(line.text))) return undefined;
   const unreadable = (line: Line) => ({ unreadable: `“${line.text}” does not fit the questions and options around it.` });
+  const start = lines.findIndex((line) => QUESTION.test(line.text));
+  const options = lines.filter((line) => OPTION.test(line.text));
+  if (start < 0 || !options.length) {
+    // Options with no numbered question, or a question with no options at a station: there is something here to read.
+    const missed = options.length > 1 ? options[0] : start >= 0 && lines.some((line) => /^station\b/i.test(line.text)) ? lines[start] : undefined;
+    return missed && unreadable(missed);
+  }
 
   const questions: Array<{ number: number; stem: Block; options: Block[] }> = [];
   const typed = lines.slice(0, start).filter((line) => /^station\b/i.test(line.text));
@@ -103,7 +109,7 @@ export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRu
     const question = questions.at(-1);
     const asked = QUESTION.exec(line.text);
     const option = OPTION.exec(line.text);
-    const same = near(line.height, first.height);
+    const same = Math.abs(line.height - first.height) < first.height * 0.15;
     if (asked && same && (!question || (Number(asked[1]) === question.number + 1 && question.options.length >= 2 && near(blockOf(line, asked[2]!).x, questions[0]!.stem.x)))) {
       open = blockOf(line, asked[2]!);
       questions.push({ number: Number(asked[1]), stem: open, options: [] });
@@ -111,14 +117,13 @@ export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRu
       open = blockOf(line, option[2]!);
       question.options.push(open);
     } else if (
-      open && same && !asked && !option && near(line.x, open.x) && open.last.y - line.y < line.height * 2.2 && open.last.right > edge * 0.75 &&
+      open && same && !asked && !option && near(line.x, open.x) && open.last.y - line.y < line.height * 2.2 && open.last.right - first.x > (edge - first.x) * 0.75 &&
       inkOf(line.runs).every((c, i) => Math.abs(c - inkOf(open!.runs)[i]!) < 60)
     ) {
       open.text += ` ${line.text}`;
       open.runs = [...open.runs, ...line.runs];
       open.last = line;
-    } else if (asked || option || (line.x < questions[0]!.stem.x + first.height * 4 && open && open.last.y - line.y < line.height * 5)) {
-      // A question or option out of place, or a line under the column: something here is not what it seems.
+    } else if (length(line.text) > 2) {
       return unreadable(line);
     } else {
       continue;

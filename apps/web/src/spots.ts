@@ -83,25 +83,32 @@ export async function readSpotPdf(bytes: Uint8Array): Promise<{ stations: ReadSt
         const run = { text: item.str, x: item.transform[4] as number, y: item.transform[5] as number, width: item.width, height: item.height };
         return [{ ...run, ...inkIn(drawn, box(run)) }];
       });
-      const station = readStation(runs);
-      const readable = station && 'items' in station && !runs.some((run) => run.behind && station.typed.includes(run));
-      let picture: ReturnType<typeof drawnBox>;
-      if (readable) {
-        // What is left after the typed text is the picture, whole: no arrow or letter can be cropped off it.
+      const erase = (texts: TextRun[]) => {
         context.fillStyle = '#ffffff';
-        for (const run of station.typed) {
+        for (const run of texts) {
           const [left, top, right, bottom] = box(run) as [number, number, number, number];
           context.fillRect(left - 2, top - 2, right - left + 4, bottom - top + 4);
         }
-        picture = drawnBox(context.getImageData(0, 0, canvas.width, canvas.height));
+      };
+      const station = readStation(runs);
+      const readable = station && 'items' in station && !runs.some((run) => run.behind && station.typed.includes(run));
+      const drawnNow = () => drawnBox(context.getImageData(0, 0, canvas.width, canvas.height));
+      let photo: HTMLCanvasElement | undefined;
+      if (readable) {
+        // What is left after the typed text is the picture, whole: no arrow or letter can be cropped off it.
+        erase(station.typed);
+        const picture = drawnNow();
         if (picture) {
-          const photo = document.createElement('canvas');
+          photo = document.createElement('canvas');
           [photo.width, photo.height] = [picture.width, picture.height];
           photo.getContext('2d')!.drawImage(canvas, picture.x, picture.y, picture.width, picture.height, 0, 0, picture.width, picture.height);
-          stations.push({ page: n, items: station.items, photo: await toJpeg(photo) });
+          // A page number or a label alone is no picture.
+          erase(runs);
+          if (!drawnNow()) photo = undefined;
         }
       }
-      if (station && !picture) unread.push(n);
+      if (photo && readable) stations.push({ page: n, items: station.items, photo: await toJpeg(photo) });
+      else if (station) unread.push(n);
       page.cleanup();
     }
   } finally {
