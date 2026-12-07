@@ -28,7 +28,11 @@ const selected = defineModel<string | undefined>('selected');
 
 const editing = ref(false);
 const refused = ref('');
-watch(selected, () => (refused.value = ''));
+// What was typed for one Flag must never be saved to another.
+watch(selected, () => {
+  refused.value = '';
+  editing.value = false;
+});
 const draft = ref('');
 const reviewer = ref(localStorage.getItem('synapse.reviewer') ?? '');
 watch(reviewer, (name) => localStorage.setItem('synapse.reviewer', name));

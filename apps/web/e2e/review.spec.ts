@@ -36,6 +36,12 @@ test('reviews flags by keyboard, re-renders the page and unlocks publishing', as
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('e');
   await page.getByLabel('Your wording').fill('Lead inhibits [[⟨ALA dehydratase⟩]] and ⟨ferrochelatase⟩.');
+  // Choosing another flag drops the edit, so it cannot be saved there.
+  await flags.nth(1).click();
+  await expect(page.getByLabel('Your wording')).toHaveCount(0);
+  await flags.first().click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByLabel('Your wording').fill('Lead inhibits [[⟨ALA dehydratase⟩]] and ⟨ferrochelatase⟩.');
   await page.getByRole('button', { name: 'Save edit' }).click();
 
   const handoutPage = page.frameLocator('iframe.preview').locator('section.page').nth(2);
