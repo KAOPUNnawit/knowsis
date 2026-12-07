@@ -19,12 +19,12 @@ async function handoutPdf(browser: Browser, pages: string[]): Promise<Buffer> {
   return pdf;
 }
 
-const written = (explanation: string, doubt: boolean) => ({
+const written = (explanation: string, doubt: boolean, shows = 'The second placeholder') => ({
   1: {
     chapter: 'Neck vessels',
     answers: [{ explanation, doubt: null }, { explanation: 'A marks the third branch, which runs on from the trunk.', doubt: null }],
     board: { kind: 'table', title: 'The branches at a glance', columns: ['Part', 'Look'], rows: [['Second', 'leaves first'], ['Third', 'runs on']] },
-    lecture: [{ source: 'f1', page: 2, shows: 'The second placeholder' }],
+    lecture: [{ source: 'f1', page: 2, shows }],
   },
   4: {
     chapter: 'Cranial nerves',
@@ -41,7 +41,7 @@ const written = (explanation: string, doubt: boolean) => ({
 });
 
 /** Records what the writer is asked; `held` keeps station 4 waiting, and `checksFail` makes the verifier refuse. */
-async function replies(page: Page, options: { explanation?: string; doubt?: boolean; hold?: Promise<void>; checksFail?: { on: boolean } } = {}) {
+async function replies(page: Page, options: { explanation?: string; doubt?: boolean; shows?: string; hold?: Promise<void>; checksFail?: { on: boolean } } = {}) {
   const writes: number[] = [];
   const verifier = geminiRouter([]);
   await page.route('https://fonts.g*/**', (route) => route.abort());
@@ -50,7 +50,7 @@ async function replies(page: Page, options: { explanation?: string; doubt?: bool
     const station = Number(/Station (\d+)\./.exec(route.request().postData() ?? '')![1]);
     writes.push(station);
     if (station === 4) await options.hold;
-    const all = written(options.explanation ?? 'B marks the second branch, which leaves the trunk beside the first.', options.doubt ?? false);
+    const all = written(options.explanation ?? 'B marks the second branch, which leaves the trunk beside the first.', options.doubt ?? false, options.shows);
     await route.fulfill({ json: claudeJson(all[station as 1 | 4 | 5]), headers: CORS });
   });
   await page.route('https://generativelanguage.googleapis.com/**', (route) =>
@@ -231,6 +231,18 @@ test('reviews each flag against its picture or handout page, prints the decision
   await expect.poll(async () => (await prints(other)).length).toBe(1);
   expect(await other.frameLocator('iframe[aria-hidden="true"]').locator('img').evaluateAll((imgs) => (imgs as HTMLImageElement[]).map((img) => img.naturalWidth > 0))).toEqual(Array(9).fill(true));
   await fresh.close();
+});
+
+test('shows the wording the verifier suggests for a caption, which takes no fix', async ({ page, browser }) => {
+  await replies(page, { shows: 'Vessels that contradict the page' });
+  await fillForm(page, browser);
+  await page.getByRole('button', { name: 'Build the test' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+  await page.getByRole('link', { name: /^Review/ }).filter({ hasText: 'flags' }).click();
+  await expect(page.locator('.claim').first()).toContainText('Vessels that contradict the page');
+  await expect(page.getByText('Suggested wording: The corrected wording from the page.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve as is' })).toBeVisible();
+  await expect(page.getByRole('note')).toContainText('The PDF prints this line as the writer made it.');
 });
 
 test('refuses a key with nothing to print before it renders any handout', async ({ page, browser }) => {
