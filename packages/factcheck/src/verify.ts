@@ -1,5 +1,5 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
-import { type Claim, type Flag, type Review, Verdict, VerdictKind } from '@knowsis/core';
+import { type Claim, type Flag, Locator, type Review, Verdict, VerdictKind } from '@knowsis/core';
 import { z } from 'zod';
 
 /** A lecture page the verifier may look at: its text layer and, when available, its image. */
@@ -156,7 +156,8 @@ const SEVERITY: Record<Exclude<z.infer<typeof VerdictKind>, 'supported'>, Flag['
 /** Contradicted makes a high Flag; unsupported or uncertain a medium one; a supported Claim makes none. */
 export function verdictFlag(verdict: CheckedVerdict, claim: Claim, label: string): Flag | undefined {
   if (verdict.verdict === 'supported') return undefined;
-  const cite = claim.citations[0]?.locator;
+  // A page the writer made up, such as 0, would leave a Flag, and so its whole Job, that no longer reads back.
+  const cite = claim.citations.map((c) => c.locator).find((l) => Locator.safeParse(l).success);
   return {
     id: `flag-${claim.id}`,
     origin: 'verifier',

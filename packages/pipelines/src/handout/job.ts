@@ -385,7 +385,7 @@ RUNNERS.factcheck = async (job, deps) => {
   }
   for (const n of [...new Set(todo.filter((c) => c.kind === 'summary').map((c) => c.summary!))]) {
     const mine = todo.filter((c) => c.kind === 'summary' && c.summary === n);
-    const pages = [...new Set(mine.flatMap(cited))].sort((a, b) => a - b);
+    const pages = [...new Set(mine.flatMap(cited))].filter((p) => p >= 1 && p <= job.source.pageCount).sort((a, b) => a - b);
     groups.push({ claims: mine.map((c) => c.claim), pages: await evidence(pages) });
   }
   for (const hook of todo.filter((c) => c.kind === 'hook')) groups.push({ claims: [hook.claim], pages: [], text: hook.evidence! });
