@@ -104,8 +104,50 @@ function patch(name: string, source: string, patches: Patch[]): string {
   }, source);
 }
 
-/** One page of the case site as a single self-contained HTML file: the student view, or the tutor view with every answer open. */
-export function renderCase(input: CaseDoc, view: 'student' | 'tutor'): string {
+/** Presenter details placed only on the hand-in PDF cover, never in published pages. */
+export interface CasePresenter {
+  name?: string;
+  id?: string;
+  group?: string;
+}
+
+const PDF_CSS = `
+@page { size: 1280px 720px; margin: 0; }
+:root { --fs: 18px; --rail: 218px; }
+html, body { height: auto; overflow: visible; background: var(--paper); }
+.pdf-page { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: 1280px; height: 720px; overflow: hidden; break-after: page; page-break-after: always; }
+.pdf-page:last-child { break-after: auto; page-break-after: auto; }
+.pdf-page .stage { min-width: 0; min-height: 0; overflow: hidden; padding: 14px 16px; }
+.pdf-page .stage > .card { min-height: 100%; }
+.pdf-page[data-kind="title"] .shell { grid-template-columns: minmax(0, 1fr); }
+.pdf-page[data-kind="title"] .rail { display: none; }
+body.pdf .pager .btn { display: none !important; }
+@media print { * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`;
+
+const PDF_BOOT = `var pages = document.createElement('div');
+  pages.id = 'pdf-pages';
+  document.body.appendChild(pages);
+  for (var pi = 0; pi < FIRST_BONUS; pi++) {
+    render(S[pi].id);
+    var copy = $('#app').cloneNode(true);
+    copy.removeAttribute('id');
+    copy.className = 'pdf-page';
+    copy.setAttribute('data-kind', S[pi].kind);
+    copy.setAttribute('data-slide', S[pi].id);
+    copy.querySelector('#stage').className = 'stage';
+    $$('[id]', copy).forEach(function (el) { el.removeAttribute('id'); });
+    pages.appendChild(copy);
+  }
+  $('#app').remove();
+  var done = function () { $$('.pdf-page .fc').forEach(drawEdges); document.documentElement.setAttribute('data-ready', '1'); };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(done); else done();`;
+
+const pdfTitle = (title: string) => {
+  const slug = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9ก-๙]+/g, '-').replace(/^-|-$/g, '');
+  return `${slug || 'case'}-hand-in`;
+};
+
+function buildCase(input: CaseDoc, view: 'student' | 'tutor' | 'pdf', presenter?: CasePresenter): string {
   const doc = CaseDoc.parse(input);
   const slides = [{ id: 'start', kind: 'title', sec: -1, t: doc.cover.t, say: safe(doc.cover.say) }, ...doc.slides.map(slide)];
   const images = [...new Set([...JSON.stringify(slides).matchAll(/(?:src|data-full)=\\"img\/([\w.-]+)/g)].map((m) => m[1]!))];
@@ -113,10 +155,19 @@ export function renderCase(input: CaseDoc, view: 'student' | 'tutor'): string {
     slides.map(({ id }) => [id, toSvgSource(generate(doc.address + (id === 'start' ? '' : `#${id}`)), { on: '#000000', off: '#ffffff', pad: 4 })]),
   );
   const key = JSON.stringify(doc.key);
+  const who = view === 'pdf' && presenter
+    ? JSON.stringify({ name: escapeHtml((presenter.name ?? '').trim()), id: escapeHtml((presenter.id ?? '').trim()), group: escapeHtml((presenter.group ?? '').trim()) })
+    : "{ name: '', id: '', group: '' }";
+  const pdfPatches: Patch[] = view === 'pdf'
+    ? [
+        ['var PDF = /[?&]pdf=1/.test(location.search);', 'var PDF = true;'],
+        ["var want = location.hash ? location.hash.slice(1) : 'start';\n  render(byId[want] !== undefined ? want : 'start');", PDF_BOOT],
+      ]
+    : [];
   const script = [
     `window.ALI_BASE = ${JSON.stringify(doc.address)};`,
     // The presenter's details go on the PDF's cover only (never into the published site).
-    `window.ALI_PRESENTER = { name: '', id: '', group: '' };`,
+    `window.ALI_PRESENTER = ${who};`,
     `window.ALI_QR = ${JSON.stringify(qr)};`,
     `window.ALI = ${JSON.stringify({ slides, sections: esc(doc.sections), flow: esc(doc.flow) })};`,
     patch('app.js', app, [
@@ -136,10 +187,12 @@ export function renderCase(input: CaseDoc, view: 'student' | 'tutor'): string {
         `'<div class="score"><span id="scoreTxt"></span><button type="button" class="btn primary" id="morePractice">More practice (' + (S.length - FIRST_BONUS) + ')</button>'`,
         `'<div class="score"><span id="scoreTxt"></span>' + (S.length > FIRST_BONUS ? '<button type="button" class="btn primary" id="morePractice">More practice (' + (S.length - FIRST_BONUS) + ')</button>' : '')`,
       ],
+      ...pdfPatches,
     ]),
   ].join('\n');
+  const style = view === 'pdf' ? `${css}\n${PDF_CSS}` : css;
   const shared: Patch[] = [
-    ['<link rel="stylesheet" href="style.css">', `<style>\n${css}\n</style>`],
+    ['<link rel="stylesheet" href="style.css">', `<style>\n${style}\n</style>`],
     [/<script src="config\.js"><\/script>[\s\S]*<script src="(?:live|app)\.js"><\/script>/, `<script>\n${script}\n</script>`],
   ];
   const [title, course] = [plain(doc.title), plain(doc.course)];
@@ -147,9 +200,19 @@ export function renderCase(input: CaseDoc, view: 'student' | 'tutor'): string {
     ? patch('tutor.html', tutorHtml, [...shared, [/<title>[^<]*<\/title>/, `<title>Tutor · ${title}</title>`]])
     : patch('index.html', indexHtml, [
         ...shared,
-        [/<title>[^<]*<\/title>/, `<title>${title} · ${course}</title>`],
+        [/<title>[^<]*<\/title>/, `<title>${view === 'pdf' ? pdfTitle(doc.title) : `${title} · ${course}`}</title>`],
         [/<meta name="description" content="[^"]*">/, `<meta name="description" content="Click-through case presentation: ${title}, ${course}.">`],
         ['<div><b>Acute limb ischemia</b><small>CVS I &#183; Case 4</small></div>', `<div><b>${safe(doc.title)}</b><small>${safe(doc.course)}</small></div>`],
         ['<div class="url">punnawit9285.github.io/ acute-limb-ischemia</div>', `<div class="url">${escapeHtml(doc.address.replace('https://', ''))}</div>`],
       ]);
+}
+
+/** One page of the case site as a single self-contained HTML file: the student view, or the tutor view with every answer open. Never accepts presenter details. */
+export function renderCase(input: CaseDoc, view: 'student' | 'tutor'): string {
+  return buildCase(input, view);
+}
+
+/** Printable hand-in PDF HTML: cover (with optional presenter details) and every talk slide, light theme, every answer open, one 1280×720 page per slide. */
+export function renderCasePdf(input: CaseDoc, presenter?: CasePresenter): string {
+  return buildCase(input, 'pdf', presenter);
 }

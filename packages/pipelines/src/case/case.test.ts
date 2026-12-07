@@ -7,7 +7,7 @@ import { FIXTURE } from '../../../engines/src/case/case.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { caseDoc as build } from './doc.ts';
 import { applyCaseReview, caseClaims, caseRawText } from './factcheck.ts';
-import { type CaseDeps, type CaseJob, newCaseJob, runCase } from './job.ts';
+import { type CaseDeps, CaseJob, newCaseJob, runCase } from './job.ts';
 import { type Ref, plain, type WrittenSlide } from './write.ts';
 
 const ADDRESS = 'https://ploy.github.io/ali-case/';
@@ -402,5 +402,13 @@ describe('case Pipeline', () => {
     expect(job.flags.some((f) => f.origin === 'rule' && f.severity === 'high' && f.message.includes('ghost_node'))).toBe(true);
     expect(job.flags.some((f) => f.origin === 'rule' && f.severity === 'high' && f.message.includes('the answer is not one of the options'))).toBe(true);
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('keeps an https published URL on CaseJob and drops non-http(s) URLs on parse', () => {
+    const base = start();
+    const ok = CaseJob.parse({ ...base, published: { url: ADDRESS, at: '2026-12-07T00:00:00.000Z' } });
+    expect(ok.published?.url).toBe(ADDRESS);
+    const bad = CaseJob.parse({ ...base, published: { url: 'javascript:alert(1)', at: '2026-12-07T00:00:00.000Z' } });
+    expect(bad.published).toBeUndefined();
   });
 });
