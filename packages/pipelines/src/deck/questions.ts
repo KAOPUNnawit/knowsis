@@ -2,7 +2,7 @@ import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
 import { AcKey, checkAcKeys } from '../handout/pages.ts';
 import type { PoolItem } from '../handout/papers.ts';
-import type { LectureSource } from '../handout/source.ts';
+import { type LectureSource, pagePicture } from '../handout/source.ts';
 import type { ConceptCard } from './cards.ts';
 import type { Section } from './plan.ts';
 
@@ -41,7 +41,7 @@ export async function answerQuestions(
   const base: Part[] = [];
   for (let page = section.from; page <= section.to; page++) {
     base.push({ type: 'text', text: `--- ${source.name}, PDF page ${page} ---\n${source.pages[page - 1]?.text.trim() || '(no text layer)'}` });
-    base.push({ type: 'image', data: await input.image(page), mediaType: 'image/jpeg' });
+    base.push(pagePicture(await input.image(page), source.pages.slice(section.from - 1, section.to)));
   }
   const cards = [...new Set(items.map(input.cardOf))].flatMap((c) => (c ? [`${c.id} "${c.title}": ${c.lines.join(' / ')}`] : []));
   base.push({ type: 'text', text: `Section ${section.id}: ${section.title}.\nCards:\n${cards.join('\n')}\n\nItems:\n${items.map((i) => describe(i, input.cardOf(i))).join('\n')}` });

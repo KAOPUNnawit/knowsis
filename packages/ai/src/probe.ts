@@ -1,6 +1,6 @@
 import { generateText } from 'ai';
 import type { Connections, ProviderId } from './catalog.ts';
-import { GatewayError, type Problem, WIDEN_CONTEXT, explain, languageModel } from './gateway.ts';
+import { GatewayError, type Problem, WIDEN_CONTEXT, explain, languageModel, ollamaContext } from './gateway.ts';
 
 export type ConnectionTest =
   | { ok: true; model: string; ms: number; models?: string[] }
@@ -52,18 +52,8 @@ export async function testConnection(
   }
 }
 
-// A lecture's plan with its rules, or a topic's pages, run past 8,000 tokens.
-const MIN_CONTEXT = 16_384;
-
-/** How many tokens Ollama reads at a time with the model it has just loaded. Other servers do not say, and refuse a prompt too long for them. */
-async function ollamaContext(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch): Promise<number | undefined> {
-  try {
-    const { models } = (await (await fetch(new URL('/api/ps', baseURL))).json()) as { models: Array<{ name: string; context_length?: number }> };
-    return models.find((m) => m.name === model)?.context_length;
-  } catch {
-    return undefined;
-  }
-}
+// What WIDEN_CONTEXT asks for: the text of a long lecture runs past 16,000 tokens.
+const MIN_CONTEXT = 32_768;
 
 async function listLocalModels(
   connections: Connections,

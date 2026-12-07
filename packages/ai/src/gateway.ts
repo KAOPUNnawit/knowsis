@@ -109,6 +109,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
         break;
       } catch (error) {
         if (!NoObjectGeneratedError.isInstance(error)) throw explain(error, choice);
+        await refuseCut(choice, request, error.usage?.inputTokens);
         if (error.finishReason === 'content-filter') {
           throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
         }
@@ -121,9 +122,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     if (result.finishReason === 'content-filter') {
       throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
     }
-    if (choice.provider === 'local' && wasCut(request, choice, result.usage.inputTokens)) {
-      throw new GatewayError('small-context', `${describeChoice(choice)} was given only part of this request, because the model server's context is too small. ${WIDEN_CONTEXT}`, 'local');
-    }
+    await refuseCut(choice, request, result.usage.inputTokens);
     const served = servedByProviderFallback(result.providerMetadata);
     return {
       data: result.output,
@@ -131,6 +130,21 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
       ...(served ? { fellBack: { from: choice, by: 'provider' as const } } : {}),
       usage: { input: result.usage.inputTokens ?? 0, output: result.usage.outputTokens ?? 0 },
     };
+  }
+
+  /**
+   * Stops when a local server read only part of the prompt. Ollama cuts one longer than its context and answers as if
+   * nothing happened: what it keeps is half its context and a few tokens. Any server that counted clearly fewer tokens
+   * than the prompt has words did not read it all either.
+   */
+  async function refuseCut(choice: ModelChoice, request: GenerateRequest<unknown>, tokens: number | undefined) {
+    if (choice.provider !== 'local' || !tokens) return;
+    const context = await ollamaContext(connections.local!.baseURL, choice.model, fetch);
+    const text = [request.system, ...toContent(request.content, choice).flatMap((p) => (p.type === 'text' ? [p.text] : []))].join('\n');
+    // The Thai rules split English too.
+    const words = () => [...new Intl.Segmenter('th', { granularity: 'word' }).segment(text)].filter((s) => s.isWordLike).length;
+    if (!(context && Math.abs(tokens - context / 2) <= 16) && words() <= tokens * 1.25) return;
+    throw new GatewayError('small-context', `${describeChoice(choice)} was given only part of this request, because the model server's context is too small. ${WIDEN_CONTEXT}`, 'local');
   }
 
   return {
@@ -170,12 +184,14 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
 
 export const WIDEN_CONTEXT = 'For Ollama, quit it, set OLLAMA_CONTEXT_LENGTH=32768, start it again, then try again.';
 
-// Ollama cuts a prompt longer than its context and answers as if nothing happened. A word is at least one token, so a
-// server that counted fewer tokens than the prompt has words did not read it all. The Thai rules split English too.
-function wasCut(request: GenerateRequest<unknown>, choice: ModelChoice, tokens: number | undefined): boolean {
-  if (!tokens) return false;
-  const text = [request.system, ...toContent(request.content, choice).flatMap((p) => (p.type === 'text' ? [p.text] : []))].join('\n');
-  return [...new Intl.Segmenter('th', { granularity: 'word' }).segment(text)].filter((s) => s.isWordLike).length > tokens;
+/** How many tokens Ollama reads at a time with a model it has loaded. Other servers do not say. */
+export async function ollamaContext(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch): Promise<number | undefined> {
+  try {
+    const { models } = (await (await fetch(new URL('/api/ps', baseURL))).json()) as { models: Array<{ name: string; context_length?: number }> };
+    return models.find((m) => m.name === model || m.name === `${model}:latest`)?.context_length;
+  } catch {
+    return undefined;
+  }
 }
 
 // Only Anthropic's fetch tool hands the page text back. Google's and OpenAI's tools give addresses only, and a claim
@@ -303,6 +319,7 @@ export function toContent(parts: Part[], choice: ModelChoice): Exclude<UserConte
       case 'pdf': {
         if (canRead(choice, 'pdf')) return [{ type: 'file', data: part.data, mediaType: 'application/pdf', filename: part.name }];
         const sees = canRead(choice, 'image');
+        if (!sees && !part.pages.some((p) => p.text.trim())) throw new GatewayError('unknown', `${part.name} is scanned, with no text, and ${describeChoice(choice)} cannot read images. Pick a model that can for this Role.`, choice.provider);
         return part.pages.flatMap((p) => [
           { type: 'text' as const, text: `--- ${part.name}, PDF page ${p.page} ---\n${p.text.trim() || '(no text layer)'}` },
           ...(sees && p.image ? [{ type: 'file' as const, data: p.image, mediaType: 'image/jpeg' }] : []),

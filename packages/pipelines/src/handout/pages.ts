@@ -2,7 +2,7 @@ import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
 import type { PoolItem } from './papers.ts';
 import type { Topic } from './plan.ts';
-import { type LectureSource, type Numbering, labelOf } from './source.ts';
+import { type LectureSource, type Numbering, labelOf, pagePicture } from './source.ts';
 
 export const WrittenBullet = z.object({
   text: z.string().min(1),
@@ -211,7 +211,7 @@ export async function writeTopicPage(gateway: Gateway, input: PageInput): Promis
     const info = input.source.pages[page - 1];
     const label = input.numbering.source === 'slides' ? `slide ${labelOf(input.numbering, page)}` : 'no printed number';
     content.push({ type: 'text', text: `PDF page ${page} (${label}). Text layer: ${info?.text || '(none)'}` });
-    content.push({ type: 'image', data: await input.image(page), mediaType: 'image/jpeg' });
+    content.push(pagePicture(await input.image(page), input.source.pages.slice(topic.from - 1, topic.to)));
   }
   const outline = input.topics.map((t, i) => `${i + 1}. ${t.title} (PDF pages ${t.from}–${t.to})`).join('\n');
   const items = input.items?.length
