@@ -80,6 +80,43 @@ describe('reviews', () => {
       expect(fixed('t1.ac.ac-1', 'Answer: B. .5 of ALAS is left.').pages[0]!.acKey[0]).toMatchObject({ answer: 'B', explanation: '.5 of ALAS is left.', recallNote: 'Recalled as B.' });
     });
 
+    it('tells the reviewer an answer follows the official key, and a page moved off it says what the key says', () => {
+      const base = asked();
+      const keyed: HandoutJob = {
+        ...base,
+        pool: [{ ...base.pool[0]!, keyAnswer: 'B' }],
+        pages: [{ ...base.pages[0]!, acKey: [{ id: 'ac-1', answer: 'B', explanation: 'ALAS is low.', basis: 'key', recallNote: 'Lecture slide 3 suggests C.' }] }],
+      };
+      const note = (job: HandoutJob) => jobClaims(job).find((c) => c.claim.id === 't1.ac.ac-1')?.note;
+      expect(note(keyed)).toContain('official key');
+      const moved = fixed('t1.ac.ac-1', 'Answer: C. Slide 3 names UROD.', keyed);
+      expect(moved.pages[0]!.acKey[0]).toEqual({ id: 'ac-1', answer: 'C', explanation: 'Slide 3 names UROD.', basis: 'handout', recallNote: 'The official key says B.' });
+      expect(handoutHtml(moved)).toContain('<b>1. C</b> Slide 3 names UROD. Recall note: The official key says B.');
+      expect(note(moved)).toBeUndefined();
+      expect(fixed('t1.ac.ac-1', 'Answer: B. ALAS is named on slide 3.', moved).pages[0]!.acKey[0]).toMatchObject({ answer: 'B', basis: 'key', recallNote: null });
+      expect(fixed('t1.ac.ac-1', 'Answer: B. ALAS is named on slide 3.', keyed).pages[0]!.acKey[0]).toMatchObject({ basis: 'key', recallNote: 'Lecture slide 3 suggests C.' });
+    });
+
+    it('keeps a key of several marked letters when the fix repeats it whole', () => {
+      const base = asked();
+      const both: HandoutJob = {
+        ...base,
+        pool: [{ ...base.pool[0]!, keyAnswer: 'AC' }],
+        pages: [{ ...base.pages[0]!, acKey: [{ id: 'ac-1', answer: 'AC', explanation: 'Both are marked on the key.', basis: 'key', recallNote: null }] }],
+        flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong reason.', claimId: 't1.ac.ac-1' }],
+      };
+      expect(rawTextAt(both, 't1.ac.ac-1')).toBe('Answer: AC. Both are marked on the key.');
+      const edit = (editedText: string) => applyReview(both, { flagId: 'f', decision: 'edit', editedText, reviewer: 'Tutor Ploy', at });
+      expect(edit('Answer: AC. ALAS and UROD are both marked.').pages[0]!.acKey[0]).toEqual({ id: 'ac-1', answer: 'AC', explanation: 'ALAS and UROD are both marked.', basis: 'key', recallNote: null });
+      expect(() => edit('Answer: BC. PBGD and UROD.')).toThrow('write the fix as "Answer: <letter A to C>. <why>"');
+    });
+
+    it('keeps a short answer whole when it starts with an initial, as in S. aureus', () => {
+      expect(fixed('t1.check.1', 'Answer: S. aureus. It is the commonest cause.', job()).pages[0]!.checks[0]).toMatchObject({ answer: 'S. aureus', explanation: 'It is the commonest cause.' });
+      expect(fixed('sum1.quiz2', 'Answer: E. coli. Gram negative rod.').summaries[0]!.quiz[1]).toMatchObject({ answer: 'E. coli', explanation: 'Gram negative rod.' });
+      expect(fixed('sum1.quiz2', 'Answer: B. It is the DNA virus.').summaries[0]!.quiz[1]).toMatchObject({ answer: 'B', explanation: 'It is the DNA virus.' });
+    });
+
     it('is refused when the fix names no option, so the old letter never sits beside a new reason', () => {
       for (const prose of ['UROD is deficient.', 'Answer: UROD. It is deficient.', 'Answer: D. No such option.', 'Answer: C. Not answer: B.'])
         expect(() => fixed('t1.ac.ac-1', prose)).toThrow('write the fix as "Answer: <letter A to C>. <why>"');
