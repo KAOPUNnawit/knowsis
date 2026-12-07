@@ -186,22 +186,25 @@ function openPublish() {
 
 async function publishPages() {
   const current = job.value;
-  if (!current || publishLock.value || !repo.value) return;
+  if (!current || publishLock.value || publishBusy.value || !repo.value) return;
+  const targetRepo = repo.value;
   publishError.value = undefined;
   try {
     publishBusy.value = 'Signing in to GitHub…';
     const owner = await githubLogin(publishing.token);
-    const next: CaseJob = { ...current, published: { url: pagesUrl(owner, repo.value, ''), at: new Date().toISOString() } };
+    const url = pagesUrl(owner, targetRepo, '');
     publishBusy.value = 'Building the presentation…';
     const status = await publishToPages(
       publishing.token,
-      { owner, repo: repo.value, description: 'Interactive case presentation made with Knowsis', files: caseSiteFiles(next) },
+      { owner, repo: targetRepo, description: 'Interactive case presentation made with Knowsis', files: caseSiteFiles({ ...current, published: { url, at: new Date().toISOString() } }) },
       (text) => (publishBusy.value = text),
     );
-    await saveCase(next);
+    const latest = (await listCases()).find((c) => c.id === current.id) ?? current;
+    const saved: CaseJob = { ...latest, published: { url, at: new Date().toISOString() } };
+    await saveCase(saved);
     if (job.value?.id === current.id) {
       stillBuilding.value = status === 'building';
-      job.value = next;
+      job.value = saved;
       publishDialog.value?.close();
     }
   } catch (e) {
@@ -341,6 +344,7 @@ function downloadZip() {
     repo-label="Repository for this case"
     :confirm="`This presentation uses my course files (${job.sources.map((s) => s.name).join(', ')}). I have permission to put it on a public website, and I understand no personal details are included.`"
     zip-note="The student presentation (with per-slide QR codes), the tutor view and the steps to publish them yourself, in one ZIP. No personal details are included."
+    :lock="publishLock"
     :busy="publishBusy"
     :error="publishError"
     @publish="publishPages"

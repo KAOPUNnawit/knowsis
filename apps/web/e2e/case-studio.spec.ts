@@ -147,6 +147,50 @@ const recordPrints = (page: Page) =>
   });
 const prints = (page: Page) => page.evaluate(() => (window as unknown as { __printed?: Printed }).__printed ?? []);
 
+async function githubRoutes(page: Page, saved = new Map<string, Buffer>()) {
+  await page.route('https://api.github.com/**', async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const reply = (status: number, json: unknown) => route.fulfill({ status, json, headers: CORS });
+    if (request.headers()['authorization'] !== `Bearer ${TOKEN}`) return reply(401, { message: 'Bad credentials' });
+    if (pathname === '/user') return reply(200, { login: 'Tutor-Ploy' });
+    if (pathname === '/repos/Tutor-Ploy/acute-limb-ischemia-case') return reply(404, { message: 'Not Found' });
+    if (pathname === '/user/repos') return reply(201, { name: 'acute-limb-ischemia-case', default_branch: 'main' });
+    const file = /^\/repos\/Tutor-Ploy\/acute-limb-ischemia-case\/contents\/(.+)$/.exec(pathname);
+    if (file && request.method() === 'GET') return reply(404, { message: 'Not Found' });
+    if (file && request.method() === 'PUT') {
+      const body = request.postDataJSON() as { content: string };
+      saved.set(file[1]!, Buffer.from(body.content, 'base64'));
+      return reply(201, { content: { path: file[1] } });
+    }
+    if (pathname.endsWith('/pages')) return reply(201, {});
+    if (pathname.endsWith('/pages/builds/latest')) return reply(200, { status: 'built' });
+    return reply(500, { message: 'unexpected call' });
+  });
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Add token' }).click();
+  await page.getByLabel('GitHub token').fill(TOKEN);
+  await page.locator('form', { has: page.getByLabel('GitHub token') }).getByRole('button', { name: 'Save and test' }).click();
+  await expect(page.getByText('Signed in as Tutor-Ploy')).toBeVisible();
+  return saved;
+}
+
+const readCases = (page: Page) =>
+  page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('knowsis-cases');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const all = await new Promise<unknown[]>((resolve, reject) => {
+      const req = db.transaction('cases', 'readonly').objectStore('cases').getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return JSON.stringify(all);
+  });
+
 test('builds a case, previews student and tutor views, reviews a flag to unlock the gate, and round-trips a Job ZIP', async ({ page, browser }) => {
   await connect(page);
   await buildCase(page, browser, true);
@@ -201,32 +245,7 @@ test('prints hand-in PDF with open answers and PDF-only personal cover, checks P
   await connect(page);
   await recordPrints(page);
 
-  const saved = new Map<string, Buffer>();
-  await page.route('https://api.github.com/**', async (route) => {
-    const request = route.request();
-    const { pathname } = new URL(request.url());
-    const reply = (status: number, json: unknown) => route.fulfill({ status, json, headers: CORS });
-    if (request.headers()['authorization'] !== `Bearer ${TOKEN}`) return reply(401, { message: 'Bad credentials' });
-    if (pathname === '/user') return reply(200, { login: 'Tutor-Ploy' });
-    if (pathname === '/repos/Tutor-Ploy/acute-limb-ischemia-case') return reply(404, { message: 'Not Found' });
-    if (pathname === '/user/repos') return reply(201, { name: 'acute-limb-ischemia-case', default_branch: 'main' });
-    const file = /^\/repos\/Tutor-Ploy\/acute-limb-ischemia-case\/contents\/(.+)$/.exec(pathname);
-    if (file && request.method() === 'GET') return reply(404, { message: 'Not Found' });
-    if (file && request.method() === 'PUT') {
-      const body = request.postDataJSON() as { content: string };
-      saved.set(file[1]!, Buffer.from(body.content, 'base64'));
-      return reply(201, { content: { path: file[1] } });
-    }
-    if (pathname.endsWith('/pages')) return reply(201, {});
-    if (pathname.endsWith('/pages/builds/latest')) return reply(200, { status: 'built' });
-    return reply(500, { message: 'unexpected call' });
-  });
-
-  await page.goto('#/connections');
-  await page.getByRole('button', { name: 'Add token' }).click();
-  await page.getByLabel('GitHub token').fill(TOKEN);
-  await page.locator('form', { has: page.getByLabel('GitHub token') }).getByRole('button', { name: 'Save and test' }).click();
-  await expect(page.getByText('Signed in as Tutor-Ploy')).toBeVisible();
+  const saved = await githubRoutes(page);
 
   await buildCase(page, browser, false);
 
@@ -297,19 +316,7 @@ test('prints hand-in PDF with open answers and PDF-only personal cover, checks P
   expect(tutorHtml).not.toMatch(/Somchai|6430012021/);
 
   // Saved CaseJob in IndexedDB also holds zero personal details.
-  const storedText = await page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open('knowsis-cases');
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-    const all = await new Promise<unknown[]>((resolve, reject) => {
-      const req = db.transaction('cases', 'readonly').objectStore('cases').getAll();
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-    return JSON.stringify(all);
-  });
+  const storedText = await readCases(page);
   expect(storedText).toContain('Acute limb ischemia');
   expect(storedText).not.toMatch(/Somchai|6430012021/);
 
@@ -317,4 +324,56 @@ test('prints hand-in PDF with open answers and PDF-only personal cover, checks P
   await page.reload();
   await expect(page.getByRole('status').filter({ hasText: 'Published at' })).toContainText(SITE);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('keeps PublishDialog locked while gate is closed and preserves a mid-publish Review edit alongside the published link', async ({ page, browser }) => {
+  await connect(page);
+  await githubRoutes(page);
+  await buildCase(page, browser, true);
+
+  // Even if PublishDialog is opened directly via showModal() while a high-severity flag is open, its actions stay disabled.
+  await page.evaluate(() => document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="publish-h"]')?.showModal());
+  const lockedDialog = page.locator('dialog[aria-labelledby="publish-h"]');
+  await expect.soft(lockedDialog.getByRole('button', { name: 'Download ZIP' })).toBeDisabled();
+  await expect.soft(lockedDialog.getByRole('button', { name: 'Download ZIP' })).toHaveAttribute('title', /high-severity flag/);
+  await page.evaluate(() => document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="publish-h"]')?.close());
+
+  await page.getByRole('link', { name: 'Review 1 flag' }).click();
+  await page.getByRole('button', { name: 'Approve fix' }).click();
+  await page.locator('.crumbs').getByRole('link', { name: 'Case presentation' }).click();
+
+  // Start publishing while holding the GitHub request open, then navigate to Review and edit the flag mid-publish.
+  let releasePublish!: () => void;
+  const held = new Promise<void>((done) => (releasePublish = done));
+  await page.route('https://api.github.com/user', async (route) => {
+    await held;
+    await route.fallback();
+  });
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const pubDialog = page.getByRole('dialog');
+  await pubDialog.getByLabel(/I have permission to put it on a public website/).check();
+  await pubDialog.getByRole('button', { name: 'Publish to GitHub Pages' }).click();
+  await expect(pubDialog.getByRole('button', { name: 'Signing in to GitHub…' })).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'See the Review' }).click();
+  await expect(page.locator('.flag')).toHaveCount(1);
+  const editedText = '<b>Arterial occlusion</b> halts distal perfusion immediately.';
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.locator('#edit-text').fill(editedText);
+  await page.getByRole('button', { name: 'Save edit' }).click();
+  await expect(page.locator('.flag').first()).toContainText('Edited');
+
+  // Release the in-flight publish and verify both published.url and the mid-publish edit survive in knowsis-cases.
+  releasePublish();
+  await expect.poll(() => readCases(page), { timeout: 15_000 }).toContain(SITE);
+  const stored = await readCases(page);
+  expect(stored).toContain(editedText);
+
+  await page.locator('.crumbs').getByRole('link', { name: 'Case presentation' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Published at' })).toContainText(SITE);
+  await page.getByRole('link', { name: 'See the Review' }).click();
+  await expect(page.locator('.flag').first()).toContainText('Edited');
+  await expect(page.locator('.flag').first()).toContainText('Arterial occlusion halts distal perfusion immediately.');
 });
