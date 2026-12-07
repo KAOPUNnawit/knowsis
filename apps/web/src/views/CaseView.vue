@@ -11,6 +11,7 @@ import { download, printCasePdf } from '../files.ts';
 import { fileBytes, listCases, opened, putFile, saveCase } from '../jobs.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
+import { followRun, runOnce } from '../runs.ts';
 
 const STAGE_TEXT: Record<CaseStage, [string, string]> = {
   web: ['Web sources', 'Open credible guidelines and review pages'],
@@ -30,6 +31,7 @@ const minutes = ref<string | number>('');
 const busy = ref<string>();
 const progress = ref(0);
 const error = ref<string>();
+followRun(job, busy, progress);
 const running = computed(() => Boolean(busy.value));
 const printing = ref(false);
 const next = computed(() => (job.value ? nextCaseStage(job.value) : undefined));
@@ -110,25 +112,19 @@ async function start() {
 }
 
 async function run() {
-  const current = job.value;
-  if (!current) return;
+  const id = job.value?.id;
+  if (!id) return;
   error.value = undefined;
-  const id = current.id;
   try {
     busy.value = 'Starting…';
-    job.value = await runCase(current, {
-      gateway: await gateway(),
-      pdf: (s) => fileBytes(`pdf:${id}:${s}`),
-      image: (s, p, size = 'view') => fileBytes(`${size}:${id}:${s}:${p}`),
-      save: async (j) => {
-        job.value = j;
-        await saveCase(j);
-      },
-      progress: (text, fraction) => {
-        busy.value = text;
-        progress.value = fraction;
-      },
-    });
+    await runOnce(id, { list: listCases, save: saveCase }, async (current, report) =>
+      runCase(current, {
+        gateway: await gateway(),
+        pdf: (s) => fileBytes(`pdf:${id}:${s}`),
+        image: (s, p, size = 'view') => fileBytes(`${size}:${id}:${s}:${p}`),
+        ...report,
+      }),
+    );
   } catch (e) {
     error.value = errorText(e, 'Running the case');
   } finally {
