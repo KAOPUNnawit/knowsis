@@ -39,10 +39,12 @@ onMounted(async () => {
 });
 
 const claims = computed(() => new Map<string, ReviewedClaim>(job.value ? jobClaims(job.value).map((c) => [c.claim.id, c]) : []));
-const gate = computed(() => (job.value ? checkPublishGate(job.value.flags, job.value.reviews) : { ok: false as const, blocking: [] }));
+// Before the fact-check there are no Flags to block it, so the gate stays shut until it has run (ADR 0004).
+const checked = computed(() => Boolean(job.value?.done.includes('factcheck')));
+const gate = computed(() => (job.value && checked.value ? checkPublishGate(job.value.flags, job.value.reviews) : { ok: false as const, blocking: [] }));
 const open = computed(() => (job.value ? waiting(job.value) : 0));
 const lockReason = computed(() =>
-  gate.value.ok ? '' : `Publishing stays locked until ${gate.value.blocking.length === 1 ? 'the high-severity flag is' : `${gate.value.blocking.length} high-severity flags are`} approved, edited or rejected.`,
+  gate.value.ok ? '' : !checked.value ? 'Publishing waits for the fact-check.' : `Publishing stays locked until ${gate.value.blocking.length === 1 ? 'the high-severity flag is' : `${gate.value.blocking.length} high-severity flags are`} approved, edited or rejected.`,
 );
 
 const pageOf = (f: Flag, c: ReviewedClaim | undefined) => {
