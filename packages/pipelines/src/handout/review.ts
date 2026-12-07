@@ -48,20 +48,22 @@ const replaceBullet = (sections: WrittenSection[], s: number, b: number, text: s
 const LETTERS = 'ABCDEFGH';
 
 /**
- * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>"; an open
- * one gives the words up to the first full stop after "Answer:", or the old answer (`old`, as it may be written) whole.
+ * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>", or with
+ * the old answer (`old`, as it may be written) whole, such as a key of several marked letters; an open one gives the
+ * words up to the first full stop after "Answer:" (past a leading initial, as in "S. aureus"), or the old answer whole.
  * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason.
  */
 export function readAnswer(who: string, text: string, options: string[] | null, old: string[]): { answer: string; explanation: string } {
   const read = () => {
     if ((text.match(/answer\s*[:：]/gi) ?? []).length !== 1) return undefined;
     if (options) {
-      const [, answer = '', explanation = ''] = /(?:^|\s)Answer: ([A-H])\. (\S[\s\S]*)$/.exec(text) ?? [];
-      return answer && LETTERS.indexOf(answer) < options.length ? { answer, explanation: explanation.trim() } : undefined;
+      const [, answer = '', explanation = ''] = /(?:^|\s)Answer: ([A-H]+)\. (\S[\s\S]*)$/.exec(text) ?? [];
+      const known = old.includes(answer) || (answer.length === 1 && LETTERS.indexOf(answer) < options.length);
+      return answer && known ? { answer, explanation: explanation.trim() } : undefined;
     }
     const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
     // The old answer stays whole when the fix repeats it, full stops and all.
-    const answer = old.find((whole) => said.startsWith(`${whole}.`)) ?? /^(.+?)(?=\.\s|\.?$)/s.exec(said)?.[1];
+    const answer = old.find((whole) => said.startsWith(`${whole}.`)) ?? /^((?:\p{Lu}\.\s(?=\p{Ll}))?.+?)(?=\.\s|\.?$)/su.exec(said)?.[1];
     const explanation = said.slice(answer?.length ?? 0).replace(/^[\s.]*/, '').trim();
     return answer && explanation ? { answer, explanation } : undefined;
   };
@@ -112,14 +114,19 @@ export function writeClaim(job: HandoutJob, claimId: string, text: string): Hand
     else if (rest === 'u') updated = { ...page, usmle: text };
     else if (rest.startsWith('ac.')) {
       const id = rest.slice(3);
-      const options = job.pool.find((item) => item.id === id)?.options ?? null;
+      const item = job.pool.find((p) => p.id === id);
+      const official = item?.keyAnswer;
       updated = {
         ...page,
         acKey: page.acKey.map((k) => {
           if (k.id !== id) return k;
-          const said = readAnswer('This question', text, options, [k.answer]);
-          // The recall note argued about the old answer, and an answer a person gives is no longer uncertain.
-          return { ...k, ...said, ...(said.answer === k.answer ? {} : { recallNote: null }), ...(k.basis === 'uncertain' ? { basis: 'handout' as const } : {}) };
+          const said = readAnswer('This question', text, item?.options ?? null, [k.answer]);
+          const offKey = !!official && said.answer !== official;
+          // An answer a person gives is no longer uncertain, and one off the official key rests on the handout. A moved
+          // answer loses the recall note, which argued about the old one; off the key, the page says what the key says.
+          const basis = official ? (offKey ? 'handout' : 'key') : k.basis === 'uncertain' ? 'handout' : k.basis;
+          const moved = said.answer !== k.answer;
+          return { ...k, ...said, basis, ...(moved ? { recallNote: offKey ? `The official key says ${official}.` : null } : {}) };
         }),
       };
     } else if (rest.startsWith('check.')) {

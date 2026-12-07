@@ -16,7 +16,11 @@ export interface HandoutClaim {
   summary?: number;
   /** Text evidence when the Claim cites a drama-list row instead of lecture pages. */
   evidence?: string;
+  /** What the Review tells the reviewer before they decide on a Flag of this Claim. */
+  note?: string;
 }
+
+const OFFICIAL_KEY = 'This answer follows the official key. A fix that changes it moves the handout away from the key, so approve one only when the key itself is wrong; the page then says what the key says.';
 
 export const plainText = (text: string) => text.replace(/\[\[|\]\]/g, '');
 
@@ -71,6 +75,7 @@ export function handoutClaims(input: {
         label: `Topic ${n}, ${exam.label} item (${item.years.join(' · ')})`,
         kind: 'answer',
         topic: n,
+        ...(item.keyAnswer && key.answer.trim() === item.keyAnswer ? { note: OFFICIAL_KEY } : {}),
       });
     }
     page.checks.forEach((item, i) => {
