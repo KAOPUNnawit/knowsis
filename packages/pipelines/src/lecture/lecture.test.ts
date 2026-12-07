@@ -94,6 +94,10 @@ describe('transcription', () => {
     const absolute = [{ start: 910, end: 915, text: 'K⁺ ก่อน' }, { start: 1200, end: 1205, text: 'QT ยาวขึ้น' }];
     const two = recordedGateway({ 'lecture.transcribe': [{ segments: absolute }] });
     expect((await transcribeWindow(two, { url: URL_, window })).segments.map((s) => s.start)).toEqual([910, 1200]);
+    // Whole-video times where half the lines fall in the window's first seconds.
+    const early = [{ start: 902, end: 904, text: 'K⁺ ก่อน' }, { start: 1500, end: 1505, text: 'QT ยาวขึ้น' }];
+    const three = recordedGateway({ 'lecture.transcribe': [{ segments: early }] });
+    expect((await transcribeWindow(three, { url: URL_, window })).segments.map((s) => s.start)).toEqual([902, 1500]);
   });
 });
 
