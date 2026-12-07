@@ -89,6 +89,7 @@ function boardHtml(board: SpotBoard): string {
     const row = (cells: string[], tag: string) => `<tr>${cells.map((cell) => `<${tag}>${escapeHtml(cell)}</${tag}>`).join('')}</tr>`;
     return `<div class="board">${head}<table>${row(board.columns, 'th')}${board.rows.map((cells) => row(cells, 'td')).join('')}</table></div>`;
   }
+  if (!board.nodes.length) return '';
   const kinds = MAP_KINDS.filter((kind) => board.nodes.some((node) => node.kind === kind));
   const mermaid = [
     'flowchart LR',
@@ -99,28 +100,46 @@ function boardHtml(board: SpotBoard): string {
   return `<div class="board map">${head}<pre class="mermaid">${escapeHtml(mermaid)}</pre>${legend(kinds, (Object.keys(LINKS) as MapLink[]).filter((type) => board.links.some((link) => link.type === type)))}</div>`;
 }
 
-// Draws the maps, then says that every page is laid out, and marks each page that A4 cannot hold or whose map is too small to read.
-// Curve 'stepAfter' turns only beside the box a line goes to. Other curves pass behind neighbouring boxes and come out of the
-// far side, which draws a branch of the wrong structure.
-const SCRIPT = `(async () => {
+// Draws the maps, then says that every page is laid out, and marks each page that A4 cannot hold.
+// Mermaid can route a line behind a box and out of its far side, or along another structure's line, and either draws a branch
+// that does not exist. So each map is checked once it is drawn, redrawn another way if it is not true or is too small to read,
+// and left out if no way is right.
+const SCRIPT = String.raw`(async () => {
   const maps = [...document.querySelectorAll('.mermaid')];
+  const WAYS = ['LR', 'TB'].flatMap((direction) => ['stepAfter', 'linear', 'basis', 'step'].map((curve) => ({ direction, curve })));
+  const isTrue = (svg) => {
+    const box = svg.getBoundingClientRect(), own = svg.viewBox.baseVal;
+    if (Math.min(box.width / own.width, box.height / own.height) < 0.6) return false;
+    const boxes = [...svg.querySelectorAll('g.node')].map((node) => ({ id: /flowchart-(n\d+)-/.exec(node.id)?.[1], rect: node.getBoundingClientRect() }));
+    const links = [...svg.querySelectorAll('path.flowchart-link')].map((path) => {
+      const [, from, to] = /L_(n\d+)_(n\d+)/.exec(path.id) ?? [];
+      const matrix = path.getScreenCTM();
+      return { from, to, points: Array.from({ length: Math.ceil(path.getTotalLength()) }, (_, at) => path.getPointAtLength(at).matrixTransform(matrix)) };
+    });
+    if (links.some((link) => !link.from || !boxes.some((b) => b.id === link.from) || !boxes.some((b) => b.id === link.to))) return false;
+    const behind = (link) => boxes.some(({ id, rect }) => id !== link.from && id !== link.to && link.points.some((p) => p.x > rect.left + 1 && p.x < rect.right - 1 && p.y > rect.top + 1 && p.y < rect.bottom - 1));
+    const along = (a, b) => a.from !== b.from && a.to !== b.to && a.points.filter((p) => b.points.some((q) => Math.abs(p.x - q.x) < 1.5 && Math.abs(p.y - q.y) < 1.5)).length > 8;
+    return !links.some((link, i) => behind(link) || links.slice(i + 1).some((other) => along(link, other)));
+  };
+  const draw = async (map, i) => {
+    const source = map.textContent;
+    for (const [j, { direction, curve }] of WAYS.entries()) {
+      mermaid.initialize({ startOnLoad: false, suppressErrorRendering: true, securityLevel: 'strict', theme: 'base', flowchart: { nodeSpacing: 12, rankSpacing: 34, padding: 6, curve }, themeVariables: { fontFamily: 'IBM Plex Sans, sans-serif', fontSize: '15px', lineColor: '#4a5263' } });
+      map.innerHTML = (await mermaid.render('map-' + i + '-' + j, source.replace('flowchart LR', 'flowchart ' + direction))).svg;
+      if (isTrue(map.querySelector('svg'))) return true;
+    }
+    return false;
+  };
   await Promise.all(['15px', '600 15px'].map((font) => document.fonts.load(font + ' "IBM Plex Sans"'))).catch(() => {});
   await document.fonts.ready;
-  try {
-    if (maps.length) {
-      await new Promise((done, fail) => document.head.append(Object.assign(document.createElement('script'), { src: 'https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.12.0/mermaid.min.js', onload: done, onerror: fail })));
-      mermaid.initialize({ startOnLoad: false, suppressErrorRendering: true, securityLevel: 'strict', theme: 'base', flowchart: { nodeSpacing: 12, rankSpacing: 34, padding: 6, curve: 'stepAfter' }, themeVariables: { fontFamily: 'IBM Plex Sans, sans-serif', fontSize: '15px', lineColor: '#4a5263' } });
-    }
-    for (const [i, map] of maps.entries()) {
-      try { map.innerHTML = (await mermaid.render('map' + i, map.textContent)).svg; map.dataset.drawn = ''; } catch { map.closest('.board').remove(); }
-    }
-  } catch { for (const map of maps) map.closest('.board').remove(); }
-  await Promise.all([...document.images].map((img) => img.decode().catch(() => {})));
-  const tooSmall = (svg) => { const box = svg.getBoundingClientRect(), own = svg.viewBox.baseVal; return Math.min(box.width / own.width, box.height / own.height) < 0.6; };
-  const spills = (el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
-  for (const page of document.querySelectorAll('.page')) {
-    if ([page, ...page.querySelectorAll('.q, .a, .board, .lecture, figure')].some(spills) || [...page.querySelectorAll('.mermaid svg')].some(tooSmall)) page.dataset.overflow = 'yes';
+  if (maps.length) await new Promise((done) => document.head.append(Object.assign(document.createElement('script'), { src: 'https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.12.0/mermaid.min.js', onload: done, onerror: done })));
+  for (const [i, map] of maps.entries()) {
+    if (await draw(map, i).catch(() => false)) map.dataset.drawn = '';
+    else map.closest('.board').remove();
   }
+  await Promise.all([...document.images].map((img) => img.decode().catch(() => {})));
+  const spills = (el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+  for (const page of document.querySelectorAll('.page')) if ([page, ...page.querySelectorAll('.q, .a, .board, .lecture, figure')].some(spills)) page.dataset.overflow = 'yes';
   document.documentElement.dataset.fitted = '';
 })();`;
 
