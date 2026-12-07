@@ -155,7 +155,7 @@ def test_a_live_stream_or_an_endless_download_stops_in_our_words_and_a_recording
     monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
     monkeypatch.setattr(FakeYoutubeDL, "info", info)
     monkeypatch.setattr(FakeYoutubeDL, "sizes", sizes)
-    c = TestClient(create_app(lambda source, opts, progress: ([Segment(0.0, 4.0, "สวัสดีครับ")], "fake"), sources.fetch))
+    c = TestClient(create_app(lambda source, opts, progress: ([Segment(0.0, 4.0, "สวัสดีครับ")], "fake"), sources.fetch), base_url="http://127.0.0.1:8780")
     job_id = c.post("/transcribe", data={"link": "https://cdn.example.org/live/master.m3u8"}).json()["id"]
     for _ in range(100):
         done = c.get(f"/transcribe/{job_id}").json()
