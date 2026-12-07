@@ -131,6 +131,13 @@ describe('tutor check against the linked handout', () => {
     expect(pinnedCorrections(pinned)).toBe('📌 แก้ไขจากผู้สอน (Corrections)\n0:20 Lead inhibits ALA dehydratase and ferrochelatase.');
   });
 
+  it('pins an edited correction written on two lines as one line at its time', async () => {
+    const gateway = recordedGateway({ 'lecture.check': [listing], 'factcheck.evidence': verify });
+    const done = await checkAgainstHandout(session(), handout, { gateway, save: async () => {} });
+    const edited = reviewLectureFlag(done, { flagId: 'flag-s1', decision: 'edit', editedText: 'Lead inhibits ALA dehydratase\n  and ferrochelatase.', reviewer: 'Tutor', at: '2026-12-06T10:00:00.000Z' });
+    expect(pinnedCorrections(edited)).toBe('📌 แก้ไขจากผู้สอน (Corrections)\n0:20 Lead inhibits ALA dehydratase and ferrochelatase.');
+  });
+
   it('starts over against another handout, keeping none of the first check, its Flags or their Reviews', async () => {
     const first = await checkAgainstHandout(session(), handout, { gateway: recordedGateway({ 'lecture.check': [listing], 'factcheck.evidence': verify }), save: async () => {} });
     const reviewed = reviewLectureFlag(first, { flagId: 'flag-s1', decision: 'approve', reviewer: 'Tutor', at: '2026-12-06T10:00:00.000Z' });

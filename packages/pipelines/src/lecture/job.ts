@@ -149,7 +149,8 @@ export function pinnedCorrections(job: LectureJob): string {
   const lines = pinned.map((f) => {
     const review = job.reviews.find((r) => r.flagId === f.id)!;
     const text = review.decision === 'edit' ? review.editedText : f.suggestion ?? f.message;
-    return `${stamp(f.locator?.kind === 'time' ? f.locator.start : 0)} ${text}`;
+    // One line per correction: a line break in a fix would leave its second line with no time.
+    return `${stamp(f.locator?.kind === 'time' ? f.locator.start : 0)} ${text.replace(/\s+/g, ' ').trim()}`;
   });
   return ['📌 แก้ไขจากผู้สอน (Corrections)', ...lines].join('\n');
 }
