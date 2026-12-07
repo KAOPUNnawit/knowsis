@@ -45,7 +45,8 @@ const flags = computed(() =>
 );
 const flag = computed(() => flags.value.find((f) => f.id === selected.value));
 const claim = computed(() => (flag.value?.claimId ? props.claims.get(flag.value.claimId) : undefined));
-const verdict = computed(() => props.verdicts.find((v) => v.claimId === flag.value?.claimId));
+// A Flag a code check raised gives its own reason, even when the verifier also judged the Claim.
+const verdict = computed(() => (flag.value?.origin === 'verifier' ? props.verdicts.find((v) => v.claimId === flag.value?.claimId) : undefined));
 const verifierName = computed(() => modelLabel(verdict.value?.model) ?? 'Code checks');
 
 onMounted(() => {
@@ -168,6 +169,7 @@ function onKey(event: KeyboardEvent) {
         <section class="col-narrow inset stack" aria-labelledby="ver-h">
           <h3 id="ver-h" class="label">{{ verdict ? `Verifier · ${verifierName}` : 'Code check' }}</h3>
           <p>{{ verdict?.rationale ?? flag.message }}</p>
+          <p v-if="verdict?.fix && !flag.suggestion">Suggested wording: <span v-html="markup(verdict.fix)"></span></p>
           <p v-if="verdict" class="muted small">Checked blind: the verifier saw only this claim and the pages it cites, not the writer’s instructions or notes.</p>
         </section>
       </div>
