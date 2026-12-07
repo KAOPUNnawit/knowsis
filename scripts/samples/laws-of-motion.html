@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Forces and the laws of motion</title>
+<link rel="stylesheet" href="slides.css">
+</head>
+<body style="--accent: #2b6cb0">
+
+<section class="slide title">
+  <p class="kicker">Introductory physics · sample lecture</p>
+  <h1>Forces and the laws of motion</h1>
+  <p class="sub">How forces change the way objects move</p>
+</section>
+
+<section class="slide">
+  <h2>What a force is</h2>
+  <div class="body"><ul>
+    <li>A force is a push or a pull on an object.</li>
+    <li>Force is a vector: it has both a size (magnitude) and a direction.</li>
+    <li>The SI unit of force is the newton (N); 1 N = 1 kg·m/s².</li>
+    <li>A force can change an object’s speed, its direction of motion or its shape.</li>
+  </ul></div>
+</section>
+
+<section class="slide split">
+  <h2>Net force</h2>
+  <div class="body">
+    <ul>
+      <li>The net force on an object is the vector sum of all the forces acting on it.</li>
+      <li>Forces along one line add when they point the same way and subtract when they point opposite ways.</li>
+      <li>When the forces on an object are balanced, the net force is zero.</li>
+      <li>Example: 10 N to the right and 4 N to the left give a net force of 6 N to the right.</li>
+    </ul>
+    <figure>
+      <svg width="560" height="420" viewBox="0 0 560 420" role="img" aria-label="Two opposite forces on a box and the net force they give">
+        <defs><marker id="arrow-force" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f2933"/></marker></defs>
+        <g fill="#e3ecf7" stroke="#2b6cb0" stroke-width="3">
+          <rect x="210" y="60" width="120" height="100" rx="6"/>
+          <rect x="210" y="260" width="120" height="100" rx="6"/>
+        </g>
+        <g stroke="#1f2933" stroke-width="5" marker-end="url(#arrow-force)">
+          <line x1="330" y1="110" x2="530" y2="110"/>
+          <line x1="210" y1="110" x2="130" y2="110"/>
+          <line x1="330" y1="310" x2="450" y2="310"/>
+        </g>
+        <g font-size="20">
+          <text x="20" y="30" font-weight="700">Forces on the box</text>
+          <text x="430" y="94" text-anchor="middle">10 N</text>
+          <text x="170" y="94" text-anchor="middle">4 N</text>
+          <text x="20" y="230" font-weight="700">Net force</text>
+          <text x="390" y="294" text-anchor="middle">6 N</text>
+          <text x="540" y="408" font-size="15" text-anchor="end" fill="#616e7c">Arrow lengths drawn to scale</text>
+        </g>
+      </svg>
+    </figure>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>The first law: inertia</h2>
+  <div class="body"><ul>
+    <li>An object stays at rest, or keeps moving at constant speed in a straight line, unless a net external force acts on it.</li>
+    <li>Inertia is an object’s tendency to resist changes in its motion.</li>
+    <li>Mass is a measure of inertia: the more mass an object has, the harder it is to change its motion.</li>
+    <li>Moving at constant velocity needs no net force; changing velocity does.</li>
+  </ul></div>
+</section>
+
+<section class="slide stack">
+  <h2>The second law</h2>
+  <div class="body">
+    <p class="eq">F<sub>net</sub> = m a</p>
+    <ul>
+      <li>The acceleration of an object is proportional to the net force on it and inversely proportional to its mass.</li>
+      <li>The acceleration points in the same direction as the net force.</li>
+      <li>With force in newtons and mass in kilograms, the acceleration comes out in metres per second squared (m/s²).</li>
+      <li>Example: a net force of 6 N on a 2 kg cart gives an acceleration of 3 m/s².</li>
+    </ul>
+  </div>
+</section>
+
+<section class="slide stack">
+  <h2>Mass and weight</h2>
+  <div class="body">
+    <p class="eq">W = m g</p>
+    <ul>
+      <li>Mass is measured in kilograms and is the same wherever the object is.</li>
+      <li>Weight is the gravitational force on an object, so it is measured in newtons.</li>
+      <li>Near Earth’s surface, g is about 9.8 m/s² (the same as 9.8 N/kg).</li>
+      <li>An object weighs less on the Moon than on Earth, but its mass does not change.</li>
+      <li>Example: a 10 kg box near Earth’s surface weighs about 98 N.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="slide split">
+  <h2>Free-body diagrams</h2>
+  <div class="body">
+    <ul>
+      <li>A free-body diagram shows one object and every force acting on it, each drawn as an arrow.</li>
+      <li>Weight acts straight down, toward the centre of Earth.</li>
+      <li>The normal force acts at right angles to the surface the object rests on.</li>
+      <li>Friction acts along the surface, against the sliding (or attempted sliding) of one surface over the other.</li>
+    </ul>
+    <figure>
+      <svg width="560" height="480" viewBox="0 0 560 480" role="img" aria-label="Free-body diagram of a box being pulled">
+        <defs><marker id="arrow-fbd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f2933"/></marker></defs>
+        <rect x="200" y="210" width="160" height="120" rx="6" fill="#e3ecf7" stroke="#2b6cb0" stroke-width="3"/>
+        <g stroke="#1f2933" stroke-width="5" marker-end="url(#arrow-fbd)">
+          <line x1="280" y1="270" x2="280" y2="100"/>
+          <line x1="280" y1="270" x2="280" y2="440"/>
+          <line x1="280" y1="270" x2="520" y2="270"/>
+          <line x1="280" y1="270" x2="80" y2="270"/>
+        </g>
+        <circle cx="280" cy="270" r="6" fill="#1f2933"/>
+        <g font-size="20">
+          <text x="296" y="112">Normal force</text>
+          <text x="296" y="436">Weight (W = m g)</text>
+          <text x="520" y="254" text-anchor="end">Applied force</text>
+          <text x="80" y="254">Friction</text>
+        </g>
+      </svg>
+    </figure>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>The third law: interaction pairs</h2>
+  <div class="body"><ul>
+    <li>When object A exerts a force on object B, object B exerts a force on object A that is equal in size and opposite in direction.</li>
+    <li>The two forces of a pair act on different objects, so they never cancel each other out.</li>
+    <li>Both forces of a pair are the same kind of force: both gravitational, or both contact forces, for example.</li>
+    <li>Example: when you push on a wall, the wall pushes back on you with a force of the same size.</li>
+  </ul></div>
+</section>
+
+<section class="slide">
+  <h2>A common mix-up</h2>
+  <div class="body"><ul>
+    <li>A book resting on a table has two forces on it: its weight, pulling down, and the normal force from the table, pushing up.</li>
+    <li>These two forces balance, so the net force on the book is zero and it stays at rest.</li>
+    <li>They are not a third-law pair: both act on the same object, and they are different kinds of force.</li>
+    <li>The partner of the book’s weight is the book’s gravitational pull on Earth.</li>
+    <li>The partner of the normal force is the book’s push down on the table.</li>
+  </ul></div>
+</section>
+
+<section class="slide">
+  <h2>Summary</h2>
+  <div class="body"><ul>
+    <li>First law: without a net force, an object’s velocity does not change.</li>
+    <li>Second law: F<sub>net</sub> = m a, with the acceleration in the direction of the net force.</li>
+    <li>Third law: forces come in equal and opposite pairs that act on different objects.</li>
+    <li>Weight is a force: W = m g, with g about 9.8 m/s² near Earth’s surface.</li>
+  </ul></div>
+</section>
+
+<script src="slides.js"></script>
+</body>
+</html>
