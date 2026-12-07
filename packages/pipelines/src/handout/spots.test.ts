@@ -31,6 +31,13 @@ describe('placing a spot test’s stations', () => {
     expect((await place([key('p1', 'AC79', [nerve, artery])], [0, 3])).placed).toEqual([]);
   });
 
+  it('names each page of the key that could not be read, and asks nothing when none could', async () => {
+    const { placed, dropped, gateway } = await place([{ ...key('p1', 'AC79', []), unread: [3, 4] }]);
+    expect(placed).toEqual([]);
+    expect(dropped.map((d) => d.number)).toEqual(['on page 3', 'on page 4']);
+    expect(gateway.calls).toHaveLength(0);
+  });
+
   it('drops a station whose answer the key does not give, and says so', async () => {
     const { placed, dropped } = await place([key('p1', 'AC79', [station(2, nerve.items[0]!, item('2', ['A', 'B'], null))])], [1]);
     expect(placed).toEqual([]);

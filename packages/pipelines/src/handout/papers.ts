@@ -19,6 +19,8 @@ export const PaperFile = z.object({
   pages: z.array(z.object({ page: z.number().int().positive(), text: z.string() })),
   /** A typed spot-test key's stations, in its order. */
   stations: z.array(SpotStation).optional(),
+  /** The key's pages that hold a question but could not be read for certain. */
+  unread: z.array(z.number().int().positive()).optional(),
 });
 export type PaperFile = z.infer<typeof PaperFile>;
 

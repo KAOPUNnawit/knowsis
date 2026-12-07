@@ -217,7 +217,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
         report.skipped.push({ file: file.name, reason: 'No class year in its name or folder (the AC drive uses MDCU72 or AC72).' });
         continue;
       }
-      if (file.stations?.length) {
+      if (file.stations || file.unread) {
         spotKeys.push(file);
         continue;
       }

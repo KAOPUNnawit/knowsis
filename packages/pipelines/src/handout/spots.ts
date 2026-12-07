@@ -43,7 +43,9 @@ export async function placeStations(
   const dropped: Array<{ file: string; number: string; reason: string }> = [];
   const answers: Answer<unknown>[] = [];
   for (const file of input.files) {
-    const stations = (file.stations ?? []).map((station, i) => ({ ...station, number: i + 1 }));
+    dropped.push(...(file.unread ?? []).map((page) => ({ file: file.name, number: `on page ${page}`, reason: 'The page could not be read for certain, or has no picture.' })));
+    if (!file.stations?.length) continue;
+    const stations = file.stations.map((station, i) => ({ ...station, number: i + 1 }));
     const list = stations.map(({ number, items }) => `Station ${number}\n${items.map((item) => `- ${item.stem} Options: ${item.options.join(' / ')}. Answer: ${answerText(item) || 'not given'}`).join('\n')}`);
     const answer = await gateway.generate({
       role: 'planner',

@@ -25,9 +25,9 @@ export interface TextRun {
   ink: [red: number, green: number, blue: number];
 }
 
-interface Line { text: string; x: number; y: number; height: number; runs: TextRun[] }
+interface Line { text: string; x: number; y: number; right: number; height: number; runs: TextRun[] }
 
-/** Runs on one baseline, joined. A wide gap starts another line, because a picture's label can sit level with an option. */
+/** Runs of one size side by side on a baseline, joined. A wide gap or another size starts another line, such as a picture's label. */
 function linesOf(runs: TextRun[]): Line[] {
   const rows: TextRun[][] = [];
   for (const run of runs.filter((r) => r.text.trim()).sort((a, b) => b.y - a.y)) {
@@ -39,13 +39,13 @@ function linesOf(runs: TextRun[]): Line[] {
     const lines: Line[] = [];
     for (const run of row.sort((a, b) => a.x - b.x)) {
       const line = lines.at(-1);
-      const last = line?.runs.at(-1);
-      const gap = last ? run.x - last.x - last.width : Infinity;
-      if (!line || gap > run.height * 2) {
-        lines.push({ text: run.text, x: run.x, y: run.y, height: run.height, runs: [run] });
+      const gap = line ? run.x - line.right : Infinity;
+      if (!line || gap > line.height || Math.abs(run.height - line.height) > line.height * 0.15) {
+        lines.push({ text: run.text, x: run.x, y: run.y, right: run.x + run.width, height: run.height, runs: [run] });
       } else {
         // A PDF splits words into runs at will, so only the gap says where a space is.
-        line.text += (gap > run.height * 0.15 ? ' ' : '') + run.text;
+        line.text += (gap > line.height * 0.15 ? ' ' : '') + run.text;
+        line.right = run.x + run.width;
         line.runs.push(run);
       }
     }
@@ -54,9 +54,11 @@ function linesOf(runs: TextRun[]): Line[] {
 }
 
 const LETTERS = 'ABCDEFGH';
+const QUESTION = /^(\d{1,3})\s?[.)](?!\d)\s?(\S.*)$/;
+const OPTION = /^([A-H])\s?[.)]\s?(\S.*)$/i;
 const length = (text: string) => text.replace(/\s/g, '').length;
 
-/** The runs that hold an option's text, without its letter, which a key can leave in another colour by accident. */
+/** The runs of a line after its number or letter, which a key can leave in another colour by accident. */
 function textRuns(line: Line, text: string): TextRun[] {
   let left = length(text);
   return line.runs.toReversed().filter((run) => {
@@ -65,54 +67,81 @@ function textRuns(line: Line, text: string): TextRun[] {
     return inText;
   });
 }
-const isColoured = (runs: TextRun[]) => {
+
+function inkOf(runs: TextRun[]): number[] {
   const total = runs.reduce((n, r) => n + r.width, 0);
-  const ink = [0, 1, 2].map((c) => runs.reduce((sum, r) => sum + r.ink[c]! * r.width, 0) / total);
-  return Math.max(...ink) - Math.min(...ink) > 80;
-};
+  return [0, 1, 2].map((c) => runs.reduce((sum, r) => sum + r.ink[c]! * r.width, 0) / total);
+}
+const isColoured = (runs: TextRun[]) => Math.max(...inkOf(runs)) - Math.min(...inkOf(runs)) > 80;
+
+/** A question or option being read: where its text starts, which its next line must match. */
+interface Block { text: string; x: number; runs: TextRun[]; last: Line }
+
+function blockOf(line: Line, text: string): Block {
+  const runs = textRuns(line, text);
+  const first = runs.at(-1)!;
+  // When the number and the text share a run, the text starts part of the way along it.
+  const shared = runs.length === line.runs.length ? first.width * (1 - length(text) / length(line.text)) : 0;
+  return { text, x: first.x + shared, runs, last: line };
+}
 
 /**
- * Reads one page of a typed spot-test key: numbered questions, lettered options, and the answer printed in colour.
- * Nothing is guessed. `typed` is the text that is not part of the picture; undefined means the page holds no station.
+ * Reads one page of a typed spot-test key: one column of numbered questions with lettered options, the answer printed in
+ * colour. It is for an exam, so it never guesses: a page with any line that does not fit that shape is `unreadable` as a
+ * whole. `typed` is the text that is not part of the picture; undefined means the page holds no question with options.
  */
-export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRun[] } | undefined {
-  const questions: Array<{ number: string; stem: string; options: Array<{ text: string; runs: TextRun[] }> }> = [];
-  const typed: TextRun[] = [];
-  // The question or option that a line below may continue.
-  let open: { line: Line; add: (line: Line) => void } | undefined;
-  for (const line of linesOf(runs)) {
+export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRun[] } | { unreadable: string } | undefined {
+  const lines = linesOf(runs);
+  const start = lines.findIndex((line) => QUESTION.test(line.text));
+  if (start < 0 || !lines.slice(start).some((line) => OPTION.test(line.text))) return undefined;
+  const unreadable = (line: Line) => ({ unreadable: `“${line.text}” does not fit the questions and options around it.` });
+
+  const questions: Array<{ number: number; stem: Block; options: Block[] }> = [];
+  const typed = lines.slice(0, start).filter((line) => /^station\b/i.test(line.text));
+  const first = lines[start]!;
+  const near = (a: number, b: number) => Math.abs(a - b) < first.height * 0.6;
+  /** How far right the typed column reaches: only a line that gets near it can run onto the next one. */
+  const edge = Math.max(...lines.slice(start).filter((line) => line.x < first.x + first.height * 5).map((line) => line.right));
+  let open: Block | undefined;
+  for (const line of lines.slice(start)) {
     const question = questions.at(-1);
-    const asked = /^(\d{1,3})\s?[.)]\s?(.+)$/.exec(line.text);
-    const option = /^([A-H])\s?[.)]\s?(.+)$/i.exec(line.text);
-    if (/^station\b/i.test(line.text)) {
-      open = undefined;
-    } else if (asked) {
-      const next = { number: asked[1]!, stem: asked[2]!, options: [] };
-      questions.push(next);
-      open = { line, add: (l) => (next.stem += ` ${l.text}`) };
-    } else if (question && option && option[1]!.toUpperCase() === LETTERS[question.options.length]) {
-      const next = { text: option[2]!, runs: textRuns(line, option[2]!) };
-      question.options.push(next);
-      open = {
-        line,
-        add: (l) => {
-          next.text += ` ${l.text}`;
-          next.runs = [...next.runs, ...l.runs];
-        },
-      };
-    } else if (open && open.line.y - line.y < line.height * 2.2 && line.x > open.line.x && line.x < open.line.x + line.height * 4) {
-      open.add(line);
-      open = { ...open, line: { ...open.line, y: line.y } };
+    const asked = QUESTION.exec(line.text);
+    const option = OPTION.exec(line.text);
+    const same = near(line.height, first.height);
+    if (asked && same && (!question || (Number(asked[1]) === question.number + 1 && question.options.length >= 2 && near(blockOf(line, asked[2]!).x, questions[0]!.stem.x)))) {
+      open = blockOf(line, asked[2]!);
+      questions.push({ number: Number(asked[1]), stem: open, options: [] });
+    } else if (option && same && question && option[1]!.toUpperCase() === LETTERS[question.options.length] && line.x > first.x && near(blockOf(line, option[2]!).x, questions[0]!.options[0]?.x ?? blockOf(line, option[2]!).x)) {
+      open = blockOf(line, option[2]!);
+      question.options.push(open);
+    } else if (
+      open && same && !asked && !option && near(line.x, open.x) && open.last.y - line.y < line.height * 2.2 && open.last.right > edge * 0.75 &&
+      inkOf(line.runs).every((c, i) => Math.abs(c - inkOf(open!.runs)[i]!) < 60)
+    ) {
+      open.text += ` ${line.text}`;
+      open.runs = [...open.runs, ...line.runs];
+      open.last = line;
+    } else if (asked || option || (line.x < questions[0]!.stem.x + first.height * 4 && open && open.last.y - line.y < line.height * 5)) {
+      // A question or option out of place, or a line under the column: something here is not what it seems.
+      return unreadable(line);
     } else {
       continue;
     }
-    typed.push(...line.runs);
+    typed.push(line);
   }
-  const items = questions
-    .filter((q) => q.options.length >= 2)
-    .map(({ number, stem, options }) => {
-      const marked = options.flatMap((o, i) => (isColoured(o.runs) ? [LETTERS[i]!] : []));
-      return { number, stem, options: options.map((o) => o.text), answer: marked.length === 1 ? marked[0]! : null };
-    });
-  return items.length ? { items, typed } : undefined;
+
+  for (const line of typed) {
+    // Text that touches a typed line and is not in it, such as a subscript, is a part of it that was not read.
+    const loose = lines.find((l) => !typed.includes(l) && l.x < line.right + line.height * 1.2 && l.right > line.x && l.y < line.y + line.height * 0.9 && l.y > line.y - line.height * 0.6);
+    if (loose) return unreadable(loose);
+  }
+  const items: SpotItem[] = [];
+  for (const { number, stem, options } of questions) {
+    // "Vagus c. Phrenic nerve" is two options on one line.
+    const doubled = options.find((option, i) => new RegExp(`\\s[${LETTERS.slice(i + 1)}]\\s?[.)](\\s|$)`, 'i').test(option.text));
+    if (options.length < 2 || options.length > LETTERS.length || doubled) return unreadable((doubled ?? stem).last);
+    const marked = options.flatMap((option, i) => (isColoured(option.runs) ? [LETTERS[i]!] : []));
+    items.push({ number: String(number), stem: stem.text, options: options.map((option) => option.text), answer: marked.length === 1 ? marked[0]! : null });
+  }
+  return { items, typed: typed.flatMap((line) => line.runs) };
 }

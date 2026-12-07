@@ -5,10 +5,10 @@ test('reads a spot-test key’s questions and answers, and keeps each picture wh
   const pdf = (await spotKeyPdf(browser)).toString('base64');
 
   await page.goto('#/');
-  const stations = await page.evaluate(async (base64) => {
+  const { stations, unread } = await page.evaluate(async (base64) => {
     const { readSpotPdf } = await import(/* @vite-ignore */ '/knowsis/src/spots.ts');
     const read = await readSpotPdf(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
-    return Promise.all(read.map(async ({ page: n, items, photo }: { page: number; items: unknown; photo: Blob }) => {
+    const stations = await Promise.all(read.stations.map(async ({ page: n, items, photo }: { page: number; items: unknown; photo: Blob }) => {
       const image = await createImageBitmap(photo);
       const canvas = new OffscreenCanvas(image.width, image.height);
       const context = canvas.getContext('2d')!;
@@ -25,8 +25,11 @@ test('reads a spot-test key’s questions and answers, and keeps each picture wh
       }
       return { page: n, items, width: image.width, height: image.height, count };
     }));
+    return { stations, unread: read.unread };
   }, pdf);
 
+  // A station with no picture, and one whose picture lies behind its text, are named for a person to look at.
+  expect(unread).toEqual([3, 4]);
   expect(stations).toHaveLength(1);
   const [station] = stations;
   expect(station!.page).toBe(2);

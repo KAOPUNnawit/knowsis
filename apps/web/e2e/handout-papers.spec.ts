@@ -71,6 +71,9 @@ test('reads past papers, merges a repeat across years and puts it on its page', 
   await expect(topic3).toContainText('AC70 · AC72');
   await expect(topic3.locator('.key')).toContainText('1. C Precursors pile up');
 
+  // The key's unreadable pages are named, so a person can look at them.
+  for (const n of [3, 4]) await expect(report.getByText(`AC79 spot test key.pdf item on page ${n} (The page could not be read`)).toBeVisible();
+
   // The spot station is on the page of the topic that teaches it, after its own item, with the key's picture and answers.
   const topic2 = tab.frameLocator('iframe.preview').locator('section.page').nth(2);
   await expect(topic2.locator('.spotq')).toHaveCount(2);
