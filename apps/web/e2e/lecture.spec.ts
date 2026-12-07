@@ -300,6 +300,8 @@ test('checks a session against a handout: each Flag shows its handout page, and 
     const segments = [{ start: 905, end: 910, text: 'hypercalcemia ก็จะ block excitability เหมือน hyperkalemia' }, { start: 1200, end: 1205, text: 'hypocalcemia ทำให้ QT ยาวขึ้น' }];
     await saveJob({ id: 'h-cvs', kind: 'handout', title: 'CVS handout', createdAt: at, source: { id: 'src-cvs', name: 'cvs.pdf', pageCount: 2, pages }, papers: [], done: [] } as never);
     for (const p of [1, 2]) await putFile(`full:h-cvs:${p}`, new Uint8Array([255, 216, 255, 217]));
+    // A newer handout, which the list shows first.
+    await saveJob({ id: 'h-new', kind: 'handout', title: 'Renal handout', createdAt: '2026-12-07T11:00:00.000Z', source: { id: 'src-new', name: 'renal.pdf', pageCount: 1, pages: [pages[0]!] }, papers: [], done: [] } as never);
     await saveLecture({
       id: 'l-check', kind: 'lecture', createdAt: at, source: 'file', url: 'session.mp4', title: 'CVS EP.1', durationSec: 1500, done: ['transcribe', 'analyze'], windowsDone: 0, segments,
       analysis: { title: 'CVS EP.1', overview: 'ติว CVS', topics: [], youtube: { intro: 'ติว CVS', chapters: [{ time: '00:00:00', title: 'Intro' }], hashtags: [] }, issues: [], summary: [], quiz: [], glossary: [] },
@@ -311,7 +313,7 @@ test('checks a session against a handout: each Flag shows its handout page, and 
   });
   await page.goto('#/lecture?job=l-check');
   await page.getByRole('button', { name: /^Flags/ }).click();
-  await expect(page.getByLabel('Handout to check against')).toHaveValue('h-cvs');
+  await page.getByLabel('Handout to check against').selectOption('h-cvs');
   await page.getByRole('button', { name: 'Check against this handout' }).click();
   await expect(page.getByText('Checked 2 of the 2 statements the handout covers.')).toBeVisible();
   // The verifier saw each claim with only the page it cites.
@@ -328,4 +330,9 @@ test('checks a session against a handout: each Flag shows its handout page, and 
   await fixes.filter({ hasText: 'Not what the handout says' }).getByRole('button', { name: 'Approve and pin' }).click();
   await page.getByRole('button', { name: 'YouTube description' }).click();
   await expect(page.locator('#yt-text')).toHaveValue(/15:05 Ca²⁺ raises the threshold potential\./);
+
+  // After a reload the list still names the handout the check used, so one click does not start it over.
+  await page.reload();
+  await page.getByRole('button', { name: /^Flags/ }).click();
+  await expect(page.getByLabel('Handout to check against')).toHaveValue('h-cvs');
 });

@@ -68,7 +68,8 @@ onMounted(async () => {
   sources.value = saved.map((j) => ({ id: j.id, title: j.plan?.lecture?.title ?? j.title }));
   handouts.value = sources.value.map((s, i) => ({ ...s, terms: handoutTerms(saved[i]!) })).filter((h) => h.terms.length);
   job.value = opened(await listLectures(), route.query.job);
-  checkWith.value = job.value?.handout?.id ?? sources.value[0]?.id ?? '';
+  // The handout a check already ran against comes first, so reopening the screen never starts that check over by default.
+  checkWith.value = saved.find((j) => j.source.id === job.value?.check?.sourceId)?.id ?? job.value?.handout?.id ?? sources.value[0]?.id ?? '';
   if (job.value?.videoId) await mountPlayer(job.value.videoId);
 });
 
