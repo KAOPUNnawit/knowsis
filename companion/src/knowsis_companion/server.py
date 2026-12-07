@@ -77,18 +77,15 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
     allowed = origins()
     jobs: dict[str, Job] = {}
     # Starlette runs the middleware added last first, so this origin check wraps the CORS layer and also sees preflights.
-    app.add_middleware(CORSMiddleware, allow_origins=allowed, allow_methods=["GET", "POST"], allow_headers=["*"])
+    # Chrome asks before a public page (GitHub Pages, Vercel) reaches a server on this computer.
+    app.add_middleware(CORSMiddleware, allow_origins=allowed, allow_methods=["GET", "POST"], allow_headers=["*"], allow_private_network=True)
 
     @app.middleware("http")
     async def only_knowsis(request: Request, call_next):
         origin = request.headers.get("origin")
         if origin and origin not in allowed:
             return JSONResponse({"detail": f"Origin {origin} may not use the Companion."}, status_code=403)
-        response = await call_next(request)
-        # Chrome asks before a public page (GitHub Pages) reaches a server on this computer.
-        if request.headers.get("access-control-request-private-network"):
-            response.headers["Access-Control-Allow-Private-Network"] = "true"
-        return response
+        return await call_next(request)
 
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"])
 
