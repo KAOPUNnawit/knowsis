@@ -57,6 +57,7 @@ def test_tells_chrome_a_public_page_may_reach_it():
         "/health",
         headers={"Origin": KNOWSIS, "Access-Control-Request-Method": "GET", "Access-Control-Request-Private-Network": "true"},
     )
+    assert r.status_code == 200
     assert r.headers.get("access-control-allow-private-network") == "true"
 
 
