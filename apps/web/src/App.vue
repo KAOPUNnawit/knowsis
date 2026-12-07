@@ -4,8 +4,10 @@ import { ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
 import { anyConnection, preset, roles } from './ai.ts';
 import { detectCompanion, local } from './companion.ts';
+import { checkJudge, judging } from './judge.ts';
 
 void detectCompanion();
+void checkJudge();
 
 // Flags still waiting for a Review across saved handouts, refreshed on every screen change.
 const route = useRoute();
@@ -57,7 +59,8 @@ const main = [
           <span class="eyebrow">No AI connected yet</span>
           <span>Add a key or a local model to start.</span>
         </template>
-        <span class="mode" :class="{ on: local.version }">{{ local.version ? `Knowsis Local · Companion ${local.version}` : 'Knowsis Web' }}</span>
+        <span v-if="judging" class="mode on" role="status">Judge mode: AI runs on Knowsis’s account</span>
+        <span v-else class="mode" :class="{ on: local.version }">{{ local.version ? `Knowsis Local · Companion ${local.version}` : 'Knowsis Web' }}</span>
         <RouterLink to="/connections">AI connections</RouterLink>
       </div>
     </aside>

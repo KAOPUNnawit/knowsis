@@ -549,6 +549,94 @@ describe('keys', () => {
   });
 });
 
+describe('own keys', () => {
+  // Recorded on main before judge mode existed: a person's own-key request must not change by a byte.
+  it('sends the same Anthropic and Gemini requests, byte for byte, straight to each provider', async () => {
+    const sent: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const { 'user-agent': _version, ...headers } = Object.fromEntries(new Headers(init?.headers).entries());
+      sent.push({ url, headers, body: init?.body });
+      return Response.json(url.includes('anthropic') ? claude(json(topic)) : gemini(json(topic)));
+    }) as typeof globalThis.fetch;
+    const balanced = PRESETS.find((p) => p.id === 'balanced')!;
+    const gateway = createGateway({ connections, roles: balanced.roles, fetch });
+
+    await gateway.generate(request);
+    await gateway.generate({ ...request, role: 'verifier' });
+
+    expect(sent).toMatchInlineSnapshot(`
+      [
+        {
+          "body": "{"model":"claude-sonnet-5-5","max_tokens":32000,"output_config":{"format":{"type":"json_schema","schema":{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"title":{"type":"string"},"slides":{"type":"array","items":{"type":"string"}}},"additionalProperties":false,"required":["title","slides"]}}},"fallbacks":"default","system":[{"type":"text","text":"Plan the topic."}],"messages":[{"role":"user","content":[{"type":"text","text":"Slides 1–3"}]}]}",
+          "headers": {
+            "anthropic-beta": "server-side-fallback-2026-07-01",
+            "anthropic-dangerous-direct-browser-access": "true",
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+            "x-api-key": "sk-ant-test-AAAA1111",
+          },
+          "url": "https://api.anthropic.com/v1/messages",
+        },
+        {
+          "body": "{"generationConfig":{"maxOutputTokens":32000,"responseMimeType":"application/json","responseJsonSchema":{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","required":["title","slides"],"properties":{"title":{"type":"string"},"slides":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}},"contents":[{"role":"user","parts":[{"text":"Slides 1–3"}]}],"systemInstruction":{"parts":[{"text":"Plan the topic."}]}}",
+          "headers": {
+            "content-type": "application/json",
+            "x-goog-api-key": "AIza-test-BBBB2222",
+          },
+          "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+        },
+      ]
+    `);
+  });
+});
+
+describe('judge mode', () => {
+  const hosted: Connections = { anthropic: { hosted: true }, google: { hosted: true } };
+  const balanced = PRESETS.find((p) => p.id === 'balanced')!;
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends each request to Knowsis’s own proxy with no key and no browser-access header', async () => {
+    vi.stubGlobal('location', { origin: 'https://knowsis.vercel.app' });
+    const { fetch, seen } = fakeFetch((req) => ({ json: req.url.includes('anthropic') ? claude(json(topic)) : gemini(json(topic)) }));
+    const gateway = createGateway({ connections: hosted, roles: balanced.roles, fetch });
+
+    await gateway.generate(request);
+    await gateway.generate({ ...request, role: 'verifier' });
+
+    expect(seen.map((s) => s.url)).toEqual([
+      'https://knowsis.vercel.app/api/anthropic/messages',
+      'https://knowsis.vercel.app/api/gemini/models/gemini-4-hydrogen:generateContent',
+    ]);
+    for (const s of seen) {
+      expect(s.headers['anthropic-dangerous-direct-browser-access']).toBeUndefined();
+      expect(Object.values(s.headers).join(' ')).not.toMatch(/sk-ant|AIza/);
+    }
+    expect(seen[0]!.headers['anthropic-version']).toBe('2023-06-01');
+  });
+
+  it('stops a request too large for the proxy before sending it', async () => {
+    vi.stubGlobal('location', { origin: 'https://knowsis.vercel.app' });
+    const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
+    const pdf = { type: 'pdf' as const, data: new Uint8Array(3_400_000), name: 'lecture.pdf', pages: [] };
+
+    const error = await createGateway({ connections: hosted, roles: balanced.roles, fetch })
+      .generate({ ...request, role: 'planner', content: [pdf] })
+      .catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ problem: 'too-large', provider: 'anthropic' });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('asks for the judge code again once the session has ended', async () => {
+    vi.stubGlobal('location', { origin: 'https://knowsis.vercel.app' });
+    const { fetch, seen } = fakeFetch(() => ({ status: 401, json: { error: { message: 'Judge mode has ended on this device.' } } }));
+    const error = await createGateway({ connections: hosted, roles: balanced.roles, fetch }).generate(request).catch((e: unknown) => e);
+    expect(seen).toHaveLength(1);
+    expect(error).toMatchObject({ problem: 'missing-key', provider: 'anthropic' });
+  });
+});
+
 describe('recorded gateway', () => {
   it('replays recorded replies in order and records each request', async () => {
     const gateway = recordedGateway({ test: [topic, { title: 'Porphyrias', slides: ['4'] }] });
