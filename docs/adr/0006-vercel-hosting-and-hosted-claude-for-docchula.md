@@ -1,6 +1,9 @@
 # Vercel hosting, and hosted Claude for Docchula members
 
-Status: proposed on 7 Dec 2026. It amends ADR 0001. Plan: [docs/plans/2026-12-07-vercel-docchula.md](../plans/2026-12-07-vercel-docchula.md).
+Status: proposed on 7 Dec 2026, accepted in part on 8 Dec 2026. It amends ADR 0001.
+
+- **Accepted and built:** Vercel hosting (the Studio has been served from `knowsis.vercel.app` since 7 Dec, and GitHub Pages is off), and the hosted-key proxy. The proxy shipped as judge mode (#197, #198): a code gives a 12-hour session, it covers Claude and Gemini, and it allows only the Balanced Preset's models.
+- **Still proposed:** Docchula Google sign-in, and large PDFs through Vercel Blob. Judge mode stops at 4.4 MB instead. Plan: [docs/plans/2026-12-07-vercel-docchula.md](../plans/2026-12-07-vercel-docchula.md).
 
 Knowsis Studio is served by Vercel instead of GitHub Pages, so the repository can be private while the Studio stays public. Everyone keeps using their own keys from the browser, as ADR 0001 decided. The one exception is a member who signs in with a verified Google account at `docchula.com`. Their Claude requests go through a Vercel Function that holds the owner's Claude Console API key and passes each request on as a new request. The function stores nothing about the member's work. Large PDFs pass through Vercel Blob for seconds on their way to Anthropic's Files API, and the Job deletes them when planning ends.
 
@@ -12,7 +15,7 @@ Knowsis Studio is served by Vercel instead of GitHub Pages, so the repository ca
 
 ## Consequences
 
-- The owner pays for members' Claude use. A monthly spend limit and rate limits on the Claude Console workspace cap it.
+- The owner pays for members' Claude use. A monthly spend limit and rate limits on the Claude Console workspace cap it. For the pitch, the owner chose to set no limit (7 Dec), because only judges get the code.
 - Members' lecture slides and past papers pass through Knowsis's function. Bodies are never logged.
 - ADR 0002 still holds: no subscription login is used inside Knowsis. ADR 0004 still holds: the Docchula Preset's verifier is Gemini, from another family.
 - Browser storage belongs to one site. Jobs and keys saved at `kaopunnawit.github.io/knowsis` do not appear at the new address until a person exports a project ZIP there and imports it here.

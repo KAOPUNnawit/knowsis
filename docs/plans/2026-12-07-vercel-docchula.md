@@ -1,6 +1,31 @@
 # Knowsis on Vercel, with Docchula sign-in (plan, 7 Dec 2026)
 
-Status: proposed. The owner's decisions D1 to D6 come before PR 1. ADR 0006 (proposed, beside this plan) amends ADR 0001.
+Status: partly done (8 Dec). PR 1 shipped. A code-gated version of PRs 3 and 6 shipped as judge mode for the pitch. Docchula sign-in (PR 2), large PDFs (PR 5), the per-member cap (PR 7) and the Docchula Preset (PR 4) wait until after 18 Dec. ADR 0006 (beside this plan) is accepted in part.
+
+## What happened (7 to 8 Dec)
+
+The owner's answers, on 7 Dec:
+- **D1:** a Claude Console API key, with no spend limit for now.
+- **D2:** Hobby.
+- **D3 = b:** a billed Gemini key from the Google AI Pro plan's Cloud credit.
+- **D6:** `knowsis.vercel.app`, moved before the pitch, with the repository private.
+
+What shipped:
+- **#188:** the Studio on Vercel, built by Vercel on every merge to `main`, with previews off for other branches.
+- **#195:** README and licence. All rights are reserved until after the competition.
+- **#197 and #198:** judge mode.
+  - `/api/session` turns `JUDGE_CODE` into a signed 12-hour cookie.
+  - `/api/anthropic/messages` and `/api/gemini/*` rebuild each request with the owner's keys.
+  - Only the Balanced Preset's models are allowed, and any field that names another model is refused.
+  - The Studio offers the hosted connection to a judge.
+- **#199:** sample decks.
+- **#202:** GitHub Pages removed. The `github-pages` environment is deleted, and CI runs on the PC's self-hosted runner once it is registered (#194).
+
+What the owner still does:
+- add `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` to Production with `npx vercel@latest env add`;
+- after the pitch, decide D4 and D5 for Docchula members.
+
+The rest of this file is the plan as written on 7 Dec.
 
 ## What changes
 
