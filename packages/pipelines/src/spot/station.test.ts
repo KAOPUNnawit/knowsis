@@ -122,6 +122,8 @@ describe('a page that does not read for certain', () => {
     // Two one-question stations, each with its picture beside it, as in a two-column table.
     expect(readStation([...page, run('A', 500, 690), run('A', 500, 600)])).toEqual({ unreadable: 'The page does not name one station, as “Station 5”, above its questions.' });
     expect(readStation([run('Station 1', 40, 760), run('Station 2', 400, 760), ...page])).toMatchObject({ unreadable: expect.any(String) });
+    // A table's header, or a title over several stations, names no one station.
+    for (const heading of ['Station No.', 'Station 1–3', 'Station 1, 2, 3', 'Stations']) expect(readStation([run(heading, 40, 760), ...page]), heading).toMatchObject({ unreadable: expect.any(String) });
     expect(readStation([run('Station 1', 40, 760), ...page])).toMatchObject({ items: [{ number: '1' }, { number: '2' }] });
   });
 
