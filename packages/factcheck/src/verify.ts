@@ -56,6 +56,8 @@ const SPOKEN = 'A SAY line is what the tutor says aloud, and a recall note says 
 const CASE = 'The evidence is labelled: a course file page, the case text or a web page. A claim may be a quiz question with its answer ("Question: ... Answer: ..."), one flowchart arrow ("A → B": A leads to B) or a finding ("“phrase” is one of the case\'s symptoms or signs"). Judge each only against the evidence it cites.';
 // A tutor's recorded session is checked against the tutor's own handout, so only its evidence rules are used.
 const RECORDING = `Here each claim is a statement a tutor said aloud in a recorded session, and the evidence is pages of the tutor's own handout. A tutor may say more than the handout does, so judge only whether the cited pages agree. A line that states no fact, such as a greeting, a question put to the students or a study tip, is supported. For a contradicted claim, write the corrected wording as a plain statement of what the pages say.`;
+// A spot test's answer page is checked against the station's picture and the handout pages it shows; beyond them its lines may state textbook fact.
+const SPOT = `The evidence is labelled: the station's picture, then any handout pages its answer page shows. A claim explains the answer to one of the station's questions, or states one link of a connection map ("A → B": A branches into or drains to B; "A ↔ B": connected both ways; "A ┄ B": runs beside, not connected) or one row of a summary table. Judge what the picture shows against the picture. A statement the evidence does not cover is supported when it is settled textbook fact that any standard source states the same way, and uncertain when it is contested or too specific to check.`;
 const RULES = {
   handout: { evidence: EVIDENCE_RULES, outside: OUTSIDE_RULES },
   lecture: { evidence: `${EVIDENCE_RULES}\n${RECORDING}`, outside: OUTSIDE_RULES },
@@ -67,6 +69,7 @@ ${SPOKEN}
 ${ANSWER_FORM}`,
   },
   case: { evidence: `${EVIDENCE_RULES}\n${SPOKEN}\n${CASE}`, outside: OUTSIDE_RULES },
+  spot: { evidence: `${EVIDENCE_RULES}\n${SPOT}`, outside: OUTSIDE_RULES },
 };
 
 /** The claims, each with the PDF pages it cites; labelled evidence names itself, so a group of labelled pages has no page hint. */
@@ -111,7 +114,7 @@ const batches = (claims: Claim[]) => Array.from({ length: Math.ceil(claims.lengt
 /**
  * The blind check (ADR 0004): every Claim goes to the verifier Role with only its cited evidence, never the writer's
  * instructions, notes or other output. Outside-knowledge lines are checked as settled textbook fact, without evidence.
- * `rules` picks the rule set: a deck's Claims get its rules for tutor notes and answer fixes, a tutor's recorded session and a case presentation each get their own. `onProgress` gets each request's own
+ * `rules` picks the rule set: a deck's Claims get its rules for tutor notes and answer fixes, a tutor's recorded session, a case presentation and a spot test's answer pages each get their own. `onProgress` gets each request's own
  * Verdicts and answer as it finishes, so a caller can keep them when a later request fails.
  */
 export async function verifyClaims(

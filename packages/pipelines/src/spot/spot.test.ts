@@ -3,6 +3,7 @@ import { checkPublishGate } from '@knowsis/core';
 import { renderSpotTest } from '@knowsis/engines';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
+import { applySpotReview } from './factcheck.ts';
 import { type SpotDeps, type SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
 import type { SpotStation } from './station.ts';
 import { type WrittenStation, candidatePages } from './write.ts';
@@ -40,8 +41,15 @@ const GOOD: Record<number, WrittenStation> = {
 const textOf = (request: GenerateRequest<unknown>) => request.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
 const stationOf = (request: GenerateRequest<unknown>) => Number(/^Station (\d+)\./m.exec(textOf(request))![1]);
 
-function deps(write: (station: number, request: GenerateRequest<unknown>) => WrittenStation = (n) => GOOD[n]!) {
-  const gateway = recordedGateway({ 'spot.write': (request) => write(stationOf(request), request) });
+type Verdict = { verdict: string; rationale: string; quote: null; fix: string | null };
+const SUPPORTED: Verdict = { verdict: 'supported', rationale: 'The page says so.', quote: null, fix: null };
+const claimIds = (request: GenerateRequest<unknown>) => [...textOf(request).matchAll(/^- claim ([^\s:]+)/gm)].map((m) => m[1]!);
+
+function deps(write: (station: number, request: GenerateRequest<unknown>) => WrittenStation = (n) => GOOD[n]!, verdicts: Record<string, Verdict> = {}) {
+  const gateway = recordedGateway({
+    'spot.write': (request) => write(stationOf(request), request),
+    'factcheck.evidence': (request) => ({ verdicts: claimIds(request).map((claim) => ({ claim, ...(verdicts[claim] ?? SUPPORTED) })) }),
+  });
   const saved: SpotJob[] = [];
   const d: SpotDeps = { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async (j) => void saved.push(j), now: () => new Date('2026-12-07T01:00:00Z') };
   return { d, gateway, saved };
@@ -52,7 +60,7 @@ describe('spot-test Pipeline: the explanations', () => {
     const start = job();
     expect(start.stations.map((s) => s.number)).toEqual([1, 3]);
     const { d } = deps();
-    const done = await runSpot(start, d);
+    const done = await runSpot(start, d, 'write');
     expect(done.flags.filter((f) => f.kind === 'layout').map((f) => f.message)).toEqual([
       'Station 2: Page 3 of the key could not be read for certain, so this station is left out.',
       'Station 4: The key marks no single answer to one of its questions, so this station is left out.',
@@ -67,7 +75,7 @@ describe('spot-test Pipeline: the explanations', () => {
     expect(candidatePages([tissue, ear], KEY[1]!.items)).toEqual([{ source: 'ear', page: 1 }]);
     expect(candidatePages([tissue, ear], [{ number: '9', stem: 'Identify it', options: ['Vagus', 'Phrenic'], answer: 'A' }])).toEqual([]);
     const { d, gateway } = deps();
-    await runSpot(job(), d);
+    await runSpot(job(), d, 'write');
     const first = gateway.calls[0]!;
     expect(first.content[0]).toEqual({ type: 'image', data: new Uint8Array([2]), mediaType: 'image/jpeg' });
     expect(textOf(first)).toContain('Q1 Identify axon hillock\nOptions: A. A / B. B / C. C / D. D\nKey: A');
@@ -78,7 +86,7 @@ describe('spot-test Pipeline: the explanations', () => {
 
   it("prints the key's questions and answers with the explanations, the table or map and the handout page each shows", async () => {
     const { d } = deps();
-    const doc = spotDoc(await runSpot(job(), d));
+    const doc = spotDoc(await runSpot(job(), d, 'write'));
     expect(doc.stations.map((s) => [s.number, s.chapter, s.id])).toEqual([[1, 'Nervous tissue', 'key-2'], [3, 'Ear', 'key-4']]);
     expect(doc.stations[1]!.questions[0]).toMatchObject({ number: 5, answer: 'A', explanation: GOOD[3]!.answers[0]!.explanation });
     const html = renderSpotTest(doc, (id) => `data:image/jpeg;base64,${id}`);
@@ -94,7 +102,7 @@ describe('spot-test Pipeline: the explanations', () => {
       if (n !== 1 || tries++ > 0) return GOOD[n]!;
       return { ...GOOD[1]!, chapter: 'Neuroanatomy', answers: GOOD[1]!.answers.slice(0, 1), lecture: [{ source: 'ear', page: 2, shows: 'Malleus' }] };
     });
-    const done = await runSpot(job(), d);
+    const done = await runSpot(job(), d, 'write');
     const repair = textOf(gateway.calls[1]!);
     expect(repair).toContain('It gives 1 answers for 2 questions.');
     expect(repair).toContain('"Neuroanatomy" is not one of the chapters.');
@@ -105,31 +113,31 @@ describe('spot-test Pipeline: the explanations', () => {
 
   it('turns rules still broken after two repairs into Flags', async () => {
     const { d, gateway } = deps((n) => (n === 1 ? { ...GOOD[1]!, board: { kind: 'map', title: 'Map', nodes: [{ name: 'Alone', kind: 'nerve' }], links: [] } } : GOOD[n]!));
-    const done = await runSpot(job(), d);
+    const done = await runSpot(job(), d, 'write');
     expect(gateway.calls.filter((c) => stationOf(c) === 1)).toHaveLength(3);
     expect(done.flags.map((f) => f.message)).toContain('Station 1: The map has 1 boxes. Use two to eight, or a table.');
   });
 
   it('never prints a handout page the writer was not given, even when it keeps choosing one', async () => {
     const { d } = deps((n) => (n === 1 ? { ...GOOD[1]!, lecture: [{ source: 'gone', page: 7, shows: 'Nothing' }, GOOD[1]!.lecture[0]!] } : GOOD[n]!));
-    const done = await runSpot(job(), d);
+    const done = await runSpot(job(), d, 'write');
     expect(spotDoc(done).stations[0]!.lecture.map((l) => l.id)).toEqual(['tissue-2']);
     expect(done.flags.map((f) => f.message)).toContain('Station 1: It shows gone page 7, which was not among the handout pages given, so that page is left out.');
   });
 
   it('lists a doubt about the key for a person to decide and keeps the key in the PDF', async () => {
     const { d } = deps();
-    const done = await runSpot(job(), d);
+    const done = await runSpot(job(), d, 'write');
     const flag = done.flags.find((f) => f.kind === 'answer-uncertain')!;
     expect(flag).toMatchObject({ id: 'flag-key-3-5', severity: 'high' });
-    expect(flag.message).toBe('Station 3, Q5: the key marks A (Spiral organ); the writer would answer B (Macula). The label could also be read as the macula. The PDF keeps the key\'s answer.');
+    expect(flag.message).toBe('Station 3, Q5: the key marks A (Spiral organ); the writer would answer B (Macula). The label could also be read as the macula. The PDF keeps the key\'s answer; approve to print this doubt as a note under it.');
     expect(checkPublishGate(done.flags, done.reviews).ok).toBe(false);
     expect(spotDoc(done).stations[1]!.questions[0]!.answer).toBe('A');
   });
 
   it('makes no Flag for a doubt that names the key\'s own answer', async () => {
     const { d } = deps((n) => (n === 3 ? { ...GOOD[3]!, answers: [{ ...GOOD[3]!.answers[0]!, doubt: { answer: 'A', reason: 'Same.' } }] } : GOOD[n]!));
-    const done = await runSpot(job(), d);
+    const done = await runSpot(job(), d, 'write');
     expect(done.flags.some((f) => f.kind === 'answer-uncertain')).toBe(false);
   });
 
@@ -138,11 +146,70 @@ describe('spot-test Pipeline: the explanations', () => {
       if (n === 3) throw new Error('rate limit');
       return GOOD[n]!;
     });
-    await expect(runSpot(job(), d)).rejects.toThrow('rate limit');
+    await expect(runSpot(job(), d, 'write')).rejects.toThrow('rate limit');
     const { d: again, gateway: second } = deps();
-    const done = await runSpot(saved.at(-1)!, again);
+    const done = await runSpot(saved.at(-1)!, again, 'write');
     expect(gateway.calls.map(stationOf)).toEqual([1, 3]);
     expect(second.calls.map(stationOf)).toEqual([3]);
     expect(done.written).toEqual([GOOD[1], GOOD[3]]);
+  });
+});
+
+describe('spot-test Pipeline: the fact-check', () => {
+  const review = (flagId: string, decision: 'approve' | 'reject' = 'approve') => ({ flagId, decision, reviewer: 'tutor', at: '2026-12-07T02:00:00.000Z' }) as const;
+
+  it("checks each station's lines against only its picture and the handout pages it shows", async () => {
+    const { d, gateway } = deps();
+    await runSpot(job(), d);
+    const checks = gateway.calls.filter((c) => c.task === 'factcheck.evidence');
+    expect(checks.map(claimIds)).toEqual([['s1.q0', 's1.q1', 's1.r0', 's1.r1'], ['s3.q0', 's3.l0']]);
+    const first = textOf(checks[0]!);
+    expect(first).toContain("Evidence: the station's picture.");
+    expect(first).toContain('Evidence: Nervous tissue.pdf page 2. Text layer: Neurons: the axon hillock has no Nissl bodies');
+    expect(first).not.toContain('Ear.pdf');
+    expect(first).toContain('- claim s1.q1: Astrocytes are star-shaped glia. Neurons are larger, and microglia are small and dark. (explains Q2 “Identify the cell at B”, whose key is A · Astrocyte)');
+    expect(first).toContain('- claim s1.r1: Reading a Nissl stain: Part: Axon hillock; Nissl bodies: none');
+    expect(textOf(checks[1]!)).toContain('- claim s3.l0: Spiral organ → Cochlear nerve (connection map “Hearing”)');
+    expect(checks[0]!.content.filter((p) => p.type === 'image')).toHaveLength(2);
+  });
+
+  it('puts an approved fix into the explanation, and only the explanation', async () => {
+    const fix = 'Astrocytes are star-shaped glia with many processes.';
+    const { d } = deps(undefined, {
+      's1.q1': { verdict: 'contradicted', rationale: 'Microglia are not dark here.', quote: null, fix: `${fix} (explains Q2 “Identify the cell at B”, whose key is A · Astrocyte)` },
+      's3.l0': { verdict: 'unsupported', rationale: 'The page does not show the nerve.', quote: null, fix: 'Spiral organ → Vestibular nerve' },
+    });
+    const done = await runSpot(job(), d);
+    const link = done.flags.find((f) => f.claimId === 's3.l0')!;
+    expect(link.suggestion).toBeUndefined();
+    expect(link.message).toBe('Station 3, map link 1: The page does not show the nerve. Suggested wording: Spiral organ → Vestibular nerve');
+    const fixed = applySpotReview(applySpotReview(done, review('flag-s1.q1')), review(link.id));
+    expect(spotDoc(fixed).stations[0]!.questions[1]!.explanation).toBe(fix);
+    expect(fixed.written[1]).toEqual(done.written[1]);
+  });
+
+  it("prints a doubt a person approves as a note under the key's answer, which stays", async () => {
+    const { d } = deps();
+    const done = await runSpot(job(), d);
+    const doubt = 'flag-key-3-5';
+    expect(spotDoc(done).stations[1]!.questions[0]!.note).toBeUndefined();
+    expect(spotDoc(applySpotReview(done, review(doubt, 'reject'))).stations[1]!.questions[0]!.note).toBeUndefined();
+    const approved = applySpotReview(done, review(doubt));
+    expect(checkPublishGate(approved.flags, approved.reviews).ok).toBe(true);
+    const question = spotDoc(approved).stations[1]!.questions[0]!;
+    expect(question).toMatchObject({ answer: 'A', note: 'B (Macula) may also be right: The label could also be read as the macula.' });
+    const html = renderSpotTest(spotDoc(approved), () => undefined);
+    expect(html).toContain('<span class="right">✓ A · Spiral organ</span>');
+    expect(html).toContain('<p class="note">Key note: B (Macula) may also be right: The label could also be read as the macula.</p>');
+    const edited = applySpotReview(done, { flagId: doubt, decision: 'edit', editedText: 'Ask the lab: A or B.', reviewer: 'tutor', at: '2026-12-07T02:00:00.000Z' });
+    expect(spotDoc(edited).stations[1]!.questions[0]).toMatchObject({ answer: 'A', note: 'Ask the lab: A or B.', explanation: GOOD[3]!.answers[0]!.explanation });
+  });
+
+  it('asks again only for the lines the verifier skipped', async () => {
+    const { d } = deps(undefined, { 's3.l0': { verdict: 'uncertain', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null } });
+    const first = await runSpot(job(), d);
+    const { d: again, gateway } = deps();
+    await runSpot({ ...first, done: ['write'] }, again);
+    expect(gateway.calls.map(claimIds)).toEqual([['s3.l0']]);
   });
 });

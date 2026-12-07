@@ -36,6 +36,8 @@ export interface SpotQuestion {
   /** The key's letter. */
   answer: string;
   explanation: string;
+  /** A doubt about the key that a person chose to print under its answer. */
+  note?: string | undefined;
 }
 export interface SpotTestStation {
   /** Its place in the key, which can skip a number when a page could not be read. */
@@ -180,7 +182,7 @@ ${footer(hint, questionPage(station) + (kind === 'question' ? 0 : 1))}
     page(station, 'question', `<div class="picture">${picture(station.id, `Station ${station.number}`)}</div>
 <div class="qs">${station.questions.map((q) => `<div class="q">${stem(q)}${optionsHtml(q.options)}</div>`).join('')}</div>`),
     page(station, 'key', `<div class="top"><div class="thumb">${picture(station.id, `Station ${station.number}`)}</div><div class="answers">${station.questions
-      .map((q) => `<div class="a">${stem(q)}<span class="right">✓ ${escapeHtml(right(q))}</span><p>${escapeHtml(q.explanation)}</p></div>`)
+      .map((q) => `<div class="a">${stem(q)}<span class="right">✓ ${escapeHtml(right(q))}</span><p>${escapeHtml(q.explanation)}</p>${q.note ? `<p class="note">Key note: ${escapeHtml(q.note)}</p>` : ''}</div>`)
       .join('')}</div></div>${station.board ? boardHtml(station.board) : ''}${
       station.lecture.length
         ? `<div class="lecture"><h3>From the lecture</h3><div class="figures">${station.lecture

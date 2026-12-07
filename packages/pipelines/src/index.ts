@@ -38,3 +38,4 @@ export * from './case/job.ts';
 export * from './spot/station.ts';
 export * from './spot/job.ts';
 export * from './spot/write.ts';
+export * from './spot/factcheck.ts';
