@@ -1,0 +1,148 @@
+import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
+import { checkPublishGate } from '@knowsis/core';
+import { renderSpotTest } from '@knowsis/engines';
+import { describe, expect, it } from 'vitest';
+import type { LectureSource } from '../handout/source.ts';
+import { type SpotDeps, type SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
+import type { SpotStation } from './station.ts';
+import { type WrittenStation, candidatePages } from './write.ts';
+
+const file = (id: string, name: string, pages: string[]): LectureSource => ({ id, name, pageCount: pages.length, pages: pages.map((text, i) => ({ page: i + 1, text, landscape: true })) });
+const tissue = file('tissue', 'Nervous tissue.pdf', ['Outline of the course', 'Neurons: the axon hillock has no Nissl bodies', 'Glia: astrocytes and oligodendrocytes']);
+const ear = file('ear', 'Ear.pdf', ['The spiral organ rests on the basilar membrane', 'The tympanic membrane and the malleus']);
+
+// Station 2 of the key could not be read, and station 4 marks no answer.
+const KEY: SpotStation[] = [
+  { page: 2, items: [{ number: '1', stem: 'Identify axon hillock', options: ['A', 'B', 'C', 'D'], answer: 'A' }, { number: '2', stem: 'Identify the cell at B', options: ['Astrocyte', 'Neuron', 'Microglia'], answer: 'A' }] },
+  { page: 4, items: [{ number: '5', stem: 'Name the organ at A', options: ['Spiral organ', 'Macula', 'Crista'], answer: 'A' }] },
+  { page: 5, items: [{ number: '6', stem: 'Identify B', options: ['A', 'B'], answer: null }] },
+];
+const job = (): SpotJob =>
+  newSpotJob('spot-1', { title: 'Mock spot 82', course: 'NS I', chapters: ['Nervous tissue', 'Ear'], stations: KEY, unread: [3], sources: [tissue, ear], now: new Date('2026-12-07T00:00:00Z') });
+
+const GOOD: Record<number, WrittenStation> = {
+  1: {
+    chapter: 'Nervous tissue',
+    answers: [
+      { explanation: 'A marks the axon hillock, the pale cone where the axon leaves the cell body. It has no Nissl bodies.', doubt: null },
+      { explanation: 'Astrocytes are star-shaped glia. Neurons are larger, and microglia are small and dark.', doubt: null },
+    ],
+    board: { kind: 'table', title: 'Reading a Nissl stain', columns: ['Part', 'Nissl bodies'], rows: [['Soma', 'many'], ['Axon hillock', 'none']] },
+    lecture: [{ source: 'tissue', page: 2, shows: 'Neuron with its axon hillock' }],
+  },
+  3: {
+    chapter: 'Ear',
+    answers: [{ explanation: 'The spiral organ sits on the basilar membrane of the cochlea.', doubt: { answer: 'B', reason: 'The label could also be read as the macula.' } }],
+    board: { kind: 'map', title: 'Hearing', nodes: [{ name: 'Spiral organ', kind: 'structure' }, { name: 'Cochlear nerve', kind: 'nerve' }], links: [{ from: 0, to: 1, type: 'branch' }] },
+    lecture: [{ source: 'ear', page: 1, shows: 'The spiral organ' }],
+  },
+};
+const textOf = (request: GenerateRequest<unknown>) => request.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
+const stationOf = (request: GenerateRequest<unknown>) => Number(/^Station (\d+)\./m.exec(textOf(request))![1]);
+
+function deps(write: (station: number, request: GenerateRequest<unknown>) => WrittenStation = (n) => GOOD[n]!) {
+  const gateway = recordedGateway({ 'spot.write': (request) => write(stationOf(request), request) });
+  const saved: SpotJob[] = [];
+  const d: SpotDeps = { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async (j) => void saved.push(j), now: () => new Date('2026-12-07T01:00:00Z') };
+  return { d, gateway, saved };
+}
+
+describe('spot-test Pipeline: the explanations', () => {
+  it('numbers stations by their place in the key and leaves out what it cannot print, saying why', async () => {
+    const start = job();
+    expect(start.stations.map((s) => s.number)).toEqual([1, 3]);
+    const { d } = deps();
+    const done = await runSpot(start, d);
+    expect(done.flags.filter((f) => f.kind === 'layout').map((f) => f.message)).toEqual([
+      'Station 2: Page 3 of the key could not be read for certain, so this station is left out.',
+      'Station 4: The key marks no single answer to one of its questions, so this station is left out.',
+    ]);
+  });
+
+  it('refuses a key with no station it can print', () => {
+    expect(() => newSpotJob('spot-2', { title: 'T', course: 'C', chapters: ['Ear'], stations: [KEY[2]!], unread: [], sources: [] })).toThrow('No station of this key can be printed');
+  });
+
+  it("gives the writer the station's picture, the key's answers and the handout pages that share its words", async () => {
+    expect(candidatePages([tissue, ear], KEY[1]!.items)).toEqual([{ source: 'ear', page: 1 }]);
+    expect(candidatePages([tissue, ear], [{ number: '9', stem: 'Identify it', options: ['Vagus', 'Phrenic'], answer: 'A' }])).toEqual([]);
+    const { d, gateway } = deps();
+    await runSpot(job(), d);
+    const first = gateway.calls[0]!;
+    expect(first.content[0]).toEqual({ type: 'image', data: new Uint8Array([2]), mediaType: 'image/jpeg' });
+    expect(textOf(first)).toContain('Q1 Identify axon hillock\nOptions: A. A / B. B / C. C / D. D\nKey: A');
+    expect(textOf(first)).toContain('Key: A · Astrocyte');
+    expect(textOf(first)).toContain('Handout page: source tissue, page 2 ("Nervous tissue.pdf")');
+    expect(textOf(first)).not.toContain('source ear');
+  });
+
+  it("prints the key's questions and answers with the explanations, the table or map and the handout page each shows", async () => {
+    const { d } = deps();
+    const doc = spotDoc(await runSpot(job(), d));
+    expect(doc.stations.map((s) => [s.number, s.chapter, s.id])).toEqual([[1, 'Nervous tissue', 'key-2'], [3, 'Ear', 'key-4']]);
+    expect(doc.stations[1]!.questions[0]).toMatchObject({ number: 5, answer: 'A', explanation: GOOD[3]!.answers[0]!.explanation });
+    const html = renderSpotTest(doc, (id) => `data:image/jpeg;base64,${id}`);
+    expect(html).toContain('Station 3 / 3');
+    expect(html).toContain('<b>Nervous tissue · p.2</b> — Neuron with its axon hillock');
+    expect(html).toContain('<th>Nissl bodies</th>');
+    expect(html).toContain('n0 --&gt; n1');
+  });
+
+  it('sends broken rules back to the writer and keeps a corrected answer', async () => {
+    let tries = 0;
+    const { d, gateway } = deps((n) => {
+      if (n !== 1 || tries++ > 0) return GOOD[n]!;
+      return { ...GOOD[1]!, chapter: 'Neuroanatomy', answers: GOOD[1]!.answers.slice(0, 1), lecture: [{ source: 'ear', page: 2, shows: 'Malleus' }] };
+    });
+    const done = await runSpot(job(), d);
+    const repair = textOf(gateway.calls[1]!);
+    expect(repair).toContain('It gives 1 answers for 2 questions.');
+    expect(repair).toContain('"Neuroanatomy" is not one of the chapters.');
+    expect(repair).toContain('It shows ear page 2, which was not among the handout pages given, so that page is left out.');
+    expect(done.written[0]).toEqual(GOOD[1]);
+    expect(done.issues.filter((i) => i.station === 1)).toEqual([]);
+  });
+
+  it('turns rules still broken after two repairs into Flags', async () => {
+    const { d, gateway } = deps((n) => (n === 1 ? { ...GOOD[1]!, board: { kind: 'map', title: 'Map', nodes: [{ name: 'Alone', kind: 'nerve' }], links: [] } } : GOOD[n]!));
+    const done = await runSpot(job(), d);
+    expect(gateway.calls.filter((c) => stationOf(c) === 1)).toHaveLength(3);
+    expect(done.flags.map((f) => f.message)).toContain('Station 1: The map has 1 boxes. Use two to eight, or a table.');
+  });
+
+  it('never prints a handout page the writer was not given, even when it keeps choosing one', async () => {
+    const { d } = deps((n) => (n === 1 ? { ...GOOD[1]!, lecture: [{ source: 'gone', page: 7, shows: 'Nothing' }, GOOD[1]!.lecture[0]!] } : GOOD[n]!));
+    const done = await runSpot(job(), d);
+    expect(spotDoc(done).stations[0]!.lecture.map((l) => l.id)).toEqual(['tissue-2']);
+    expect(done.flags.map((f) => f.message)).toContain('Station 1: It shows gone page 7, which was not among the handout pages given, so that page is left out.');
+  });
+
+  it('lists a doubt about the key for a person to decide and keeps the key in the PDF', async () => {
+    const { d } = deps();
+    const done = await runSpot(job(), d);
+    const flag = done.flags.find((f) => f.kind === 'answer-uncertain')!;
+    expect(flag).toMatchObject({ id: 'flag-key-3-5', severity: 'high' });
+    expect(flag.message).toBe('Station 3, Q5: the key marks A (Spiral organ); the writer would answer B (Macula). The label could also be read as the macula. The PDF keeps the key\'s answer.');
+    expect(checkPublishGate(done.flags, done.reviews).ok).toBe(false);
+    expect(spotDoc(done).stations[1]!.questions[0]!.answer).toBe('A');
+  });
+
+  it('makes no Flag for a doubt that names the key\'s own answer', async () => {
+    const { d } = deps((n) => (n === 3 ? { ...GOOD[3]!, answers: [{ ...GOOD[3]!.answers[0]!, doubt: { answer: 'A', reason: 'Same.' } }] } : GOOD[n]!));
+    const done = await runSpot(job(), d);
+    expect(done.flags.some((f) => f.kind === 'answer-uncertain')).toBe(false);
+  });
+
+  it('resumes after a failure without writing a finished station again', async () => {
+    const { d, gateway, saved } = deps((n) => {
+      if (n === 3) throw new Error('rate limit');
+      return GOOD[n]!;
+    });
+    await expect(runSpot(job(), d)).rejects.toThrow('rate limit');
+    const { d: again, gateway: second } = deps();
+    const done = await runSpot(saved.at(-1)!, again);
+    expect(gateway.calls.map(stationOf)).toEqual([1, 3]);
+    expect(second.calls.map(stationOf)).toEqual([3]);
+    expect(done.written).toEqual([GOOD[1], GOOD[3]]);
+  });
+});
