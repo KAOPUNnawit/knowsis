@@ -5,10 +5,16 @@ on:
   push:
     branches: [main]
 
+# A newer push to a pull request replaces its running checks; main's runs always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Jobs run on GitHub's machines unless the repository variable CI_RUNNER names a self-hosted runner label (docs/ci.md).
 jobs:
   web:
     name: Web and core (typecheck, tests, build, screens)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -20,12 +26,13 @@ jobs:
       - run: pnpm check
       - run: pnpm build
       - run: pnpm build:skills
-      - run: pnpm --filter @knowsis/web exec playwright install --with-deps chromium webkit
+      # --with-deps installs system libraries with sudo; a self-hosted runner has them already (docs/ci.md).
+      - run: pnpm --filter @knowsis/web exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium webkit
       - run: pnpm --filter @knowsis/web test:e2e
 
   companion:
     name: Companion (ruff, pytest)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: companion
