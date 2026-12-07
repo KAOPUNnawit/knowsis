@@ -40,6 +40,10 @@ export interface DeckMcq { t: 'q'; id: string; src: string; core: boolean; q: st
 export interface DeckTrueFalse { t: 'tf'; id: string; src: string; core: boolean; q: string; a: boolean; ex: string }
 export interface DeckOpen { t: 'open'; id: string; src: string; core: boolean; q: string; ans: string; flag?: string }
 export type DeckItem = DeckConcept | DeckMcq | DeckTrueFalse | DeckOpen;
+export interface DeckFlowNode { id: string; label: string; kind: 'start' | 'decision' | 'outcome'; note?: string }
+export interface DeckFlowEdge { from: string; to: string; label?: string; cutoff?: string }
+export interface DeckFlowCase { id: string; label: string; vignette: string; path: string[]; expected: string; cite?: string }
+export interface DeckDocFlow { id: string; title: string; cite: string; nodes: DeckFlowNode[]; edges: DeckFlowEdge[]; cases: DeckFlowCase[] }
 export interface DeckSection { id: string; short: string; title: string; kind: 'Lecture' | 'Lab'; blurb: string; items: DeckItem[] }
 export interface DeckDoc {
   /** Names this deck's saved state and the channel the tutor deck follows; letters, digits and hyphens. */
@@ -49,6 +53,7 @@ export interface DeckDoc {
   title: string;
   subtitle: string;
   sections: DeckSection[];
+  flows?: DeckDocFlow[];
   thai?: {
     sec?: Record<string, { big: string; traps: string[] }>;
     concept?: Record<string, string[]>;
