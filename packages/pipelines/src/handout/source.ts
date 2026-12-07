@@ -25,8 +25,11 @@ export const Numbering = z.object({
 });
 export type Numbering = z.infer<typeof Numbering>;
 
+/** Whether a page's text layer says something. Fewer characters than this is a title, a footer such as "MDCU 2026", or nothing. */
+export const hasText = (text: string) => text.trim().length >= 80;
+
 /** A page's picture beside its text, in a request about the pages `among`. When none of them has text, the pictures are all there is to read. */
-export const pagePicture = (data: Uint8Array, among: Array<{ text: string }>): Part => ({ type: 'image', data, mediaType: 'image/jpeg', ...(among.some((p) => p.text.trim()) ? {} : { needed: true as const }) });
+export const pagePicture = (data: Uint8Array, among: Array<{ text: string }>): Part => ({ type: 'image', data, mediaType: 'image/jpeg', ...(among.some((p) => hasText(p.text)) ? {} : { needed: true as const }) });
 
 /** Whether a source has a run of pages. A plan that names one it lacks would stop every later Stage, so it is refused. */
 export const hasPages = (source: LectureSource | undefined, from: number, to: number) => Boolean(source) && from >= 1 && from <= to && to <= source!.pageCount;
