@@ -131,6 +131,19 @@ describe('tutor check against the linked handout', () => {
     expect(pinnedCorrections(pinned)).toBe('📌 แก้ไขจากผู้สอน (Corrections)\n0:20 Lead inhibits ALA dehydratase and ferrochelatase.');
   });
 
+  it('starts over against another handout, keeping none of the first check, its Flags or their Reviews', async () => {
+    const first = await checkAgainstHandout(session(), handout, { gateway: recordedGateway({ 'lecture.check': [listing], 'factcheck.evidence': verify }), save: async () => {} });
+    const reviewed = reviewLectureFlag(first, { flagId: 'flag-s1', decision: 'approve', reviewer: 'Tutor', at: '2026-12-06T10:00:00.000Z' });
+    const other: LectureSource = { ...handout, id: 'src-2', name: 'porphyria-2.pdf' };
+    const again = { statements: [{ time: '0:40', quote: 'AIP เกิดจาก PBG deaminase deficiency', claim: 'AIP is caused by PBG deaminase deficiency', pages: [2] }] };
+    const fixes = { verdicts: [{ claim: 's1', verdict: 'contradicted', rationale: 'Page 2 names another enzyme.', quote: 'AIP: PBG deaminase deficiency', fix: 'AIP is PBG deaminase deficiency.' }] };
+    const second = await checkAgainstHandout(reviewed, other, { gateway: recordedGateway({ 'lecture.check': [again], 'factcheck.evidence': [fixes] }), save: async () => {} });
+    expect(second.check!.statements.map((s) => s.text)).toEqual(['AIP is caused by PBG deaminase deficiency']);
+    expect(second.lecture!.flags.map((f) => [f.id, f.locator?.kind === 'time' && f.locator.start, f.evidence?.sourceId])).toEqual([['issue-1', 90, undefined], ['flag-s1', 40, 'src-2']]);
+    expect(second.reviews).toEqual([]);
+    expect(pinnedCorrections(second)).toBe('');
+  });
+
   it('needs the lecture analysis first', async () => {
     const { lecture: _, ...bare } = session();
     await expect(checkAgainstHandout(bare, handout, { gateway: recordedGateway({}), save: async () => {} })).rejects.toThrow('analysis');
