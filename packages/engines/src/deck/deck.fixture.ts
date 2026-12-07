@@ -109,3 +109,87 @@ export const LABEL_FIXTURE: DeckDoc = {
     sec: { R: { ...FIXTURE.tutor!.sec!.R!, part: LONG_LABEL, time: '10 min' } },
   },
 };
+
+/** A deck with an interactive clinical flowchart on R-C1 for Engine, PDF, and Playwright tests. */
+export const FLOW_FIXTURE: DeckDoc = {
+  ...FIXTURE,
+  key: 'cvs1-flow',
+  sections: [
+    {
+      ...FIXTURE.sections[0]!,
+      items: [
+        { ...(FIXTURE.sections[0]!.items[0] as DeckConcept), lines: [...(FIXTURE.sections[0]!.items[0] as DeckConcept).lines, '---', '@flow:audiogram'] },
+        ...FIXTURE.sections[0]!.items.slice(1),
+      ],
+    },
+  ],
+  flows: [
+    {
+      id: 'audiogram',
+      title: 'Reading a pure-tone audiogram',
+      cite: 'Sound slides, p.84',
+      nodes: [
+        { id: 'q1', label: 'Bone conduction normal?', kind: 'start', note: 'BC tests the cochlea and CN VIII.' },
+        { id: 'q2', label: 'Air-bone gap present?', kind: 'decision', note: 'Compare AC against BC threshold.' },
+        { id: 'norm', label: 'Normal or conductive', kind: 'outcome', note: 'Check AC threshold next.' },
+        { id: 'mix', label: 'Mixed hearing loss', kind: 'outcome', note: 'Both outer/middle and inner ear affected.' },
+        { id: 'snhl', label: 'Sensorineural hearing loss', kind: 'outcome', note: 'Inner ear or CN VIII affected.' },
+      ],
+      edges: [
+        { from: 'q1', to: 'norm', label: 'yes', cutoff: 'BC ≤ 25 dB HL' },
+        { from: 'q1', to: 'q2', label: 'no', cutoff: 'BC > 25 dB HL' },
+        { from: 'q2', to: 'mix', label: 'gap', cutoff: 'AC − BC ≥ 10 dB' },
+        { from: 'q2', to: 'snhl', label: 'no gap', cutoff: 'AC − BC < 10 dB' },
+      ],
+      cases: [
+        { id: 'case_snhl', label: 'Sensorineural (p.87)', vignette: 'BC average 42 dB HL, AC average 43 dB HL.', path: ['q1', 'q2', 'snhl'], expected: 'snhl', cite: 'Sound slides p.87' },
+        { id: 'case_mix', label: 'Mixed (p.89)', vignette: 'BC average 30 dB HL, AC average 58 dB HL.', path: ['q1', 'q2', 'mix'], expected: 'mix', cite: 'Sound slides p.89' },
+      ],
+    },
+  ],
+};
+
+const XSS = '<img src=x onerror="window.pwned=1"></script><script>window.pwned=2</script>';
+
+/** Hostile flowchart payloads in every text field to prove zero script execution in live decks and PDFs. */
+export const XSS_FLOW_FIXTURE: DeckDoc = {
+  ...FLOW_FIXTURE,
+  key: 'cvs1-flow-xss',
+  flows: [
+    {
+      id: 'audiogram',
+      title: `Title ${XSS}`,
+      cite: `Cite ${XSS}`,
+      nodes: [
+        { id: 'q1', label: `Start ${XSS}`, kind: 'start', note: `Note ${XSS}` },
+        { id: 'out', label: `Outcome ${XSS}`, kind: 'outcome', note: `End ${XSS}` },
+      ],
+      edges: [{ from: 'q1', to: 'out', label: `Edge ${XSS}`, cutoff: `Cut ${XSS}` }],
+      cases: [{ id: 'c1', label: `Case ${XSS}`, vignette: `Vignette ${XSS}`, path: ['q1', 'out'], expected: 'out', cite: `CaseCite ${XSS}` }],
+    },
+  ],
+};
+
+/** A 6-branch wide flowchart with a long space-free Thai label to test dynamic viewBox width and grapheme wrapping. */
+export const WIDE_FLOW_FIXTURE: DeckDoc = {
+  ...FLOW_FIXTURE,
+  key: 'cvs1-flow-wide',
+  flows: [
+    {
+      id: 'audiogram',
+      title: 'Wide 6-branch clinical classification',
+      cite: 'Clinical slides, p.10',
+      nodes: [
+        { id: 's', label: 'Initial finding?', kind: 'start' },
+        { id: 'o1', label: 'ภาวะเลือดเป็นกรดและสูญเสียการได้ยินจากประสาทหูเสื่อม', kind: 'outcome' },
+        { id: 'o2', label: 'Outcome two', kind: 'outcome' },
+        { id: 'o3', label: 'Outcome three', kind: 'outcome' },
+        { id: 'o4', label: 'Outcome four', kind: 'outcome' },
+        { id: 'o5', label: 'Outcome five', kind: 'outcome' },
+        { id: 'o6', label: 'Outcome six', kind: 'outcome' },
+      ],
+      edges: ['o1', 'o2', 'o3', 'o4', 'o5', 'o6'].map((to, i) => ({ from: 's', to, label: `b${i + 1}` })),
+      cases: [{ id: 'c1', label: 'Case 1', vignette: 'Branch one.', path: ['s', 'o1'], expected: 'o1' }],
+    },
+  ],
+};

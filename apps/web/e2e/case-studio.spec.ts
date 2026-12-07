@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
+import { strFromU8, unzipSync } from 'fflate';
 import { CORS, claudeJson, connect, deckPdf, geminiJson } from './fixtures.ts';
 
 test.setTimeout(120_000);
 
+const TOKEN = 'github_pat_case_e2e_0123456789';
+const SITE = 'https://tutor-ploy.github.io/acute-limb-ischemia-case/';
 const CASE_TEXT = 'A 65-year-old man presents with acute cold painful right leg and absent dorsalis pedis pulse.';
 
 const PLAN = {
@@ -101,14 +104,6 @@ function caseRoutes(page: Page, contradict: boolean) {
   return Promise.all([
     page.route('https://api.anthropic.com/**', async (route) => {
       const raw = route.request().postData() ?? '';
-      let reply: unknown;
-      if (raw.includes('You find credible web pages')) reply = { content: [{ type: 'text', text: 'Opened no external web pages.' }] };
-      else if (raw.includes('Plan the case presentation.')) reply = PLAN;
-      else if (raw.includes('Write the mechanism flowchart.')) reply = FLOW;
-      else {
-        const id = /Write slide ([\w-]+),/.exec(raw)?.[1] ?? 'tap';
-        reply = SLIDES[id];
-      }
       if (raw.includes('You find credible web pages')) {
         await route.fulfill({
           json: { id: 'msg_web', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Course files are sufficient.' }], stop_reason: 'end_turn', stop_details: null, usage: { input_tokens: 100, output_tokens: 20 } },
@@ -116,6 +111,7 @@ function caseRoutes(page: Page, contradict: boolean) {
         });
         return;
       }
+      const reply = raw.includes('Plan the case presentation.') ? PLAN : raw.includes('Write the mechanism flowchart.') ? FLOW : SLIDES[/Write slide ([\w-]+),/.exec(raw)?.[1] ?? 'tap'];
       await route.fulfill({ json: claudeJson(reply), headers: CORS });
     }),
     page.route('https://generativelanguage.googleapis.com/**', async (route) => {
@@ -130,23 +126,81 @@ function caseRoutes(page: Page, contradict: boolean) {
   ]);
 }
 
-test('builds a case, previews student and tutor views, reviews a flag to unlock the gate, and round-trips a Job ZIP', async ({ page, browser }) => {
-  await connect(page);
-  await caseRoutes(page, true);
-
+async function buildCase(page: Page, browser: Parameters<typeof deckPdf>[0], contradict: boolean) {
+  await caseRoutes(page, contradict);
   await page.goto('#/case');
   await page.getByLabel('Course or activity').fill('CVS I · Case 4');
   await page.getByLabel('Case text (verbatim)').fill(CASE_TEXT);
   await page.getByLabel('Course files (PDF)').setInputFiles({ name: 'Microcirculation.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
   await page.getByLabel('Target duration in minutes (optional)').fill('5');
   await page.getByRole('button', { name: 'Build the case' }).click();
-
   await expect(page.locator('.step.done')).toHaveCount(5, { timeout: 60_000 });
+}
+
+type Printed = Array<{ name: string; html: string }>;
+const recordPrints = (page: Page) =>
+  page.addInitScript(() => {
+    window.print = () => {
+      const top = window.top as unknown as { __printed?: Printed; document: Document };
+      (top.__printed ??= []).push({ name: top.document.title, html: document.documentElement.outerHTML });
+    };
+  });
+const prints = (page: Page) => page.evaluate(() => (window as unknown as { __printed?: Printed }).__printed ?? []);
+
+async function githubRoutes(page: Page, saved = new Map<string, Buffer>()) {
+  await page.route('https://api.github.com/**', async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const reply = (status: number, json: unknown) => route.fulfill({ status, json, headers: CORS });
+    if (request.headers()['authorization'] !== `Bearer ${TOKEN}`) return reply(401, { message: 'Bad credentials' });
+    if (pathname === '/user') return reply(200, { login: 'Tutor-Ploy' });
+    if (pathname === '/repos/Tutor-Ploy/acute-limb-ischemia-case') return reply(404, { message: 'Not Found' });
+    if (pathname === '/user/repos') return reply(201, { name: 'acute-limb-ischemia-case', default_branch: 'main' });
+    const file = /^\/repos\/Tutor-Ploy\/acute-limb-ischemia-case\/contents\/(.+)$/.exec(pathname);
+    if (file && request.method() === 'GET') return reply(404, { message: 'Not Found' });
+    if (file && request.method() === 'PUT') {
+      const body = request.postDataJSON() as { content: string };
+      saved.set(file[1]!, Buffer.from(body.content, 'base64'));
+      return reply(201, { content: { path: file[1] } });
+    }
+    if (pathname.endsWith('/pages')) return reply(201, {});
+    if (pathname.endsWith('/pages/builds/latest')) return reply(200, { status: 'built' });
+    return reply(500, { message: 'unexpected call' });
+  });
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Add token' }).click();
+  await page.getByLabel('GitHub token').fill(TOKEN);
+  await page.locator('form', { has: page.getByLabel('GitHub token') }).getByRole('button', { name: 'Save and test' }).click();
+  await expect(page.getByText('Signed in as Tutor-Ploy')).toBeVisible();
+  return saved;
+}
+
+const readCases = (page: Page) =>
+  page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('knowsis-cases');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const all = await new Promise<unknown[]>((resolve, reject) => {
+      const req = db.transaction('cases', 'readonly').objectStore('cases').getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return JSON.stringify(all);
+  });
+
+test('builds a case, previews student and tutor views, reviews a flag to unlock the gate, and round-trips a Job ZIP', async ({ page, browser }) => {
+  await connect(page);
+  await buildCase(page, browser, true);
+
   await expect(page.locator('h1')).toHaveText('Acute limb ischemia');
+  await expect(page.getByRole('button', { name: 'Hand-in PDF' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
   await expect(page.getByRole('status')).toHaveText('Publishing stays locked until the high-severity flag is approved, edited or rejected.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
-  // Student deck preview: answers stay hidden until tapped.
   const studentPopup = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Preview student deck' }).click();
   const student = await studentPopup;
@@ -155,7 +209,6 @@ test('builds a case, previews student and tutor views, reviews a flag to unlock 
   await expect(student.locator('#stage .explain.on')).toHaveCount(0);
   await student.close();
 
-  // Tutor view preview: answers and SAY script are visible.
   const tutorPopup = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Preview tutor view' }).click();
   const tutor = await tutorPopup;
@@ -164,30 +217,163 @@ test('builds a case, previews student and tutor views, reviews a flag to unlock 
   await expect(tutor.locator('#say')).toContainText('Ask the class for the main mechanism.');
   await tutor.close();
 
-  // Review screen: approve the high-severity flag, watch the tutor preview update, and unlock the gate.
   await page.getByRole('link', { name: 'Review 1 flag' }).click();
   await expect(page.locator('.flag')).toHaveCount(1);
-  await expect(page.getByRole('status')).toContainText('Publishing stays locked');
   await page.getByRole('button', { name: 'Approve fix' }).click();
   await expect(page.locator('.flag').first()).toContainText('Approved');
   await expect(page.getByText('Every high-severity flag has a decision, so the case can be published.')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
   await page.locator('.crumbs').getByRole('link', { name: 'Case presentation' }).click();
-  await expect(page.getByRole('link', { name: 'See the Review' })).toBeVisible();
-  await expect(page.getByText('Publishing stays locked')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Hand-in PDF' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled();
 
-  // Library lists the Case Job and exports/imports it as a Job ZIP.
   await page.goto('#/');
   await expect(page.locator('.row', { hasText: 'Acute limb ischemia' })).toContainText('Case · 5 of 5 Stages done · 1 of 1 flags reviewed');
   const dl = page.waitForEvent('download', (d) => d.suggestedFilename().endsWith('.knowsis.zip'));
   await page.getByRole('button', { name: 'Export ZIP of Acute limb ischemia' }).click();
-  const zipPath = (await (await dl).path())!;
-  const zipBytes = readFileSync(zipPath);
+  const zipBytes = readFileSync((await (await dl).path())!);
 
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('input[type="file"][accept*=".zip"]').setInputFiles({ name: 'case.knowsis.zip', mimeType: 'application/zip', buffer: zipBytes });
   await expect(page.getByRole('status')).toContainText('Imported the case "Acute limb ischemia"');
   await page.locator('.row', { hasText: 'Acute limb ischemia' }).getByRole('link', { name: 'Open' }).click();
   await expect(page.locator('h1')).toHaveText('Acute limb ischemia');
+});
+
+test('prints hand-in PDF with open answers and PDF-only personal cover, checks PDF size limit, and publishes with per-slide QR codes', async ({ page, browser }) => {
+  await connect(page);
+  await recordPrints(page);
+
+  const saved = await githubRoutes(page);
+
+  await buildCase(page, browser, false);
+
+  // Hand-in PDF dialog: enter personal details (PDF cover only), print, verify all talk slides have answers open, check size limit.
+  await page.getByRole('button', { name: 'Hand-in PDF' }).click();
+  const pdfDialog = page.getByRole('dialog');
+  await pdfDialog.getByLabel('Presenter name (PDF cover only)').fill('Somchai Jaidee');
+  await pdfDialog.getByLabel('Student ID (PDF cover only)').fill('6430012021');
+  await pdfDialog.getByLabel('Group (PDF cover only)').fill('7');
+  await pdfDialog.getByRole('button', { name: 'Print hand-in PDF' }).click();
+
+  await expect.poll(async () => (await prints(page)).length).toBe(1);
+  const printed = (await prints(page))[0]!;
+  expect(printed.name).toBe('acute-limb-ischemia-hand-in');
+
+  const frame = page.frameLocator('iframe[aria-hidden="true"]');
+  // Cover + sources + 5 talk slides + refs = 8 pages (bonus recall slide excluded).
+  await expect(frame.locator('.pdf-page')).toHaveCount(8);
+  await expect(frame.locator('.pdf-page[data-slide="start"] .presenter')).toContainText('Somchai Jaidee');
+  await expect(frame.locator('.pdf-page[data-slide="start"] .presenter')).toContainText('6430012021');
+  await expect(frame.locator('.pdf-page[data-slide="q1"] .explain.on')).toContainText('Answer A · Arterial occlusion');
+  await expect(frame.locator('.pdf-page[data-slide="end"] .cz.on')).toHaveText('arterial occlusion');
+  await expect(frame.locator('.pdf-page[data-slide="tr1"] .tracelist')).toContainText('Cold leg');
+  expect(await frame.locator('.pdf-page[data-slide="f1"] svg.edges line.e').count()).toBeGreaterThan(0);
+
+  // PDF size-limit check: pass under limit, reject over limit.
+  await pdfDialog.getByLabel('Course size limit (MB)').fill('1');
+  await pdfDialog.getByLabel('Saved hand-in PDF').setInputFiles({ name: 'hand-in.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% small\n') });
+  await expect(pdfDialog.getByRole('status')).toContainText('within the 1 MB course limit');
+  await pdfDialog.getByLabel('Saved hand-in PDF').setInputFiles({ name: 'too-big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(1.5 * 1024 * 1024, 0x20) });
+  await expect(pdfDialog.getByRole('alert')).toContainText('1.50 MB is over the 1 MB course limit');
+  await pdfDialog.getByRole('button', { name: 'Close' }).click();
+
+  // Publish to GitHub Pages behind the gate; New case stays disabled while publishing.
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const pubDialog = page.getByRole('dialog');
+  await expect(pubDialog.getByLabel('Repository for this case')).toHaveValue('acute-limb-ischemia-case');
+
+  // Download site ZIP fallback and confirm zero personal details in the ZIP.
+  const zipDl = page.waitForEvent('download', (d) => d.suggestedFilename() === 'acute-limb-ischemia-case.zip');
+  await pubDialog.getByRole('button', { name: 'Download ZIP' }).click();
+  const zipEntries = unzipSync(readFileSync((await (await zipDl).path())!));
+  expect(Object.keys(zipEntries).sort()).toEqual(['README.md', 'index.html', 'tutor.html']);
+  for (const content of Object.values(zipEntries)) expect(strFromU8(content)).not.toMatch(/Somchai|6430012021/);
+
+  await pubDialog.getByLabel(/I have permission to put it on a public website/).check();
+  let releaseSignIn!: () => void;
+  const held = new Promise<void>((done) => (releaseSignIn = done));
+  await page.route('https://api.github.com/user', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await pubDialog.getByRole('button', { name: 'Publish to GitHub Pages' }).click();
+  await expect(pubDialog.getByRole('button', { name: 'Signing in to GitHub…' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New case' })).toBeDisabled();
+  releaseSignIn();
+  await expect(pubDialog).not.toBeVisible();
+  await expect(page.getByRole('button', { name: 'New case' })).toBeEnabled();
+  await expect(page.getByRole('status').filter({ hasText: 'Published at' })).toContainText(SITE);
+  await expect(page.getByRole('link', { name: 'tutor view' })).toHaveAttribute('href', `${SITE}tutor.html`);
+
+  const indexHtml = saved.get('index.html')!.toString('utf8');
+  const tutorHtml = saved.get('tutor.html')!.toString('utf8');
+  expect(indexHtml).toContain(`window.ALI_BASE = "${SITE}";`);
+  expect(indexHtml).toContain('<svg ');
+  expect(indexHtml).toContain("window.ALI_PRESENTER = { name: '', id: '', group: '' };");
+  expect(indexHtml).not.toMatch(/Somchai|6430012021/);
+  expect(tutorHtml).not.toMatch(/Somchai|6430012021/);
+
+  // Saved CaseJob in IndexedDB also holds zero personal details.
+  const storedText = await readCases(page);
+  expect(storedText).toContain('Acute limb ischemia');
+  expect(storedText).not.toMatch(/Somchai|6430012021/);
+
+  // Reloading keeps the published link and per-slide QR SVGs point to the live site.
+  await page.reload();
+  await expect(page.getByRole('status').filter({ hasText: 'Published at' })).toContainText(SITE);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('keeps PublishDialog locked while gate is closed and preserves a mid-publish Review edit alongside the published link', async ({ page, browser }) => {
+  await connect(page);
+  await githubRoutes(page);
+  await buildCase(page, browser, true);
+
+  // Even if PublishDialog is opened directly via showModal() while a high-severity flag is open, its actions stay disabled.
+  await page.evaluate(() => document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="publish-h"]')?.showModal());
+  const lockedDialog = page.locator('dialog[aria-labelledby="publish-h"]');
+  await expect.soft(lockedDialog.getByRole('button', { name: 'Download ZIP' })).toBeDisabled();
+  await expect.soft(lockedDialog.getByRole('button', { name: 'Download ZIP' })).toHaveAttribute('title', /high-severity flag/);
+  await page.evaluate(() => document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="publish-h"]')?.close());
+
+  await page.getByRole('link', { name: 'Review 1 flag' }).click();
+  await page.getByRole('button', { name: 'Approve fix' }).click();
+  await page.locator('.crumbs').getByRole('link', { name: 'Case presentation' }).click();
+
+  // Start publishing while holding the GitHub request open, then navigate to Review and edit the flag mid-publish.
+  let releasePublish!: () => void;
+  const held = new Promise<void>((done) => (releasePublish = done));
+  await page.route('https://api.github.com/user', async (route) => {
+    await held;
+    await route.fallback();
+  });
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const pubDialog = page.getByRole('dialog');
+  await pubDialog.getByLabel(/I have permission to put it on a public website/).check();
+  await pubDialog.getByRole('button', { name: 'Publish to GitHub Pages' }).click();
+  await expect(pubDialog.getByRole('button', { name: 'Signing in to GitHub…' })).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'See the Review' }).click();
+  await expect(page.locator('.flag')).toHaveCount(1);
+  const editedText = '<b>Arterial occlusion</b> halts distal perfusion immediately.';
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.locator('#edit-text').fill(editedText);
+  await page.getByRole('button', { name: 'Save edit' }).click();
+  await expect(page.locator('.flag').first()).toContainText('Edited');
+
+  // Release the in-flight publish and verify both published.url and the mid-publish edit survive in knowsis-cases.
+  releasePublish();
+  await expect.poll(() => readCases(page), { timeout: 15_000 }).toContain(SITE);
+  const stored = await readCases(page);
+  expect(stored).toContain(editedText);
+
+  await page.locator('.crumbs').getByRole('link', { name: 'Case presentation' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Published at' })).toContainText(SITE);
+  await page.getByRole('link', { name: 'See the Review' }).click();
+  await expect(page.locator('.flag').first()).toContainText('Edited');
+  await expect(page.locator('.flag').first()).toContainText('Arterial occlusion halts distal perfusion immediately.');
 });

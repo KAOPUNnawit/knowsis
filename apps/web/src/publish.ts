@@ -113,6 +113,7 @@ export async function publishToPages(
 const NOTES = {
   handout: "The handout shows the lecturer's slides. Publish it only with permission.",
   deck: "The deck shows the lecturers' slides. Publish it only with permission.",
+  case: 'This case presentation was made from your course files. Publish it only with permission, and never add personal details to the repository.',
   site: `This site is exactly as you wrote it. Knowsis did not fact-check it, so check any medical content yourself before you share it.
 
 To try it on your computer first, unzip it, run \`python3 -m http.server\` in the folder and open http://localhost:8000. Double-clicking index.html does not work, because a browser will not let a page opened from a file load its libraries.`,

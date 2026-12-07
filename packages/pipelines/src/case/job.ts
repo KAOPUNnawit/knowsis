@@ -2,7 +2,7 @@ import { type Gateway, OpenedPage } from '@knowsis/ai';
 import { Flag, JobEvent, Review } from '@knowsis/core';
 import { CheckedVerdict } from '@knowsis/factcheck';
 import { z } from 'zod';
-import { logAnswers } from '../handout/job.ts';
+import { WebUrl, logAnswers } from '../handout/job.ts';
 import { LectureSource } from '../handout/source.ts';
 import { factcheckCase } from './factcheck.ts';
 import { CasePlan, WrittenFlow, WrittenSlide, planCase, writeFlow, writeSlide } from './write.ts';
@@ -38,6 +38,8 @@ export const CaseJob = z.object({
   reviews: z.array(Review).default([]),
   issues: z.array(CaseIssue).default([]),
   log: z.array(JobEvent).default([]),
+  /** Where the case site went live (with a trailing slash): sets per-slide QR codes. Non-http(s) URLs are dropped on parse. */
+  published: z.object({ url: WebUrl, at: z.iso.datetime() }).optional().catch(undefined),
 });
 export type CaseJob = z.infer<typeof CaseJob>;
 

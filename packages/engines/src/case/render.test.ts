@@ -4,7 +4,7 @@ import { generate } from 'lean-qr';
 import { toSvgSource } from 'lean-qr/extras/svg';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE, hostile } from './case.fixture.ts';
-import { renderCase } from './render.ts';
+import { renderCase, renderCasePdf } from './render.ts';
 
 type Slide = { id: string; kind: string; sec: number; t?: number; a?: number; tag?: string; src?: string; bonus?: boolean };
 type Slides = { slides: Slide[] };
@@ -165,5 +165,16 @@ describe('case Engine', () => {
     const html = renderCase(noBonus, 'student');
     expect(html).toContain('S.length > FIRST_BONUS ?');
     expect(html).toContain('FLOW.nodes[FLOW.order[0]] ?');
+  });
+
+  it('renders a hand-in PDF with all answers open and escaped presenter details only on the PDF cover', () => {
+    const pdf = renderCasePdf(FIXTURE, { name: 'Somchai <script>alert(1)</script>', id: '6430012021', group: '7' });
+    expect(pdf).toContain('var PDF = true;');
+    expect(pdf).toContain('<title>acute-limb-ischemia-hand-in</title>');
+    expect(pdf).toContain('Somchai &lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(pdf).toContain('6430012021');
+    expect(pdf).not.toContain('<script>alert(1)</script>');
+    expect(pdf.split('<script').length).toBe(student.split('<script').length);
+    for (const html of [student, tutor]) expect(html).not.toMatch(/Somchai|6430012021/);
   });
 });
