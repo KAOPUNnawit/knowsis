@@ -1,4 +1,4 @@
-import { DeckJob, HandoutJob, LectureJob } from '@knowsis/pipelines';
+import { CaseJob, DeckJob, HandoutJob, LectureJob, stationId } from '@knowsis/pipelines';
 import { type Zippable, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { z } from 'zod';
 
@@ -8,7 +8,7 @@ import { z } from 'zod';
  * cannot name another Job's files. A deck's card ids are the ones its Stage makes (H-C1): the deck pages write them as HTML.
  */
 export const AnyJob = z
-  .discriminatedUnion('kind', [HandoutJob, DeckJob, LectureJob])
+  .discriminatedUnion('kind', [HandoutJob, DeckJob, LectureJob, CaseJob])
   .refine((job) => new RegExp(`^${job.kind[0]}-[a-z0-9]+$`).test(job.id), { path: ['id'] })
   .refine((job) => job.kind !== 'deck' || job.cards.every((cards) => (cards ?? []).every((card) => /^[A-Z]-C\d+$/.test(card.id))), { path: ['cards'] });
 export type AnyJob = z.infer<typeof AnyJob>;
@@ -29,17 +29,27 @@ const NOT_KNOWSIS = 'This file is not a ZIP that Knowsis exported. Choose a file
 
 /**
  * The keys of every stored file a Job refers to, as the screens write them when a Job starts: the lecture PDF and the
- * 1600 px and 1024 px image of each page, then each past-paper page. A lecture Job refers to none.
+ * 1600 px and 1024 px image of each page, then each past-paper page and spot station. A lecture Job refers to none.
  */
 export function fileKeys(job: AnyJob): string[] {
   if (job.kind === 'lecture') return [];
   const sources =
     job.kind === 'handout' ? [{ at: job.id, source: job.source }] : job.sources.map((source) => ({ at: `${job.id}:${source.id}`, source }));
+  const papers = job.kind === 'case' ? [] : job.papers;
   return [
     ...sources.flatMap(({ at, source }) => [`pdf:${at}`, ...source.pages.flatMap((p) => [`full:${at}:${p.page}`, `view:${at}:${p.page}`])]),
-    ...job.papers.flatMap((file) => file.pages.map((p) => `paper:${job.id}:${file.id}:${p.page}`)),
+    ...papers.flatMap((file) => [
+      ...file.pages.map((p) => `paper:${job.id}:${file.id}:${p.page}`),
+      ...(file.stations ?? []).map((s) => `spot:${job.id}:${file.id}:${s.page}`),
+    ]),
   ];
 }
+
+/** Every picture a handout can show, and the stored file that holds it: its lecture pages, then its spot stations. */
+export const pictures = (job: HandoutJob): Array<[name: number | string, key: string]> => [
+  ...job.source.pages.map(({ page }): [number, string] => [page, `full:${job.id}:${page}`]),
+  ...job.papers.flatMap((file) => (file.stations ?? []).map(({ page }): [string, string] => [stationId(file.id, page), `spot:${job.id}:${file.id}:${page}`])),
+];
 
 /** The type a stored file gets back on import. A past-paper photo keeps its bytes but is labelled JPEG, which nothing reads. */
 export const fileType = (key: string) => (key.startsWith('pdf:') ? 'application/pdf' : 'image/jpeg');
@@ -51,7 +61,13 @@ export const slug = (text: string) => text.toLowerCase().normalize('NFKD').repla
 /** The ZIP's file name: the Job's course and topic, as the handout and deck name their own files. */
 export function zipName(job: AnyJob): string {
   const [course, topic] =
-    job.kind === 'handout' ? [job.plan?.lecture?.course, job.plan?.lecture?.title ?? job.title] : job.kind === 'deck' ? [job.course, 'deck'] : [undefined, job.title];
+    job.kind === 'handout'
+      ? [job.plan?.lecture?.course, job.plan?.lecture?.title ?? job.title]
+      : job.kind === 'deck'
+        ? [job.course, 'deck']
+        : job.kind === 'case'
+          ? [job.course, job.plan?.title ?? 'case']
+          : [undefined, job.title];
   return `${slug([course, topic].filter(Boolean).join(' ')) || job.kind}.knowsis.zip`;
 }
 
@@ -119,7 +135,7 @@ export function unpackJob(zip: Uint8Array): { job: AnyJob; files: Map<string, By
   const parsed = AnyJob.safeParse(envelope.job);
   if (!parsed.success) {
     const where = parsed.error.issues[0]?.path.join('.') || 'the Job';
-    throw new Error(`This ZIP's job.json is damaged or is not a handout, deck or lecture (see ${where}). Nothing was imported.`);
+    throw new Error(`This ZIP's job.json is damaged or is not a handout, deck, lecture or case (see ${where}). Nothing was imported.`);
   }
   const job = parsed.data;
   const keys = fileKeys(job);

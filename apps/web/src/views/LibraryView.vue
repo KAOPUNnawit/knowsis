@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DECK_STAGES, type HandoutJob, LECTURE_STAGES, PLAN_WAIT, STAGES, waitingFor } from '@knowsis/pipelines';
+import { CASE_STAGES, DECK_STAGES, type HandoutJob, LECTURE_STAGES, PLAN_WAIT, STAGES, waitingFor } from '@knowsis/pipelines';
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { download } from '../files.ts';
@@ -7,9 +7,9 @@ import { approveJobPlan, current, lockedNotice, runBatch, running, stateLine, tu
 import { exportJob, importJob, listAllJobs } from '../jobs.ts';
 import { type AnyJob, zipName } from '../job-zip.ts';
 
-const KIND = { handout: 'Handout', deck: 'Deck', lecture: 'Lecture' } as const;
-const SCREEN = { handout: '/handout', deck: '/tutoring', lecture: '/lecture' } as const;
-const STAGE_COUNT = { handout: STAGES.length, deck: DECK_STAGES.length, lecture: LECTURE_STAGES.length } as const;
+const KIND = { handout: 'Handout', deck: 'Deck', lecture: 'Lecture', case: 'Case' } as const;
+const SCREEN = { handout: '/handout', deck: '/tutoring', lecture: '/lecture', case: '/case' } as const;
+const STAGE_COUNT = { handout: STAGES.length, deck: DECK_STAGES.length, lecture: LECTURE_STAGES.length, case: CASE_STAGES.length } as const;
 
 const jobs = ref<AnyJob[]>([]);
 const notice = ref<{ text: string; failed: boolean }>();
@@ -38,10 +38,10 @@ async function approve(job: HandoutJob & { batch: string }) {
   else if (res === 'locked') notice.value = { text: lockedNotice(job.id), failed: false };
 }
 
-const title = (job: AnyJob) => (job.kind === 'deck' ? job.course : job.title);
+const title = (job: AnyJob) => (job.kind === 'deck' ? job.course : job.kind === 'case' ? (job.plan?.title ?? job.course) : job.title);
 const progress = (job: AnyJob) => {
   if (job.kind === 'handout') job = current(job);
-  const flags = job.kind === 'handout' && job.flags.length ? ` · ${job.reviews.length} of ${job.flags.length} flags reviewed` : '';
+  const flags = (job.kind === 'handout' || job.kind === 'case') && job.flags.length ? ` · ${job.reviews.length} of ${job.flags.length} flags reviewed` : '';
   return `${KIND[job.kind]} · ${job.done.length} of ${STAGE_COUNT[job.kind]} Stages done${flags}`;
 };
 

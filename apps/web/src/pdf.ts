@@ -14,13 +14,16 @@ export interface RenderedPage {
   view: Blob;
 }
 
-async function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
+export async function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('Could not encode a page image.'))), 'image/jpeg', 0.85));
 }
 
+export const openPdf = (bytes: Uint8Array) =>
+  pdfjs.getDocument({ data: bytes.slice(), cMapUrl: `${ASSETS}cmaps/`, cMapPacked: true, standardFontDataUrl: `${ASSETS}standard_fonts/` });
+
 /** Renders every page of a lecture PDF to images and reads its text layer, one page at a time. */
 export async function renderPdf(bytes: Uint8Array, onPage: (done: number, total: number) => void): Promise<RenderedPage[]> {
-  const task = pdfjs.getDocument({ data: bytes.slice(), cMapUrl: `${ASSETS}cmaps/`, cMapPacked: true, standardFontDataUrl: `${ASSETS}standard_fonts/` });
+  const task = openPdf(bytes);
   const doc = await task.promise;
   const pages: RenderedPage[] = [];
   try {

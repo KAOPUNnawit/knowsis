@@ -156,6 +156,16 @@ export async function factcheckCase(job: CaseJob, deps: CaseDeps): Promise<CaseJ
 const CONTEXT = /\s*\([^()]*\b(?:question|slide) ["“'‘][\s\S]*$/;
 const MARKS = [['{{', '}}'], ['<b>', '</b>'], ['<i>', '</i>'], ['<sub>', '</sub>'], ['<sup>', '</sup>'], ['<code>', '</code>']] as const;
 
+/** The raw text a writable Claim id points at, with its marks intact, for the Review screen's Edit box. */
+export function caseRawText(job: CaseJob, claimId: string): string | undefined {
+  const [id = '', ...path] = claimId.split('.');
+  if (!caseClaims(job).find((c) => c.claim.id === claimId)?.writable) return undefined;
+  if (id === 'cover') return job.plan?.cover.say;
+  const slide = job.slides.find((e) => e?.slide.id === id)?.slide as Record<string, unknown> | undefined;
+  const value = path.reduce<unknown>((node, key) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[key] : undefined), slide);
+  return typeof value === 'string' ? value : undefined;
+}
+
 /** Writes text where a Claim id points, in a plain line; the old line's marks come back wherever their words survive. Nothing changes for a Claim a fix cannot be written into. */
 function writeCaseClaim(job: CaseJob, claimId: string, text: string): CaseJob {
   const [id = '', ...path] = claimId.split('.');
@@ -165,7 +175,8 @@ function writeCaseClaim(job: CaseJob, claimId: string, text: string): CaseJob {
   const restore = (from: string) => MARKS.reduce((t, [open, close]) => keepMarks(from, t, open, close), fix);
   if (id === 'cover' && job.plan) return { ...job, plan: { ...job.plan, cover: { ...job.plan.cover, say: restore(job.plan.cover.say) } } };
   const at = job.slides.findIndex((e) => e?.slide.id === id);
-  const slide = structuredClone(job.slides[at]?.slide) as Record<string, unknown> | undefined;
+  const raw = job.slides[at]?.slide;
+  const slide = raw ? (JSON.parse(JSON.stringify(raw)) as Record<string, unknown>) : undefined;
   if (!slide) return job;
   const holder = path.slice(0, -1).reduce<Record<string, unknown>>((node, key) => node[key] as Record<string, unknown>, slide);
   const last = path.at(-1)!;
