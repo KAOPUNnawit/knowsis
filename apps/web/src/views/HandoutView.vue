@@ -157,7 +157,7 @@ async function showPreview() {
   preview.value = handoutHtml(job.value, (name) => urls.get(name));
 }
 async function printHandout() {
-  if (!preview.value || !gateOpen.value) return;
+  if (!preview.value || printLock.value) return;
   error.value = undefined;
   try {
     await printDocument(preview.value);
@@ -166,7 +166,10 @@ async function printHandout() {
   }
 }
 const built = computed(() => job.value?.done.includes('build') ?? false);
-const gateOpen = computed(() => (job.value ? checkPublishGate(job.value.flags, job.value.reviews).ok : false));
+const printLock = computed(() => {
+  if (!job.value?.done.includes('factcheck')) return 'Printing waits for the fact-check.';
+  return checkPublishGate(job.value.flags, job.value.reviews).ok ? '' : 'Review the high-severity flags first';
+});
 const report = computed(() => (job.value?.done.includes('factcheck') ? factcheckReport(job.value.verdicts, job.value.flags, job.value.reviews) : undefined));
 const issuesFor = (stage: Stage) => job.value?.issues.filter((i) => i.stage === stage) ?? [];
 
@@ -196,7 +199,7 @@ const numberingLine = computed(() => {
         </button>
         <RouterLink v-if="report && report.flags" class="btn" :to="{ path: '/review', query: { job: job!.id } }">Review {{ report.open }} {{ report.open === 1 ? 'flag' : 'flags' }}</RouterLink>
         <button v-if="built && !preview" class="btn" type="button" @click="showPreview">Preview pages</button>
-        <button v-if="preview" class="btn" type="button" :disabled="!gateOpen" :title="gateOpen ? '' : 'Review the high-severity flags first'" @click="printHandout">Print to PDF</button>
+        <button v-if="preview" class="btn" type="button" :disabled="Boolean(printLock)" :title="printLock" @click="printHandout">Print to PDF</button>
         <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New handout</button>
       </div>
     </header>
