@@ -85,6 +85,16 @@ describe('transcription', () => {
     expect(gateway.calls[0]!.content[0]).toEqual({ type: 'video', url: URL_, start: 900, end: 1500, audioOnly: true });
     expect(gateway.calls[0]!.role).toBe('transcriber');
   });
+
+  it('keeps a window on its own timeline when one line runs past its end', async () => {
+    const window = { start: 900, end: 1800 };
+    const relative = [{ start: 10, end: 15, text: 'K⁺ ก่อน' }, { start: 300, end: 305, text: 'QT ยาวขึ้น' }, { start: 930, end: 935, text: 'ขอบคุณครับ' }];
+    const one = recordedGateway({ 'lecture.transcribe': [{ segments: relative }] });
+    expect((await transcribeWindow(one, { url: URL_, window })).segments.map((s) => s.start)).toEqual([910, 1200, 1800]);
+    const absolute = [{ start: 910, end: 915, text: 'K⁺ ก่อน' }, { start: 1200, end: 1205, text: 'QT ยาวขึ้น' }];
+    const two = recordedGateway({ 'lecture.transcribe': [{ segments: absolute }] });
+    expect((await transcribeWindow(two, { url: URL_, window })).segments.map((s) => s.start)).toEqual([910, 1200]);
+  });
 });
 
 describe('Lecture Job', () => {

@@ -44,8 +44,10 @@ export async function transcribeWindow(
     ],
   });
   const length = end - start;
-  // A model that reports times on the whole video's timeline gives values past the window's length.
-  const absolute = answer.data.segments.some((s) => s.start > length + 5);
+  // A model that reports times on the whole video's timeline gives values past the window's length. Most lines decide, so
+  // one line a model runs past the window's end does not move the rest.
+  const past = answer.data.segments.filter((s) => s.start > length + 5).length;
+  const absolute = past * 2 > answer.data.segments.length;
   const segments: Segment[] = [];
   for (const s of answer.data.segments) {
     const text = s.text.replace(REPEATED, '$1').trim();
