@@ -95,17 +95,19 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     let result;
     for (let attempt = 1; ; attempt++) {
       try {
-        result = await generateText({
-          model: languageModel(choice, connections, fetch),
-          system: request.system,
-          messages: [{ role: 'user', content: toContent(request.content, choice) }],
-          output: Output.object({ schema: request.schema }),
-          providerOptions: providerOptions(choice),
-          // Room for adaptive thinking plus the answer; page data itself is a few thousand tokens.
-          maxOutputTokens: 32_000,
-          maxRetries: 2,
-          ...(request.signal ? { abortSignal: request.signal } : {}),
-        });
+        result = await patiently(() =>
+          generateText({
+            model: languageModel(choice, connections, fetch),
+            system: request.system,
+            messages: [{ role: 'user', content: toContent(request.content, choice) }],
+            output: Output.object({ schema: request.schema }),
+            providerOptions: providerOptions(choice),
+            // Room for adaptive thinking plus the answer; page data itself is a few thousand tokens.
+            maxOutputTokens: 32_000,
+            maxRetries: 2,
+            ...(request.signal ? { abortSignal: request.signal } : {}),
+          }),
+        );
         break;
       } catch (error) {
         if (!NoObjectGeneratedError.isInstance(error)) throw explain(error, choice);
@@ -166,6 +168,25 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
       }
     },
   };
+}
+
+/** A quota that a short wait does not bring back: the day's, one the key never had, or an empty account. */
+const SPENT = /per-?day|limit: 0\b|insufficient_quota|credit balance/;
+const MAX_WAITS = 5;
+
+/** Waits out a per-minute limit, such as a free Gemini key's. Gemini says how long in its reply, where the AI SDK does not look. */
+async function patiently<T>(send: () => Promise<T>): Promise<T> {
+  for (let waits = 0; ; waits++) {
+    try {
+      return await send();
+    } catch (error) {
+      const api = apiErrorOf(error);
+      const body = api?.responseBody ?? '';
+      const seconds = api?.statusCode === 429 && !SPENT.test(body.toLowerCase()) ? /"retryDelay":\s*"(\d+)(?:\.\d+)?s"/.exec(body)?.[1] : undefined;
+      if (!seconds || waits === MAX_WAITS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, (Math.min(Number(seconds), 90) + 1) * 1000));
+    }
+  }
 }
 
 export const WIDEN_CONTEXT = 'For Ollama, quit it, set OLLAMA_CONTEXT_LENGTH=32768, start it again, then try again.';
@@ -319,16 +340,18 @@ const BILLING: Partial<Record<ProviderId, string>> = {
   openrouter: 'openrouter.ai/settings/credits',
 };
 
+/** The provider's reply behind an error, which the AI SDK wraps once it has retried. */
+function apiErrorOf(error: unknown): APICallError | undefined {
+  const last = (error as { lastError?: unknown })?.lastError;
+  return APICallError.isInstance(error) ? error : APICallError.isInstance(last) ? last : undefined;
+}
+
 /** Turns a provider or network failure into a plain-language GatewayError. Never includes the key. */
 export function explain(error: unknown, choice: ModelChoice): GatewayError {
   if (error instanceof GatewayError) return error;
   const { provider } = choice;
   const name = PROVIDERS[provider];
-  const apiError = APICallError.isInstance(error)
-    ? error
-    : APICallError.isInstance((error as { lastError?: unknown })?.lastError)
-      ? ((error as { lastError: APICallError }).lastError)
-      : undefined;
+  const apiError = apiErrorOf(error);
   // A failed fetch (server down, blocked by the browser, no internet) has no HTTP status.
   if (!apiError || apiError.statusCode == null) {
     if (provider === 'local') {
@@ -347,19 +370,20 @@ export function explain(error: unknown, choice: ModelChoice): GatewayError {
   }
   const body = (apiError.responseBody ?? '').toLowerCase();
   const billing = BILLING[provider] ? ` Add credit at ${BILLING[provider]}.` : '';
+  // Before the words for an empty account: Gemini says "billing" on every limit, even one that clears in seconds.
+  if (status === 429) {
+    const spent = SPENT.test(body);
+    return new GatewayError(
+      spent ? 'no-credit' : 'rate-limit',
+      spent ? `This ${name} key has used up its quota for now.${billing}` : `${name} is limiting requests right now. Wait a minute and try again.`,
+      provider,
+    );
+  }
   if (status === 402 || body.includes('credit balance') || body.includes('insufficient_quota') || body.includes('billing')) {
     return new GatewayError('no-credit', `${name} says this account has no credit left.${billing}`, provider);
   }
   if (status === 401 || status === 403 || body.includes('api key not valid') || body.includes('api_key_invalid') || body.includes('invalid x-api-key')) {
     return new GatewayError('bad-key', `${name} did not accept this key. Copy the whole key again and save it.`, provider);
-  }
-  if (status === 429) {
-    const quota = body.includes('quota') || body.includes('resource_exhausted');
-    return new GatewayError(
-      quota ? 'no-credit' : 'rate-limit',
-      quota ? `This ${name} key has used up its quota for now.${billing}` : `${name} is limiting requests right now. Wait a minute and try again.`,
-      provider,
-    );
   }
   if (status === 404) {
     return new GatewayError('no-model', `${name} has no model called ${choice.model} for this key. Pick another model for this Role.`, provider);

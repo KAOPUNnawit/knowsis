@@ -67,6 +67,19 @@ const chatCompletion = (text: string, model: string, promptTokens = 500) => ({
   usage: { prompt_tokens: promptTokens, completion_tokens: 1, total_tokens: promptTokens + 1 },
 });
 
+/** Gemini's 429: the same words for every limit, with the limit and the wait in `details`. */
+const geminiLimit = (per: 'Minute' | 'Day', value = '10') => ({
+  error: {
+    code: 429,
+    message: `You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: ${value}`,
+    status: 'RESOURCE_EXHAUSTED',
+    details: [
+      { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: `GenerateRequestsPer${per}PerProjectPerModel-FreeTier`, quotaValue: value }] },
+      { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '31s' },
+    ],
+  },
+});
+
 const KEYS = {
   anthropic: 'sk-ant-test-AAAA1111',
   google: 'AIza-test-BBBB2222',
@@ -378,6 +391,38 @@ describe('video input', () => {
   });
 });
 
+describe('a rate limit', () => {
+  afterEach(() => void vi.useRealTimers());
+  const roles: Roles = { ...best.roles, writer: { provider: 'google', model: 'gemini-4-hydrogen' } };
+  /** Sends one request, letting every wait run at once, and counts the calls the provider saw. */
+  const run = async (reply: (n: number) => Reply) => {
+    vi.useFakeTimers();
+    const started = Date.now();
+    const { fetch, seen } = fakeFetch(() => reply(seen.length));
+    const outcome = createGateway({ connections, roles, fetch }).generate({ ...request, role: 'writer' }).then((a) => a.data, (e: GatewayError) => e);
+    await vi.runAllTimersAsync();
+    return { outcome: await outcome, calls: seen.length, seconds: (Date.now() - started) / 1000 };
+  };
+
+  it('per minute is waited out as long as Gemini says, and the answer comes', async () => {
+    const { outcome, calls, seconds } = await run((n) => (n <= 3 ? { status: 429, json: geminiLimit('Minute') } : { json: gemini(json(topic)) }));
+    expect(outcome).toEqual(topic);
+    expect(calls).toBe(4);
+    expect(seconds).toBeGreaterThanOrEqual(32);
+  });
+
+  it('per minute that never lifts stops after a few waits, and never says the account is empty', async () => {
+    const { outcome } = await run(() => ({ status: 429, json: geminiLimit('Minute') }));
+    expect(outcome).toMatchObject({ problem: 'rate-limit', message: 'Google Gemini is limiting requests right now. Wait a minute and try again.' });
+  });
+
+  it('per day stops without waiting', async () => {
+    const { outcome, seconds } = await run(() => ({ status: 429, json: geminiLimit('Day') }));
+    expect(outcome).toMatchObject({ problem: 'no-credit' });
+    expect(seconds).toBeLessThan(30);
+  });
+});
+
 describe('connection test', () => {
   it('reports which model answered', async () => {
     const { fetch } = fakeFetch(() => ({ json: claude('OK', { model: 'claude-haiku-5-5' }) }));
@@ -401,6 +446,10 @@ describe('connection test', () => {
     ['google', 400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } }, 'bad-key'],
     ['openai', 429, { error: { message: 'You exceeded your current quota.', type: 'insufficient_quota', code: 'insufficient_quota' } }, 'no-credit'],
     ['openai', 429, { error: { message: 'Rate limit reached for requests.', type: 'requests', code: 'rate_limit_exceeded' } }, 'rate-limit'],
+    ['google', 429, geminiLimit('Minute'), 'rate-limit'],
+    ['google', 429, geminiLimit('Minute', '0'), 'no-credit'],
+    ['google', 429, geminiLimit('Day'), 'no-credit'],
+    ['openrouter', 429, { error: { code: 429, message: 'Rate limit exceeded: free-models-per-day' } }, 'no-credit'],
     ['openrouter', 402, { error: { code: 402, message: 'Insufficient credits' } }, 'no-credit'],
     ['anthropic', 529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, 'provider-down'],
   ] as const)('explains %s HTTP %i in plain language (%s)', async (provider, status, body, problem) => {
