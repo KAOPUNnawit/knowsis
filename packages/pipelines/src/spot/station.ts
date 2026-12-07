@@ -87,8 +87,8 @@ function blockOf(line: Line, text: string): Block {
 }
 
 /**
- * Reads one page of a typed spot-test key, which holds one station: a picture, and one column of up to three numbered
- * questions with lettered options, the answer printed in colour. It is for an exam, so it never guesses: below the first question, a page with any text that does not fit that
+ * Reads one page of a typed spot-test key, which holds one station: its name ("Station 5"), a picture, and one column of up
+ * to three numbered questions with lettered options, the answer printed in colour. It is for an exam, so it never guesses: below the first question, a page with any text that does not fit that
  * shape, but for a picture's labels of a letter or two, is `unreadable` as a whole. `typed` is the text that is not part
  * of the picture. `continues` means the page starts with options that belong to the page before. Undefined means it holds
  * no question.
@@ -104,7 +104,9 @@ export function readStation(runs: TextRun[]): { items: SpotItem[]; typed: TextRu
   if (option < 0) return lines.some((line) => /^station\b/i.test(line.text)) ? unreadable(lines[start]!) : undefined;
 
   const questions: Array<{ number: number; stem: Block; options: Block[] }> = [];
+  // A page counts as one station only when it says so: a layout can put several stations' pictures anywhere, but it names each one.
   const typed = lines.slice(0, start).filter((line) => /^station\b/i.test(line.text));
+  if (typed.length !== 1) return { unreadable: 'The page does not name one station, as “Station 5”, above its questions.' };
   const first = lines[start]!;
   const near = (a: number, b: number) => Math.abs(a - b) < first.height * 0.6;
   /** How far right the typed column reaches: only a line that gets near it can run onto the next one. */

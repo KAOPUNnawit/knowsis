@@ -103,25 +103,34 @@ function boardHtml(board: SpotBoard): string {
 }
 
 // Draws the maps, then says that every page is laid out, and marks each page that A4 cannot hold.
-// Mermaid can route a line behind a box and out of its far side, or along another structure's line, and either draws a branch
-// that does not exist. So each map is checked once it is drawn, redrawn another way if it is not true or is too small to read,
-// and left out if no way is right.
+// Mermaid routes each line itself, and a line that comes near a box it does not join, or near another line, can read as a
+// link that does not exist. So a drawn map counts as true only when each line keeps a clear margin from every box but its
+// own two, and from every other line except near a box the two share. Each map is redrawn another way until it is true and
+// big enough to read, and left out if no way is.
 const SCRIPT = String.raw`(async () => {
   const maps = [...document.querySelectorAll('.mermaid')];
   const WAYS = ['LR', 'TB'].flatMap((direction) => ['stepAfter', 'linear', 'basis', 'step'].map((curve) => ({ direction, curve })));
+  const MARGIN = 6;
   const isTrue = (svg) => {
     const box = svg.getBoundingClientRect(), own = svg.viewBox.baseVal;
     if (Math.min(box.width / own.width, box.height / own.height) < 0.6) return false;
-    const boxes = [...svg.querySelectorAll('g.node')].map((node) => ({ id: /flowchart-(n\d+)-/.exec(node.id)?.[1], rect: node.getBoundingClientRect() }));
+    const rects = Object.fromEntries([...svg.querySelectorAll('g.node')].map((node) => [/flowchart-(n\d+)-/.exec(node.id)?.[1], node.getBoundingClientRect()]));
     const links = [...svg.querySelectorAll('path.flowchart-link')].map((path) => {
       const [, from, to] = /L_(n\d+)_(n\d+)/.exec(path.id) ?? [];
       const matrix = path.getScreenCTM();
-      return { from, to, points: Array.from({ length: Math.ceil(path.getTotalLength()) }, (_, at) => path.getPointAtLength(at).matrixTransform(matrix)) };
+      return { from, to, points: Array.from({ length: Math.ceil(path.getTotalLength() / 2) + 1 }, (_, at) => path.getPointAtLength(at * 2).matrixTransform(matrix)) };
     });
-    if (links.some((link) => !link.from || !boxes.some((b) => b.id === link.from) || !boxes.some((b) => b.id === link.to))) return false;
-    const behind = (link) => boxes.some(({ id, rect }) => id !== link.from && id !== link.to && link.points.some((p) => p.x > rect.left + 1 && p.x < rect.right - 1 && p.y > rect.top + 1 && p.y < rect.bottom - 1));
-    const along = (a, b) => a.from !== b.from && a.to !== b.to && a.points.filter((p) => b.points.some((q) => Math.abs(p.x - q.x) < 1.5 && Math.abs(p.y - q.y) < 1.5)).length > 8;
-    return !links.some((link, i) => behind(link) || links.slice(i + 1).some((other) => along(link, other)));
+    if (links.some((link) => !rects[link.from] || !rects[link.to])) return false;
+    const near = (p, rect, margin) => p.x > rect.left - margin && p.x < rect.right + margin && p.y > rect.top - margin && p.y < rect.bottom + margin;
+    const clear = (link) => Object.entries(rects).every(([id, rect]) => id === link.from || id === link.to || !link.points.some((p) => near(p, rect, MARGIN)));
+    // Two lines that share a box may leave it together; anywhere else they keep apart.
+    const apart = (a, b) => {
+      const shared = [a.from, a.to].filter((id) => id === b.from || id === b.to).map((id) => rects[id]);
+      const away = (p) => !shared.some((rect) => near(p, rect, 4 * MARGIN));
+      const bs = b.points.filter(away);
+      return !a.points.filter(away).some((p) => bs.some((q) => Math.abs(p.x - q.x) < MARGIN && Math.abs(p.y - q.y) < MARGIN));
+    };
+    return links.every((link, i) => clear(link) && links.slice(i + 1).every((other) => apart(link, other)));
   };
   const draw = async (map, i) => {
     const source = map.textContent;
