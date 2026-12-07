@@ -1,0 +1,176 @@
+import { type Browser, type Page, type TestInfo, expect, test } from '@playwright/test';
+import { CORS, claudeJson, connect, geminiRouter, spotKeyPdf } from './fixtures.ts';
+
+test.setTimeout(120_000);
+
+// A made-up key (stations on pages 2, 5 and 6; pages 3 and 4 cannot be read), two made-up handouts and recorded replies.
+// The key's station numbers are its places in the key: 1, 4 and 5, with 2 and 3 left out.
+const HANDOUTS = {
+  'Neck vessels.pdf': ['Neck vessels', 'The second placeholder and the third placeholder branch from one trunk', 'References'],
+  'Cranial nerves.pdf': ['Cranial nerves', 'Placeholder nerves run beside the vessels', 'References'],
+};
+
+async function handoutPdf(browser: Browser, pages: string[]): Promise<Buffer> {
+  const page = await browser.newPage();
+  await page.setContent(`<style>body{font:20pt Arial;margin:0}section{height:100vh;padding:30mm;box-sizing:border-box;break-after:page}</style>${pages.map((t) => `<section><h1>${t}</h1></section>`).join('')}`);
+  const pdf = await page.pdf({ format: 'A4' });
+  await page.close();
+  return pdf;
+}
+
+const written = (explanation: string, doubt: boolean) => ({
+  1: {
+    chapter: 'Neck vessels',
+    answers: [{ explanation, doubt: null }, { explanation: 'A marks the third branch, which runs on from the trunk.', doubt: null }],
+    board: { kind: 'table', title: 'The branches at a glance', columns: ['Part', 'Look'], rows: [['Second', 'leaves first'], ['Third', 'runs on']] },
+    lecture: [{ source: 'f1', page: 2, shows: 'The second placeholder' }],
+  },
+  4: {
+    chapter: 'Cranial nerves',
+    answers: [{ explanation: 'A marks placeholder 5, a nerve that runs beside the vessels.', doubt: doubt ? { answer: 'B', reason: 'The label could also be read as the other nerve.' } : null }],
+    board: { kind: 'map', title: 'Nerve five and its vessel', nodes: [{ name: 'Nerve five', kind: 'nerve' }, { name: 'Vessel', kind: 'artery' }], links: [{ from: 0, to: 1, type: 'beside' }] },
+    lecture: [{ source: 'f2', page: 2, shows: 'Nerves beside the vessels' }],
+  },
+  5: {
+    chapter: 'Cranial nerves',
+    answers: [{ explanation: 'A marks placeholder 6, the last nerve in the row.', doubt: null }],
+    board: null,
+    lecture: [{ source: 'f2', page: 2, shows: 'Nerves beside the vessels' }],
+  },
+});
+
+/** Records what the writer is asked; `held` keeps station 4 waiting, and `checksFail` makes the verifier refuse. */
+async function replies(page: Page, options: { explanation?: string; doubt?: boolean; hold?: Promise<void>; checksFail?: { on: boolean } } = {}) {
+  const writes: number[] = [];
+  const verifier = geminiRouter([]);
+  await page.route('https://fonts.g*/**', (route) => route.abort());
+  await page.route('https://cdnjs.cloudflare.com/**', (route) => route.abort());
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const station = Number(/Station (\d+)\./.exec(route.request().postData() ?? '')![1]);
+    writes.push(station);
+    if (station === 4) await options.hold;
+    const all = written(options.explanation ?? 'B marks the second branch, which leaves the trunk beside the first.', options.doubt ?? false);
+    await route.fulfill({ json: claudeJson(all[station as 1 | 4 | 5]), headers: CORS });
+  });
+  await page.route('https://generativelanguage.googleapis.com/**', (route) =>
+    options.checksFail?.on ? route.fulfill({ status: 400, json: { error: { code: 400, message: 'The verifier is down.', status: 'INVALID_ARGUMENT' } }, headers: CORS }) : verifier(route),
+  );
+  return writes;
+}
+
+async function fillForm(page: Page, browser: Browser) {
+  await connect(page);
+  await page.goto('#/spot');
+  await page.getByLabel('Answer key (PDF, one station a page)').setInputFiles({ name: 'Mock spot 82.pdf', mimeType: 'application/pdf', buffer: await spotKeyPdf(browser) });
+  await expect(page.getByLabel('Title')).toHaveValue('Mock spot 82');
+  await page.getByLabel('Course').fill('Head and neck');
+  await page.getByLabel('Lecture handouts (PDF)').setInputFiles(
+    await Promise.all(Object.entries(HANDOUTS).map(async ([name, pages]) => ({ name, mimeType: 'application/pdf', buffer: await handoutPdf(browser, pages) }))),
+  );
+  await expect(page.getByLabel('Chapters, one a line')).toHaveValue('Neck vessels\nCranial nerves');
+}
+
+type Printed = Array<{ name: string }>;
+const recordPrints = (page: Page) =>
+  page.addInitScript(() => {
+    window.print = () => {
+      const top = window.top as unknown as { __printed?: Printed; document: Document };
+      (top.__printed ??= []).push({ name: top.document.title });
+    };
+  });
+const prints = (page: Page) => page.evaluate(() => (window as unknown as { __printed?: Printed }).__printed ?? []);
+const shot = (page: Page, info: TestInfo, name: string) => page.screenshot({ path: info.outputPath(`${name}.png`), fullPage: true });
+const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+test('builds a spot test from a key and handouts, prints its question and answer pages, and prints again after a reload', async ({ page, browser }, info) => {
+  await recordPrints(page);
+  let release!: () => void;
+  const writes = await replies(page, { hold: new Promise<void>((done) => (release = done)) });
+  await fillForm(page, browser);
+  await shot(page, info, 'form');
+  await page.getByRole('button', { name: 'Build the test' }).click();
+
+  // Station 4 is the second of the three stations that can be printed.
+  await expect(page.locator('.now h2')).toHaveText('Writing station 4, 2 of 3');
+  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '33');
+  await expect(page.getByRole('status').first()).toHaveText('Read 3 stations of the key. Could not read pages 3, 4; they are left out and listed for you to decide.');
+  await shot(page, info, 'progress');
+  release();
+  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+
+  await expect(page.locator('h1')).toHaveText('Mock spot 82');
+  expect(writes).toEqual([1, 4, 5]);
+  await expect(page.locator('.issues li')).toHaveText([
+    'Station 2: Page 3 of the key could not be read for certain, so this station is left out.',
+    'Station 3: Page 4 of the key could not be read for certain, so this station is left out.',
+  ]);
+  await noSideScroll(page);
+  await shot(page, info, 'done');
+
+  const printed = async () => {
+    await page.getByRole('button', { name: 'Print the PDF' }).click();
+    await expect.poll(async () => (await prints(page)).length).toBe(1);
+    const frame = page.frameLocator('iframe[aria-hidden="true"]');
+    await expect(frame.locator('.page')).toHaveCount(8);
+    return frame;
+  };
+  let frame = await printed();
+  // The key's order and numbering, one question page and one answer page each, with the key's own answer.
+  await expect(frame.locator('.page .nth')).toHaveText(['Station 1 / 5', 'Station 1 / 5', 'Station 4 / 5', 'Station 4 / 5', 'Station 5 / 5', 'Station 5 / 5']);
+  await expect(frame.locator('.page.key').first()).toContainText('✓ B · Second placeholder');
+  await expect(frame.locator('.page.key').first()).toContainText('B marks the second branch');
+  // The handout page each answer cites, and every picture drawn: the key's three stations twice each, and three handout pages.
+  await expect(frame.locator('.page.key').first().locator('figcaption')).toHaveText('Neck vessels · p.2 — The second placeholder');
+  await expect(frame.locator('.page.key').nth(1)).toContainText('Cranial nerves · p.2');
+  expect(await frame.locator('img').evaluateAll((imgs) => (imgs as HTMLImageElement[]).map((img) => img.naturalWidth > 0))).toEqual(Array(9).fill(true));
+  await page.evaluate(() => {
+    document.querySelector<HTMLIFrameElement>('iframe[aria-hidden="true"]')!.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:1200px;border:0;background:#fff;z-index:99';
+  });
+  await frame.locator('.page').nth(2).screenshot({ path: info.outputPath('printed-question.png') });
+  await frame.locator('.page').nth(3).screenshot({ path: info.outputPath('printed-answer.png') });
+
+  // A reload resumes from the stored Job and its pictures: nothing is asked of a model, and the PDF prints again.
+  await page.reload();
+  await expect(page.locator('h1')).toHaveText('Mock spot 82');
+  await expect(page.getByRole('button', { name: /^Continue/ })).toHaveCount(0);
+  frame = await printed();
+  await expect(frame.locator('img').first()).toBeAttached();
+  expect(writes).toEqual([1, 4, 5]);
+});
+
+test('resumes a run the fact-check stopped, and keeps printing locked while a doubt about the key has no Review', async ({ page, browser }, info) => {
+  const checksFail = { on: true };
+  const writes = await replies(page, { doubt: true, checksFail });
+  await fillForm(page, browser);
+  await page.getByRole('button', { name: 'Build the test' }).click();
+
+  await expect(page.getByRole('alert')).toHaveText('Google Gemini returned an error (400).');
+  await expect(page.locator('.step.done')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Print the PDF' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Print the PDF' })).toHaveAttribute('title', 'Printing waits for the fact-check.');
+
+  await page.reload();
+  checksFail.on = false;
+  await page.getByRole('button', { name: 'Continue: Fact-check' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+  expect(writes).toEqual([1, 4, 5]);
+
+  // Station 4's doubt is a high flag, and the two pages left out are medium ones.
+  await expect(page.getByRole('status')).toHaveText('Printing stays locked until the high-severity flag is approved, edited or rejected.');
+  await expect(page.getByRole('button', { name: 'Print the PDF' })).toBeDisabled();
+  await expect(page.locator('.step.done .d').last()).toHaveText('3 flags, 1 high');
+  await shot(page, info, 'locked');
+});
+
+test('names the page A4 cannot hold and prints nothing', async ({ page, browser }) => {
+  await recordPrints(page);
+  await replies(page, { explanation: `${Array(900).fill('lengthy').join(' ')}.` });
+  await fillForm(page, browser);
+  await page.getByRole('button', { name: 'Build the test' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+
+  await page.getByRole('button', { name: 'Print the PDF' }).click();
+  await expect(page.getByRole('alert')).toHaveText('A4 cannot hold page 4 (Station 1), so nothing was printed.');
+  expect(await prints(page)).toEqual([]);
+  await expect(page.getByRole('button', { name: 'Print the PDF' })).toBeEnabled();
+});

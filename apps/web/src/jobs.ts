@@ -1,4 +1,4 @@
-import { CaseJob, DeckJob, HandoutJob, LectureJob, Workspace } from '@knowsis/pipelines';
+import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, Workspace } from '@knowsis/pipelines';
 import { createStore, get, set, del, keys } from 'idb-keyval';
 import { type AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
 
@@ -96,6 +96,18 @@ export async function saveCase(job: CaseJob): Promise<void> {
 export async function listCases(): Promise<CaseJob[]> {
   const ids = (await keys(cases)) as string[];
   const all = await Promise.all(ids.map(async (id) => CaseJob.safeParse(await get(id, cases))));
+  return all.flatMap((r) => (r.success ? [r.data] : [])).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+const spots = createStore('knowsis-spots', 'spots');
+
+export async function saveSpot(job: SpotJob): Promise<void> {
+  await set(job.id, JSON.parse(JSON.stringify(job)), spots);
+}
+
+export async function listSpots(): Promise<SpotJob[]> {
+  const ids = (await keys(spots)) as string[];
+  const all = await Promise.all(ids.map(async (id) => SpotJob.safeParse(await get(id, spots))));
   return all.flatMap((r) => (r.success ? [r.data] : [])).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
