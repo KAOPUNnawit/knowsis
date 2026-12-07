@@ -5,6 +5,7 @@ const PROVIDERS = {
   anthropic: { env: 'ANTHROPIC_API_KEY', header: 'x-api-key', models: ['claude-sonnet-5-5', 'claude-haiku-5-5'] },
   google: { env: 'GEMINI_API_KEY', header: 'x-goog-api-key', models: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.5-flash-lite'] },
 } as const;
+export const JUDGE_MODELS = { anthropic: PROVIDERS.anthropic.models, google: PROVIDERS.google.models };
 
 // The only browser headers a provider needs. The Origin, the cookie and the browser's placeholder key stay behind.
 const PASSED = ['content-type', 'anthropic-version', 'anthropic-beta'];

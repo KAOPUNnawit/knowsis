@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { JUDGE_MODELS } from './_proxy.js';
 import { POST as anthropic } from './anthropic/messages.js';
 import { POST as gemini } from './gemini.js';
 import { POST as signIn } from './session.js';
@@ -50,6 +51,13 @@ const browserHeaders = (cookie: string | undefined, key: Record<string, string>)
 async function toClaude(model: string, cookie?: string) {
   const headers = { ...browserHeaders(cookie, { 'x-api-key': 'hosted' }), 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01' };
   const body = JSON.stringify({ model, messages: [{ role: 'user', content: PROMPT }] });
+  return anthropic(new Request(`${SITE}/api/anthropic/messages`, { method: 'POST', headers, body }));
+}
+
+/** A Claude request with extra body fields, as someone holding a judge cookie could send it. */
+async function claudeWith(extra: Record<string, unknown>, cookie: string, beta = 'server-side-fallback-2026-07-01') {
+  const headers = { ...browserHeaders(cookie, { 'x-api-key': 'hosted' }), 'anthropic-version': '2023-06-01', 'anthropic-beta': beta };
+  const body = JSON.stringify({ model: 'claude-sonnet-5-5', messages: [{ role: 'user', content: PROMPT }], ...extra });
   return anthropic(new Request(`${SITE}/api/anthropic/messages`, { method: 'POST', headers, body }));
 }
 
@@ -120,7 +128,43 @@ describe('Claude proxy', () => {
   });
 });
 
+describe('Claude proxy: models and features a body can name', () => {
+  it('refuses a fallback or an advisor tool that names another model, and sends nothing on', async () => {
+    const cookie = await judgeCookie();
+    expect((await claudeWith({ fallbacks: [{ model: 'claude-opus-5-5' }] }, cookie)).status).toBe(400);
+    expect((await claudeWith({ tools: [{ type: 'advisor_20260301', name: 'advisor', model: 'claude-fable-5-2' }] }, cookie, 'advisor-tool-2026-03-01')).status).toBe(400);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('refuses MCP servers, containers, fast mode and service tiers, and sends nothing on', async () => {
+    const cookie = await judgeCookie();
+    for (const extra of [{ mcp_servers: [{ type: 'url', url: 'https://example.com/mcp', name: 'x' }] }, { container: 'c' }, { speed: 'fast' }, { service_tier: 'priority' }]) {
+      expect((await claudeWith(extra, cookie)).status, JSON.stringify(extra)).toBe(400);
+    }
+    expect(sent).toHaveLength(0);
+  });
+
+  it('still takes what the Studio sends: the default fallback and its web tools', async () => {
+    const cookie = await judgeCookie();
+    const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }, { type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 6 }];
+    expect((await claudeWith({ fallbacks: 'default', tools }, cookie)).status).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
+});
+
 describe('Gemini proxy', () => {
+  it('refuses tools, cached content and a model named in the body, and a malformed address, before anything is sent', async () => {
+    const cookie = await judgeCookie();
+    const post = (body: unknown, path = 'models/gemini-4-hydrogen:generateContent') =>
+      gemini(new Request(`${SITE}/api/gemini/${path}`, { method: 'POST', headers: browserHeaders(cookie, { 'x-goog-api-key': 'hosted' }), body: JSON.stringify(body) }));
+    const contents = [{ role: 'user', parts: [{ text: PROMPT }] }];
+    expect((await post({ contents, tools: [{ googleSearch: {} }] })).status).toBe(400);
+    expect((await post({ contents, cachedContent: 'cachedContents/x' })).status).toBe(400);
+    expect((await post({ contents, model: 'models/gemini-4-carbon' })).status).toBe(400);
+    expect((await gemini(new Request(`${SITE}/api/gemini?x=%E0%A4%A`, { method: 'POST', headers: browserHeaders(cookie, {}), body: '{}' }))).status).toBe(400);
+    expect(sent).toHaveLength(0);
+  });
+
   it('answers 401 without a judge session, and 400 for another model or path', async () => {
     expect((await toGemini('models/gemini-4-hydrogen:generateContent')).status).toBe(401);
     const cookie = await judgeCookie();
@@ -153,6 +197,25 @@ describe('Gemini proxy', () => {
     expect(response.status).toBe(200);
     expect(sent[0]!.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent');
   });
+});
+
+it('allows exactly the Balanced Preset’s models, no more and no fewer', () => {
+  const presets = JSON.parse(readFileSync(new URL('../packages/ai/src/presets.json', import.meta.url), 'utf8')) as Array<{
+    id: string;
+    roles: Record<string, { provider: string; model: string }>;
+    fallbacks: Record<string, { provider: string; model: string }>;
+  }>;
+  const balanced = presets.find((p) => p.id === 'balanced')!;
+  const choices = [...Object.values(balanced.roles), ...Object.values(balanced.fallbacks)];
+  for (const provider of ['anthropic', 'google'] as const) {
+    expect(new Set(JUDGE_MODELS[provider]), provider).toEqual(new Set(choices.filter((c) => c.provider === provider).map((c) => c.model)));
+  }
+});
+
+it('signs in with a code the owner saved with a trailing newline, and answers 401 for an empty body', async () => {
+  vi.stubEnv('JUDGE_CODE', 'pitch-2026\n');
+  expect((await signIn(new Request(`${SITE}/api/session`, { method: 'POST', body: JSON.stringify({ code: 'pitch-2026' }) }))).status).toBe(200);
+  expect((await signIn(new Request(`${SITE}/api/session`, { method: 'POST', body: 'null' }))).status).toBe(401);
 });
 
 it('runs every model of the Balanced Preset, the one judge mode uses', async () => {

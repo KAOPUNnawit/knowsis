@@ -4,8 +4,8 @@ import { CLEARED, issue, same, sessionOf } from './_session.js';
 export async function POST(request: Request): Promise<Response> {
   const { JUDGE_CODE, SESSION_SECRET } = process.env;
   if (!JUDGE_CODE || !SESSION_SECRET) return Response.json({ error: 'Judge mode is not set up on this site.' }, { status: 503 });
-  const { code } = (await request.json().catch(() => ({}))) as { code?: unknown };
-  if (typeof code !== 'string' || !same(code.trim(), JUDGE_CODE)) {
+  const { code } = ((await request.json().catch(() => null)) ?? {}) as { code?: unknown };
+  if (typeof code !== 'string' || !same(code.trim(), JUDGE_CODE.trim())) {
     return Response.json({ error: 'That judge code is not right.' }, { status: 401 });
   }
   return Response.json({ role: 'judge' }, { headers: { 'set-cookie': issue('judge', SESSION_SECRET) } });
