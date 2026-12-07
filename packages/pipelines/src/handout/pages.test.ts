@@ -63,6 +63,17 @@ describe('writer', () => {
   const numbering = decideNumbering(40, new Map(Array.from({ length: 40 }, (_, i) => [i + 1, String(i + 1)])));
   const topics = [{ title: 'Synthesis', from: 2, to: 30 }, topic];
 
+  it('needs the pictures of a topic whose pages have no text', async () => {
+    const pictures = async (texts: string[]) => {
+      const gateway = recordedGateway({ 'handout.page': [page, page, page] });
+      const pages = source.pages.map((p, i) => ({ ...p, text: texts[(i + 1) % 2]! }));
+      await writeTopicPage(gateway, { source: { ...source, pages }, numbering, topics, index: 1, image: async () => new Uint8Array([1]) });
+      return gateway.calls[0]!.content.flatMap((p) => (p.type === 'image' ? [p.needed] : []));
+    };
+    expect(new Set(await pictures(['', ' ']))).toEqual(new Set([true]));
+    expect(new Set(await pictures(['', 'Heme']))).toEqual(new Set([undefined]));
+  });
+
   it('sends the topic’s pages and the outline, and repairs a page that breaks a rule', async () => {
     const gateway = recordedGateway({ 'handout.page': [bullet('ALA rises with [[fasting]].', [12]), page] });
     const { page: written, problems, answers } = await writeTopicPage(gateway, { source, numbering, topics, index: 1, image: async (p) => new Uint8Array([p]) });

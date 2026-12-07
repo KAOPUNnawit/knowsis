@@ -77,7 +77,7 @@ describe('spot-test Pipeline: the explanations', () => {
     const { d, gateway } = deps();
     await runSpot(job(), d, 'write');
     const first = gateway.calls[0]!;
-    expect(first.content[0]).toEqual({ type: 'image', data: new Uint8Array([2]), mediaType: 'image/jpeg' });
+    expect(first.content[0]).toEqual({ type: 'image', data: new Uint8Array([2]), mediaType: 'image/jpeg', needed: true });
     expect(textOf(first)).toContain('Q1 Identify axon hillock\nOptions: A. A / B. B / C. C / D. D\nKey: A');
     expect(textOf(first)).toContain('Key: A · Astrocyte');
     expect(textOf(first)).toContain('Handout page: source tissue, page 2 ("Nervous tissue.pdf")');

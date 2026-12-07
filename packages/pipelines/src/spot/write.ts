@@ -98,7 +98,7 @@ export async function writeStation(
 ): Promise<{ written: WrittenStation; problems: string[]; answers: Answer<WrittenStation>[] }> {
   const given = candidatePages(input.sources, input.items);
   const base: Part[] = [
-    { type: 'image', data: input.photo, mediaType: 'image/jpeg' },
+    { type: 'image', data: input.photo, mediaType: 'image/jpeg', needed: true },
     { type: 'text', text: `Station ${input.number}.\n${input.items.map((item) => `Q${item.number} ${item.stem}\nOptions: ${item.options.map((o, i) => `${LETTERS[i]}. ${o}`).join(' / ')}\nKey: ${keyed(item)}`).join('\n')}\n\nChapters: ${input.chapters.join('; ')}` },
   ];
   for (const ref of given) {

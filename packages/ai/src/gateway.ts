@@ -5,14 +5,15 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { Role } from '@knowsis/core';
 import { APICallError, NoObjectGeneratedError, Output, generateText, type LanguageModel, type UserContent } from 'ai';
 import { z } from 'zod';
-import { type Connections, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice } from './catalog.ts';
+import { type Connections, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice, findModel } from './catalog.ts';
 
 /** A PDF page as text plus an optional image, for models that cannot read PDF files. */
 export type PdfPage = { page: number; text: string; image?: Uint8Array };
 
 export type Part =
   | { type: 'text'; text: string }
-  | { type: 'image'; data: Uint8Array; mediaType: 'image/png' | 'image/jpeg' }
+  /** A model that reads no images goes without it, unless the request means nothing then (`needed`). */
+  | { type: 'image'; data: Uint8Array; mediaType: 'image/png' | 'image/jpeg'; needed?: true }
   | { type: 'pdf'; data: Uint8Array; name: string; pages: PdfPage[] }
   /** A public YouTube video (or another video URL the model can fetch), optionally one window of it. */
   | { type: 'video'; url: string; start?: number; end?: number; audioOnly?: boolean };
@@ -64,6 +65,7 @@ export type Problem =
   | 'rate-limit'
   | 'no-model'
   | 'not-running'
+  | 'small-context'
   | 'offline'
   | 'provider-down'
   | 'refused'
@@ -107,6 +109,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
         break;
       } catch (error) {
         if (!NoObjectGeneratedError.isInstance(error)) throw explain(error, choice);
+        await refuseCut(choice, request, error.usage?.inputTokens);
         if (error.finishReason === 'content-filter') {
           throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
         }
@@ -119,6 +122,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     if (result.finishReason === 'content-filter') {
       throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
     }
+    await refuseCut(choice, request, result.usage.inputTokens);
     const served = servedByProviderFallback(result.providerMetadata);
     return {
       data: result.output,
@@ -126,6 +130,21 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
       ...(served ? { fellBack: { from: choice, by: 'provider' as const } } : {}),
       usage: { input: result.usage.inputTokens ?? 0, output: result.usage.outputTokens ?? 0 },
     };
+  }
+
+  /**
+   * Stops when a local server read only part of the prompt. Ollama cuts one longer than its context and answers as if
+   * nothing happened: what it keeps is half its context and a few tokens. Any server that counted clearly fewer tokens
+   * than the prompt has words did not read it all either.
+   */
+  async function refuseCut(choice: ModelChoice, request: GenerateRequest<unknown>, tokens: number | undefined) {
+    if (choice.provider !== 'local' || !tokens) return;
+    const context = await ollamaContext(connections.local!.baseURL, choice.model, fetch);
+    const text = [request.system, ...toContent(request.content, choice).flatMap((p) => (p.type === 'text' ? [p.text] : []))].join('\n');
+    // The Thai rules split English too.
+    const words = () => [...new Intl.Segmenter('th', { granularity: 'word' }).segment(text)].filter((s) => s.isWordLike).length;
+    if (!(context && Math.abs(tokens - context / 2) <= 16) && words() <= tokens * 1.25) return;
+    throw new GatewayError('small-context', `${describeChoice(choice)} was given only part of this request, because the model server's context is too small. ${WIDEN_CONTEXT}`, 'local');
   }
 
   return {
@@ -161,6 +180,18 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
       }
     },
   };
+}
+
+export const WIDEN_CONTEXT = 'For Ollama, quit it, set OLLAMA_CONTEXT_LENGTH=32768, start it again, then try again.';
+
+/** How many tokens Ollama reads at a time with a model it has loaded. Other servers do not say. */
+export async function ollamaContext(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch): Promise<number | undefined> {
+  try {
+    const { models } = (await (await fetch(new URL('/api/ps', baseURL))).json()) as { models: Array<{ name: string; context_length?: number }> };
+    return models.find((m) => m.name === model || m.name === `${model}:latest`)?.context_length;
+  } catch {
+    return undefined;
+  }
 }
 
 // Only Anthropic's fetch tool hands the page text back. Google's and OpenAI's tools give addresses only, and a claim
@@ -255,12 +286,16 @@ function providerOptions(choice: ModelChoice) {
 }
 
 // Models that cannot read a PDF (local servers among them) get each page's text, plus its image when they can see.
-export function toContent(parts: Part[], choice: ModelChoice): UserContent {
+export function toContent(parts: Part[], choice: ModelChoice): Exclude<UserContent, string> {
+  // A model the catalogue does not know may see, so only one known not to goes without images.
+  const blind = findModel(choice) !== undefined && !canRead(choice, 'image');
   return parts.flatMap((part): Exclude<UserContent, string> => {
     switch (part.type) {
       case 'text':
         return [{ type: 'text', text: part.text }];
       case 'image':
+        if (blind && part.needed) throw new GatewayError('unknown', `${describeChoice(choice)} cannot read images. Pick a model that can for this Role.`, choice.provider);
+        if (blind) return [];
         return [{ type: 'file', data: part.data, mediaType: part.mediaType }];
       case 'video': {
         if (!canRead(choice, 'youtube')) {
@@ -284,6 +319,7 @@ export function toContent(parts: Part[], choice: ModelChoice): UserContent {
       case 'pdf': {
         if (canRead(choice, 'pdf')) return [{ type: 'file', data: part.data, mediaType: 'application/pdf', filename: part.name }];
         const sees = canRead(choice, 'image');
+        if (!sees && !part.pages.some((p) => p.text.trim())) throw new GatewayError('unknown', `${part.name} is scanned, with no text, and ${describeChoice(choice)} cannot read images. Pick a model that can for this Role.`, choice.provider);
         return part.pages.flatMap((p) => [
           { type: 'text' as const, text: `--- ${part.name}, PDF page ${p.page} ---\n${p.text.trim() || '(no text layer)'}` },
           ...(sees && p.image ? [{ type: 'file' as const, data: p.image, mediaType: 'image/jpeg' }] : []),
@@ -322,6 +358,10 @@ export function explain(error: unknown, choice: ModelChoice): GatewayError {
     return new GatewayError('offline', `Could not reach ${name}. Check your internet connection and try again.`, provider);
   }
   const status = apiError.statusCode;
+  // A server on the person's own computer says what to fix: a model not pulled, too little memory.
+  if (provider === 'local') {
+    return new GatewayError(status === 404 ? 'no-model' : status >= 500 ? 'provider-down' : 'unknown', `The model server on your computer refused ${choice.model}: ${apiError.message}`, provider);
+  }
   const body = (apiError.responseBody ?? '').toLowerCase();
   const billing = BILLING[provider] ? ` Add credit at ${BILLING[provider]}.` : '';
   if (status === 402 || body.includes('credit balance') || body.includes('insufficient_quota') || body.includes('billing')) {

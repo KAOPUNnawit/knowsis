@@ -19,9 +19,13 @@ foreach ($p in $packages) {
   winget install --id $p.Id -e --silent --accept-source-agreements --accept-package-agreements
 }
 
+# Ollama reads 4,096 tokens at a time by default and silently drops the rest, and it answers no website. Knowsis needs both changed.
+[Environment]::SetEnvironmentVariable('OLLAMA_CONTEXT_LENGTH', '32768', 'User')
+[Environment]::SetEnvironmentVariable('OLLAMA_ORIGINS', 'https://kaopunnawit.github.io', 'User')
+
 Write-Host @"
 
-Done with installs. Open a NEW terminal so PATH updates, then:
+Done with installs. Quit Ollama from the tray and start it again, so it reads its new settings. Open a NEW terminal so PATH updates, then:
 
   1. AMD driver: keep AMD Software (Adrenalin) current; whisper.cpp's Vulkan build uses it.
   2. gh auth login
@@ -31,7 +35,7 @@ Done with installs. Open a NEW terminal so PATH updates, then:
   6. cd companion; uv sync --extra asr --extra dev; uv run pytest
   7. uv run python scripts/setup_whisper_cpp.py --variant vulkan --model large-v3
   8. uv run knowsis-companion doctor
-  9. ollama pull gpt-oss:20b
+  9. ollama pull gpt-oss:20b; ollama pull gemma4:12b
 
 Training (PyTorch on ROCm 7.2.1, Python 3.12) is a separate step: see docs/handoff/ for the test run.
 "@

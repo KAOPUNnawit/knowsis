@@ -1,6 +1,6 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
-import type { LectureSource } from '../handout/source.ts';
+import { type LectureSource, pagePicture } from '../handout/source.ts';
 import { DeckFlow, ModelDeckFlow, checkDeckFlow, toDeckFlow } from './flow.ts';
 import type { Section } from './plan.ts';
 
@@ -115,7 +115,7 @@ export async function writeCards(
   const base: Part[] = [];
   for (let page = section.from; page <= section.to; page++) {
     base.push({ type: 'text', text: `--- ${source.name}, PDF page ${page} ---\n${source.pages[page - 1]?.text.trim() || '(no text layer)'}` });
-    base.push({ type: 'image', data: await input.image(page), mediaType: 'image/jpeg' });
+    base.push(pagePicture(await input.image(page), source.pages.slice(section.from - 1, section.to)));
   }
   base.push({ type: 'text', text: `Section ${section.id}, ${section.kind}: ${section.title}. ${section.blurb}` });
   const answers: Answer<z.infer<typeof ConceptCards>>[] = [];

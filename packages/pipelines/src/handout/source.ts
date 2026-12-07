@@ -1,3 +1,4 @@
+import type { Part } from '@knowsis/ai';
 import { z } from 'zod';
 
 /** One page of the lecture PDF: its position (from 1), its text layer and its shape. */
@@ -23,6 +24,9 @@ export const Numbering = z.object({
   doubts: z.array(z.string()),
 });
 export type Numbering = z.infer<typeof Numbering>;
+
+/** A page's picture beside its text, in a request about the pages `among`. When none of them has text, the pictures are all there is to read. */
+export const pagePicture = (data: Uint8Array, among: Array<{ text: string }>): Part => ({ type: 'image', data, mediaType: 'image/jpeg', ...(among.some((p) => p.text.trim()) ? {} : { needed: true as const }) });
 
 /** Whether a source has a run of pages. A plan that names one it lacks would stop every later Stage, so it is refused. */
 export const hasPages = (source: LectureSource | undefined, from: number, to: number) => Boolean(source) && from >= 1 && from <= to && to <= source!.pageCount;
