@@ -28,7 +28,7 @@ test('reads a spot-test key’s questions and answers, and keeps each picture wh
     return { stations, unread: read.unread };
   }, pdf);
 
-  // A station with no picture, and one whose picture lies behind its text, are named for a person to look at.
+  // A station with no picture but a page number, and one whose picture lies behind its text, are named for a person to look at.
   expect(unread).toEqual([3, 4]);
   expect(stations).toHaveLength(1);
   const [station] = stations;
