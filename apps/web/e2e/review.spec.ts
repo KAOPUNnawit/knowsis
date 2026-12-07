@@ -87,6 +87,27 @@ test('reviews flags by keyboard, re-renders the page and unlocks publishing', as
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+test('a flag from a code check gives its own reason, not the verifier’s', async ({ page, browser }) => {
+  await connect(page);
+  await page.route('https://generativelanguage.googleapis.com/**', geminiRouter(DECK));
+  await page.route('https://api.anthropic.com/**', anthropicRouter());
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
+  // The verifier supports this line, and a code check flags the same line.
+  await page.evaluate(async () => {
+    const { listJobs, saveJob } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const job = (await listJobs())[0];
+    const { claimId } = job.verdicts.find((v: { verdict: string }) => v.verdict === 'supported');
+    await saveJob({ ...job, flags: [{ id: `flag-dose-${claimId}`, origin: 'rule', severity: 'high', kind: 'uncertain', message: 'Topic 1: gives a drug dose.', claimId }] });
+  });
+  await page.goto('#/review');
+  await expect(page.getByRole('heading', { name: 'Code check' })).toBeVisible();
+  await expect(page.getByText('Topic 1: gives a drug dose.')).toBeVisible();
+  await expect(page.getByText('The cited page states it.')).toHaveCount(0);
+});
+
 test('a handout whose fact-check stopped can be neither printed nor published', async ({ page, browser }) => {
   await connect(page);
   const gemini = geminiRouter(DECK);

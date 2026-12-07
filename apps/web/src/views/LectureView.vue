@@ -25,6 +25,7 @@ import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
 import { listJobs, listLectures, opened, saveLecture } from '../jobs.ts';
+import { followRun, runOnce } from '../runs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
 const route = useRoute();
@@ -35,6 +36,7 @@ const checked = ref<{ videoId: string; url: string; title?: string; channel?: st
 const error = ref<string>();
 const busy = ref<string>();
 const progress = ref(0);
+followRun(job, busy, progress);
 const tab = ref<'transcript' | 'summary' | 'glossary' | 'quiz' | 'flags' | 'kit'>('transcript');
 const showDescription = ref(false);
 const quizAt = ref(0);
@@ -193,20 +195,12 @@ async function start() {
 }
 
 async function run() {
-  if (!job.value) return;
+  const id = job.value?.id;
+  if (!id) return;
   error.value = undefined;
   try {
-    job.value = await runLecture(job.value, {
-      gateway: await gateway(),
-      save: async (j) => {
-        job.value = j;
-        await saveLecture(j);
-      },
-      progress: (text, fraction) => {
-        busy.value = text;
-        progress.value = fraction;
-      },
-    });
+    busy.value = 'Starting…';
+    await runOnce(id, { list: listLectures, save: saveLecture }, async (current, report) => runLecture(current, { gateway: await gateway(), ...report }));
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {

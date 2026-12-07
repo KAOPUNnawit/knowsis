@@ -13,6 +13,7 @@ import { fileBytes, listDecks, opened, putFile, saveDeck } from '../jobs.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
+import { followRun, runOnce } from '../runs.ts';
 
 const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   plan: ['Section plan', 'One section per lecture and per lab'],
@@ -33,6 +34,7 @@ const brand = ref('Peer support');
 const busy = ref<string>();
 const progress = ref(0);
 const error = ref<string>();
+followRun(job, busy, progress);
 const running = computed(() => Boolean(busy.value));
 const printing = ref(false);
 const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
@@ -136,26 +138,20 @@ async function start() {
 }
 
 async function run() {
-  const current = job.value;
-  if (!current) return;
+  const id = job.value?.id;
+  if (!id) return;
   error.value = undefined;
-  const id = current.id;
   try {
     busy.value = 'Starting…';
-    job.value = await runDeck(current, {
-      gateway: await gateway(),
-      pdf: (s) => fileBytes(`pdf:${id}:${s}`),
-      image: (s, p, size = 'view') => fileBytes(`${size}:${id}:${s}:${p}`),
-      paperImage: (fileId, page) => fileBytes(`paper:${id}:${fileId}:${page}`),
-      save: async (j) => {
-        job.value = j;
-        await saveDeck(j);
-      },
-      progress: (text, fraction) => {
-        busy.value = text;
-        progress.value = fraction;
-      },
-    });
+    await runOnce(id, { list: listDecks, save: saveDeck }, async (current, report) =>
+      runDeck(current, {
+        gateway: await gateway(),
+        pdf: (s) => fileBytes(`pdf:${id}:${s}`),
+        image: (s, p, size = 'view') => fileBytes(`${size}:${id}:${s}:${p}`),
+        paperImage: (fileId, page) => fileBytes(`paper:${id}:${fileId}:${page}`),
+        ...report,
+      }),
+    );
   } catch (e) {
     error.value = errorText(e, 'Running the deck');
   } finally {
