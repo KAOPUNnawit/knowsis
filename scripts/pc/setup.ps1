@@ -21,7 +21,7 @@ foreach ($p in $packages) {
 
 # Ollama reads 4,096 tokens at a time by default and silently drops the rest, and it answers no website. Knowsis needs both changed.
 [Environment]::SetEnvironmentVariable('OLLAMA_CONTEXT_LENGTH', '32768', 'User')
-[Environment]::SetEnvironmentVariable('OLLAMA_ORIGINS', 'https://kaopunnawit.github.io', 'User')
+[Environment]::SetEnvironmentVariable('OLLAMA_ORIGINS', 'https://knowsis.vercel.app,https://kaopunnawit.github.io', 'User')
 
 Write-Host @"
 
