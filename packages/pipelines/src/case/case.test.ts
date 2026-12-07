@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { FIXTURE } from '../../../engines/src/case/case.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { caseDoc as build } from './doc.ts';
-import { applyCaseReview, caseClaims } from './factcheck.ts';
+import { applyCaseReview, caseClaims, caseRawText } from './factcheck.ts';
 import { type CaseDeps, type CaseJob, newCaseJob, runCase } from './job.ts';
 import { type Ref, plain, type WrittenSlide } from './write.ts';
 
@@ -180,6 +180,11 @@ describe('case Pipeline', () => {
     const two = applyCaseReview(one, { ...review, flagId: 'flag-f6.o.3' });
     expect(two.slides).toEqual(one.slides);
     expect(checkPublishGate(two.flags, two.reviews).ok).toBe(true);
+    expect(caseRawText(one, 'f6.why.1')).toBe('Paralysis comes from nerve damage and muscle damage');
+    expect(caseRawText(one, 'cover.say')).toBe(FIXTURE.cover.say);
+    expect(caseRawText(one, 'f6.o.3')).toBeUndefined();
+    const proxied = new Proxy(job, {}) as CaseJob;
+    expect(applyCaseReview(proxied, review).slides).toEqual(one.slides);
   });
 
   it('keeps a presenter’s name and student ID out of the case data, and flags any ID the model writes', async () => {

@@ -1,5 +1,5 @@
 import type { Flag, Review } from '@knowsis/core';
-import { HandoutJob, fileLectureJob, newDeckJob, newHandoutJob } from '@knowsis/pipelines';
+import { HandoutJob, fileLectureJob, newCaseJob, newDeckJob, newHandoutJob } from '@knowsis/pipelines';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { type AnyJob, fileKeys, packJob, unpackJob, zipName } from './job-zip.ts';
@@ -32,6 +32,12 @@ const lecture = (): AnyJob => ({
   ...fileLectureJob({ id: 'l-1', name: 'CVS EP.1.mp4', durationSec: 1500, segments: [{ start: 0, end: 5, text: 'hello' }], backend: 'faster-whisper', now: new Date(at) }),
   reviews,
 });
+const caseJob = (): AnyJob => ({
+  ...newCaseJob('c-1', [{ id: 'f1', name: 'phys.pdf', pageCount: 2, pages: pages(2) }], { course: 'CVS I · Case 4', text: 'A 65-year-old man has a cold leg.', now: new Date(at) }),
+  done: ['web', 'plan', 'flow', 'slides', 'factcheck'],
+  flags,
+  reviews,
+});
 
 /** Distinct bytes per key, so a swapped or truncated file is noticed. */
 const stored = (job: AnyJob) => new Map(fileKeys(job).map((key, i) => [key, strToU8(`${key} #${i}`)]));
@@ -62,6 +68,7 @@ describe('a Job ZIP round trip', () => {
     ['handout', handout(), 1 + 3 * 2 + 3],
     ['deck', deck(), 2 + 3 * 2 + 2],
     ['lecture', lecture(), 0],
+    ['case', caseJob(), 1 + 2 * 2],
   ] as const)('keeps a %s Job, its Stage, flags, reviews and file bytes', (_kind, job, fileCount) => {
     const files = stored(job);
     expect(files.size).toBe(fileCount);
@@ -88,6 +95,7 @@ describe('a Job ZIP round trip', () => {
     expect(fileKeys({ ...handout(), papers: [spotKey] }).slice(-1)).toEqual(['spot:h-1:p9:4']);
     expect(fileKeys(deck()).slice(0, 4)).toEqual(['pdf:d-1:f1', 'full:d-1:f1:1', 'view:d-1:f1:1', 'full:d-1:f1:2']);
     expect(fileKeys(deck()).at(-1)).toBe('paper:d-1:p1:2');
+    expect(fileKeys(caseJob())).toEqual(['pdf:c-1:f1', 'full:c-1:f1:1', 'view:c-1:f1:1', 'full:c-1:f1:2', 'view:c-1:f1:2']);
   });
 
   it('exports a Job whose file is gone from this browser as a sentence, not a broken ZIP', () => {
@@ -118,8 +126,8 @@ describe('refusing a ZIP', () => {
 
   it('refuses a Job that fails its own schema, naming where', () => {
     const { title: _title, ...noTitle } = handout();
-    expect(refusal(withJson(envelope(noTitle)))).toBe("This ZIP's job.json is damaged or is not a handout, deck or lecture (see title). Nothing was imported.");
-    expect(refusal(withJson(envelope({ ...handout(), kind: 'game' })))).toMatch(/damaged or is not a handout, deck or lecture \(see kind\)/);
+    expect(refusal(withJson(envelope(noTitle)))).toBe("This ZIP's job.json is damaged or is not a handout, deck, lecture or case (see title). Nothing was imported.");
+    expect(refusal(withJson(envelope({ ...handout(), kind: 'game' })))).toMatch(/damaged or is not a handout, deck, lecture or case \(see kind\)/);
     expect(refusal(withJson(envelope({ ...lecture(), reviews: [{ flagId: 'x', decision: 'maybe' }] })))).toMatch(/\(see reviews\.0/);
   });
 
@@ -148,6 +156,7 @@ describe('refusing a ZIP', () => {
   it('refuses an id a screen would not make, so one Job cannot name another Job’s files', () => {
     expect(refusal(withJson(envelope({ ...handout(), id: 'd-1:f1' })))).toMatch(/\(see id\)/);
     expect(refusal(withJson(envelope({ ...deck(), id: 'h-1' })))).toMatch(/\(see id\)/);
+    expect(refusal(withJson(envelope({ ...caseJob(), id: 'd-1' })))).toMatch(/\(see id\)/);
   });
 
   it('refuses a card id the cards Stage would not make, which the deck pages write as HTML', () => {
@@ -176,5 +185,6 @@ describe('the ZIP file name', () => {
     expect(zipName(handout())).toBe('hematology-year-2-heme-metabolism.knowsis.zip');
     expect(zipName(deck())).toBe('cvs-i-deck.knowsis.zip');
     expect(zipName(lecture())).toBe('cvs-ep-1.knowsis.zip');
+    expect(zipName(caseJob())).toBe('cvs-i-case-4-case.knowsis.zip');
   });
 });
