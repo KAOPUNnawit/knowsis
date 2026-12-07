@@ -4,6 +4,7 @@ import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import SampleDecks from '../components/SampleDecks.vue';
 import { preset } from '../ai.ts';
 import { errorText } from '../errors.ts';
 import { fitPreview, printDocument } from '../files.ts';
@@ -78,6 +79,11 @@ function pickLecture(event: Event) {
 
 function pickPapers(event: Event) {
   paperFiles.value = [...paperFiles.value, ...pickedPapers(event)];
+}
+
+function startSample(file: File) {
+  lectures.value = [file];
+  return start();
 }
 
 const ui = {
@@ -214,6 +220,7 @@ const numberingLine = computed(() => {
         <span>Lecture PDF</span>
         <input type="file" accept="application/pdf" multiple :disabled="running" @change="pickLecture" />
       </label>
+      <SampleDecks :disabled="running" @pick="startSample" />
       <p class="muted small">Choose 10 to 20 PDFs to queue a block: one Job each, run one at a time, each checked and reviewed on its own.</p>
       <div class="field">
         <span id="papers-l">Past papers and answer keys (optional)</span>

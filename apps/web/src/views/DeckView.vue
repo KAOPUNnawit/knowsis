@@ -5,6 +5,7 @@ import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJ
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import PublishDialog from '../components/PublishDialog.vue';
+import SampleDecks from '../components/SampleDecks.vue';
 import { gateway } from '../ai.ts';
 import { checkDeckPdfName, deckPdfHtml, deckRepoName, deckSiteFiles, deckUrl } from '../decks.ts';
 import { errorText } from '../errors.ts';
@@ -99,6 +100,12 @@ const pickPapers = (event: Event) => {
 const pick = (event: Event) => {
   files.value = [...((event.target as HTMLInputElement).files ?? [])].filter((f) => f.type === 'application/pdf');
 };
+
+function startSample(file: File, title: string) {
+  files.value = [file];
+  course.value = title;
+  return start();
+}
 
 async function start() {
   if (!files.value.length || !course.value.trim()) return;
@@ -300,6 +307,7 @@ async function downloadZip() {
       <input type="file" multiple accept="application/pdf" :disabled="running" @change="pick" />
     </label>
     <span v-if="files.length" class="meta">{{ files.length }} file{{ files.length === 1 ? '' : 's' }} chosen</span>
+    <SampleDecks :disabled="running" @pick="startSample" />
     <div class="field">
       <span id="deck-papers-l">Past papers and answer keys (optional)</span>
       <p class="muted small">PDFs or photos. Choose files, or a course folder from the AC drive so its MDCU year folders give each paper its year.</p>
