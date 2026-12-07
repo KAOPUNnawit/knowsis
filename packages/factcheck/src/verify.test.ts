@@ -47,6 +47,26 @@ describe('blind verifier', () => {
     expect(verdicts.map((v) => [v.claimId, v.verdict])).toEqual([['t1.s1.b1', 'supported'], ['t1.s1.b2', 'contradicted']]);
   });
 
+  it('keeps the most severe Verdict when the verifier answers one claim twice', async () => {
+    const gateway = recordedGateway({
+      'factcheck.evidence': [{ verdicts: [
+        { claim: 'claim t1.s1.b1', verdict: 'supported', rationale: 'Page 31 says so.', quote: null, fix: null },
+        { claim: 't1.s1.b1', verdict: 'contradicted', rationale: 'Page 31 names another enzyme.', quote: null, fix: 'Deficiency of ⟨PBG deaminase⟩.' },
+      ] }],
+    });
+    const { verdicts } = await verifyClaims(gateway, { groups: [{ claims: claims.slice(0, 1), pages }], outside: [] });
+    expect(verdicts[0]).toMatchObject({ claimId: 't1.s1.b1', verdict: 'contradicted' });
+  });
+
+  it('reads a Verdict for a claim whose own id starts with "claim"', async () => {
+    const own: Claim = { ...claims[0]!, id: 'claim.say' };
+    const gateway = recordedGateway({
+      'factcheck.evidence': [{ verdicts: [{ claim: 'claim.say', verdict: 'contradicted', rationale: 'The page says otherwise.', quote: null, fix: null }] }],
+    });
+    const { verdicts } = await verifyClaims(gateway, { groups: [{ claims: [own], pages }], outside: [] });
+    expect(verdicts[0]).toMatchObject({ claimId: 'claim.say', verdict: 'contradicted' });
+  });
+
   it('marks a claim the verifier skipped as uncertain', async () => {
     const gateway = recordedGateway({ 'factcheck.evidence': [{ verdicts: [] }] });
     const { verdicts } = await verifyClaims(gateway, { groups: [{ claims: claims.slice(0, 1), pages }], outside: [] });
