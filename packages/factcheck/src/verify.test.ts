@@ -82,6 +82,11 @@ describe('Flags', () => {
     expect(doseFlag({ ...usmle, outsideKnowledge: false, citations: [cite(9)] }, 'Topic 2')).toBeUndefined();
   });
 
+  it.each(['Replace KCl 40 mEq IV slowly.', 'Give sodium bicarbonate 1 mmol/kg.', 'Fentanyl 1 ug/kg.', 'Epoprostenol 2 ng/kg/min.'])(
+    'flags a dose in any dosing unit: %s',
+    (text) => expect(doseFlag({ id: 't2.u', text, citations: [], outsideKnowledge: true }, 'Topic 2')).toBeDefined(),
+  );
+
   it('counts claims checked, Verdicts and the Flags still open', () => {
     const verdicts = [verdict('supported'), verdict('contradicted'), verdict('uncertain')];
     const flags = verdicts.flatMap((v, i) => verdictFlag({ ...v, claimId: `c${i}` }, { ...claims[1]!, id: `c${i}` }, 'Topic 1') ?? []);

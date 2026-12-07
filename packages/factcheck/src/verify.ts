@@ -168,7 +168,7 @@ export function verdictFlag(verdict: CheckedVerdict, claim: Claim, label: string
 }
 
 // A dose is a number with a dosing unit; outside-knowledge lines may carry none.
-const DOSE = /\b\d+(\.\d+)?\s?(mg|mcg|µg|g|mL|IU|units?)(\/(kg|day|d|h|dose|m2))?\b/i;
+export const DOSE = /\b\d+(\.\d+)?\s?(mg|mcg|µg|ug|ng|g|mL|mEq|mmol|IU|units?)(\/(kg|day|d|h|dose|m2))?\b/i;
 
 export function doseFlag(claim: Claim, label: string): Flag | undefined {
   if (!claim.outsideKnowledge || !DOSE.test(claim.text)) return undefined;
