@@ -58,7 +58,8 @@ const BEFORE_FACTCHECK = STAGES.slice(0, STAGES.indexOf('factcheck'));
 async function factcheck(gateway: Gateway, job: HandoutJob, images: JobFile['images']): Promise<HandoutJob> {
   const missing = BEFORE_FACTCHECK.filter((s) => !job.done.includes(s));
   if (missing.length) throw new Error(`The Job file's handout has not finished ${missing.join(', ')}. Download it from the Review screen.`);
-  const ready: HandoutJob = { ...job, done: job.done.filter((s) => BEFORE_FACTCHECK.includes(s)) };
+  // Its own fact-check's Verdicts go, or the Stage would keep them and check nothing.
+  const ready: HandoutJob = { ...job, verdicts: [], done: job.done.filter((s) => BEFORE_FACTCHECK.includes(s)) };
   const deps = {
     gateway,
     pdf: () => Promise.reject(new Error('The fact-check does not read the PDF.')),

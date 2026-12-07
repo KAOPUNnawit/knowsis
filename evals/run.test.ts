@@ -18,6 +18,8 @@ const job = (): HandoutJob => ({
   numbering: decideNumbering(3, new Map([[1, null], [2, '2'], [3, '3']])),
   plan: { lecture: null, topics: [{ title: 'The porphyrias', from: 2, to: 3 }], skipped: [{ page: 1, reason: 'Title' }] },
   pages: [page],
+  // The handout's own fact-check, from before any error was planted.
+  verdicts: ['t1.s1.b1', 't1.s1.b2'].map((claimId) => ({ claimId, verdict: 'supported', model: 'google:gemini-4-carbon', rationale: 'The page states it.', quote: null, fix: null })),
   log: [{ at: '2026-12-05T09:00:00.000Z', stage: 'pages', kind: 'call', message: 'Claude Opus 5.5 answered', model: 'anthropic:claude-opus-5-5' }],
 });
 const file = (images: JobFile['images'] = { 2: 'AQI=', 3: 'AwQ=' }): JobFile => ({ version: 1, job: job(), images });
