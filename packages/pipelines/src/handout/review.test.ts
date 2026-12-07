@@ -1,9 +1,9 @@
 import type { Flag, Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
-import { type HandoutJob, handoutHtml, newHandoutJob } from './job.ts';
+import { type HandoutJob, handoutHtml, jobClaims, newHandoutJob } from './job.ts';
 import { decideNumbering } from './numbering.ts';
 import type { TopicPage } from './pages.ts';
-import { applyReview, keepTargets, openFlags, reviewReport } from './review.ts';
+import { applyReview, keepTargets, openFlags, rawTextAt, reviewReport } from './review.ts';
 
 const page: TopicPage = {
   sections: [{ heading: 'Porphyrias', bullets: [
@@ -60,6 +60,49 @@ describe('reviews', () => {
     const rejected = applyReview(job(), review('flag-t1.s1.b1', 'reject'));
     expect(rejected.pages).toEqual(job().pages);
     expect(rejected.reviews).toHaveLength(1);
+  });
+
+  describe('of an answer', () => {
+    const quiz = { stem: 'Which enzyme does lead inhibit?', options: ['ALA synthase', 'ALA dehydratase'], answer: 'A', explanation: 'The first step.', pages: [3] };
+    const asked = (): HandoutJob => ({
+      ...job(),
+      pool: [{ id: 'ac-1', topic: 1, stem: 'Which is deficient in PCT?', options: ['PBGD', 'ALAS', 'UROD'], gloss: null, years: ['AC80'], keyAnswer: null, sources: [{ file: 'a', number: '1' }] }],
+      pages: [{ ...page, checks: [], acKey: [{ id: 'ac-1', answer: 'B', explanation: 'ALAS is low.', basis: 'handout', recallNote: 'Recalled as B.' }] }],
+      summaries: [{ title: 'Summary', sections: page.sections, quiz: [quiz, { ...quiz, options: null, answer: 'ALA synthase' }] }],
+    });
+    const fixed = (claimId: string, suggestion: string, base = asked()) =>
+      applyReview({ ...base, flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong.', claimId, suggestion }] }, review('f', 'approve'));
+
+    it('moves the printed letter and its reason together, and drops the note about the old one', () => {
+      const next = fixed('t1.ac.ac-1', 'Answer: C. UROD is deficient; give .5 of the dose.');
+      expect(next.pages[0]!.acKey[0]).toEqual({ id: 'ac-1', answer: 'C', explanation: 'UROD is deficient; give .5 of the dose.', basis: 'handout', recallNote: null });
+      expect(handoutHtml(next)).toContain('<b>1. C</b> UROD is deficient');
+      expect(fixed('t1.ac.ac-1', 'Answer: B. .5 of ALAS is left.').pages[0]!.acKey[0]).toMatchObject({ answer: 'B', explanation: '.5 of ALAS is left.', recallNote: 'Recalled as B.' });
+    });
+
+    it('is refused when the fix names no option, so the old letter never sits beside a new reason', () => {
+      for (const prose of ['UROD is deficient.', 'Answer: UROD. It is deficient.', 'Answer: D. No such option.', 'Answer: C. Not answer: B.'])
+        expect(() => fixed('t1.ac.ac-1', prose)).toThrow('write the fix as "Answer: <letter A to C>. <why>"');
+    });
+
+    it('covers the Check items and the Summary quiz, whose answers are Claims too', () => {
+      expect(fixed('t1.check.1', 'Answer: URO-decarboxylase. Slide 3 says so.', job()).pages[0]!.checks[0]).toMatchObject({ answer: 'URO-decarboxylase', explanation: 'Slide 3 says so.' });
+      expect(jobClaims(asked()).filter((c) => c.claim.id.startsWith('sum1.quiz')).map((c) => [c.claim.id, c.claim.text])).toEqual([
+        ['sum1.quiz1', 'Question: Which enzyme does lead inhibit? Options: A. ALA synthase; B. ALA dehydratase. Answer: A. The first step.'],
+        ['sum1.quiz2', 'Question: Which enzyme does lead inhibit? Answer: ALA synthase. The first step.'],
+      ]);
+      const next = fixed('sum1.quiz1', 'Answer: B. Lead inhibits ALA dehydratase.');
+      expect(next.summaries[0]!.quiz[0]).toMatchObject({ answer: 'B', explanation: 'Lead inhibits ALA dehydratase.' });
+      expect(next.summaries[0]!.quiz[1]).toEqual(asked().summaries[0]!.quiz[1]);
+      for (const id of ['t1.ac.ac-1', 'sum1.quiz1', 'sum1.quiz2']) expect(fixed(id, rawTextAt(asked(), id)!).pages[0]!.acKey[0]!.answer).toBe('B');
+    });
+
+    it('settles one the writer left uncertain', () => {
+      const base = asked();
+      const unsure = { ...base, pages: [{ ...base.pages[0]!, acKey: [{ id: 'ac-1', answer: 'answer uncertain', explanation: 'Not in the lecture.', basis: 'uncertain' as const, recallNote: null }] }] };
+      expect(jobClaims(unsure).some((c) => c.claim.id === 't1.ac.ac-1')).toBe(false);
+      expect(fixed('t1.ac.ac-1', 'Answer: C. UROD.', unsure).pages[0]!.acKey[0]).toMatchObject({ answer: 'C', basis: 'handout' });
+    });
   });
 
   it('opens the publish gate once every high Flag has a Review, and keeps the latest decision', () => {

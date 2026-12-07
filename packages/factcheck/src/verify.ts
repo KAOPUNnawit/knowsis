@@ -49,7 +49,7 @@ For each line decide whether it states settled textbook fact that any standard s
 - uncertain: contested, too specific to check, a single-study claim, or it gives a drug dose.
 Give a rationale of one or two sentences, quote null, and for a contradicted line a corrected wording (else null).`;
 
-// Rules only a deck needs: its tutor notes, and the one answer-fix form its Review applies, so a fix never moves a key by a guess.
+// The one answer-fix form a handout's and a deck's Review applies, so a fix never moves a key by a guess. Tutor notes are a deck's alone.
 const ANSWER_FORM = 'When a claim gives its answer as "Answer: <capital letter>. <reason>", write the corrected wording in that form too: the letter, a full stop, a space, then the reason.';
 const SPOKEN = 'A SAY line is what the tutor says aloud, and a recall note says what is doubtful about a recalled exam item. Judge only the facts they state: a line that states no fact, such as a greeting, a question put to the students or a doubt about the recalled wording, is supported.';
 // A case presentation's lines are quiz answers, flowchart arrows and findings, checked against labelled evidence.
@@ -59,7 +59,7 @@ const RECORDING = `Here each claim is a statement a tutor said aloud in a record
 // A spot test's answer page is checked against the station's picture and the handout pages it shows; beyond them its lines may state textbook fact.
 const SPOT = `The evidence is labelled: the station's picture, then any handout pages its answer page shows. A claim explains the answer to one of the station's questions, or states one link of a connection map ("A → B": A branches into or drains to B; "A ↔ B": connected both ways; "A ┄ B": runs beside, not connected) or one row of a summary table. Judge what the picture shows against the picture. A statement the evidence does not cover is supported when it is settled textbook fact that any standard source states the same way, and uncertain when it is contested or too specific to check. The key's answer that an explanation names is fixed: judge whether the explanation is true and agrees with it, and write any fix so it still explains that answer. When the evidence suggests the key itself is wrong, say so in the rationale and give fix null.`;
 const RULES = {
-  handout: { evidence: EVIDENCE_RULES, outside: OUTSIDE_RULES },
+  handout: { evidence: `${EVIDENCE_RULES}\n${ANSWER_FORM}`, outside: `${OUTSIDE_RULES}\n${ANSWER_FORM}` },
   lecture: { evidence: `${EVIDENCE_RULES}\n${RECORDING}`, outside: OUTSIDE_RULES },
   deck: {
     evidence: `${EVIDENCE_RULES}\n${SPOKEN}\n${ANSWER_FORM}`,

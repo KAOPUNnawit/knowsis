@@ -3,7 +3,7 @@ import type { Issue } from './job.ts';
 import type { TopicPage } from './pages.ts';
 import type { PoolItem } from './papers.ts';
 import type { PlacedHook } from './hooks.ts';
-import type { SummaryPage } from './pages.ts';
+import type { CheckItem, SummaryPage } from './pages.ts';
 import type { TopicPlan } from './plan.ts';
 
 /** A Claim with where it sits on the handout, so a Flag can point at it and a Review can change it. */
@@ -22,6 +22,11 @@ export const plainText = (text: string) => text.replace(/\[\[|\]\]/g, '');
 
 const pageCites = (sourceId: string, pages: number[]) =>
   [...new Set(pages)].map((page) => ({ locator: { kind: 'page', sourceId, page } satisfies Locator }));
+
+const questionText = (item: CheckItem) => {
+  const options = item.options?.map((o, k) => `${'ABCDEFGH'[k]}. ${o}`).join('; ');
+  return `Question: ${item.stem}${options ? ` Options: ${options}.` : ''} Answer: ${item.answer}. ${item.explanation}`;
+};
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
@@ -69,11 +74,10 @@ export function handoutClaims(input: {
       });
     }
     page.checks.forEach((item, i) => {
-      const options = item.options?.map((o, k) => `${'ABCDEFGH'[k]}. ${o}`).join('; ');
       out.push({
         claim: {
           id: `t${n}.check.${i + 1}`,
-          text: `Question: ${item.stem}${options ? ` Options: ${options}.` : ''} Answer: ${item.answer}. ${item.explanation}`,
+          text: questionText(item),
           citations: pageCites(input.sourceId, item.pages),
           outsideKnowledge: false,
         },
@@ -93,7 +97,7 @@ export function handoutClaims(input: {
       });
     }
   });
-  input.summaries.forEach((summary, p) =>
+  input.summaries.forEach((summary, p) => {
     summary.sections.forEach((section, s) =>
       section.bullets.forEach((bullet, b) => {
         out.push({
@@ -108,8 +112,16 @@ export function handoutClaims(input: {
           summary: p + 1,
         });
       }),
-    ),
-  );
+    );
+    summary.quiz.forEach((item, i) =>
+      out.push({
+        claim: { id: `sum${p + 1}.quiz${i + 1}`, text: questionText(item), citations: pageCites(input.sourceId, item.pages), outsideKnowledge: false },
+        label: `Summary, quiz item ${i + 1}`,
+        kind: 'summary',
+        summary: p + 1,
+      }),
+    );
+  });
   return out;
 }
 
