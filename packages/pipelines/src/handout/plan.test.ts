@@ -104,6 +104,22 @@ describe('planner', () => {
     expect(retry?.type === 'text' && retry.text).toContain('PDF pages 8 are in no topic');
   });
 
+  it.each([['past the end', { from: 7, to: 9 }], ['page 0', { from: 0, to: 1 }], ['backwards', { from: 7, to: 6 }]])('stops at a plan that keeps naming pages the lecture lacks (%s), and plans again on Continue', async (_, range) => {
+    const lost = { ...goodPlan, topics: [...goodPlan.topics.slice(0, -1), { title: 'Lost', ...range }] };
+    const saved: HandoutJob[] = [];
+    const d = { gateway: recordedGateway({ 'handout.numbers': (req) => readings(pagesAsked(req)), 'handout.plan': [lost, lost, lost, goodPlan] }), pdf, image, save: async (j: HandoutJob) => void saved.push(j) };
+    await expect(runHandout(newHandoutJob('job', deck), d, 'plan')).rejects.toThrow('named pages that the lecture does not have');
+    expect(saved.at(-1)!.done).toEqual(['inventory']);
+    expect((await runHandout(saved.at(-1)!, d, 'plan')).plan).toEqual(goodPlan);
+  });
+
+  it('keeps a plan that breaks only other rules, and lists them', async () => {
+    const untidy = { ...goodPlan, skipped: [{ page: 1, reason: 'Title page' }] };
+    const d = { gateway: recordedGateway({ 'handout.numbers': (req) => readings(pagesAsked(req)), 'handout.plan': [untidy, untidy, untidy] }), pdf, image, save: async () => {} };
+    const job = await runHandout(newHandoutJob('job', deck), d, 'plan');
+    expect(job.issues.map((i) => i.message)).toEqual(['PDF pages 8 are in no topic and not skipped.']);
+  });
+
   it('gives the planner the whole PDF plus each page’s text and image for models without PDF input', async () => {
     const gateway = recordedGateway({ 'handout.plan': [goodPlan] });
     const numbering = decideNumbering(8, new Map(PRINTED.map((v, i) => [i + 1, v])));

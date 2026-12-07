@@ -1,6 +1,6 @@
 import type { Answer, Gateway, Part, PdfPage } from '@knowsis/ai';
 import { z } from 'zod';
-import type { LectureSource } from '../handout/source.ts';
+import { type LectureSource, NO_SUCH_PAGES, hasPages } from '../handout/source.ts';
 
 /** Step 0 of the deck prompt: one section per lecture and one per lab, each a run of one file's pages. */
 export const SectionPlan = z.object({
@@ -56,7 +56,7 @@ Split the scope into sections: one per lecture and one per lab. A file usually h
 - source: the id of the file it comes from; from and to: the run of PDF pages it covers, counting that file's first page as 1.
 Leave out nothing examinable.`;
 
-/** Step 0: the planner Role returns the section plan; code checks it and sends broken rules back, at most twice. */
+/** Step 0: the planner Role returns the section plan; code checks it and sends broken rules back, at most twice. A plan that still names a file or pages that are not there stops the Stage. */
 export async function planSections(
   gateway: Gateway,
   input: { sources: LectureSource[]; pdf: (sourceId: string) => Promise<Uint8Array>; image: (sourceId: string, page: number) => Promise<Uint8Array> },
@@ -81,6 +81,7 @@ export async function planSections(
     problems = checkSectionPlan(plan, input.sources);
     if (problems.length === 0) break;
   }
+  if (!plan!.sections.every((s) => hasPages(input.sources.find((f) => f.id === s.source), s.from, s.to))) throw new Error(NO_SUCH_PAGES);
   const unique = uniqueIds(plan!);
   return { plan: unique, problems: unique === plan ? problems : checkSectionPlan(unique, input.sources), answers };
 }
