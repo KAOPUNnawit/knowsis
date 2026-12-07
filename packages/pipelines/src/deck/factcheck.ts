@@ -149,12 +149,18 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
     const cite = [{ locator: flow.cite }];
     const nodeById = new Map(flow.nodes.map((n) => [n.id, n]));
     const push = (id: string, text: string, label: string) => out.push({ claim: { id, text, citations: cite, outsideKnowledge: false }, label, section: sIdx });
-    for (const n of flow.nodes) push(`${head}.fn.${flow.id}.${n.id}`, `${n.label}${n.note ? ` — ${n.note}` : ''} (flowchart “${flow.title}”, ${n.kind} box)`, `Section ${secId}, flowchart “${flow.title}”, box “${n.label}”`);
+    for (const n of flow.nodes) {
+      push(`${head}.fn.${flow.id}.${n.id}`, `${n.label} (flowchart “${flow.title}”, ${n.kind} box)`, `Section ${secId}, flowchart “${flow.title}”, box “${n.label}”`);
+      if (n.note) push(`${head}.fnn.${flow.id}.${n.id}`, `${n.note} (flowchart “${flow.title}”, note on box “${n.label}”)`, `Section ${secId}, flowchart “${flow.title}”, note on box “${n.label}”`);
+    }
     flow.edges.forEach((e, ei) => {
       const cond = [e.label, e.cutoff].filter(Boolean).join(' · ');
       push(`${head}.fe.${flow.id}.${ei + 1}`, `${nodeById.get(e.from)?.label ?? e.from} → ${nodeById.get(e.to)?.label ?? e.to}${cond ? ` when ${cond}` : ''} (flowchart “${flow.title}”)`, `Section ${secId}, flowchart “${flow.title}”, branch ${ei + 1}`);
     });
-    for (const c of flow.cases) push(`${head}.fc.${flow.id}.${c.id}`, `Case “${c.label}”: ${c.vignette} → ${nodeById.get(c.expected)?.label ?? c.expected} (flowchart “${flow.title}”)`, `Section ${secId}, flowchart “${flow.title}”, case “${c.label}”`);
+    for (const c of flow.cases) {
+      push(`${head}.fcv.${flow.id}.${c.id}`, `${c.vignette} (flowchart “${flow.title}”, case “${c.label}”)`, `Section ${secId}, flowchart “${flow.title}”, case “${c.label}”`);
+      push(`${head}.fce.${flow.id}.${c.id}`, `Case “${c.label}”: ${c.vignette} → ${nodeById.get(c.expected)?.label ?? c.expected} (flowchart “${flow.title}”)`, `Section ${secId}, flowchart “${flow.title}”, case “${c.label}” outcome`);
+    }
   }
   return out;
 }
@@ -220,7 +226,7 @@ export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJ
     ...verdicts.flatMap((v): Flag[] => {
       const c = byId.get(v.claimId)!;
       const flag = verdictFlag(v, c.claim, c.label);
-      if (!flag || !c.tableRow || !flag.suggestion) return flag ? [flag] : [];
+      if (!flag || (!c.tableRow && placeOf(job, v.claimId)) || !flag.suggestion) return flag ? [flag] : [];
       const { suggestion, ...rest } = flag;
       return [{ ...rest, message: `${rest.message} Suggested wording: ${suggestion}` }];
     }),
@@ -254,31 +260,31 @@ function readAnswer(text: string, options: string[] | null, old: string): { answ
   return answer && explanation ? { answer, explanation } : undefined;
 }
 
-const FLOW_CLAIM = /^.+\.(fn|fe|fc)\.([a-z0-9_]+)\.([a-z0-9_]+)$/;
+const FLOW_CLAIM = /^.+\.(fn|fnn|fe|fcv|fce)\.([a-z0-9_]+)\.([a-z0-9_]+)$/;
 
 /** Where a Claim id points in the deck: the text there now, and how to write new text in its place. */
 function placeOf(job: DeckJob, claimId: string): Place | undefined {
   const fm = FLOW_CLAIM.exec(claimId);
   if (fm) {
     const [, kind = '', flowId = '', key = ''] = fm;
+    if (kind === 'fe' || kind === 'fce') return undefined;
     const flows = job.flows ?? [];
     const fi = flows.findIndex((f) => f.id === flowId);
     const flow = flows[fi];
     if (!flow) return undefined;
     const updateFlow = (change: (f: DeckFlow) => DeckFlow): DeckJob => ({ ...job, flows: swap(flows, fi, change) });
-    if (kind === 'fn') {
+    if (kind === 'fn' || kind === 'fnn') {
       const ni = flow.nodes.findIndex((n) => n.id === key);
       const node = flow.nodes[ni];
-      if (!node) return undefined;
-      return { text: node.label, write: (text) => updateFlow((f) => ({ ...f, nodes: swap(f.nodes, ni, (n) => ({ ...n, label: text })) })) };
+      if (!node || (kind === 'fnn' && !node.note)) return undefined;
+      return kind === 'fn'
+        ? { text: node.label, write: (text) => updateFlow((f) => ({ ...f, nodes: swap(f.nodes, ni, (n) => ({ ...n, label: text })) })) }
+        : { text: node.note!, write: (text) => updateFlow((f) => ({ ...f, nodes: swap(f.nodes, ni, (n) => ({ ...n, note: text })) })) };
     }
-    if (kind === 'fc') {
-      const ci = flow.cases.findIndex((c) => c.id === key);
-      const item = flow.cases[ci];
-      if (!item) return undefined;
-      return { text: item.vignette, write: (text) => updateFlow((f) => ({ ...f, cases: swap(f.cases, ci, (c) => ({ ...c, vignette: text })) })) };
-    }
-    return undefined;
+    const ci = flow.cases.findIndex((c) => c.id === key);
+    const item = flow.cases[ci];
+    if (!item) return undefined;
+    return { text: item.vignette, write: (text) => updateFlow((f) => ({ ...f, cases: swap(f.cases, ci, (c) => ({ ...c, vignette: text })) })) };
   }
   const m = ID.exec(claimId);
   if (!m) return undefined;
