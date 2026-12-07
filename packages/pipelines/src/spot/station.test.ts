@@ -9,8 +9,11 @@ const run = (text: string, x: number, y: number, ink = BLACK): TextRun => ({ tex
 const option = (letter: string, text: string, y: number, ink = BLACK, letterInk = ink) => [run(`${letter}.`, 100, y, letterInk), run(text, 123, y, ink)];
 const question = (number: string, stem: string, y: number) => [run(`${number}.`, 50, y), run(stem, 83, y)];
 
+/** Every page of a key names its station above the questions. */
+const named = (runs: TextRun[]) => (runs.some((r) => /^Station/.test(r.text)) ? runs : [run('Station 1', 40, 980), ...runs]);
+
 const read = (runs: TextRun[]) => {
-  const station = readStation(runs);
+  const station = readStation(named(runs));
   if (!station || 'unreadable' in station) throw new Error(station?.unreadable ?? 'no station');
   return station;
 };
@@ -111,7 +114,15 @@ describe('a page that does not read for certain', () => {
     ['a question with one option', [...question('1', 'Identify A', 460), ...option('a', 'First', 430, RED)]],
     ['question numbers that skip', [...question('1', 'Identify A', 460), ...two, ...question('4', 'Identify B', 370), ...option('a', 'Third', 340), ...option('b', 'Fourth', 310, RED)]],
   ])('is refused: %s', (_, runs) => {
-    expect(readStation(runs)).toMatchObject({ unreadable: expect.any(String) });
+    expect(readStation(named(runs))).toMatchObject({ unreadable: expect.any(String) });
+  });
+
+  it('is refused when it does not name one station above its questions', () => {
+    const page = [...question('1', 'Identify structure A', 700), ...two.map((r) => ({ ...r, y: r.y + 240 })), ...question('2', 'Identify structure A', 610), ...option('a', 'Third', 580, RED), ...option('b', 'Fourth', 550)];
+    // Two one-question stations, each with its picture beside it, as in a two-column table.
+    expect(readStation([...page, run('A', 500, 690), run('A', 500, 600)])).toEqual({ unreadable: 'The page does not name one station, as “Station 5”, above its questions.' });
+    expect(readStation([run('Station 1', 40, 760), run('Station 2', 400, 760), ...page])).toMatchObject({ unreadable: expect.any(String) });
+    expect(readStation([run('Station 1', 40, 760), ...page])).toMatchObject({ items: [{ number: '1' }, { number: '2' }] });
   });
 
   it('says when it starts with the options of the page before, which then lost them', () => {
