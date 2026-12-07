@@ -25,6 +25,7 @@ export async function measureHandout(html: string, timeoutMs = 60_000): Promise<
     const pages = [...doc.querySelectorAll('.page')];
     return {
       overflow: pages.flatMap((p, i) => (p.getAttribute('data-overflow') === 'yes' ? [i] : [])),
+      fit: pages.map((p) => p.getAttribute('data-fit')!),
       diagramErrors: pages.flatMap((p, i) => (p.querySelector('.mmd-err') ? [i] : [])),
       mathError: doc.body.dataset.mathError,
     };

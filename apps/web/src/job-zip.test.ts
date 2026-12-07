@@ -91,6 +91,8 @@ describe('a Job ZIP round trip', () => {
       'pdf:h-1', 'full:h-1:1', 'view:h-1:1', 'full:h-1:2', 'view:h-1:2', 'full:h-1:3', 'view:h-1:3',
       'paper:h-1:p1:1', 'paper:h-1:p1:2', 'paper:h-1:p2:1',
     ]);
+    const spotKey = { ...papers[0]!, id: 'p9', pages: [], stations: [{ page: 4, items: [{ number: '1', stem: 'Identify A', options: ['X', 'Y'], answer: 'A' }] }] };
+    expect(fileKeys({ ...handout(), papers: [spotKey] }).slice(-1)).toEqual(['spot:h-1:p9:4']);
     expect(fileKeys(deck()).slice(0, 4)).toEqual(['pdf:d-1:f1', 'full:d-1:f1:1', 'view:d-1:f1:1', 'full:d-1:f1:2']);
     expect(fileKeys(deck()).at(-1)).toBe('paper:d-1:p1:2');
     expect(fileKeys(caseJob())).toEqual(['pdf:c-1:f1', 'full:c-1:f1:1', 'view:c-1:f1:1', 'full:c-1:f1:2', 'view:c-1:f1:2']);

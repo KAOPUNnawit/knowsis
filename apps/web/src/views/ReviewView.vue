@@ -21,6 +21,7 @@ import PublishDialog from '../components/PublishDialog.vue';
 import { modelLabel, roles } from '../ai.ts';
 import { download, fileStem, fitPreview, jobFile, printDocument, studyPage } from '../files.ts';
 import { sendToAnki } from '../anki.ts';
+import { pictures } from '../job-zip.ts';
 import { fileBytes, fileUrl, listJobs, loadJob, saveJob } from '../jobs.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 
@@ -75,12 +76,12 @@ const preview = ref<string>();
 const frame = ref<HTMLIFrameElement>();
 async function renderPreview() {
   if (!job.value) return;
-  const urls = new Map<number, string>();
-  for (const p of job.value.source.pages) {
-    const url = await fileUrl(`full:${job.value.id}:${p.page}`);
-    if (url) urls.set(p.page, url);
+  const urls = new Map<number | string, string>();
+  for (const [name, key] of pictures(job.value)) {
+    const url = await fileUrl(key);
+    if (url) urls.set(name, url);
   }
-  preview.value = handoutHtml(job.value, (page) => urls.get(page));
+  preview.value = handoutHtml(job.value, (name) => urls.get(name));
 }
 function scrollPreview() {
   fitPreview(frame.value);

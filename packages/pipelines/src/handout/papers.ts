@@ -3,8 +3,9 @@ import { MDCU_MEDICINE, type SpecialtyProfile } from '@knowsis/core';
 import { z } from 'zod';
 import type { Topic } from './plan.ts';
 import type { LectureSource } from './source.ts';
+import { SpotStation } from '../spot/station.ts';
 
-const YEAR = /^[A-Za-z]{1,8}\d{2}(–\d{2})?$/;
+export const YEAR = /^[A-Za-z]{1,8}\d{2}(–\d{2})?$/;
 
 /** A past-paper or answer-key file the person uploaded, with its text layer per page. */
 export const PaperFile = z.object({
@@ -16,6 +17,10 @@ export const PaperFile = z.object({
   year: z.string().regex(YEAR).nullable(),
   kind: z.enum(['paper', 'key']),
   pages: z.array(z.object({ page: z.number().int().positive(), text: z.string() })),
+  /** A typed spot-test key's stations, in its order. */
+  stations: z.array(SpotStation).optional(),
+  /** The key's pages that hold a question but could not be read for certain. */
+  unread: z.array(z.number().int().positive()).optional(),
 });
 export type PaperFile = z.infer<typeof PaperFile>;
 
@@ -169,7 +174,8 @@ const yearOrder = (y: string) => Number(y.slice(2, 4));
  * "↓ HR" and "a typical" is not "atypical".
  */
 const plain = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').trim().replace(/ (?=[^\p{L}\p{N}]|[\u0E00-\u0E7F])|(?<=[^\p{L}\p{N}]|[\u0E00-\u0E7F]) /gu, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase().replace(/[.?:;,]+$/, '');
-const same = (a: string, b: string) => plain(a) === plain(b);
+export const sameText = (a: string, b: string) => plain(a) === plain(b);
+const same = sameText;
 
 /** Share of words two stems have in common: loose enough to find every list on a card that a key's letters may belong to. */
 const similar = (a: string, b: string) => {

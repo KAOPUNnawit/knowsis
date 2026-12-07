@@ -2,6 +2,7 @@ import type { HandoutDoc, ItemView, Section, TopicView } from '@knowsis/engines'
 import type { PlacedHook } from './hooks.ts';
 import type { CheckItem, SummaryPage, TopicPage, WrittenSection } from './pages.ts';
 import type { PoolItem } from './papers.ts';
+import { type PlacedStation, splitStations, stationView } from './spots.ts';
 import type { TopicPlan } from './plan.ts';
 import type { LectureSource, Numbering } from './source.ts';
 
@@ -9,6 +10,8 @@ import type { LectureSource, Numbering } from './source.ts';
 export interface Measure {
   overflow: number[];
   diagramErrors: number[];
+  /** How tightly the template set each page: its font size, line height, diagram height and slide width. */
+  fit?: string[];
   mathError?: string | undefined;
 }
 
@@ -33,6 +36,8 @@ export interface DocInput {
   summaries: SummaryPage[];
   hooks: PlacedHook[];
   pool?: PoolItem[];
+  spots?: PlacedStation[];
+  spotReview?: string[];
   published?: { url: string; drive?: string | undefined } | undefined;
 }
 
@@ -53,6 +58,8 @@ export function acView(item: PoolItem, page: TopicPage): ItemView {
 /** Maps the Job's page data onto the Engine's document. Topics without a written page are left out. */
 export function toHandoutDoc(input: DocInput): HandoutDoc {
   const topics: TopicView[] = [];
+  const { onTopic, review } = splitStations(input.spots ?? [], input.pool ?? [], input.spotReview);
+  const view = (station: PlacedStation) => stationView(station, input.plan.topics[station.topic - 1]!);
   input.plan.topics.forEach((topic, i) => {
     const page = input.pages[i];
     if (!page) return;
@@ -69,6 +76,7 @@ export function toHandoutDoc(input: DocInput): HandoutDoc {
       usmle: page.usmle,
       diagram: page.diagram,
       items: ac.length ? ac : page.checks.map(checkView),
+      stations: onTopic.filter((s) => s.topic === i + 1).map(view),
       hook: hook
         ? { show: hook.row.show, season: hook.row.season, episode: hook.row.episode, title: hook.row.title, topic: hook.row.topic, summary: hook.summary }
         : null,
@@ -96,6 +104,7 @@ export function toHandoutDoc(input: DocInput): HandoutDoc {
     numbering: input.numbering,
     topics,
     summaries,
+    spotReview: review.map(view),
     ...(input.published ? { links: coverLinks(input.published, lecture?.course ?? null) } : {}),
   };
 }

@@ -1,4 +1,4 @@
-import { CaseJob, DeckJob, HandoutJob, LectureJob } from '@knowsis/pipelines';
+import { CaseJob, DeckJob, HandoutJob, LectureJob, stationId } from '@knowsis/pipelines';
 import { type Zippable, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { z } from 'zod';
 
@@ -29,7 +29,7 @@ const NOT_KNOWSIS = 'This file is not a ZIP that Knowsis exported. Choose a file
 
 /**
  * The keys of every stored file a Job refers to, as the screens write them when a Job starts: the lecture PDF and the
- * 1600 px and 1024 px image of each page, then each past-paper page. A lecture Job refers to none.
+ * 1600 px and 1024 px image of each page, then each past-paper page and spot station. A lecture Job refers to none.
  */
 export function fileKeys(job: AnyJob): string[] {
   if (job.kind === 'lecture') return [];
@@ -38,9 +38,18 @@ export function fileKeys(job: AnyJob): string[] {
   const papers = job.kind === 'case' ? [] : job.papers;
   return [
     ...sources.flatMap(({ at, source }) => [`pdf:${at}`, ...source.pages.flatMap((p) => [`full:${at}:${p.page}`, `view:${at}:${p.page}`])]),
-    ...papers.flatMap((file) => file.pages.map((p) => `paper:${job.id}:${file.id}:${p.page}`)),
+    ...papers.flatMap((file) => [
+      ...file.pages.map((p) => `paper:${job.id}:${file.id}:${p.page}`),
+      ...(file.stations ?? []).map((s) => `spot:${job.id}:${file.id}:${s.page}`),
+    ]),
   ];
 }
+
+/** Every picture a handout can show, and the stored file that holds it: its lecture pages, then its spot stations. */
+export const pictures = (job: HandoutJob): Array<[name: number | string, key: string]> => [
+  ...job.source.pages.map(({ page }): [number, string] => [page, `full:${job.id}:${page}`]),
+  ...job.papers.flatMap((file) => (file.stations ?? []).map(({ page }): [string, string] => [stationId(file.id, page), `spot:${job.id}:${file.id}:${page}`])),
+];
 
 /** The type a stored file gets back on import. A past-paper photo keeps its bytes but is labelled JPEG, which nothing reads. */
 export const fileType = (key: string) => (key.startsWith('pdf:') ? 'application/pdf' : 'image/jpeg');

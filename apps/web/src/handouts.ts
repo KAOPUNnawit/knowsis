@@ -3,6 +3,7 @@ import { type HandoutJob, type LectureSource, PLAN_WAIT, type Stage, approvePlan
 import { reactive, ref } from 'vue';
 import { gateway } from './ai.ts';
 import { DRAMAS } from './dramas.ts';
+import { pictures } from './job-zip.ts';
 import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob } from './jobs.ts';
 import { measureHandout } from './measure.ts';
 import { readPaperFiles } from './papers.ts';
@@ -53,7 +54,7 @@ async function runStages(job: HandoutJob, ui: { progress: Progress; show: (job: 
     dramas: DRAMAS,
     paperImage: (fileId, page) => fileBytes(`paper:${id}:${fileId}:${page}`),
     measure: (html) => measureHandout(html),
-    imageUrl: (page) => urls.get(page),
+    imageUrl: (name) => urls.get(name),
     progress: ui.progress,
     save: async (j) => {
       ui.show(j);
@@ -63,14 +64,14 @@ async function runStages(job: HandoutJob, ui: { progress: Progress; show: (job: 
 }
 
 /** Blob URLs for the 1600 px page images, made once per run so the preview and the fit check share them. */
-const urlCache = new Map<string, Map<number, string>>();
-export async function pageUrls(j: HandoutJob): Promise<Map<number, string>> {
+const urlCache = new Map<string, Map<number | string, string>>();
+export async function pageUrls(j: HandoutJob): Promise<Map<number | string, string>> {
   const cached = urlCache.get(j.id);
   if (cached) return cached;
-  const urls = new Map<number, string>();
-  for (const p of j.source.pages) {
-    const url = await fileUrl(`full:${j.id}:${p.page}`);
-    if (url) urls.set(p.page, url);
+  const urls = new Map<number | string, string>();
+  for (const [name, key] of pictures(j)) {
+    const url = await fileUrl(key);
+    if (url) urls.set(name, url);
   }
   urlCache.set(j.id, urls);
   return urls;
