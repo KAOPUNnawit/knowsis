@@ -1,5 +1,5 @@
 import type { Flag, Review } from '@knowsis/core';
-import { HandoutJob, fileLectureJob, newCaseJob, newDeckJob, newHandoutJob } from '@knowsis/pipelines';
+import { HandoutJob, fileLectureJob, newCaseJob, newDeckJob, newHandoutJob, newSpotJob } from '@knowsis/pipelines';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { type AnyJob, fileKeys, packJob, unpackJob, zipName } from './job-zip.ts';
@@ -39,6 +39,19 @@ const caseJob = (): AnyJob => ({
   reviews,
 });
 
+const spotJob = (): AnyJob => ({
+  ...newSpotJob('s-1', {
+    title: 'Mock spot 82',
+    course: 'NS I',
+    chapters: ['Ear'],
+    stations: [{ page: 2, items: [{ number: '1', stem: 'Identify A', options: ['X', 'Y'], answer: 'A' }] }, { page: 5, items: [{ number: '2', stem: 'Identify B', options: ['X', 'Y'], answer: 'B' }] }],
+    unread: [3],
+    sources: [{ id: 'f1', name: 'ear.pdf', pageCount: 2, pages: pages(2) }],
+    now: new Date(at),
+  }),
+  reviews,
+});
+
 /** Distinct bytes per key, so a swapped or truncated file is noticed. */
 const stored = (job: AnyJob) => new Map(fileKeys(job).map((key, i) => [key, strToU8(`${key} #${i}`)]));
 
@@ -69,6 +82,7 @@ describe('a Job ZIP round trip', () => {
     ['deck', deck(), 2 + 3 * 2 + 2],
     ['lecture', lecture(), 0],
     ['case', caseJob(), 1 + 2 * 2],
+    ['spot', spotJob(), 2 * 2 + 2],
   ] as const)('keeps a %s Job, its Stage, flags, reviews and file bytes', (_kind, job, fileCount) => {
     const files = stored(job);
     expect(files.size).toBe(fileCount);
@@ -96,6 +110,8 @@ describe('a Job ZIP round trip', () => {
     expect(fileKeys(deck()).slice(0, 4)).toEqual(['pdf:d-1:f1', 'full:d-1:f1:1', 'view:d-1:f1:1', 'full:d-1:f1:2']);
     expect(fileKeys(deck()).at(-1)).toBe('paper:d-1:p1:2');
     expect(fileKeys(caseJob())).toEqual(['pdf:c-1:f1', 'full:c-1:f1:1', 'view:c-1:f1:1', 'full:c-1:f1:2', 'view:c-1:f1:2']);
+    // No handout PDF: a spot test reads its handouts as page images, then keeps each station's picture.
+    expect(fileKeys(spotJob())).toEqual(['full:s-1:f1:1', 'view:s-1:f1:1', 'full:s-1:f1:2', 'view:s-1:f1:2', 'photo:s-1:2', 'photo:s-1:5']);
   });
 
   it('exports a Job whose file is gone from this browser as a sentence, not a broken ZIP', () => {
@@ -126,8 +142,8 @@ describe('refusing a ZIP', () => {
 
   it('refuses a Job that fails its own schema, naming where', () => {
     const { title: _title, ...noTitle } = handout();
-    expect(refusal(withJson(envelope(noTitle)))).toBe("This ZIP's job.json is damaged or is not a handout, deck, lecture or case (see title). Nothing was imported.");
-    expect(refusal(withJson(envelope({ ...handout(), kind: 'game' })))).toMatch(/damaged or is not a handout, deck, lecture or case \(see kind\)/);
+    expect(refusal(withJson(envelope(noTitle)))).toBe("This ZIP's job.json is damaged or is not a handout, deck, lecture, case or spot test (see title). Nothing was imported.");
+    expect(refusal(withJson(envelope({ ...handout(), kind: 'game' })))).toMatch(/damaged or is not a handout, deck, lecture, case or spot test \(see kind\)/);
     expect(refusal(withJson(envelope({ ...lecture(), reviews: [{ flagId: 'x', decision: 'maybe' }] })))).toMatch(/\(see reviews\.0/);
   });
 
@@ -157,6 +173,7 @@ describe('refusing a ZIP', () => {
     expect(refusal(withJson(envelope({ ...handout(), id: 'd-1:f1' })))).toMatch(/\(see id\)/);
     expect(refusal(withJson(envelope({ ...deck(), id: 'h-1' })))).toMatch(/\(see id\)/);
     expect(refusal(withJson(envelope({ ...caseJob(), id: 'd-1' })))).toMatch(/\(see id\)/);
+    expect(refusal(withJson(envelope({ ...spotJob(), id: 'c-1' })))).toMatch(/\(see id\)/);
   });
 
   it('refuses a card id the cards Stage would not make, which the deck pages write as HTML', () => {
@@ -186,5 +203,6 @@ describe('the ZIP file name', () => {
     expect(zipName(deck())).toBe('cvs-i-deck.knowsis.zip');
     expect(zipName(lecture())).toBe('cvs-ep-1.knowsis.zip');
     expect(zipName(caseJob())).toBe('cvs-i-case-4-case.knowsis.zip');
+    expect(zipName(spotJob())).toBe('ns-i-mock-spot-82.knowsis.zip');
   });
 });

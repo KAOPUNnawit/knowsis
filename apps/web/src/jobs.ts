@@ -111,14 +111,14 @@ export async function listSpots(): Promise<SpotJob[]> {
   return all.flatMap((r) => (r.success ? [r.data] : [])).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-const stores = { handout: jobs, deck: decks, lecture: lectures, case: cases } as const;
+const stores = { handout: jobs, deck: decks, lecture: lectures, case: cases, spot: spots } as const;
 
 /** The Job a screen opens: the one its link names, else the newest. */
 export const opened = <T extends { id: string }>(all: T[], id: unknown): T | undefined => all.find((j) => j.id === id) ?? all[0];
 
-/** Every saved handout, deck, lecture and case, newest first. */
+/** Every saved handout, deck, lecture, case and spot test, newest first. */
 export async function listAllJobs(): Promise<AnyJob[]> {
-  const all = [...(await listJobs()), ...(await listDecks()), ...(await listLectures()), ...(await listCases())];
+  const all = [...(await listJobs()), ...(await listDecks()), ...(await listLectures()), ...(await listCases()), ...(await listSpots())];
   return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
