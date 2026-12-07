@@ -5,6 +5,14 @@ import { type SpotItem, SpotStation } from '../spot/station.ts';
 import { type PaperFile, type PoolItem, YEAR, sameText } from './papers.ts';
 import type { Topic } from './plan.ts';
 
+const MOCK = /^Mock spot( \d{2})?$/;
+
+/** What the handout calls a spot test: its exam's year, or "Mock spot 82" for a "mock spot 82.pdf", which is no past exam. Null when its name says neither. */
+export function spotLabel(file: PaperFile): string | null {
+  const mock = /(?:mock|demo)[\s_-]*spot(?:\D*(\d{2})(?!\d))?/i.exec(`${file.path} ${file.name}`);
+  return mock ? ['Mock spot', mock[1]].filter(Boolean).join(' ') : file.year;
+}
+
 /** A spot station that one of the lecture's topics teaches. Its questions, answers and picture are the key's own. */
 export const PlacedStation = SpotStation.extend({
   /** The PaperFile whose page is its picture. */
@@ -12,8 +20,8 @@ export const PlacedStation = SpotStation.extend({
   /** As the handout names it: "Spot 5", by its order in the key. */
   name: z.string().min(1),
   topic: z.number().int().positive(),
-  /** The year its picture comes from, then every other year that asked the same. */
-  years: z.array(z.string().regex(YEAR)).min(1),
+  /** The year its picture comes from, then every other year that asked the same; a mock test's label stands alone. */
+  years: z.array(z.string().regex(YEAR).or(z.string().regex(MOCK))).min(1),
 });
 export type PlacedStation = z.infer<typeof PlacedStation>;
 
@@ -24,7 +32,8 @@ const LETTERS = 'ABCDEFGH';
 const answerText = (item: SpotItem) => item.options[LETTERS.indexOf(item.answer ?? '')] ?? '';
 /** Options that are only the picture's letters (A, B, C) name no structure. */
 const named = (item: SpotItem) => answerText(item).length > 1;
-const yearOf = (year: string) => Number(/\d{2}/.exec(year)![0]);
+/** For ranking, newest first: a mock test comes after every real one. */
+const yearOf = (year: string) => (MOCK.test(year) ? 0 : Number(/\d{2}/.exec(year)![0]));
 
 const Placements = z.object({ stations: z.array(z.object({ station: z.number().int(), topic: z.number().int().nullable() })) });
 
@@ -59,7 +68,7 @@ export async function placeStations(
       const topic = answer.data.stations.find((s) => s.station === number)?.topic;
       if (!topic || topic < 1 || topic > input.topicCount) continue;
       if (items.some((item) => !item.answer)) dropped.push({ file: file.name, number: `station ${number}`, reason: 'The key marks no single answer to one of its questions.' });
-      else all.push({ file: file.id, page, items, name: `Spot ${number}`, topic, years: [file.year!] });
+      else all.push({ file: file.id, page, items, name: `Spot ${number}`, topic, years: [spotLabel(file)!] });
     }
   }
   const placed: PlacedStation[] = [];
@@ -69,6 +78,7 @@ export async function placeStations(
       (p) =>
         p.topic === station.topic &&
         !p.years.includes(station.years[0]!) &&
+        ![...p.years, ...station.years].some((year) => MOCK.test(year)) &&
         p.items.length === station.items.length &&
         p.items.every((item, i) => named(item) && sameText(answerText(item), answerText(station.items[i]!))),
     );

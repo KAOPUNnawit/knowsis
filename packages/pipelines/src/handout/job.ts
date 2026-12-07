@@ -12,7 +12,7 @@ import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummari
 import { PaperFile, PaperReport, PoolItem, buildPool, capPerTopic, readPaper, topicOutline } from './papers.ts';
 import { TopicPlan, planTopics } from './plan.ts';
 import { LectureSource, Numbering } from './source.ts';
-import { PlacedStation, placeStations, splitStations, stationId } from './spots.ts';
+import { PlacedStation, placeStations, splitStations, spotLabel, stationId } from './spots.ts';
 
 /** The eight Stages of Handout Pro Max, in order. A Stage runs only when every Stage before it is done. */
 export const STAGES = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck', 'review', 'export'] as const;
@@ -213,11 +213,12 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
         report.skipped.push({ file: file.name, reason: 'Not a PDF or a photo.' });
         continue;
       }
-      if (!file.year) {
+      const spot = file.stations || file.unread;
+      if (!(spot ? spotLabel(file) : file.year)) {
         report.skipped.push({ file: file.name, reason: 'No class year in its name or folder (the AC drive uses MDCU72 or AC72).' });
         continue;
       }
-      if (file.stations || file.unread) {
+      if (spot) {
         spotKeys.push(file);
         continue;
       }
@@ -239,7 +240,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     const { pool, merged } = buildPool(read);
     const { kept, excluded } = capPerTopic(pool);
     const spots = await placeStations(deps.gateway, { files: spotKeys, outline: topicOutline(plan.topics, job.source), topicCount: plan.topics.length });
-    report.read.push(...spotKeys.map((file) => ({ file: file.name, year: file.year!, kind: file.kind, kept: spots.placed.filter((s) => s.file === file.id).length })));
+    report.read.push(...spotKeys.map((file) => ({ file: file.name, year: spotLabel(file), kind: file.kind, kept: spots.placed.filter((s) => s.file === file.id).length })));
     report.dropped.push(...spots.dropped);
     log = [...log, ...logAnswers('papers', spots.answers, clock(deps))];
     report.merged = merged + spots.merged;
