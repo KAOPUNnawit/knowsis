@@ -184,8 +184,8 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
   };
 }
 
-/** A quota that a short wait does not bring back: the day's, one the key never had, or an empty account. */
-const SPENT = /per-?day|limit: 0\b|insufficient_quota|credit balance/;
+/** A quota that a short wait does not bring back: the day's, one the key never had, or an account with no money in it. */
+const SPENT = /per[-_ ]?day|limit: 0\b|insufficient_quota|billing_not_active|spending cap|credit balance|credits are depleted/;
 const MAX_WAITS = 5;
 
 /** Waits out a per-minute limit, such as a free Gemini key's. Gemini says how long in its reply, where the AI SDK does not look. */
