@@ -1,4 +1,5 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
+import { DOSE } from '@knowsis/factcheck';
 import { z } from 'zod';
 import type { PoolItem } from './papers.ts';
 import type { Topic } from './plan.ts';
@@ -55,8 +56,6 @@ const BANNED = [
   'as shown above', 'this slide', 'the figure', 'the diagram', 'the table above', 'in the image', 'on the right',
   'on the left', 'as discussed earlier', 'also known as', 'which is also called', 'see the diagram',
 ];
-// A dose is a number with a dosing unit; the handout prompt allows none outside the lecture's own words.
-const DOSE = /\b\d+(\.\d+)?\s?(mg|mcg|µg|g|mL|IU|units?)(\/(kg|day|d|h|dose|m2))?\b/i;
 const targets = (text: string) => [...text.matchAll(/\[\[(.+?)\]\]/g)].map((m) => m[1]!.trim());
 const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 const plain = (text: string) => text.replace(/\[\[|\]\]/g, '').toLowerCase();
