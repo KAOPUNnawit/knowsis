@@ -82,6 +82,9 @@ function claimList(claims: Claim[], hint: boolean): string {
     .join('\n');
 }
 
+// A verifier may repeat an id as "claim t1.s1.b1", or in quotes or backticks.
+const idOf = (said: string) => said.trim().replace(/^claim\b[\s:]*/i, '').replace(/^[`'"]+|[`'":]+$/g, '');
+
 async function check(
   gateway: Gateway,
   kind: 'evidence' | 'outside',
@@ -99,7 +102,7 @@ async function check(
   });
   const model = `${answer.model.provider}:${answer.model.model}`;
   const verdicts = claims.map((claim): CheckedVerdict => {
-    const v = answer.data.verdicts.find((x) => x.claim.trim() === claim.id);
+    const v = answer.data.verdicts.find((x) => idOf(x.claim) === claim.id);
     return v
       ? { claimId: claim.id, verdict: v.verdict, model, rationale: v.rationale, quote: v.quote, fix: v.fix }
       : { claimId: claim.id, verdict: 'uncertain', model, rationale: NO_VERDICT, quote: null, fix: null };

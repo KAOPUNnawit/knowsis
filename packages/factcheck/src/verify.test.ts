@@ -36,6 +36,17 @@ describe('blind verifier', () => {
     expect(gateway.calls[0]!.content.flatMap((p) => (p.type === 'image' ? [p.needed] : []))).toEqual([true, undefined]);
   });
 
+  it('reads a Verdict whose id the verifier wrote as "claim t1.s1.b1" or in backticks', async () => {
+    const gateway = recordedGateway({
+      'factcheck.evidence': [{ verdicts: [
+        { claim: 'claim t1.s1.b1', verdict: 'supported', rationale: 'Page 31 says so.', quote: null, fix: null },
+        { claim: '`t1.s1.b2`:', verdict: 'contradicted', rationale: 'Page 34 names ALA dehydratase.', quote: null, fix: 'Lead inhibits ⟨ALA dehydratase⟩.' },
+      ] }],
+    });
+    const { verdicts } = await verifyClaims(gateway, { groups: [{ claims, pages }], outside: [] });
+    expect(verdicts.map((v) => [v.claimId, v.verdict])).toEqual([['t1.s1.b1', 'supported'], ['t1.s1.b2', 'contradicted']]);
+  });
+
   it('marks a claim the verifier skipped as uncertain', async () => {
     const gateway = recordedGateway({ 'factcheck.evidence': [{ verdicts: [] }] });
     const { verdicts } = await verifyClaims(gateway, { groups: [{ claims: claims.slice(0, 1), pages }], outside: [] });
