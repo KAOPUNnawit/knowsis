@@ -220,8 +220,8 @@ const numberingLine = computed(() => {
         <span>Lecture PDF</span>
         <input type="file" accept="application/pdf" multiple :disabled="running" @change="pickLecture" />
       </label>
-      <SampleDecks :disabled="running" @pick="startSample" />
       <p class="muted small">Choose 10 to 20 PDFs to queue a block: one Job each, run one at a time, each checked and reviewed on its own.</p>
+      <SampleDecks :disabled="running" @pick="startSample" />
       <div class="field">
         <span id="papers-l">Past papers and answer keys (optional)</span>
         <p class="muted small">PDFs or photos. Choose files, or a course folder from the AC drive so its MDCU year folders give each paper its year. A typed spot-test key with “spot” in its name, one station a page and the answers in colour, adds its stations to the handout; name a mock test “mock spot 82”.</p>

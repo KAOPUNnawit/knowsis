@@ -107,7 +107,7 @@ One line per statement on a slide, so a reviewer can check every one against an 
 
 - Atrial systole | Open | Closed | The atria contract and push the last of the filling blood into the ventricles.
 - Isovolumetric contraction | Closed | Closed | The ventricles contract; pressure rises but volume does not change.
-- Ventricular ejection | Closed | Open | Ventricular pressure exceeds arterial pressure, and blood is ejected.
+- Ventricular ejection | Closed | Open | Ventricular pressure rises above arterial pressure, the semilunar valves open, and blood is ejected.
 - Isovolumetric relaxation | Closed | Closed | The ventricles relax; pressure falls but volume does not change.
 - Ventricular filling | Open | Closed | Ventricular pressure falls below atrial pressure, and blood flows in, mostly passively.
 
@@ -195,7 +195,7 @@ One line per statement on a slide, so a reviewer can check every one against an 
 - Weight acts straight down, toward the centre of Earth.
 - The normal force acts at right angles to the surface the object rests on.
 - Friction acts along the surface, against the sliding (or attempted sliding) of one surface over the other.
-- Diagram labels: Normal force · Weight (W = m g) · Applied force · Friction · Table
+- Diagram labels: Normal force · Weight (W = m g) · Applied force · Friction
 
 ### Slide 8: The third law: interaction pairs
 
