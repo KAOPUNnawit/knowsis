@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test';
+
+// A made-up key: a cover, a station with a picture, and a station whose picture is missing.
+const KEY = `<style>@page { size: 960px 540px; margin: 0 } body { margin: 0; font: 22px Arial } section { position: relative; width: 960px; height: 540px; break-after: page } p { position: absolute; margin: 0 } svg { position: absolute; left: 500px; top: 60px }</style>
+<section><p style="left:300px;top:240px">DEMO SPOT</p></section>
+<section><p style="left:40px;top:30px">Station 2</p>
+  <p style="left:60px;top:90px">1. Identify structure A</p><p style="left:90px;top:130px">a. First placeholder</p><p style="left:90px;top:170px;color:#e8463a">b. Second placeholder</p>
+  <p style="left:60px;top:210px">2. Identify structure B</p><p style="left:90px;top:250px;color:#e8463a">a. Third placeholder</p><p style="left:90px;top:290px">b. Fourth placeholder</p>
+  <svg width="400" height="400"><rect x="100" y="100" width="200" height="200" fill="#4a90d9"/><path d="M10 10L150 150" stroke="#00a000" stroke-width="10"/><text x="360" y="390" font-size="40" fill="#8000c0">B</text></svg></section>
+<section><p style="left:60px;top:90px">3. A question with no picture</p><p style="left:90px;top:130px;color:#e8463a">a. Yes</p><p style="left:90px;top:170px">b. No</p></section>`;
+
+test('reads a spot-test key’s questions and answers, and keeps each picture whole', async ({ page, browser }) => {
+  const printer = await browser.newPage();
+  await printer.setContent(KEY);
+  const pdf = (await printer.pdf({ preferCSSPageSize: true, printBackground: true })).toString('base64');
+  await printer.close();
+
+  await page.goto('#/');
+  const stations = await page.evaluate(async (base64) => {
+    const { readSpotPdf } = await import(/* @vite-ignore */ '/knowsis/src/spots.ts');
+    const read = await readSpotPdf(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+    return Promise.all(read.map(async ({ page: n, items, photo }: { page: number; items: unknown; photo: Blob }) => {
+      const image = await createImageBitmap(photo);
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      const count = { blue: 0, green: 0, purple: 0, red: 0, black: 0 };
+      for (let i = 0; i < data.length; i += 4) {
+        const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+        if (r < 60 && g < 60 && b < 60) count.black++;
+        else if (r > 180 && g < 120 && b < 120) count.red++;
+        else if (g > 120 && r < 60 && b < 60) count.green++;
+        else if (r > 90 && g < 50 && b > 140) count.purple++;
+        else if (b > 180 && r < 120) count.blue++;
+      }
+      return { page: n, items, width: image.width, height: image.height, count };
+    }));
+  }, pdf);
+
+  expect(stations).toHaveLength(1);
+  const [station] = stations;
+  expect(station!.page).toBe(2);
+  expect(station!.items).toEqual([
+    { number: '1', stem: 'Identify structure A', options: ['First placeholder', 'Second placeholder'], answer: 'B' },
+    { number: '2', stem: 'Identify structure B', options: ['Third placeholder', 'Fourth placeholder'], answer: 'A' },
+  ]);
+  // The picture, the arrow that starts outside it and the letter beside it are all there; the typed text is not.
+  for (const part of ['blue', 'green', 'purple'] as const) expect(station!.count[part], part).toBeGreaterThan(100);
+  expect(station!.count.black).toBe(0);
+  expect(station!.count.red).toBe(0);
+  // It is cropped to what is drawn: about 390 by 390 of the page's 960 points, at 1600 px wide.
+  expect(station!.width).toBeGreaterThan(580);
+  expect(station!.width).toBeLessThan(680);
+});
