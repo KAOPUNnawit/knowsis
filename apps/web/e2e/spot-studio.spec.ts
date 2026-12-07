@@ -232,3 +232,31 @@ test('reviews each flag against its picture or handout page, prints the decision
   expect(await other.frameLocator('iframe[aria-hidden="true"]').locator('img').evaluateAll((imgs) => (imgs as HTMLImageElement[]).map((img) => img.naturalWidth > 0))).toEqual(Array(9).fill(true));
   await fresh.close();
 });
+
+test('refuses a key with nothing to print before it renders any handout', async ({ page, browser }) => {
+  await fillForm(page, browser);
+  // The same key with no answer marked in colour.
+  const printer = await browser.newPage();
+  await printer.setContent(`<style>@page { size: 960px 540px; margin: 0 } body { margin: 0; font: 22px Arial } p { position: absolute; margin: 0 }</style>
+<p style="left:40px;top:30px">Station 1</p><p style="left:60px;top:90px">1. Identify structure A</p><p style="left:90px;top:130px">a. First</p><p style="left:90px;top:170px">b. Second</p>
+<svg width="300" height="300" style="position:absolute;left:500px;top:60px"><rect width="200" height="200" fill="#4a90d9"/></svg>`);
+  const unmarked = await printer.pdf({ preferCSSPageSize: true, printBackground: true });
+  await printer.close();
+  await page.getByLabel('Answer key (PDF, one station a page)').setInputFiles({ name: 'Mock spot 82.pdf', mimeType: 'application/pdf', buffer: unmarked });
+  await page.getByRole('button', { name: 'Build the test' }).click();
+  await expect(page.getByRole('alert')).toContainText('No station of this key can be printed');
+  // No handout page was rendered and stored on the way to that answer.
+  const stored = await page.evaluate(
+    () =>
+      new Promise<number>((done) => {
+        const open = indexedDB.open('synapse-files');
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains('files')) return done(0);
+          const count = db.transaction('files').objectStore('files').count();
+          count.onsuccess = () => done(count.result);
+        };
+      }),
+  );
+  expect(stored).toBe(0);
+});

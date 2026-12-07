@@ -18,7 +18,7 @@ export interface SpotClaim {
 const ARROWS = { branch: '→', both: '↔', beside: '┄' } as const;
 const LETTERS = 'ABCDEFGH';
 
-/** Every explanation, map link and table row, citing the handout pages its station shows; a station that shows none states textbook fact. */
+/** Every explanation, handout caption, map link and table row, citing the handout pages its station shows; a station that shows none states textbook fact. */
 export function spotClaims(job: SpotJob): SpotClaim[] {
   return job.stations.flatMap((station, i) => {
     const written = job.written[i];
@@ -33,6 +33,11 @@ export function spotClaims(job: SpotJob): SpotClaim[] {
     const out = station.items.flatMap((item, k) => {
       const answer = written.answers[k];
       return answer ? [line(`q${k}`, `${answer.explanation} (explains Q${item.number} “${item.stem}”, whose key is ${keyed(item)})`, `Q${item.number}`, true)] : [];
+    });
+    // A caption names one handout page, so it cites that page alone.
+    written.lecture.forEach(({ source, page, shows }, j) => {
+      const text = `${job.sources.find((s) => s.id === source)?.name ?? source} page ${page} shows ${shows}`;
+      out.push({ claim: { id: `s${station.number}.p${j}`, text, citations: [citations[j]!], outsideKnowledge: false }, station: i, label: `Station ${station.number}, handout caption ${j + 1}`, writable: false });
     });
     const board = written.board;
     if (board?.kind === 'map') {
