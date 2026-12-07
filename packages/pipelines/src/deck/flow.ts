@@ -67,11 +67,17 @@ const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Checks whether a cut-off string appears in the cited slide's text, ignoring operator spacing while keeping numeric/word boundaries. */
 export function cutoffInSlide(cutoff: string, slideText: string): boolean {
   const needle = normalize(cutoff);
-  if (!needle) return true;
+  if (!needle) return false;
   const hay = normalize(slideText);
   if (!hay) return false;
-  const body = needle.split(/\s+/).map((p) => escapeRe(p).replace(/<=|>=|[<>=]/g, (op) => `\\s*${op}\\s*`)).join('\\s*');
-  return new RegExp(`${/^[a-z0-9]/.test(needle) ? '(?<![a-z0-9])' : ''}${body}${/[a-z0-9]$/.test(needle) ? '(?![a-z0-9])' : ''}`).test(hay);
+  const body = needle
+    .split(/\s+/)
+    .map((p) => escapeRe(p).replace(/<=|>=|[<>=]/g, (op) => `\\s*${op}\\s*`))
+    .join('\\s*')
+    .replace(/^\\s\*|\\s\*$/g, '');
+  const start = /^[a-z0-9]/.test(needle) ? '(?<![a-z0-9]|\\d\\.)' : needle.startsWith('=') ? '(?<![<>!=])' : '';
+  const end = /[a-z0-9]$/.test(needle) ? '(?![a-z0-9]|\\.\\d)' : '';
+  return new RegExp(`${start}${body}${end}`).test(hay);
 }
 
 /** Deterministic flowtest check: ids, node references, acyclicity, every preset case path to its expected outcome, and edge cut-offs in the cited slide. */

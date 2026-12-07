@@ -1,7 +1,7 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
 import type { LectureSource } from '../handout/source.ts';
-import { type DeckFlow, ModelDeckFlow, checkDeckFlow, toDeckFlow } from './flow.ts';
+import { DeckFlow, ModelDeckFlow, checkDeckFlow, toDeckFlow } from './flow.ts';
 import type { Section } from './plan.ts';
 
 export const ConceptCards = z.object({
@@ -133,9 +133,12 @@ export async function writeCards(
     problems = checkCards(cards, section, rawFlows, source);
     if (problems.length === 0) break;
   }
+  const flows = rawFlows
+    .map((f) => DeckFlow.safeParse(toDeckFlow(f, source.id)))
+    .flatMap((r) => (r.success ? [r.data] : []));
   return {
     cards: cards.map((c, i) => ({ ...c, id: `${section.id}-C${i + 1}` })),
-    flows: rawFlows.map((f) => toDeckFlow(f, source.id)),
+    flows,
     problems,
     answers,
   };
