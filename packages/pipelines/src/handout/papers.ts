@@ -2,7 +2,7 @@ import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { MDCU_MEDICINE, type SpecialtyProfile } from '@knowsis/core';
 import { z } from 'zod';
 import type { Topic } from './plan.ts';
-import type { LectureSource } from './source.ts';
+import { type LectureSource, hasText } from './source.ts';
 import { SpotStation } from '../spot/station.ts';
 
 export const YEAR = /^[A-Za-z]{1,8}\d{2}(–\d{2})?$/;
@@ -131,7 +131,7 @@ export async function readPaper(
   for (const page of file.pages) {
     content.push({ type: 'text', text: `--- ${file.name}, page ${page.page} ---\n${page.text || '(no text layer)'}` });
     // Keys mark answers by highlighting, and scanned papers have no text: both need the page image.
-    if (file.kind === 'key' || page.text.length < 80) content.push({ type: 'image', data: await input.image(page.page), mediaType: 'image/jpeg', needed: true });
+    if (file.kind === 'key' || !hasText(page.text)) content.push({ type: 'image', data: await input.image(page.page), mediaType: 'image/jpeg', needed: true });
   }
   content.push({ type: 'text', text: `File: ${file.name} (${file.kind === 'key' ? 'answer key' : 'past paper'}). Return the items on this lecture.` });
   const answers = [];
