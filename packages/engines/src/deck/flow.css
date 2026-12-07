@@ -1,0 +1,55 @@
+/* Interactive and static-print deck flowcharts (ADR 0003). */
+.flowx { border: 1px solid var(--rule); border-radius: 12px; background: var(--sheet); padding: 14px; display: grid; gap: 10px; min-width: 0; }
+.fx-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.fx-head b { font: 600 1.05em var(--f-display); color: var(--ven); }
+.fx-head span { color: var(--ink2); font: .84em var(--f-mono); }
+.fx-cases, .fx-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fx-btn { font: 500 .86em var(--f-body); border: 1.5px solid var(--rule); background: var(--sheet); color: var(--ink); border-radius: 999px; padding: 4px 12px; cursor: pointer; line-height: 1.4; }
+.fx-btn:hover { border-color: var(--ven); }
+.fx-btn.on { background: var(--ven); border-color: var(--ven); color: var(--sheet); }
+.fx-btn.go { background: var(--art); border-color: var(--art); color: var(--sheet); font-weight: 600; }
+.fx-btn.ghost { border-style: dashed; }
+.fx-btn:disabled { opacity: .4; cursor: default; }
+.fx-pos { font: .84em var(--f-mono); color: var(--ink2); }
+.fx-scroll { overflow-x: auto; min-width: 0; }
+.fx-svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.fx-node { cursor: pointer; transition: opacity .15s; }
+.fx-node > rect { fill: var(--sheet); stroke: var(--rule); stroke-width: 1.6; transition: fill .15s, stroke .15s; }
+.fx-node.k-start > rect { fill: var(--ven-soft); stroke: var(--ven); stroke-width: 2; }
+.fx-node.k-decision > rect { fill: var(--sheet); stroke: var(--ven); stroke-width: 1.8; }
+.fx-node.k-outcome > rect { fill: var(--sheet2); stroke: var(--ink2); stroke-width: 1.8; }
+.fx-node:hover > rect { stroke: var(--art); }
+.fx-node:focus { outline: none; }
+.fx-node:focus-visible > rect { stroke: var(--ven); stroke-width: 3; }
+.fx-t { font: 600 14.5px var(--f-display); fill: var(--ink); }
+.fx-node.on > rect { fill: var(--art-soft); stroke: var(--art); stroke-width: 2.4; }
+.fx-node.cur > rect { stroke-width: 3.4; }
+.fx-node.done > rect { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 3; }
+.fx-node.sel > rect { stroke: var(--ok); stroke-width: 3; }
+.fx-node.dim, .fx-edge.dim { opacity: .36; }
+.fx-edge path { fill: none; stroke: var(--ink2); stroke-width: 1.6; }
+.fx-edge.on path { stroke: var(--art); stroke-width: 2.8; }
+.fx-edge-bg { fill: var(--sheet); stroke: var(--rule); stroke-width: 1; }
+.fx-edge.on .fx-edge-bg { fill: var(--art-soft); stroke: var(--art); }
+.fx-edge text { font: 600 11.5px var(--f-mono); fill: var(--ink2); }
+.fx-edge.on text { fill: var(--art); }
+.fx-mk path { fill: var(--ink2); }
+.fx-mk-on path { fill: var(--art); }
+.fx-panel { display: grid; gap: 8px; min-width: 0; }
+.fx-vignette { margin: 0; background: var(--sheet2); border-radius: 8px; padding: 8px 12px; font-size: .92em; }
+.fx-vignette span { display: block; font: .8em var(--f-mono); color: var(--ink2); margin-top: 2px; }
+.fx-trail { margin: 0; padding-left: 1.5em; display: grid; gap: 4px; font-size: .92em; }
+.fx-trail li { color: var(--ink2); }
+.fx-trail li.now { color: var(--ink); font-weight: 500; }
+.fx-dx { margin: 0; background: var(--ok-soft); border-radius: 10px; padding: 10px 14px; font: 600 1.02em var(--f-display); }
+.fx-dx span { display: block; font: 500 .72em var(--f-mono); color: var(--ok); text-transform: uppercase; letter-spacing: .06em; }
+.fx-dx small { display: block; font: 400 .86em var(--f-body); color: var(--ink2); margin-top: 2px; }
+.fx-explain { background: var(--sheet2); border-radius: 10px; padding: 10px 14px; }
+.fx-explain h4 { margin: 0 0 4px; font: 600 .98em var(--f-display); color: var(--art); }
+.fx-explain p { margin: 0; font-size: .92em; }
+.fx-idle { margin: 0; color: var(--ink2); font-size: .9em; }
+@media (max-width: 560px) { .flowx { padding: 10px; } }
+.fx-print { border-radius: 8px; padding: 10px; gap: 6px; break-inside: avoid; }
+.fx-print .fx-scroll { overflow: visible; }
+.fx-print .fx-svg { min-width: 0; width: 100%; height: auto; max-height: 110mm; }
+.fx-print .fx-node { cursor: default; }
