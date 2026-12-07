@@ -591,6 +591,52 @@ describe('own keys', () => {
   });
 });
 
+describe('judge mode', () => {
+  const hosted: Connections = { anthropic: { hosted: true }, google: { hosted: true } };
+  const balanced = PRESETS.find((p) => p.id === 'balanced')!;
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends each request to Knowsis’s own proxy with no key and no browser-access header', async () => {
+    vi.stubGlobal('location', { origin: 'https://knowsis.vercel.app' });
+    const { fetch, seen } = fakeFetch((req) => ({ json: req.url.includes('anthropic') ? claude(json(topic)) : gemini(json(topic)) }));
+    const gateway = createGateway({ connections: hosted, roles: balanced.roles, fetch });
+
+    await gateway.generate(request);
+    await gateway.generate({ ...request, role: 'verifier' });
+
+    expect(seen.map((s) => s.url)).toEqual([
+      'https://knowsis.vercel.app/api/anthropic/messages',
+      'https://knowsis.vercel.app/api/gemini/models/gemini-4-hydrogen:generateContent',
+    ]);
+    for (const s of seen) {
+      expect(s.headers['anthropic-dangerous-direct-browser-access']).toBeUndefined();
+      expect(Object.values(s.headers).join(' ')).not.toMatch(/sk-ant|AIza/);
+    }
+    expect(seen[0]!.headers['anthropic-version']).toBe('2023-06-01');
+  });
+
+  it('stops a request too large for the proxy before sending it', async () => {
+    vi.stubGlobal('location', { origin: 'https://knowsis.vercel.app' });
+    const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
+    const pdf = { type: 'pdf' as const, data: new Uint8Array(3_400_000), name: 'lecture.pdf', pages: [] };
+
+    const error = await createGateway({ connections: hosted, roles: balanced.roles, fetch })
+      .generate({ ...request, role: 'planner', content: [pdf] })
+      .catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ problem: 'too-large', provider: 'anthropic' });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('asks for the judge code again once the session has ended', async () => {
+    vi.stubGlobal('location', { origin: 'https://knowsis.vercel.app' });
+    const { fetch, seen } = fakeFetch(() => ({ status: 401, json: { error: { message: 'Judge mode has ended on this device.' } } }));
+    const error = await createGateway({ connections: hosted, roles: balanced.roles, fetch }).generate(request).catch((e: unknown) => e);
+    expect(seen).toHaveLength(1);
+    expect(error).toMatchObject({ problem: 'missing-key', provider: 'anthropic' });
+  });
+});
+
 describe('recorded gateway', () => {
   it('replays recorded replies in order and records each request', async () => {
     const gateway = recordedGateway({ test: [topic, { title: 'Porphyrias', slides: ['4'] }] });

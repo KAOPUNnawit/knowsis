@@ -35,10 +35,14 @@ export const Preset = z.object({
 export type Preset = z.infer<typeof Preset>;
 export type Roles = Preset['roles'];
 
+const Key = z.object({ apiKey: z.string().min(1) });
+/** Judge mode: Knowsis's /api functions call the provider with Knowsis's key. The Studio never saves it. */
+const Hosted = z.object({ hosted: z.literal(true) });
+
 /** What a person has connected. Kept in browser storage; each key goes only to its own provider. */
 export const Connections = z.object({
-  anthropic: z.object({ apiKey: z.string().min(1) }).optional(),
-  google: z.object({ apiKey: z.string().min(1) }).optional(),
+  anthropic: z.union([Key, Hosted]).optional(),
+  google: z.union([Key, Hosted]).optional(),
   openai: z.object({ apiKey: z.string().min(1) }).optional(),
   openrouter: z.object({ apiKey: z.string().min(1) }).optional(),
   local: z.object({ baseURL: z.url() }).optional(),
