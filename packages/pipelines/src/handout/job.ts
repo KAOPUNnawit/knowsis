@@ -300,7 +300,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
           severity: 'medium' as const,
           kind: 'answer-uncertain' as const,
           message: `Topic ${i + 1}: the answer to AC item ${k.id} could not be settled from a key, the lecture or a textbook.`,
-          claimId: k.id,
+          claimId: `t${i + 1}.ac.${k.id}`,
         })),
     );
     current = { ...current, flags: [...current.flags.filter((f) => f.kind !== 'answer-uncertain'), ...uncertain] };

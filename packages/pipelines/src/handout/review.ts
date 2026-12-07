@@ -1,7 +1,7 @@
 import { checkPublishGate, type Flag, type Review } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
 import { type HandoutJob, jobClaims } from './job.ts';
-import type { TopicPage, WrittenSection } from './pages.ts';
+import type { CheckItem, TopicPage, WrittenSection } from './pages.ts';
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -45,6 +45,36 @@ const replaceBullet = (sections: WrittenSection[], s: number, b: number, text: s
     i !== s ? section : { ...section, bullets: section.bullets.map((bullet, j) => (j !== b ? bullet : { ...bullet, text: keepTargets(bullet.text, text), contrast: null })) },
   );
 
+const LETTERS = 'ABCDEFGH';
+
+/**
+ * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>", or with
+ * the old answer (`old`, as it may be written) whole, such as a key of several marked letters; an open one gives the
+ * words up to the first full stop after "Answer:" (past a leading initial, as in "S. aureus"), or the old answer whole.
+ * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason.
+ */
+export function readAnswer(who: string, text: string, options: string[] | null, old: string[]): { answer: string; explanation: string } {
+  const read = () => {
+    if ((text.match(/answer\s*[:：]/gi) ?? []).length !== 1) return undefined;
+    if (options) {
+      const [, answer = '', explanation = ''] = /(?:^|\s)Answer: ([A-H]+)\. (\S[\s\S]*)$/.exec(text) ?? [];
+      const known = old.includes(answer) || (answer.length === 1 && LETTERS.indexOf(answer) < options.length);
+      return answer && known ? { answer, explanation: explanation.trim() } : undefined;
+    }
+    const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
+    // The old answer stays whole when the fix repeats it, full stops and all.
+    const answer = old.find((whole) => said.startsWith(`${whole}.`)) ?? /^((?:\p{Lu}\.\s(?=\p{Ll}))?.+?)(?=\.\s|\.?$)/su.exec(said)?.[1];
+    const explanation = said.slice(answer?.length ?? 0).replace(/^[\s.]*/, '').trim();
+    return answer && explanation ? { answer, explanation } : undefined;
+  };
+  const said = read();
+  if (!said) throw new Error(`${who}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}>` : '<short answer>'}. <why>", with "Answer:" written once, to change its answer.`);
+  return said;
+}
+
+const withAnswer = (item: CheckItem, who: string, text: string): CheckItem => ({ ...item, ...readAnswer(who, text, item.options, [item.answer]) });
+const answerText = (item: { answer: string; explanation: string } | undefined) => item && `Answer: ${item.answer}. ${item.explanation}`;
+
 /** The text a Review puts in place of the Claim: the edit, the approved fix, or nothing for a rejection. */
 export function reviewedText(flag: Flag, review: Review): string | undefined {
   if (review.decision === 'edit') return review.editedText.trim();
@@ -84,10 +114,24 @@ export function writeClaim(job: HandoutJob, claimId: string, text: string): Hand
     else if (rest === 'u') updated = { ...page, usmle: text };
     else if (rest.startsWith('ac.')) {
       const id = rest.slice(3);
-      updated = { ...page, acKey: page.acKey.map((k) => (k.id === id ? { ...k, explanation: text } : k)) };
+      const item = job.pool.find((p) => p.id === id);
+      const official = item?.keyAnswer;
+      updated = {
+        ...page,
+        acKey: page.acKey.map((k) => {
+          if (k.id !== id) return k;
+          const said = readAnswer('This question', text, item?.options ?? null, [k.answer]);
+          const offKey = !!official && said.answer !== official;
+          // An answer a person gives is no longer uncertain, and one off the official key rests on the handout. A moved
+          // answer loses the recall note, which argued about the old one; off the key, the page says what the key says.
+          const basis = official ? (offKey ? 'handout' : 'key') : k.basis === 'uncertain' ? 'handout' : k.basis;
+          const moved = said.answer !== k.answer;
+          return { ...k, ...said, basis, ...(moved ? { recallNote: offKey ? `The official key says ${official}.` : null } : {}) };
+        }),
+      };
     } else if (rest.startsWith('check.')) {
       const i = Number(rest.slice(6)) - 1;
-      updated = { ...page, checks: page.checks.map((c, k) => (k === i ? { ...c, explanation: text } : c)) };
+      updated = { ...page, checks: page.checks.map((c, k) => (k === i ? withAnswer(c, 'This question', text) : c)) };
     } else if (rest === 'hook') {
       return { ...job, hooks: job.hooks.map((h) => (h.topic === index + 1 ? { ...h, summary: text } : h)) };
     }
@@ -102,6 +146,11 @@ export function writeClaim(job: HandoutJob, claimId: string, text: string): Hand
       ...job,
       summaries: job.summaries.map((s, i) => (i !== p ? s : { ...s, sections: replaceBullet(s.sections, Number(summary[2]) - 1, Number(summary[3]) - 1, text) })),
     };
+  }
+  const quiz = /^sum(\d+)\.quiz(\d+)$/.exec(claimId);
+  if (quiz) {
+    const [p, q] = [Number(quiz[1]) - 1, Number(quiz[2]) - 1];
+    return { ...job, summaries: job.summaries.map((s, i) => (i !== p ? s : { ...s, quiz: s.quiz.map((item, k) => (k === q ? withAnswer(item, 'This question', text) : item)) })) };
   }
   return job;
 }
@@ -120,12 +169,14 @@ export function rawTextAt(job: HandoutJob, claimId: string): string | undefined 
     if (rest === 'm') return page?.mnemonic ?? undefined;
     if (rest === 'x') return page?.lookalike ?? undefined;
     if (rest === 'u') return page?.usmle ?? undefined;
-    if (rest.startsWith('ac.')) return page?.acKey.find((k) => k.id === rest.slice(3))?.explanation;
-    if (rest.startsWith('check.')) return page?.checks[Number(rest.slice(6)) - 1]?.explanation;
+    if (rest.startsWith('ac.')) return answerText(page?.acKey.find((k) => k.id === rest.slice(3)));
+    if (rest.startsWith('check.')) return answerText(page?.checks[Number(rest.slice(6)) - 1]);
     if (rest === 'hook') return job.hooks.find((h) => h.topic === Number(topic[1]))?.summary;
   }
   const summary = /^sum(\d+)\.s(\d+)\.b(\d+)$/.exec(claimId);
   if (summary) return job.summaries[Number(summary[1]) - 1]?.sections[Number(summary[2]) - 1]?.bullets[Number(summary[3]) - 1]?.text;
+  const quiz = /^sum(\d+)\.quiz(\d+)$/.exec(claimId);
+  if (quiz) return answerText(job.summaries[Number(quiz[1]) - 1]?.quiz[Number(quiz[2]) - 1]);
   return undefined;
 }
 

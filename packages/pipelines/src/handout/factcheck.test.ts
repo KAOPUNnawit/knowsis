@@ -49,6 +49,8 @@ const deps = (roles = PRESETS[0]!.roles) => {
   return { gateway, deps: { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {} } };
 };
 
+const ANSWER_FORM = 'When a claim gives its answer as "Answer: <capital letter>. <reason>", write the corrected wording in that form too: the letter, a full stop, a space, then the reason.';
+
 describe('fact-check Stage', () => {
   it('checks every claim and joins verifier, rule and answer Flags', async () => {
     const { deps: d } = deps();
@@ -123,7 +125,7 @@ describe('fact-check Stage', () => {
     expect(gateway.calls.every((c) => c.role === 'verifier')).toBe(true);
   });
 
-  it('gives the verifier the handout’s own rules, without the deck’s answer form or tutor notes', async () => {
+  it('gives the verifier the handout’s own rules, with the answer form and without the deck’s tutor notes', async () => {
     const { gateway, deps: d } = deps();
     await runHandout(written(), d, 'factcheck');
     expect(new Set(gateway.calls.map((c) => c.system))).toEqual(new Set([
@@ -134,13 +136,15 @@ For each claim, judged only against its own cited evidence:
 - unsupported: the evidence does not state it, even if it may be true.
 - uncertain: the evidence is unreadable or ambiguous.
 Give a rationale of one or two sentences. When the evidence holds the words that settle it, quote them briefly (else null).
-For a contradicted or unsupported claim, give a corrected wording that the evidence supports (else null).`,
+For a contradicted or unsupported claim, give a corrected wording that the evidence supports (else null).
+${ANSWER_FORM}`,
       `You check short outside-knowledge lines from a medical study handout: mnemonics (m.), look-alike notes (x.), board notes ([USMLE]) and answers explained from textbook knowledge.
 For each line decide whether it states settled textbook fact that any standard source states the same way:
 - supported: settled and correct; a mnemonic is supported when its expansion is correct.
 - contradicted: wrong.
 - uncertain: contested, too specific to check, a single-study claim, or it gives a drug dose.
-Give a rationale of one or two sentences, quote null, and for a contradicted line a corrected wording (else null).`,
+Give a rationale of one or two sentences, quote null, and for a contradicted line a corrected wording (else null).
+${ANSWER_FORM}`,
     ]));
   });
 

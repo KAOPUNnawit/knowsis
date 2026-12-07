@@ -134,7 +134,7 @@ export function claimTable(job: HandoutJob): string {
   return [
     `# Claims in ${job.plan?.lecture?.title ?? job.title}`,
     '',
-    'Copy a Claim id into a seeded error, then write its text again with one mistake in it. Keep the [[tape target]] and ⟨⟩ marks. For an AC or Check item the text is its explanation.',
+    'Copy a Claim id into a seeded error, then write its text again with one mistake in it. Keep the [[tape target]] and ⟨⟩ marks. For a question the text is its answer and reason, as in "Answer: B. why".',
     '',
     '| Claim | Where | Cites PDF page | Text a seeded error replaces |',
     '| --- | --- | --- | --- |',

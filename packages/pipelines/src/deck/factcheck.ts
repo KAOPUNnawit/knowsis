@@ -2,7 +2,7 @@ import { type Claim, type Flag, type Review } from '@knowsis/core';
 import type { Answer } from '@knowsis/ai';
 import { type CheckedVerdict, type ClaimGroup, doseFlag, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { logAnswers } from '../handout/job.ts';
-import { keepMarks, reviewedText } from '../handout/review.ts';
+import { keepMarks, readAnswer, reviewedText } from '../handout/review.ts';
 import { PLACEMENT, PREFIX, leakedBlanks } from './cards.ts';
 import { type DeckFlow, checkDeckFlow } from './flow.ts';
 import type { DeckDeps, DeckJob } from './job.ts';
@@ -242,24 +242,6 @@ const withMarks = (old: string, text: string) => MARKS.reduce((t, [open, close])
 /** A place whose fix gets the old text's blanks and marks back wherever their words survive. */
 const marked = (old: string, write: (text: string) => DeckJob): Place => ({ text: old, write: (fix) => write(withMarks(old, fix)) });
 
-/**
- * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>"; an open
- * one gives the words up to the first full stop after "Answer:". Undefined otherwise, or when the fix says "Answer:"
- * more than once, so a fix never moves the key by a guess.
- */
-function readAnswer(text: string, options: string[] | null, old: string): { answer: string; explanation: string } | undefined {
-  if ((text.match(/answer\s*[:：]/gi) ?? []).length !== 1) return undefined;
-  if (options) {
-    const [, answer = '', explanation = ''] = /(?:^|\s)Answer: ([A-H])\. (\S[\s\S]*)$/.exec(text) ?? [];
-    return answer && LETTERS.indexOf(answer) < options.length ? { answer, explanation: explanation.trim() } : undefined;
-  }
-  const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
-  // The old answer stays whole when the fix repeats it, full stops and all.
-  const answer = [old, plain(old)].find((whole) => said.startsWith(`${whole}.`)) ?? /^(.+?)(?=\.\s|\.?$)/s.exec(said)?.[1];
-  const explanation = said.slice(answer?.length ?? 0).replace(/^[\s.]*/, '').trim();
-  return answer && explanation ? { answer, explanation } : undefined;
-}
-
 const FLOW_CLAIM = /^.+\.(fn|fnn|fe|fcv|fce)\.([a-z0-9_]+)\.([a-z0-9_]+)$/;
 
 /** Where a Claim id points in the deck: the text there now, and how to write new text in its place. */
@@ -341,8 +323,7 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
     const answer = q.answer;
     const options = q.item.options;
     const write = (text: string) => {
-      const said = readAnswer(text, options, answer.answer);
-      if (!said) throw new Error(`Question ${q.id}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}>` : '<short answer>'}. <why>", with "Answer:" written once, to change its answer.`);
+      const said = readAnswer(`Question ${q.id}`, text, options, [answer.answer, plain(answer.answer)]);
       // An open answer gets its own marks back first, so a fix that only drops them does not move it.
       const key = options ? said.answer : withMarks(answer.answer, said.answer);
       const moved = key !== answer.answer;
