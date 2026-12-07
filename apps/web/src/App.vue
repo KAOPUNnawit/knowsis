@@ -36,12 +36,8 @@ const main = [
   <div class="app">
     <aside class="side" aria-label="Knowsis">
       <div class="brand">
-        <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-          <path d="M1.5 11h4" />
-          <path d="M5.5 6.5a4.5 4.5 0 0 1 0 9" />
-          <path d="M16.5 6.5a4.5 4.5 0 0 0 0 9" />
-          <path d="M16.5 11h4" />
-          <circle cx="11" cy="11" r="0.9" fill="currentColor" stroke="none" />
+        <svg width="24" height="24" viewBox="36 21 88 88" fill="currentColor" aria-hidden="true">
+          <path d="M39,33.9 C52,32.4 64,35 73.2,40.2 C66.2,44.6 63,49.8 63,56 C63,63.6 66.6,70.6 73,76 L73,82.9 C65,78.4 52,76.3 39,76.9 Z M121,33.9 C108,32.4 96,35 86.8,40.2 C93.8,44.6 97,49.8 97,56 C97,63.6 93.4,70.6 87,76 L87,82.9 C95,78.4 108,76.3 121,76.9 Z M80,37.6 C80.6,48 83.4,54.4 92.6,55.6 C83.4,56.8 80.6,63 80,72.6 C79.4,63 76.6,56.8 67.4,55.6 C76.6,54.4 79.4,48 80,37.6 Z M54.6,88.3 Q80,92.2 105.4,88.3 Q80,101.7 54.6,88.3 Z" />
         </svg>
         Knowsis
       </div>
