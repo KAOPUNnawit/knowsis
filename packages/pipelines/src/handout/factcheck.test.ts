@@ -64,6 +64,41 @@ describe('fact-check Stage', () => {
     expect(job.flags.at(-1)?.suggestion).toBe('Lead inhibits ⟨ALA dehydratase⟩ and ⟨ferrochelatase⟩.');
   });
 
+  it('keeps the Verdicts it has when a later request fails, and asks only for the rest when it continues', async () => {
+    const saved: HandoutJob[] = [];
+    let down = true;
+    const gateway = recordedGateway({
+      'factcheck.evidence': verdictsFor,
+      'factcheck.outside': (req) => {
+        if (down) throw new Error('Rate limited.');
+        return verdictsFor(req);
+      },
+    });
+    const d = { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async (j: HandoutJob) => void saved.push(j) };
+    await expect(runHandout(written(), d, 'factcheck')).rejects.toThrow('Rate limited.');
+    const stopped = saved.at(-1)!;
+    expect(stopped.done).not.toContain('factcheck');
+    expect(stopped.verdicts.map((v) => v.claimId)).toEqual(['t1.s1.b1', 't1.s1.b2', 't1.check.1']);
+    expect(stopped.log.filter((e) => e.stage === 'factcheck')).toHaveLength(1);
+
+    down = false;
+    const asked = gateway.calls.length;
+    const job = await runHandout(stopped, d, 'factcheck');
+    expect(gateway.calls.slice(asked).map((c) => c.task)).toEqual(['factcheck.outside']);
+    // The same handout, checked in one go, has the same Flags and Verdicts.
+    const whole = await runHandout(written(), deps().deps, 'factcheck');
+    expect(job.flags).toEqual(whole.flags);
+    expect(job.verdicts).toEqual(whole.verdicts);
+  });
+
+  it('asks again for a claim the verifier gave no verdict on', async () => {
+    const { gateway, deps: d } = deps();
+    const skipped = { claimId: 't1.s1.b1', verdict: 'uncertain' as const, model: 'google:gemini-4-carbon', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null };
+    const job = await runHandout({ ...written(), verdicts: [skipped] }, d, 'factcheck');
+    expect(JSON.stringify(gateway.calls[0]!.content)).toContain('claim t1.s1.b1');
+    expect(job.verdicts.filter((v) => v.claimId === 't1.s1.b1').map((v) => v.verdict)).toEqual(['supported']);
+  });
+
   it('gives the verifier no writer reasoning or draft notes', async () => {
     const { gateway, deps: d } = deps();
     await runHandout(written(), d, 'factcheck');

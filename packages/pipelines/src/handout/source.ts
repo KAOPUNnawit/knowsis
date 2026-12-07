@@ -24,6 +24,10 @@ export const Numbering = z.object({
 });
 export type Numbering = z.infer<typeof Numbering>;
 
+/** Whether a source has a run of pages. A plan that names one it lacks would stop every later Stage, so it is refused. */
+export const hasPages = (source: LectureSource | undefined, from: number, to: number) => Boolean(source) && from >= 1 && from <= to && to <= source!.pageCount;
+export const NO_SUCH_PAGES = 'The planner named pages that the lecture does not have, three times in a row. Continue tries again; if it happens again, pick another planner in AI connections.';
+
 export const labelOf = (numbering: Numbering, page: number) => numbering.labels[String(page)] ?? String(page);
 
 /** "s14", "s14–17", "p. 9" or "p. 9–11", as the handout header and tags print them. */
