@@ -14,6 +14,7 @@ import {
 import type { Role } from '@knowsis/core';
 import { computed, reactive, ref } from 'vue';
 import { ai, choosePreset, preset, roles } from '../ai.ts';
+import { judge, judging, signIn, signOut } from '../judge.ts';
 import { PROFILES, profileId } from '../profiles.ts';
 import { TOKEN_URL, githubLogin, publishing } from '../publish.ts';
 
@@ -71,8 +72,8 @@ function pick(role: Role, encoded: string) {
 }
 
 function masked(provider: KeyProvider) {
-  const key = ai.connections[provider]?.apiKey ?? '';
-  return `····${key.slice(-4)}`;
+  const connection = ai.connections[provider];
+  return `····${connection && 'apiKey' in connection ? connection.apiKey.slice(-4) : ''}`;
 }
 
 async function save(provider: KeyProvider) {
@@ -174,6 +175,40 @@ function status(provider: TestableProvider) {
     </div>
   </header>
 
+  <section v-if="judge.state === 'signed-out' || judging" class="section" aria-labelledby="judge-h">
+    <div class="section-h">
+      <h2 id="judge-h">Judge access</h2>
+      <span class="muted">For pitch judges</span>
+    </div>
+    <div class="sheet rows">
+      <div class="row">
+        <div class="what">
+          <template v-if="judging">
+            <b>Judge mode: AI runs on Knowsis’s account</b>
+            <span class="meta">
+              Every Role uses the Balanced Preset, through Knowsis’s server to Anthropic and Google. Your own keys stay
+              saved on this device for when you sign out.
+            </span>
+          </template>
+          <template v-else>
+            <b>Have a judge code?</b>
+            <span class="meta">Enter it to try Knowsis on its own account, with no keys of your own.</span>
+            <form class="key-form" @submit.prevent="signIn(drafts.judge ?? ''), (drafts.judge = '')">
+              <label class="sr" for="judge-code">Judge code</label>
+              <input id="judge-code" v-model="drafts.judge" class="select" type="password" autocomplete="off" spellcheck="false" placeholder="Judge code" />
+              <button class="btn" type="submit">Sign in</button>
+            </form>
+            <span v-if="judge.message" class="meta" role="status">{{ judge.message }}</span>
+          </template>
+        </div>
+        <template v-if="judging">
+          <span class="v v-ok">Signed in</span>
+          <button class="btn" type="button" @click="signOut">Sign out</button>
+        </template>
+      </div>
+    </div>
+  </section>
+
   <section class="section" aria-labelledby="preset-h">
     <div class="section-h">
       <h2 id="preset-h">Preset</h2>
@@ -185,6 +220,7 @@ function status(provider: TestableProvider) {
         :key="p.id"
         type="button"
         :aria-pressed="p.id === preset.id"
+        :disabled="judging"
         @click="choosePreset(p.id)"
       >
         {{ p.name }}
@@ -221,6 +257,7 @@ function status(provider: TestableProvider) {
                   class="select"
                   :aria-label="`${row.label} model`"
                   :value="value(roles[row.role])"
+                  :disabled="judging"
                   @change="pick(row.role, ($event.target as HTMLSelectElement).value)"
                 >
                   <optgroup v-for="g in groups.filter((x) => x.models.length)" :key="g.provider" :label="g.label">
@@ -348,8 +385,8 @@ function status(provider: TestableProvider) {
       <section class="sheet pad stack" aria-labelledby="where-h">
         <h3 id="where-h">Where your keys go</h3>
         <p class="muted small">
-          Keys are saved in this browser only. Each one is sent only to its own provider, in a request header. Knowsis
-          has no server. Remove a key here, or clear this site’s data, to delete it.
+          Keys are saved in this browser only. Each one is sent only to its own provider, in a request header, never
+          through Knowsis’s server. Remove a key here, or clear this site’s data, to delete it.
         </p>
       </section>
     </aside>

@@ -3,6 +3,7 @@ import { Connections, ModelChoice, PRESETS, type Preset, type Roles, findModel }
 import { Role } from '@knowsis/core';
 import { computed, reactive, toRaw, watch } from 'vue';
 import { z } from 'zod';
+import { judging } from './judge.ts';
 
 // Everything here stays in this browser's storage. Keys leave the device only inside requests to their own provider.
 const Choices = z.object({
@@ -30,9 +31,13 @@ export const ai = reactive({
 watch(() => ai.connections, (value) => localStorage.setItem('synapse.connections', JSON.stringify(value)), { deep: true });
 watch(() => ai.choices, (value) => localStorage.setItem('synapse.ai', JSON.stringify(value)), { deep: true });
 
-export const preset = computed<Preset>(() => PRESETS.find((p) => p.id === ai.choices.preset) ?? PRESETS[0]!);
-export const roles = computed<Roles>(() => ({ ...preset.value.roles, ...ai.choices.overrides }));
-export const anyConnection = computed(() => Object.values(ai.connections).some(Boolean));
+// Judge mode runs the Balanced Preset on Knowsis's account; the person's own keys and choices wait, unchanged.
+const HOSTED: Connections = { anthropic: { hosted: true }, google: { hosted: true } };
+const BALANCED = PRESETS.find((p) => p.id === 'balanced')!;
+
+export const preset = computed<Preset>(() => (judging.value ? BALANCED : (PRESETS.find((p) => p.id === ai.choices.preset) ?? PRESETS[0]!)));
+export const roles = computed<Roles>(() => ({ ...preset.value.roles, ...(judging.value ? {} : ai.choices.overrides) }));
+export const anyConnection = computed(() => judging.value || Object.values(ai.connections).some(Boolean));
 
 /** A Verdict's "provider:model" as the catalog names it. */
 export function modelLabel(model: string | undefined): string | undefined {
@@ -50,7 +55,7 @@ export function choosePreset(id: string) {
 export async function gateway(): Promise<Gateway> {
   const { createGateway } = await import('@knowsis/ai');
   return createGateway({
-    connections: structuredClone(toRaw(ai.connections)),
+    connections: judging.value ? HOSTED : structuredClone(toRaw(ai.connections)),
     roles: JSON.parse(JSON.stringify(roles.value)) as Roles,
     fallbacks: preset.value.fallbacks,
   });
