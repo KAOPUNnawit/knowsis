@@ -169,3 +169,27 @@ export const XSS_FLOW_FIXTURE: DeckDoc = {
     },
   ],
 };
+
+/** A 6-branch wide flowchart with a long space-free Thai label to test dynamic viewBox width and grapheme wrapping. */
+export const WIDE_FLOW_FIXTURE: DeckDoc = {
+  ...FLOW_FIXTURE,
+  key: 'cvs1-flow-wide',
+  flows: [
+    {
+      id: 'audiogram',
+      title: 'Wide 6-branch clinical classification',
+      cite: 'Clinical slides, p.10',
+      nodes: [
+        { id: 's', label: 'Initial finding?', kind: 'start' },
+        { id: 'o1', label: 'ภาวะเลือดเป็นกรดและสูญเสียการได้ยินจากประสาทหูเสื่อม', kind: 'outcome' },
+        { id: 'o2', label: 'Outcome two', kind: 'outcome' },
+        { id: 'o3', label: 'Outcome three', kind: 'outcome' },
+        { id: 'o4', label: 'Outcome four', kind: 'outcome' },
+        { id: 'o5', label: 'Outcome five', kind: 'outcome' },
+        { id: 'o6', label: 'Outcome six', kind: 'outcome' },
+      ],
+      edges: ['o1', 'o2', 'o3', 'o4', 'o5', 'o6'].map((to, i) => ({ from: 's', to, label: `b${i + 1}` })),
+      cases: [{ id: 'c1', label: 'Case 1', vignette: 'Branch one.', path: ['s', 'o1'], expected: 'o1' }],
+    },
+  ],
+};

@@ -98,3 +98,51 @@ test('neutralizes hostile XSS payloads in every flowchart field in both live dec
   expect(await page.evaluate(() => (window as unknown as { pwned?: unknown }).pwned)).toBeUndefined();
   expect(errors).toEqual([]);
 });
+
+test('assigns unique SVG marker ids in Browse mode and fits wide 6-box Thai flowcharts inside viewBox', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+
+  await page.goto('e2e/deck/fixture.html?view=student&deck=flow#R-C1');
+  await expect(page.locator('#stage .flowx[data-flow="audiogram"] svg')).toBeVisible();
+  await page.locator('#vBrowse').click();
+  await expect(page.locator('#browse .flowx[data-flow="audiogram"] svg')).toBeVisible();
+
+  const markerCheck = await page.evaluate(() => {
+    const allIds = [...document.querySelectorAll('svg marker[id]')].map((m) => m.id);
+    const browseSvg = document.querySelector('#browse .flowx svg')!;
+    const browseMarkerIds = new Set([...browseSvg.querySelectorAll('marker[id]')].map((m) => m.id));
+    const edgeRefs = [...browseSvg.querySelectorAll('.fx-edge path')].map((p) => {
+      const m = /url\(#([^)]+)\)/.exec(p.getAttribute('marker-end') || '');
+      return m ? m[1] : null;
+    });
+    return {
+      total: allIds.length,
+      unique: new Set(allIds).size,
+      edgeRefsValid: edgeRefs.length > 0 && edgeRefs.every((id) => id !== null && browseMarkerIds.has(id)),
+    };
+  });
+  expect(markerCheck.total).toBeGreaterThanOrEqual(4);
+  expect(markerCheck.unique).toBe(markerCheck.total);
+  expect(markerCheck.edgeRefsValid).toBe(true);
+
+  await page.goto('e2e/deck/fixture.html?view=student&deck=flow-wide#R-C1');
+  await expect(page.locator('#stage .flowx svg .fx-node')).toHaveCount(7);
+  const wideCheck = await page.evaluate(() => {
+    const svg = document.querySelector('#stage .flowx svg')!;
+    const [, , w] = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number);
+    const clipped = [...svg.querySelectorAll('.fx-node > rect')].filter((r) => {
+      const x = Number(r.getAttribute('x')), rw = Number(r.getAttribute('width'));
+      return x < 0 || x + rw > w!;
+    }).length;
+    const detachedThai = [...svg.querySelectorAll('.fx-node text.fx-t')]
+      .map((t) => t.textContent || '')
+      .filter((s) => /^[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/.test(s));
+    return { w, clipped, detachedThai };
+  });
+  expect(wideCheck.w).toBeGreaterThan(760);
+  expect(wideCheck.clipped).toBe(0);
+  expect(wideCheck.detachedThai).toEqual([]);
+  expect(errors).toEqual([]);
+});

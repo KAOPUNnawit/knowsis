@@ -1,25 +1,41 @@
 /* Offline deterministic SVG flowchart renderer & step-by-step case walker for Knowsis decks and static PDFs. */
 (() => {
   const SAFE_ID = /^[a-z0-9][a-z0-9_]{0,40}$/;
+  const KINDS = new Set(['start', 'decision', 'outcome']);
+  const GRAPHEME = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+  const graphemes = (s) => (GRAPHEME ? Array.from(GRAPHEME.segment(s), (x) => x.segment) : Array.from(s));
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const MAP = Object.create(null);
   const ST = Object.create(null);
+  let nextMk = 0;
   for (const f of window.DECK_FLOWS || []) if (f && typeof f.id === 'string' && SAFE_ID.test(f.id)) MAP[f.id] = f;
 
   function wrapLines(text, maxChars) {
     const out = [];
+    let curLen = 0;
     for (const word of String(text || '').split(/\s+/).filter(Boolean)) {
-      const cur = out[out.length - 1];
-      if (!cur || cur.length + 1 + word.length > maxChars) {
-        if (word.length > maxChars) for (let i = 0; i < word.length; i += maxChars) out.push(word.slice(i, i + maxChars));
-        else out.push(word);
-      } else out[out.length - 1] = cur + ' ' + word;
+      const parts = graphemes(word);
+      if (!out.length || curLen + 1 + parts.length > maxChars) {
+        if (parts.length > maxChars) {
+          for (let i = 0; i < parts.length; i += maxChars) {
+            const chunk = parts.slice(i, i + maxChars);
+            out.push(chunk.join(''));
+            curLen = chunk.length;
+          }
+        } else {
+          out.push(word);
+          curLen = parts.length;
+        }
+      } else {
+        out[out.length - 1] += ' ' + word;
+        curLen += 1 + parts.length;
+      }
     }
     return out.length ? out : [''];
   }
 
   function layout(flow) {
-    const W = 760, PAD = 16, GAP_X = 44, GAP_Y = 62;
+    const PAD = 16, GAP_X = 44, GAP_Y = 62, MIN_BW = 120;
     const layer = Object.create(null);
     for (const n of flow.nodes) layer[n.id] = n.kind === 'start' ? 0 : 1;
     for (let pass = 0; pass < flow.nodes.length; pass++) {
@@ -34,11 +50,14 @@
     }
     const rows = [];
     for (const n of flow.nodes) (rows[layer[n.id] || 0] || (rows[layer[n.id] || 0] = [])).push(n);
+    const activeRows = rows.filter(Boolean);
+    const maxRowWidth = Math.max(0, ...activeRows.map((row) => row.length * MIN_BW + (row.length - 1) * GAP_X));
+    const W = Math.max(760, maxRowWidth + PAD * 2);
     const boxes = Object.create(null);
     let y = 14;
-    for (const row of rows.filter(Boolean)) {
+    for (const row of activeRows) {
       const k = row.length;
-      const bw = Math.min(260, Math.max(120, Math.floor((W - PAD * 2 - (k - 1) * GAP_X) / k)));
+      const bw = Math.min(260, Math.max(MIN_BW, Math.floor((W - PAD * 2 - (k - 1) * GAP_X) / k)));
       const maxChars = Math.max(12, Math.floor((bw - 24) / 7.8));
       const measured = row.map((n) => {
         const lines = wrapLines(n.label, maxChars);
@@ -80,10 +99,10 @@
       h += '</g>';
     }
     for (const n of flow.nodes) {
-      const b = boxes[n.id], on = Boolean(vs.on[n.id]);
-      const cls = `fx-node k-${n.kind}${on ? ' on' : ''}${vs.cur === n.id ? ' cur' : ''}${vs.done === n.id ? ' done' : ''}${vs.sel === n.id ? ' sel' : ''}${vs.dim && !on ? ' dim' : ''}`;
+      const b = boxes[n.id], on = Boolean(vs.on[n.id]), kind = KINDS.has(n.kind) ? n.kind : 'decision';
+      const cls = `fx-node k-${kind}${on ? ' on' : ''}${vs.cur === n.id ? ' cur' : ''}${vs.done === n.id ? ' done' : ''}${vs.sel === n.id ? ' sel' : ''}${vs.dim && !on ? ' dim' : ''}`;
       const attrs = interactive ? ` data-n="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.label)}"` : '';
-      const rx = n.kind === 'start' ? 22 : n.kind === 'decision' ? 6 : 12;
+      const rx = kind === 'start' ? 22 : kind === 'decision' ? 6 : 12;
       const top = Math.round(b.y + b.h / 2 - ((b.lines.length - 1) * 18) / 2 + 5), cx = Math.round(b.x + b.w / 2);
       h += `<g class="${cls}"${attrs}><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${rx}"/>${b.lines.map((line, i) => `<text class="fx-t" x="${cx}" y="${top + i * 18}" text-anchor="middle">${esc(line)}</text>`).join('')}</g>`;
     }
@@ -103,7 +122,9 @@
     shown.forEach((nid, i) => { on[nid] = true; if (i > 0) onE[shown[i - 1] + '>' + nid] = true; });
     const finished = Boolean(active && st.step >= active.path.length);
     const cur = shown.length ? shown[shown.length - 1] : null;
-    const vs = { key: id, on, onE, cur, done: finished ? cur : null, sel: st.sel, dim: Boolean(active) };
+    let mk = el.getAttribute('data-mk');
+    if (!mk) { mk = String(++nextMk); el.setAttribute('data-mk', mk); }
+    const vs = { key: `${id}-${mk}`, on, onE, cur, done: finished ? cur : null, sel: st.sel, dim: Boolean(active) };
 
     let h = `<div class="fx-head"><b>${esc(flow.title)}</b><span>${esc(flow.cite)}</span></div>`;
     h += `<div class="fx-cases" role="group" aria-label="Preset cases">${flow.cases.map((c) => `<button type="button" class="fx-btn${st.caseId === c.id ? ' on' : ''}" data-a="case" data-k="${esc(c.id)}">${esc(c.label)}</button>`).join('')}</div>`;
@@ -163,7 +184,7 @@
     },
     printHtml(id) {
       const flow = id && MAP[id];
-      return flow ? `<div class="flowx fx-print"><div class="fx-head"><b>${esc(flow.title)}</b><span>${esc(flow.cite)}</span></div><div class="fx-scroll">${renderSvg(flow, { ...STATIC, key: id + 'p' }, false)}</div></div>` : '';
+      return flow ? `<div class="flowx fx-print"><div class="fx-head"><b>${esc(flow.title)}</b><span>${esc(flow.cite)}</span></div><div class="fx-scroll">${renderSvg(flow, { ...STATIC, key: `${id}-p${++nextMk}` }, false)}</div></div>` : '';
     },
   };
 

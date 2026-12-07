@@ -162,11 +162,15 @@ const FONTS =
   '<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">';
 
 const FLOW_ID_RE = /^[a-z0-9][a-z0-9_]{0,40}$/;
+const FLOW_KINDS = new Set(['start', 'decision', 'outcome']);
 const isSafeFlowId = (id: string) => FLOW_ID_RE.test(id) && id !== '__proto__' && id !== 'prototype' && id !== 'constructor' && !(id in Object.prototype);
 function checkedFlows(flows: DeckDocFlow[] | undefined): DeckDocFlow[] {
   for (const f of flows ?? []) {
     if (!isSafeFlowId(f.id)) throw new Error(`Invalid flowchart id: ${f.id.slice(0, 40)}`);
-    for (const n of f.nodes) if (!isSafeFlowId(n.id)) throw new Error(`Invalid flowchart node id: ${n.id.slice(0, 40)}`);
+    for (const n of f.nodes) {
+      if (!isSafeFlowId(n.id)) throw new Error(`Invalid flowchart node id: ${n.id.slice(0, 40)}`);
+      if (!FLOW_KINDS.has(n.kind)) throw new Error(`Invalid flowchart node kind: ${String(n.kind).slice(0, 40)}`);
+    }
     for (const c of f.cases) if (!isSafeFlowId(c.id)) throw new Error(`Invalid flowchart case id: ${c.id.slice(0, 40)}`);
   }
   return flows ?? [];

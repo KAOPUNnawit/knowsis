@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FIXTURE, FLOW_FIXTURE, XSS_FLOW_FIXTURE } from './deck.fixture.ts';
+import { FIXTURE, FLOW_FIXTURE, WIDE_FLOW_FIXTURE, XSS_FLOW_FIXTURE } from './deck.fixture.ts';
+import flowApp from './flow-app.js?raw';
 import { type DeckDoc, deckSlug, renderDeck, renderDeckPdf } from './render.ts';
 
 const student = renderDeck(FIXTURE, 'student');
@@ -182,5 +183,41 @@ describe('deck flowcharts (interactive and static PDF)', () => {
       flows: [{ ...FLOW_FIXTURE.flows![0]!, nodes: [{ id: '__proto__', label: 'x', kind: 'start' }] }],
     };
     expect(() => renderDeck(badNodeId, 'student')).toThrow(/Invalid flowchart node id/);
+    const badNodeKind: DeckDoc = {
+      ...FLOW_FIXTURE,
+      flows: [{
+        ...FLOW_FIXTURE.flows![0]!,
+        nodes: [{ id: 'q1', label: 'x', kind: 'decision" onmouseover="window.pwned=4' as 'decision' }],
+      }],
+    };
+    expect(() => renderDeck(badNodeKind, 'student')).toThrow(/Invalid flowchart node kind/);
+
+    // Even if a direct caller bypasses checkedFlows, flow-app.js whitelists node.kind.
+    const fakeWin: Record<string, unknown> = { PRINT: true, DECK_FLOWS: badNodeKind.flows };
+    new Function('window', flowApp)(fakeWin);
+    const rendered = (fakeWin.FLOWS as { printHtml: (id: string) => string }).printHtml('audiogram');
+    expect(rendered).not.toContain('onmouseover');
+    expect(rendered).toContain('class="fx-node k-decision"');
+  });
+
+  it('expands SVG viewBox for 6-box layers and wraps Thai text on grapheme boundaries', () => {
+    const fakeWin: Record<string, unknown> = { PRINT: true, DECK_FLOWS: WIDE_FLOW_FIXTURE.flows };
+    new Function('window', flowApp)(fakeWin);
+    const svg = (fakeWin.FLOWS as { printHtml: (id: string) => string }).printHtml('audiogram');
+    const vb = /viewBox="0 0 (\d+) (\d+)"/.exec(svg);
+    expect(vb).not.toBeNull();
+    const W = Number(vb![1]);
+    expect(W).toBeGreaterThan(760);
+    const rects = [...svg.matchAll(/<g class="fx-node[^"]*"><rect x="(-?\d+)" y="\d+" width="(\d+)"/g)];
+    expect(rects).toHaveLength(7);
+    for (const [, xs, ws] of rects) {
+      const x = Number(xs), w = Number(ws);
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x + w).toBeLessThanOrEqual(W);
+    }
+    const lines = [...svg.matchAll(/<text class="fx-t"[^>]*>([^<]+)<\/text>/g)].map((m) => m[1]!);
+    const thaiLines = lines.filter((l) => /[\u0E00-\u0E7F]/.test(l));
+    expect(thaiLines.length).toBeGreaterThan(1);
+    for (const line of thaiLines) expect(line, line).not.toMatch(/^[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/);
   });
 });
