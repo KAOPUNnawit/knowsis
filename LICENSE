@@ -1,24 +1,7 @@
-MIT License
+Copyright (c) 2026 Punnawit Wasinrat and the Knowsis contributors. All rights reserved.
 
-Copyright (c) 2026 Punnawit Wasinrat and the Knowsis contributors
+Knowsis is not open source for now. The owner plans to release it under an open-source licence after the Visionaries Pitching 2026 competition. Until then, no licence is granted to use, copy, modify or distribute this code beyond viewing it where GitHub's terms allow.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Copies obtained while this repository carried the MIT License (before 7 December 2026) keep the rights that licence gave.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-The files in data/dramas/ are licensed separately under CC BY-SA 4.0; see
-data/dramas/LICENSE.md.
+The drama list in data/dramas is licensed separately under CC BY-SA 4.0; see data/dramas/LICENSE.md.
