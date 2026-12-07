@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { SpotItem } from '../spot/station.ts';
 import { HandoutJob, runHandout } from './job.ts';
 import type { PaperFile, PoolItem } from './papers.ts';
-import { type PlacedStation, placeStations, splitStations, stationView } from './spots.ts';
+import { type PlacedStation, isMock, placeStations, splitStations, spotLabel, stationView } from './spots.ts';
 
 const item = (number: string, options: string[], answer: string | null): SpotItem => ({ number, stem: `Identify structure ${number}`, options, answer });
 const station = (page: number, ...items: SpotItem[]) => ({ page, items });
@@ -41,6 +41,33 @@ describe('placing a spot test’s stations', () => {
     const { placed, dropped } = await place([key('p1', 'AC79', [nerve, artery])], [1]);
     expect(placed).toHaveLength(1);
     expect(dropped).toEqual([{ file: 'AC79 spot key.pdf', number: 'station 2', reason: 'The model did not say which topic teaches it.' }]);
+  });
+
+  it.each([
+    ['mock spot 82 key.pdf', null, 'Mock spot 82'],
+    ['AnswerKey_demoSPOT.pdf', null, 'Mock spot'],
+    ['Demo Spot MDCU82.pdf', 'AC82', 'Mock spot 82'],
+    ['mock spot test 2026.pdf', null, 'Mock spot'],
+    ['MDCU82 mock spot key.pdf', 'AC82', 'Mock spot 82'],
+    ['Spot mock AC82.pdf', 'AC82', 'Mock spot 82'],
+    ['AC79 spot key.pdf', 'AC79', 'AC79'],
+    ['spot key.pdf', null, null],
+  ])('labels %s', (name, year, label) => {
+    expect(spotLabel({ ...key('p1', 'AC79', []), name, year })).toBe(label);
+  });
+
+  it('takes no real exam for a mock because of where its folder and name meet', () => {
+    expect(isMock({ ...key('p1', 'AC79', []), path: 'Anatomy/Demo', name: 'spot MDCU79 key.pdf' })).toBe(false);
+    expect(isMock({ ...key('p1', 'AC79', []), path: 'Anatomy/Mock spot', name: 'key.pdf' })).toBe(true);
+  });
+
+  it('never counts a mock test as a year that asked a structure', async () => {
+    const mock = { ...key('p2', 'AC82', [nerve]), name: 'mock spot 82.pdf', year: null };
+    const { placed, merged } = await place([key('p1', 'AC79', [nerve]), mock], [1], [1]);
+    expect(placed.map((s) => s.years)).toEqual([['AC79'], ['Mock spot 82']]);
+    expect(merged).toBe(0);
+    // A real exam's station comes before it.
+    expect(splitStations(placed.toReversed(), []).onTopic.map((s) => s.years[0])).toEqual(['AC79', 'Mock spot 82']);
   });
 
   it('drops a station whose answer the key does not give, and says so', async () => {

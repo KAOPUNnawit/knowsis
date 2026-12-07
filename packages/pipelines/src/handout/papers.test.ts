@@ -433,6 +433,15 @@ describe('past-paper Stage in the Job', () => {
     expect(html).toContain('<span class="src">Check</span>');
   });
 
+  it('never reads a mock test as a past paper, whatever year its name gives', async () => {
+    const mock = { ...job(), papers: [file({ name: 'Demo Spot MDCU82.pdf', year: 'AC82' })] };
+    const gateway = recordedGateway({});
+    const none = async () => new Uint8Array();
+    const done = await runHandout(mock, { gateway, pdf: none, image: none, save: async () => {} }, 'papers');
+    expect(done.paperReport!.skipped).toEqual([{ file: 'Demo Spot MDCU82.pdf', reason: 'A mock test, which is no past exam, with no typed station to read.' }]);
+    expect(gateway.calls).toHaveLength(0);
+  });
+
   it('turns an answer it could not settle into a Flag', async () => {
     const gateway = recordedGateway({
       'handout.papers': [{ items: [extracted()] }, { items: [] }],
