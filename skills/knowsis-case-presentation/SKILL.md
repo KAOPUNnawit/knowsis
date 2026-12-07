@@ -7,6 +7,8 @@ description: "Turns a clinical case, lecture handouts and past papers into an in
 
 Follow `references/PROMPT.md` exactly. It is the full, tested procedure; the rules below come on top of it.
 
+If the reference repository cannot be reached, copy the engine from `references/engine/` instead of rebuilding it. It is KAOPUNnawit/acute-limb-ischemia at commit b8fe16b, the commit the prompt pins, unchanged. It holds every file the prompt copies except `.gitignore` and `.nojekyll`.
+
 ## Knowsis rules
 
 - Accuracy outranks coverage: every fact cites its slide, page or timestamp. Never invent a past-paper item, answer key, hook, citation or number.

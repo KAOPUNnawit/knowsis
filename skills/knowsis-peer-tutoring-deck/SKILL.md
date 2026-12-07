@@ -7,6 +7,8 @@ description: "Builds a question-first peer-tutoring package from lecture handout
 
 Follow `references/PROMPT.md` exactly. It is the full, tested procedure; the rules below come on top of it.
 
+If GitHub cannot be reached, `references/engine/` holds part of the engine, unchanged from KAOPUNnawit/ns-peer-tutoring: the deck and notes apps (`*-app.js`, `*-body.html`), their stylesheets, `lib.js`, and `lite-engine.js`, which is `data/lite.js` up to its first card spec. Put `lib.js` and `lite-engine.js` in `data/` (the second as `lite.js`, with your card specs after the engine) and the rest in `src/`. The flowchart, build, check and print scripts are only in the repository.
+
 ## Knowsis rules
 
 - Accuracy outranks coverage: every fact cites its slide, page or timestamp. Never invent a past-paper item, answer key, hook, citation or number.
