@@ -1,6 +1,6 @@
 import type { Answer, Gateway, Part, PdfPage } from '@knowsis/ai';
 import { z } from 'zod';
-import { type LectureSource, type Numbering, labelOf } from './source.ts';
+import { type LectureSource, NO_SUCH_PAGES, type Numbering, hasPages, labelOf } from './source.ts';
 
 export const TopicPlan = z.object({
   /** What the title page prints, for the cover; null when it prints nothing usable. */
@@ -63,7 +63,7 @@ Make the topic plan:
 - Refer to pages by their PDF page number (counting the first page as 1), not by the printed slide number.
 - Also copy from the title page, exactly as printed, the lecture title, the course or block, the lecturer and the date. Use null for any it does not print.`;
 
-/** Stage 1: the planner Role returns the topic plan; code checks it and sends broken rules back, at most twice. */
+/** Stage 1: the planner Role returns the topic plan; code checks it and sends broken rules back, at most twice. A plan that still names pages the lecture lacks stops the Stage. */
 export async function planTopics(
   gateway: Gateway,
   input: { source: LectureSource; numbering: Numbering; pdf: Uint8Array; image: (page: number) => Promise<Uint8Array> },
@@ -91,5 +91,6 @@ export async function planTopics(
     problems = checkTopicPlan(plan, source);
     if (problems.length === 0) break;
   }
+  if (!plan!.topics.every((t) => hasPages(source, t.from, t.to))) throw new Error(NO_SUCH_PAGES);
   return { plan: plan!, problems, answers };
 }
