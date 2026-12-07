@@ -300,3 +300,17 @@ describe('Lecture glossary', () => {
     expect(kept(lines, [{ term: 'hypertension', time: '00:02:40' }])).toEqual(['hypertension 160']);
   });
 });
+
+describe('Lecture quiz', () => {
+  it('leaves out a question whose answer letter names no option, so no student is marked wrong on every choice', () => {
+    const at = { explanation: 'Calcium raises the threshold.', start: '00:15:05', end: '00:16:00' };
+    const quiz = [
+      { question: 'Four options, answer D', options: ['K', 'Ca', 'Na', 'Mg'], answer: 'D', ...at },
+      { question: 'Four options, answer E', options: ['K', 'Ca', 'Na', 'Mg'], answer: 'E', ...at },
+      { question: 'Two options, answer C', options: ['High', 'Low'], answer: 'C', ...at },
+    ];
+    const meta = { id: 'l1', url: URL_, title: 'CVS EP.1', durationSec: 1500, models: {}, createdAt: '2026-12-07T10:00:00.000Z' };
+    const lecture = toLectureFormat(meta, [{ start: 905, end: 912, text: 'hypercalcemia' }], { ...analysis, quiz });
+    expect(lecture.quiz.map((q) => q.item.stem)).toEqual(['Four options, answer D']);
+  });
+});
