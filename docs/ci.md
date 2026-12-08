@@ -2,6 +2,14 @@
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`: typecheck, unit tests, the Studio build, the Skill Pack build, the Playwright screens (desktop, phone, WebKit), and the Companion's ruff and pytest.
 
+After the Studio build, `scripts/check-entry.sh` fails the run when the Job code is in the first download. `App.vue` reaches `jobs.ts`, `handouts.ts` and pdf.js only through `import()`, and one plain import undoes that without failing any other check. The script checks two things: that a `jobs-*.js` chunk exists, and that the entry chunk stays under a ceiling. To run it locally:
+
+```sh
+pnpm build && bash scripts/check-entry.sh
+```
+
+When the shell itself grows past the ceiling, raise `ceiling` in the script.
+
 ## Where it runs
 
 By default, on GitHub's `ubuntu-latest` machines. A private repository on GitHub Free gets about 2,000 of those minutes a month, and this workflow needs about 7,600. So a private Knowsis runs CI on its own machine instead: a self-hosted runner, which GitHub does not charge for.
