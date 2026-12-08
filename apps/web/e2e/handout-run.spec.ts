@@ -167,3 +167,27 @@ test('a new lecture read after a stop shows no older reason', async ({ page, bro
   await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
   expect(planner).toHaveLength(2);
 });
+
+test('an older Job opened while another handout is read shows its own state, not that read', async ({ page }) => {
+  await mockModels(page);
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Try the Medicine sample handout' }).click();
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left', { timeout: 30_000 });
+
+  const release = await holdSample(page, 'laws-of-motion');
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Try the Physics sample handout' }).click();
+  await expect(page.getByText('Loading the Physics sample…')).toBeVisible();
+  await page.goto('#/');
+  await page.getByRole('link', { name: /^Open .*cardiac-cycle/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle');
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
+  await expect(page.getByRole('button', { name: 'Continue: Topic plan' })).toBeVisible();
+  await expect(page.getByText('Loading the Physics sample…')).toHaveCount(0);
+
+  // The Physics handout is made out of sight; this screen stays on the Job it was opened for.
+  release();
+  await expect.poll(() => handouts(page), { timeout: 30_000 }).toBe(2);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle');
+  await expect(page.getByRole('button', { name: 'Continue: Topic plan' })).toBeVisible();
+});
