@@ -4,6 +4,7 @@ import { CheckedVerdict } from '@knowsis/factcheck';
 import { type DeckDoc, type DeckFigure, type DeckItem, deckPdfFile } from '@knowsis/engines';
 import { z } from 'zod';
 import { WebUrl, logAnswers } from '../handout/job.ts';
+import { bareAnswer } from '../handout/pages.ts';
 import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../handout/papers.ts';
 import { LectureSource } from '../handout/source.ts';
 import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
@@ -223,7 +224,7 @@ function question(item: PoolItem, answer: DeckAnswer | undefined, id: string): D
   const options = item.options ? ` ${item.options.map((o, i) => `${'ABCDEFGH'[i]}. ${o}`).join(' · ')}` : '';
   if (!answer || answer.basis === 'uncertain') return { t: 'open', id, src, core, q: `${q}${options}`, ans: `Answer uncertain.${answer?.recallNote ? ` ${answer.recallNote}` : ''}` };
   // The recall note rides in the Engine's flag line, which Thai answer bullets do not replace.
-  return { t: 'open', id, src, core, q: `${q}${options}`, ans: `${answer.answer}. ${answer.explanation}`, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
+  return { t: 'open', id, src, core, q: `${q}${options}`, ans: `${bareAnswer(answer.answer)}. ${answer.explanation}`, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
 }
 
 export const nextDeckStage = (job: DeckJob) => DECK_STAGES.find((s) => !job.done.includes(s));
