@@ -52,6 +52,20 @@ test('each sample starts a handout with its PDF', async ({ page }) => {
   }
 });
 
+test('a sample tapped on the Handout form with two PDFs chosen makes one handout from the sample and queues no batch', async ({ page }) => {
+  const planner = await mockModels(page);
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles(
+    ['laws-of-motion.pdf', 'cellular-respiration.pdf'].map((file) => ({ name: file, mimeType: 'application/pdf', buffer: readFileSync(new URL(`../public/samples/${file}`, import.meta.url)) })),
+  );
+  await expect(page.getByRole('button', { name: 'Queue 2 handouts' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Medicine' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle', { timeout: 30_000 });
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
+  expect(await saved(page, 'listJobs')).toBe(1);
+  expect(planner.some((body) => body.includes(base64('cardiac-cycle.pdf')))).toBe(true);
+});
+
 test('each sample starts a deck with its PDF, named after the sample', async ({ page }) => {
   const planner = await mockModels(page);
   await page.goto('#/tutoring');
