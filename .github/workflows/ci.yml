@@ -25,6 +25,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm build
+      # The screen tests run on the dev server, which serves any page; only the build can lose one (#207).
+      - run: grep -q '<h1>Lecture Kit</h1>' apps/web/dist/lecture-kit.html
       - run: pnpm build:skills
       # --with-deps installs system libraries with sudo; a self-hosted runner has them already (docs/ci.md).
       - run: pnpm --filter @knowsis/web exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium webkit
