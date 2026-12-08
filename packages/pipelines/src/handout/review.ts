@@ -53,14 +53,14 @@ const LEAD = /(?:^|\s)(?:e\.g|i\.e|approx|vs)$/;
 /**
  * What the full stop at `at` does in an open answer. It is part of the answer with no reason after it, after a title
  * ("St.") or a `LEAD`, and after an initial before a lower-case word ("E. coli"). After a dotted abbreviation ("U.S. Food
- * …", "p.o. See …"), or before any other lower-case word, a number or a lone capital letter that ends a sentence or the
- * text ("Hep. B. See …", "Vagus nerve. X. See …"), it may end the answer or be part of it. Otherwise it ends the answer.
+ * …", "p.o. See …"), or before any other lower-case word, a number or a lone capital letter that ends a sentence, a line
+ * or the text ("Hep. B. See …", "Vagus nerve. X. See …"), it may end the answer or be part of it. Otherwise it ends the answer.
  */
 function fullStop(said: string, at: number): 'part' | 'either' | 'ends' {
   const before = said.slice(0, at);
   const after = said.slice(at + 1);
   if (!/^\s+\S/u.test(after) || TITLE.test(before) || LEAD.test(before) || (/(?:^|\s)\p{Lu}$/u.test(before) && /^\s+\p{Ll}/u.test(after))) return 'part';
-  return /\.\p{L}$/u.test(before) || /^\s+(?:[\p{Ll}\p{N}]|\p{Lu}(?:\.(?!\s+\p{Ll})|$))/u.test(after) ? 'either' : 'ends';
+  return /\.\p{L}$/u.test(before) || /^\s+(?:[\p{Ll}\p{N}]|\p{Lu}(?:\.(?!\s+\p{Ll})|\s*(?:\n|$)))/u.test(after) ? 'either' : 'ends';
 }
 
 /** The recall note of an answer moved off the official key: what the key says, taken from the key and not the slides. */
@@ -70,8 +70,8 @@ export const offKeyNote = (official: string) => `The official key says ${bareAns
  * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>", or with
  * an old answer (`old`, as it may be written, the official key among them) whole, such as a key of several marked
  * letters; an open one gives the words, or an old answer whole, up to the first full stop that is not part of the answer
- * (`fullStop`), if that one ends it, or the answer on a line of its own under "Answer:"; never with a full stop of its own
- * at the end ("C." is the answer C).
+ * (`fullStop`), if that one ends it and no line break comes first, or the answer on a line of its own under "Answer:";
+ * never with a full stop of its own at the end ("C." is the answer C).
  * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason; the error
  * says what to type for the shape it refused.
  */
@@ -98,12 +98,14 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     const reason = next.join('\n').trim();
     if (opener && reason && !/\.\s*$/.test(line) && ![...line.matchAll(/\./g)].some((m) => fullStop(line, m.index) === 'ends')) return { answer: line.trim(), explanation: reason };
     // The old answer stays whole when the fix repeats it, full stops and all, the longest first. The answer then ends at
-    // the next full stop that is not part of it, and only if that one ends it: one that may also be part of it leaves two
-    // readings, so the fix is refused.
+    // the next full stop that is not part of it, and only if that one ends it: one that may also be part of it, or a line
+    // break before it, leaves two readings, so the fix is refused.
     const whole = olds.filter((o) => said.startsWith(`${o}.`)).reduce((a, b) => (b.length > a.length ? b : a), '');
-    const stop = [...said.matchAll(/\./g)].map((m) => ({ at: m.index, does: fullStop(said, m.index) })).find((s) => s.at >= whole.length && s.does !== 'part');
+    const stop = [...said.matchAll(/[.\n]/g)]
+      .map((m) => ({ at: m.index, does: m[0] === '\n' ? 'either' : fullStop(said, m.index) }))
+      .find((s) => s.at >= whole.length && s.does !== 'part');
     if (stop?.does === 'either') {
-      return `the full stop after "${said.slice(0, stop.at).trim()}" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line.`;
+      return `the ${said[stop.at] === '\n' ? 'line break' : 'full stop'} after "${said.slice(0, stop.at).trim()}" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line.`;
     }
     if (stop?.does !== 'ends') return undefined;
     const answer = bareAnswer(said.slice(0, stop.at));
