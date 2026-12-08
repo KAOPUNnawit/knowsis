@@ -26,8 +26,10 @@ for (const [file, query, width, height, scale] of [['og.png', '', 1200, 630, 1],
       svg.setAttribute('viewBox', viewBox);
       svg.innerHTML = shapes;
     }
-    await document.fonts.ready;
-    return ['600 40px "Bai Jamjuree"', '400 27px "IBM Plex Sans"', '500 20px "IBM Plex Mono"'].filter((font) => !document.fonts.check(font));
+    // load() resolves with the faces it found. check() is no use here: it is true for a family the page never got.
+    const fonts = ['600 40px "Bai Jamjuree"', '400 27px "IBM Plex Sans"', '500 20px "IBM Plex Mono"'];
+    const faces = await Promise.all(fonts.map((font) => document.fonts.load(font)));
+    return fonts.filter((_, i) => !faces[i].length);
   }, mark);
   // Without its fonts the share image is drawn in a fallback face; the icons hold no text.
   if (!query && missing.length) throw new Error(`These fonts did not load, so og.png was not drawn: ${missing.join(', ')}. Is the network up?`);
