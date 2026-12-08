@@ -47,20 +47,26 @@ const replaceBullet = (sections: WrittenSection[], s: number, b: number, text: s
 
 const LETTERS = 'ABCDEFGH';
 const TITLE = /(?:^|\s)(?:St|Dr|Mt|Mr|Mrs|Ms|Prof)$/;
+/** Abbreviations no answer ends with, so their full stop is the answer's: "e.g. aspirin", "approx. 5 mg". */
+const LEAD = /(?:^|\s)(?:e\.g|i\.e|approx|vs)$/;
 
 /**
- * Whether the full stop that opens `rest` can end an answer. A reason must follow, and it starts with a capital letter, so
- * a full stop before a lower-case word or a number is an abbreviation's ("e.g. aspirin", "approx. 5 mg", "E. coli"). A
- * lone letter that ends a sentence starts no reason either: it ends the answer ("Hep. B. …").
+ * What the full stop at `at` does in an open answer. It is part of the answer with no reason after it, after a title
+ * ("St."), a `LEAD` or a dotted abbreviation ("U.S."), after an initial before a lower-case word ("E. coli"), and before a
+ * lone letter that ends a sentence ("Hep. B. …"). Before any other lower-case word or a number it may end the answer or
+ * be part of it. Otherwise it ends the answer, and a reason follows.
  */
-const endsAnswer = (rest: string) => /^\.\s+\S/u.test(rest) && !/^\.\s+(?:[\p{Ll}\p{N}]|\p{Lu}\.(?!\s+\p{Ll}))/u.test(rest);
-
-/** Where an open answer ends: at the first full stop that can (`endsAnswer`) and closes no title ("St.", "Dr.") or dotted abbreviation ("U.S."). */
-function openAnswer(said: string): string | undefined {
-  const closes = (before: string) => TITLE.test(before) || /\.\p{L}$/u.test(before);
-  const at = [...said.matchAll(/\./g)].map((m) => m.index).find((i) => endsAnswer(said.slice(i)) && !closes(said.slice(0, i)));
-  return at === undefined ? undefined : said.slice(0, at);
+function fullStop(said: string, at: number): 'part' | 'either' | 'ends' {
+  const before = said.slice(0, at);
+  const after = said.slice(at + 1);
+  if (!/^\s+\S/u.test(after) || TITLE.test(before) || LEAD.test(before) || /\.\p{L}$/u.test(before)) return 'part';
+  if (/^\s+\p{Lu}\.(?!\s+\p{Ll})/u.test(after) || (/(?:^|\s)\p{Lu}$/u.test(before) && /^\s+\p{Ll}/u.test(after))) return 'part';
+  return /^\s+[\p{Ll}\p{N}]/u.test(after) ? 'either' : 'ends';
 }
+
+/** The first full stop of `said` from `from` on that is not part of the answer, and what it does. */
+const firstStop = (said: string, from: number) =>
+  [...said.matchAll(/\./g)].map((m) => ({ at: m.index, does: fullStop(said, m.index) })).find((s) => s.at >= from && s.does !== 'part');
 
 /** The recall note of an answer moved off the official key: what the key says, taken from the key and not the slides. */
 export const offKeyNote = (official: string) => `The official key says ${bareAnswer(official)}.`;
@@ -68,8 +74,8 @@ export const offKeyNote = (official: string) => `The official key says ${bareAns
 /**
  * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>", or with
  * an old answer (`old`, as it may be written, the official key among them) whole, such as a key of several marked
- * letters; an open one gives the words up to the full stop that ends the answer (`openAnswer`) or an old answer whole,
- * whichever is longer, and never with a full stop of its own at the end ("C." is the answer C).
+ * letters; an open one gives the words, or an old answer whole, up to the first full stop that is not part of the answer
+ * (`fullStop`), if that one ends it, and never with a full stop of its own at the end ("C." is the answer C).
  * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason.
  */
 export function readAnswer(who: string, text: string, options: string[] | null, old: string[]): { answer: string; explanation: string } {
@@ -84,13 +90,16 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     const olds = old.map(bareAnswer);
     // On an item answered by a letter, a lone letter that opens the fix is that letter: "C. because …" could be C or an
     // initial, as in "E. coli", so it has no reading.
-    if (olds.some((o) => /^\p{Lu}$/u.test(o)) && /^\p{Lu}\.\s/u.test(said) && !endsAnswer(said.slice(1))) return undefined;
-    // The old answer stays whole when the fix repeats it, full stops and all, and a reason can start after it.
-    // The longest reading wins, so an answer stored cut short ("St") is mended by the fix that repeats it whole.
-    const readings = [...olds.filter((whole) => said.startsWith(`${whole}.`) && endsAnswer(said.slice(whole.length))), openAnswer(said) ?? ''];
-    const answer = readings.reduce((a, b) => (b.length > a.length ? b : a), '');
-    const explanation = said.slice(answer.length).replace(/^[\s.]*/, '').trim();
-    return answer && explanation ? { answer: bareAnswer(answer), explanation } : undefined;
+    if (olds.some((o) => /^\p{Lu}$/u.test(o)) && /^\p{Lu}\.\s/u.test(said) && fullStop(said, 1) !== 'ends') return undefined;
+    // The old answer stays whole when the fix repeats it, full stops and all, the longest first. The answer then ends at
+    // the next full stop that is not part of it, and only if that one ends it: one that may also be part of it leaves two
+    // readings, so the fix is refused.
+    const whole = olds.filter((o) => said.startsWith(`${o}.`) && fullStop(said, o.length) !== 'part').reduce((a, b) => (b.length > a.length ? b : a), '');
+    const stop = firstStop(said, whole.length);
+    if (stop?.does !== 'ends') return undefined;
+    const answer = bareAnswer(said.slice(0, stop.at));
+    const explanation = said.slice(stop.at).replace(/^[\s.]*/, '').trim();
+    return answer && explanation ? { answer, explanation } : undefined;
   };
   const said = read();
   const several = [...new Set(old)].filter((o) => /^[A-H]{2,}$/.test(o)).map((o) => ` or ${o}`).join('');
