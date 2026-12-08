@@ -9,7 +9,7 @@ import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../hando
 import { LectureSource } from '../handout/source.ts';
 import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
 import { deckUnit, factcheckDeck } from './factcheck.ts';
-import { DeckFlow, ownFlowIds, toDeckDocFlow } from './flow.ts';
+import { DeckFlow, toDeckDocFlow } from './flow.ts';
 import { SectionPlan, planSections } from './plan.ts';
 import { type LayerQuestion, SectionLayers, VideoPlan, planVideos, writeLayers } from './layers.ts';
 import { allCards, sectionQuestions } from './order.ts';
@@ -94,11 +94,10 @@ const RUNNERS: Record<DeckStage, Runner> = {
       if (current.cards[i]) continue;
       deps.progress?.(`Writing the cards of section ${section.id}, ${i + 1} of ${job.plan.sections.length}`, i / job.plan.sections.length);
       const source = job.sources.find((s) => s.id === section.source)!;
-      const { cards, flows, problems, answers } = await writeCards(deps.gateway, { section, source, image: (p) => deps.image(source.id, p, 'full') });
-      const own = ownFlowIds(cards, flows, current.flows ?? []);
+      const { cards, flows, problems, answers } = await writeCards(deps.gateway, { section, source, image: (p) => deps.image(source.id, p, 'full'), stored: current.flows ?? [] });
       const all = [...current.cards];
-      all[i] = own.cards;
-      const nextFlows = flows.length ? [...(current.flows ?? []), ...own.flows] : current.flows;
+      all[i] = cards;
+      const nextFlows = flows.length ? [...(current.flows ?? []), ...flows] : current.flows;
       current = {
         ...current,
         cards: all,

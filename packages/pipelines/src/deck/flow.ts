@@ -51,7 +51,7 @@ export const toDeckFlow = (raw: ModelDeckFlow, sourceId: string): DeckFlow => ({
  * Gives a section's flowcharts ids that no `stored` flowchart has, so that a flowchart id names one flowchart in the deck
  * (#267): one whose id is taken moves to the first free "<id>_<n>", and the section's cards place it under that id.
  */
-export function ownFlowIds<C extends { lines: string[] }>(cards: C[], flows: DeckFlow[], stored: DeckFlow[]): { cards: C[]; flows: DeckFlow[] } {
+export function ownFlowIds<C extends { lines: string[] }, F extends { id: string }>(cards: C[], flows: F[], stored: Array<{ id: string }>): { cards: C[]; flows: F[] } {
   const taken = new Set([...stored, ...flows].map((f) => f.id));
   const moved = new Map<string, string>();
   for (const { id } of flows) {
