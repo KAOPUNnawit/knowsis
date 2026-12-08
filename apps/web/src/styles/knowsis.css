@@ -60,15 +60,16 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .main:focus { outline: none; }
 /* Under 820 px the sidebar is a bar; at 820 px and wider nothing changes. */
 @media (max-width: 819.98px) {
-  /* A control that takes the focus, or a place the page scrolls to, stops below the bar and not under it. */
-  html { scroll-padding-top: 72px; }
+  /* On the screen, a control that takes the focus, or a place the page scrolls to, stops below the bar and not under it.
+     The rule is on the screen's own parts and not the page: the bar's Menu button can never clear the bar, so focus on it would move the page. */
+  .main, .main * { scroll-margin-top: 72px; }
   /* The bar keeps its own height when the screen under it is short, or still loading. */
   .app { align-content: flex-start; }
   .side { position: sticky; top: 0; z-index: 5; flex-basis: 100%; gap: 14px; padding: 8px 14px; border-right: 0; border-bottom: 1px solid var(--rule); }
   .btn.menu { display: inline-flex; }
   .side-menu { display: none; }
-  /* A long menu scrolls inside itself; dvh is the screen without the browser's own bars. */
-  .side-menu.open { display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 76px); max-height: calc(100dvh - 76px); padding-bottom: 8px; overflow-y: auto; overscroll-behavior: contain; }
+  /* The open menu lies over the screen, so the page under it stays where it is. A long menu scrolls inside itself; dvh is the screen without the browser's own bars. */
+  .side-menu.open { position: absolute; top: 100%; left: 0; right: 0; display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 76px); max-height: calc(100dvh - 76px); padding: 6px 14px 8px; border-bottom: 1px solid var(--rule); background: var(--paper); overflow-y: auto; overscroll-behavior: contain; }
   .side-menu .model a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 

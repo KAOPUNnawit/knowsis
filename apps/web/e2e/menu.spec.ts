@@ -20,8 +20,8 @@ test('on a phone the menu is a slim bar: Home comes first, and Menu opens and cl
   await expect(bar.getByRole('link', { name: 'New material' })).toBeVisible();
   await expect(bar.getByRole('link', { name: 'AI connections' })).toBeVisible();
 
-  // A tap on the screen below closes it; so does Escape, which hands the focus back to Menu.
-  await page.getByRole('main').click({ position: { x: 5, y: 5 } });
+  // A tap on the screen that shows below the menu closes it; so does Escape, which hands the focus back to Menu.
+  await page.mouse.click(5, page.viewportSize()!.height - 10);
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await menu.click();
   await links.last().focus();
@@ -128,6 +128,27 @@ test('on a phone the bar never covers the control that has the focus', async ({ 
   // A place the page scrolls to stops below the bar as well.
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   expect(await page.getByRole('heading', { level: 1 }).evaluate((h1) => (h1.scrollIntoView({ block: 'start' }), h1.getBoundingClientRect().top))).toBeGreaterThanOrEqual(barBottom);
+});
+
+test('on a phone the menu opens over the screen, so opening and closing it leaves the page where it was', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('#/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const top = () => page.evaluate(() => Math.round(scrollY));
+  await page.evaluate(() => scrollTo(0, 600));
+  const left = await top();
+  expect(left).toBeGreaterThan(400);
+  const bar = page.getByRole('complementary', { name: 'Knowsis' });
+  const menu = bar.getByRole('button', { name: 'Menu' });
+
+  await menu.click();
+  await expect(bar.getByRole('link', { name: 'AI connections' })).toBeVisible();
+  // The bar keeps its height: the links lie over the screen and push nothing down.
+  expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(64);
+  expect(await top()).toBe(left);
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  expect(await top()).toBe(left);
 });
 
 test('on a short phone screen the menu scrolls inside itself, so every link can be reached', async ({ page }) => {
