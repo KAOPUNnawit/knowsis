@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type LectureSource, SPOT_STAGES, type SpotJob, type SpotStage, newSpotJob, nextSpotStage, jobNumbers, runSpot } from '@knowsis/pipelines';
+import { type LectureSource, SPOT_STAGES, type SpotJob, type SpotStage, jobNumbers, newSpotJob, nextSpotStage, runSpot } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { gateway } from '../ai.ts';

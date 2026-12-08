@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { checkPublishGate } from '@knowsis/core';
-import { CASE_STAGES, type CaseJob, type CaseStage, type LectureSource, newCaseJob, nextCaseStage, jobNumbers, runCase } from '@knowsis/pipelines';
+import { CASE_STAGES, type CaseJob, type CaseStage, type LectureSource, jobNumbers, newCaseJob, nextCaseStage, runCase } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import PublishDialog from '../components/PublishDialog.vue';

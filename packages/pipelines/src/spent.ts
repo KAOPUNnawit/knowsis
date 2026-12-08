@@ -31,7 +31,7 @@ export function jobNumbers(job: { spent: Partial<Record<string, number>>; verdic
   flags: number;
   cost: { usd: number; unpriced: string[] };
 } {
-  const times = Object.values(job.spent) as number[];
+  const times = Object.values(job.spent);
   const { checked, flags } = factcheckReport(job.verdicts, job.flags, job.reviews);
-  return { ms: times.length ? times.reduce((a, b) => a + b, 0) : undefined, checked, flags, cost: listCost(job.log) };
+  return { ms: times.length ? times.reduce<number>((sum, ms) => sum + (ms ?? 0), 0) : undefined, checked, flags, cost: listCost(job.log) };
 }

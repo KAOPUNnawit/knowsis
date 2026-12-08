@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { checkPublishGate } from '@knowsis/core';
 import { type DeckPdfKind, deckPdfFile, deckSlug } from '@knowsis/engines';
-import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, jobNumbers, runDeck } from '@knowsis/pipelines';
+import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, jobNumbers, newDeckJob, nextDeckStage, runDeck } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import PublishDialog from '../components/PublishDialog.vue';
