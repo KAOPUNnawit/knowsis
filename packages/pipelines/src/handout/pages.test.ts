@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { hookCandidates, parseDramas, pickHooks } from './hooks.ts';
 import { type HandoutJob, handoutHtml, newHandoutJob, runHandout } from './job.ts';
 import { decideNumbering } from './numbering.ts';
-import { type TopicPage, checkTopicPage, writeTopicPage } from './pages.ts';
+import gptOss20bPage from './fixtures/gpt-oss-20b-page-unchecked.json';
+import { TopicPage, checkTopicPage, writeTopicPage } from './pages.ts';
 import type { TopicPlan } from './plan.ts';
 import type { LectureSource } from './source.ts';
 
@@ -45,8 +46,19 @@ describe('page rules', () => {
     ['a dose', { ...page, usmle: 'Treat attacks with hemin 4 mg/kg daily.' }, /gives a dose/],
     ['a raw angle bracket in a diagram', { ...page, diagram: { title: 'Blocks', mermaid: 'flowchart LR\n  A["ALA < 2"] --> B' } }, /raw < or >/],
     ['a Check item with options but no letter', { ...page, checks: [{ ...page.checks[0]!, answer: 'PBG deaminase' }] }, /must be one letter/],
+    ['no Check items on a topic with no AC items', { ...page, checks: [] }, /no AC items, so it takes one or two Check items/],
+    ['a bullet that is only a tape target', bullet('[[porphobilinogen]]'), /"\[\[porphobilinogen\]\]" holds nothing but tape targets/],
   ])('catches %s', (_, broken, problem) => {
     expect(checkTopicPage(broken as TopicPage, topic).join('\n')).toMatch(problem);
+  });
+
+  it('sends back the page gpt-oss:20b wrote in the #11 run: Check questions as bullets, and tape targets in a section of their own', () => {
+    const problems = checkTopicPage(TopicPage.parse(gptOss20bPage), { title: 'Phases of the Cardiac Cycle', from: 4, to: 5 });
+    expect(problems).toEqual(expect.arrayContaining([
+      expect.stringMatching(/no AC items, so it takes one or two Check items/),
+      ...['systole', 'diastole', 'atrial systole', 'isovolumetric contraction', 'ventricular ejection']
+        .map((target) => expect.stringContaining(`"[[${target}]]" holds nothing but tape targets`)),
+    ]));
   });
 
   it('accepts a diagram whose arrows use > and line breaks use <br/>', () => {
