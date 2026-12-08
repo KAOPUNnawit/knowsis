@@ -168,6 +168,16 @@ test('a long title is cut short on its line and leaves the sidebar its width', a
   expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
 });
 
+test('a long model name breaks inside the sidebar and leaves it its width', async ({ page }) => {
+  const model = `hf.co/${'q'.repeat(70)}`;
+  await page.addInitScript((m) => localStorage.setItem('synapse.ai', JSON.stringify({ preset: 'best', overrides: { writer: { provider: 'local', model: m } } })), model);
+  await seed(page, []);
+  const box = page.locator('.side .model');
+  await expect(box).toContainText(model);
+  expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  if (page.viewportSize()!.width >= 820) expect((await page.getByRole('complementary', { name: 'Knowsis' }).boundingBox())!.width).toBeLessThan(300);
+});
+
 test('with no Jobs the sidebar has no history', async ({ page }) => {
   await connect(page);
   await page.goto('#/gallery');
@@ -230,16 +240,22 @@ test('a row is a 44 px touch target', async ({ page }) => {
   expect((await recent(page).getByRole('link').boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
-test('the row of the Job the screen shows leaves a half-typed form alone', async ({ page }) => {
-  await seed(page, [{ save: 'saveDeck', job: deck('d-k1') }]);
-  await page.goto('#/tutoring?job=d-k1');
-  await page.getByRole('button', { name: 'New deck' }).click();
-  const course = page.getByLabel('Course or block');
-  await course.fill('Renal I');
-  await openMenu(page);
-  await recent(page).getByRole('link', { name: /^CVS I, Deck/ }).click();
-  await expect(course).toHaveValue('Renal I');
-});
+// The second address is the screen as the menu opens it: it shows the newest deck without naming it.
+for (const address of ['#/tutoring?job=d-k1', '#/tutoring']) {
+  test(`the row of the Job the screen shows leaves a half-typed form alone, at ${address}`, async ({ page }) => {
+    await seed(page, [{ save: 'saveDeck', job: deck('d-k1') }]);
+    await page.goto(address);
+    await page.getByRole('button', { name: 'New deck' }).click();
+    const course = page.getByLabel('Course or block');
+    await course.fill('Renal I');
+    await openMenu(page);
+    const row = recent(page).getByRole('link', { name: /^CVS I, Deck/ });
+    await expect(row).toHaveAttribute('aria-current', 'page');
+    await row.click();
+    await expect(course).toHaveValue('Renal I');
+    await expect(page).toHaveURL((url) => url.href.endsWith(address));
+  });
+}
 
 // A saved Job of each kind, its screen, and the function that saves it.
 const KINDS = {
