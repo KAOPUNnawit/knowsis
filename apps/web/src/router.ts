@@ -14,6 +14,7 @@ export const router = createRouter({
     { path: '/spot', name: 'spot', component: () => import('./views/SpotView.vue') },
     { path: '/spot/review', name: 'spot-review', component: () => import('./views/SpotReviewView.vue') },
     { path: '/playground', name: 'playground', component: () => import('./views/PlaygroundView.vue') },
+    { path: '/gallery', name: 'gallery', component: () => import('./views/GalleryView.vue') },
     { path: '/review', name: 'review', component: () => import('./views/ReviewView.vue') },
     { path: '/connections', name: 'connections', component: () => import('./views/ConnectionsView.vue') },
   ],

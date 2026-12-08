@@ -1,0 +1,22 @@
+{
+  "collections": [
+    { "id": "handouts", "title": "Pre-made Handout ProMax", "holds": "Finished handouts, ready to print or to open in GoodNotes.", "url": null },
+    { "id": "ac-learning", "title": "AC-based learning", "holds": "Peer-tutoring files built around past exam questions.", "url": null },
+    { "id": "past-papers", "title": "All past papers", "holds": "Past exam papers, by year.", "url": null },
+    { "id": "past-years", "title": "All past-year handouts and slides", "holds": "Handouts and lecture slides from earlier years.", "url": null },
+    { "id": "anki", "title": "Anki", "holds": "Anki decks to import.", "url": null }
+  ],
+  "examples": [
+    { "id": "gi-1-handouts", "kind": "handout", "title": "GI I handouts", "line": "Follow-along handouts for 19 lectures of the GI block, with tape-ready bullets and past-paper items.", "url": "https://kaopunnawit.github.io/gi-1-handouts/" },
+    { "id": "ns-1-handouts", "kind": "handout", "title": "NS I handouts", "line": "Follow-along handouts for 2 lectures of the NS I block.", "url": "https://kaopunnawit.github.io/ns-1-handouts/" },
+    { "id": "cvs-peer-tutoring", "kind": "deck", "title": "CVS I: Regulation and labs", "line": "A peer-tutoring deck of 54 concepts and 223 past-paper and lab-quiz questions.", "url": "https://kaopunnawit.github.io/cvs-peer-tutoring/" },
+    { "id": "ns-peer-tutoring", "kind": "deck", "title": "NS I: Anatomy, physiology and physics", "line": "A peer-tutoring deck of 23 topics, from nervous tissue to head and neck imaging.", "url": "https://kaopunnawit.github.io/ns-peer-tutoring/" },
+    { "id": "rs-peer-tutoring", "kind": "deck", "title": "RS I: Anatomy, histology and physiology", "line": "A peer-tutoring deck for 13 lectures: 63 concepts and 219 questions.", "url": "https://kaopunnawit.github.io/rs-peer-tutoring/" },
+    { "id": "cellbio-peer-tutoring", "kind": "deck", "title": "Cell Biology: Part I", "line": "A peer-tutoring deck of 13 sections with cases: 62 concepts and 112 questions.", "url": "https://kaopunnawit.github.io/cellbio-peer-tutoring/" },
+    { "id": "metabolism-peer-tutoring", "kind": "deck", "title": "Medical Biochemistry: Metabolism", "line": "A peer-tutoring deck for 10 lectures with cases: 66 concepts and 141 questions.", "url": "https://kaopunnawit.github.io/metabolism-peer-tutoring/" },
+    { "id": "acute-limb-ischemia", "kind": "case", "title": "Acute limb ischemia", "line": "CVS I case 4: read the case, find the symptoms and signs, then build the mechanism flowchart box by box.", "url": "https://kaopunnawit.github.io/acute-limb-ischemia/" },
+    { "id": "idiopathic-pulmonary-fibrosis", "kind": "case", "title": "Idiopathic pulmonary fibrosis", "line": "RS I case 1: the case, its mechanism as a flowchart, and the PFT read step by step.", "url": "https://kaopunnawit.github.io/idiopathic-pulmonary-fibrosis/" },
+    { "id": "pft-labyrinth-escape", "kind": "game", "title": "PFT Labyrinth Escape", "line": "A spirometry maze: at every junction, say which value to read and which way to go.", "url": "https://kaopunnawit.github.io/pft-labyrinth-escape/" },
+    { "id": "nsi-recap-flashcards", "kind": "game", "title": "NS I recap flashcards", "line": "51 flashcards on neuropharmacology and the middle ear, for the last minutes before the exam.", "url": "https://kaopunnawit.github.io/nsi-recap-flashcards/" }
+  ]
+}
