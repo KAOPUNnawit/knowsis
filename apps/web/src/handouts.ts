@@ -3,12 +3,14 @@ import { type HandoutJob, type LectureSource, PLAN_WAIT, type Stage, approvePlan
 import { reactive, ref } from 'vue';
 import { gateway } from './ai.ts';
 import { DRAMAS } from './dramas.ts';
+import { errorText } from './errors.ts';
 import { pictures } from './job-zip.ts';
 import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob } from './jobs.ts';
 import { measureHandout } from './measure.ts';
 import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
 import { tryLock } from './runs.ts';
+import { type Sample, loadSample } from './samples.ts';
 
 export const STAGE_TEXT: Record<Stage, [string, string]> = {
   inventory: ['Inventory and numbering', 'Printed slide numbers read from page images'],
@@ -24,13 +26,15 @@ export const STAGE_TEXT: Record<Stage, [string, string]> = {
 /** The step in flight, and the fraction done when the step knows it. */
 export type Progress = (text: string, fraction?: number) => void;
 
-/** Stores the lecture's and the papers' page images in this browser and returns the new Job. The caller saves it, so a screen can show it first. */
-export async function startHandout(
+type HandoutOptions = { subject?: string; profile: SpecialtyProfile; papers: File[] };
+
+/** Stores the lecture's and the papers' page images in this browser and saves the new Job. */
+async function startHandout(
+  id: string,
   file: File,
-  options: { subject?: string; profile: SpecialtyProfile; papers: File[]; batch?: string },
+  options: HandoutOptions & { batch?: string },
   progress: Progress,
 ): Promise<HandoutJob> {
-  const id = `h-${Date.now().toString(36)}`;
   progress(`Reading ${file.name}`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const pages = await renderPdf(bytes, (done, total) => progress(`Rendering page ${done} of ${total}`, done / total));
@@ -41,7 +45,29 @@ export async function startHandout(
   }
   const papers = await readPaperFiles(id, options.papers, progress, options.profile.exam);
   const source: LectureSource = { id, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) };
-  return newHandoutJob(id, source, { ...(options.subject ? { subject: options.subject } : {}), profile: options.profile, papers, ...(options.batch ? { batch: options.batch } : {}) });
+  const job = newHandoutJob(id, source, { ...(options.subject ? { subject: options.subject } : {}), profile: options.profile, papers, ...(options.batch ? { batch: options.batch } : {}) });
+  await saveJob(job);
+  return job;
+}
+
+/**
+ * Reads a lecture or a sample into a new Job and runs the Job's first turn, as one run in `live` from the first step on.
+ * `show` gets the Job once it is saved and each state of it the turn saves.
+ */
+export async function makeHandout(lecture: File | Sample, options: HandoutOptions, show: (job: HandoutJob) => void): Promise<JobRunResult> {
+  const [id, run] = newRun(lecture instanceof File ? `Reading ${lecture.name}` : `Loading the ${lecture.label} sample…`);
+  try {
+    const file = lecture instanceof File ? lecture : await loadSample(lecture);
+    run.job = await startHandout(id, file, options, (text, fraction) => Object.assign(run, { step: text, fraction }));
+    show(run.job);
+    return await runJob(id, { show });
+  } catch (e) {
+    // The turn keeps why on the run it took over; a read that fails, or a turn that never starts, ends this one with why.
+    if (live[id] === run) run.error = errorText(e, 'Starting the handout');
+    throw e;
+  } finally {
+    if (live[id] === run) Object.assign(run, { step: undefined, fraction: undefined });
+  }
 }
 
 /** Runs the Job's remaining Stages with this browser's models and files. `show` gets each state of the Job just before it is saved. */
@@ -78,8 +104,20 @@ export async function pageUrls(j: HandoutJob): Promise<Map<number | string, stri
   return urls;
 }
 
-/** What this tab's runner is doing with a Job: its latest state while it runs (`step` is set), or why it stopped. Gone after a restart. */
-export const live = reactive<Record<string, { job: HandoutJob; step?: string | undefined; error?: string | undefined }>>({});
+/**
+ * A handout this tab is making or has made, by Job id: its Job (unset while the lecture is read), what it is doing and how far
+ * (`step` is unset once the turn ends), and why its last turn stopped (a new turn starts without it). Gone after a restart.
+ */
+export const live = reactive<Record<string, { job?: HandoutJob; step?: string | undefined; fraction?: number | undefined; error?: string | undefined }>>({});
+type Run = (typeof live)[string];
+/** The handout this tab is reading or running, by Job id. One at a time: a sample asked for meanwhile is not started. */
+export const inHand = (): [string, Run] | undefined => Object.entries(live).find(([, run]) => run.step !== undefined);
+/** A new Job's run, from its first step: a lecture still being read is the handout in hand. */
+function newRun(step: string): [string, Run] {
+  const id = `h-${Date.now().toString(36)}`;
+  live[id] = { step };
+  return [id, live[id]!];
+}
 /** Counts the Jobs this tab's runner has finished its turn on, so a screen knows to read the saved Jobs again. */
 export const turns = ref(0);
 /** The batches this tab is running. */
@@ -88,14 +126,18 @@ export const running = reactive(new Set<string>());
 export const unread = ref<string[]>([]);
 
 /** One Job per PDF, all with one batch id, each saved as it is read. A PDF that cannot be read is listed in `unread`, and the others go on. */
-export async function queueHandouts(files: File[], options: { subject?: string; profile: SpecialtyProfile; papers: File[] }, progress: Progress): Promise<string> {
+export async function queueHandouts(files: File[], options: HandoutOptions): Promise<string> {
   const batch = `b-${Date.now().toString(36)}`;
   unread.value = [];
   for (const [i, file] of files.entries()) {
+    const [id, run] = newRun(`${i + 1} of ${files.length}`);
     try {
-      await saveJob(await startHandout(file, { ...options, batch }, (text, fraction) => progress(`${i + 1} of ${files.length}: ${text}`, fraction)));
+      await startHandout(id, file, { ...options, batch }, (text, fraction) => Object.assign(run, { step: `${i + 1} of ${files.length}: ${text}`, fraction }));
     } catch (e) {
       unread.value = [...unread.value, `${file.name} (${e instanceof Error ? e.message : String(e)})`];
+    } finally {
+      // Queued, not running: the batch's runner starts its turn.
+      delete live[id];
     }
   }
   return batch;
@@ -111,7 +153,7 @@ export type JobRunResult = { status: 'done'; job: HandoutJob } | { status: 'lock
 /** Runs a Job under its per-Job Web Lock, reading the fresh Job from IndexedDB inside the lock so no Stage runs twice. */
 export async function runJob(
   id: string,
-  options: { progress?: Progress; show?: (job: HandoutJob) => void; stopAtWait?: boolean } = {},
+  options: { show?: (job: HandoutJob) => void; stopAtWait?: boolean } = {},
 ): Promise<JobRunResult> {
   const attempt = await tryLock(`knowsis-job-${id}`, async (): Promise<JobRunResult> => {
     const fresh = await loadJob(id);
@@ -128,12 +170,10 @@ export async function runJob(
       const done = await runStages(
         fresh,
         {
-          progress: (text, fraction) => {
-            entry.step = text;
-            options.progress?.(text, fraction);
-          },
+          progress: (text, fraction) => Object.assign(entry, { step: text, fraction }),
+          // A saved state ends the step in flight; a screen then names what comes next from the Job.
           show: (j) => {
-            entry.job = j;
+            Object.assign(entry, { job: j, step: '', fraction: undefined });
             options.show?.(j);
           },
         },
@@ -142,10 +182,10 @@ export async function runJob(
       entry.job = done;
       return { status: 'done', job: done };
     } catch (e) {
-      entry.error = e instanceof Error ? e.message : String(e);
+      entry.error = errorText(e, 'Running the handout');
       throw e;
     } finally {
-      entry.step = undefined;
+      Object.assign(entry, { step: undefined, fraction: undefined });
       turns.value++;
     }
   });
@@ -172,7 +212,7 @@ export async function approveJobPlan(id: string): Promise<ApproveResult> {
  */
 export async function runBatch(batch: string, retry = false): Promise<boolean> {
   const clearErrors = () => {
-    if (retry) for (const entry of Object.values(live)) if (entry.job.batch === batch) entry.error = undefined;
+    if (retry) for (const entry of Object.values(live)) if (entry.job?.batch === batch) entry.error = undefined;
   };
   if (running.has(batch)) {
     clearErrors();
@@ -208,7 +248,7 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
 }
 
 /** The Job as the runner has it while it runs this Job, else as saved. */
-export const current = (saved: HandoutJob): HandoutJob => (live[saved.id]?.step === undefined ? saved : live[saved.id]!.job);
+export const current = (saved: HandoutJob): HandoutJob => (live[saved.id]?.step !== undefined && live[saved.id]!.job) || saved;
 
 /** One line for the Library: what a Job of a batch is doing, why it stopped, or what it waits for. */
 export function stateLine(saved: HandoutJob): string {
