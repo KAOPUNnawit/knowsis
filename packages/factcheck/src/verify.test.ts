@@ -14,7 +14,10 @@ const pages = [{ page: 31, text: 'AIP: PBG deaminase deficiency', image: new Uin
 describe('blind verifier', () => {
   it('sends the verifier only the claims and the evidence they cite', async () => {
     const gateway = recordedGateway({
-      'factcheck.evidence': [{ verdicts: [{ claim: 't1.s1.b1', verdict: 'supported', rationale: 'Page 31 says so.', quote: 'PBG deaminase deficiency', fix: null }] }],
+      'factcheck.evidence': [{ verdicts: [
+        { claim: 't1.s1.b1', verdict: 'supported', rationale: 'Page 31 says so.', quote: 'PBG deaminase deficiency', fix: null },
+        { claim: 't1.s1.b2', verdict: 'contradicted', rationale: 'Page 34 names ALA dehydratase.', quote: null, fix: null },
+      ] }],
       'factcheck.outside': [{ verdicts: [{ claim: 't1.x', verdict: 'supported', rationale: 'Settled.', quote: null, fix: null }] }],
     });
     await verifyClaims(gateway, { groups: [{ claims, pages }], outside });
@@ -30,7 +33,7 @@ describe('blind verifier', () => {
   });
 
   it('needs the picture of evidence that has no text, such as a spot-test station', async () => {
-    const gateway = recordedGateway({ 'factcheck.evidence': [{ verdicts: [] }] });
+    const gateway = recordedGateway({ 'factcheck.evidence': () => ({ verdicts: [] }) });
     const image = new Uint8Array([1]);
     await verifyClaims(gateway, { groups: [{ claims, pages: [{ page: 1, text: '', image }, { page: 2, text: 'Neck vessels', image }] }], outside: [] });
     expect(gateway.calls[0]!.content.flatMap((p) => (p.type === 'image' ? [p.needed] : []))).toEqual([true, undefined]);
@@ -68,7 +71,7 @@ describe('blind verifier', () => {
   });
 
   it('marks a claim the verifier skipped as uncertain', async () => {
-    const gateway = recordedGateway({ 'factcheck.evidence': [{ verdicts: [] }] });
+    const gateway = recordedGateway({ 'factcheck.evidence': () => ({ verdicts: [] }) });
     const { verdicts } = await verifyClaims(gateway, { groups: [{ claims: claims.slice(0, 1), pages }], outside: [] });
     expect(verdicts[0]).toMatchObject({ claimId: 't1.s1.b1', verdict: 'uncertain' });
   });
@@ -115,10 +118,10 @@ describe('a Claim a fallback wrote (ADR 0004)', () => {
         return supported(req);
       },
     });
-    const finished: Array<{ verdicts: CheckedVerdict[]; answer?: Answer<unknown> }> = [];
+    const finished: Array<{ verdicts: CheckedVerdict[]; answers: Answer<unknown>[] }> = [];
     const { verdicts, answers } = await verifyClaims(gateway, { groups: [{ claims, pages }], outside: [], avoid }, (_, __, f) => void finished.push(f));
     expect(verdicts.map((v) => [v.claimId, v.verdict, isStandIn(v)])).toEqual([['t1.s1.b1', 'supported', false], ['t1.s1.b2', 'uncertain', true]]);
-    expect(finished.map((f) => Boolean(f.answer))).toEqual([true, false]);
+    expect(finished.map((f) => f.answers.length)).toEqual([1, 0]);
     expect(answers).toHaveLength(1);
     const flag = verdictFlag(verdicts[1]!, claims[1]!, 'Topic 1');
     expect(flag).toMatchObject({ severity: 'high', kind: 'uncertain', message: 'Topic 1: No model from another family could check this; a person must.' });
@@ -164,7 +167,7 @@ describe('a Claim the verifier returns no Verdict for (#245)', () => {
   const run = async (reply: ReturnType<typeof verifier>) => {
     const gateway = recordedGateway({ 'factcheck.evidence': reply });
     const finished: Array<{ verdicts: CheckedVerdict[]; answers: Answer<unknown>[] }> = [];
-    const result = await verifyClaims(gateway, { groups: [{ claims: fifteen, pages }], outside: [] }, (_, __, f) => void finished.push(f as (typeof finished)[number]));
+    const result = await verifyClaims(gateway, { groups: [{ claims: fifteen, pages }], outside: [] }, (_, __, f) => void finished.push(f));
     const flags = result.verdicts.flatMap((v) => verdictFlag(v, fifteen.find((c) => c.id === v.claimId)!, 'Topic 1') ?? []);
     return { gateway, finished, flags, ...result, report: factcheckReport(result.verdicts, flags, []) };
   };

@@ -175,7 +175,7 @@ export async function checkAgainstHandout(job: LectureJob, source: LectureSource
   };
   await verifyClaims(deps.gateway, { groups, outside: [], rules: 'lecture' }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
-    if (finished.answer) paid.push(finished.answer);
+    paid.push(...finished.answers);
     deps.progress?.(`Checking the tutor's statements: part ${done} of ${total}`, done / total);
     await deps.save(checked());
   });

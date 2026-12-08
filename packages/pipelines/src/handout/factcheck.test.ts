@@ -237,7 +237,8 @@ describe('a Claim the verifier returns no Verdict for (#245)', () => {
     expect(report).toMatchObject({ checked: 11, uncertain: 0, unchecked: 4 });
     expect(handoutNumbers(job).checked).toBe(11);
     // t1.s1.b2 is the one Claim the verifier contradicts.
-    const blocking = checkPublishGate(job.flags, job.reviews).blocking.filter((f) => f.origin === 'verifier');
+    const gate = checkPublishGate(job.flags, job.reviews);
+    const blocking = gate.ok ? [] : gate.blocking.filter((f) => f.origin === 'verifier');
     expect(blocking.map((f) => f.claimId).sort()).toEqual([...LEFT_OUT, 't1.s1.b2'].sort());
   });
 

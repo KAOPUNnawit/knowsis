@@ -441,7 +441,7 @@ RUNNERS.factcheck = async (job, deps) => {
   const checked = (): HandoutJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, clock(deps))] });
   await verifyClaims(deps.gateway, { groups, outside, avoid: (claim) => writers(units.get(claim.id)!) }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
-    if (finished.answer) paid.push(finished.answer);
+    paid.push(...finished.answers);
     await deps.save(checked());
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
   });

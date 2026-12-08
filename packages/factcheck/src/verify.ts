@@ -21,14 +21,12 @@ export interface ClaimGroup {
 export const CheckedVerdict = Verdict.extend({ quote: z.string().nullable(), fix: z.string().nullable() });
 export type CheckedVerdict = z.infer<typeof CheckedVerdict>;
 
-/** The rationale of the stand-in Verdict a Claim gets when the verifier skips it. */
+/** The rationale of the stand-in Verdict a Claim gets when the verifier skips it, though asked twice. */
 const NO_VERDICT = 'The verifier returned no verdict for this claim.';
 /** The rationale of the stand-in a Claim gets when no model of another family than its writer's would check it (ADR 0004). */
 const NO_OTHER_FAMILY = 'No model from another family could check this; a person must.';
-/** A stand-in is no judgement of the Claim, so a retry asks for it again. */
+/** A stand-in is no model's judgement of its Claim: it makes a high Flag and counts as not checked. */
 export const isStandIn = (verdict: CheckedVerdict) => verdict.rationale === NO_VERDICT || verdict.rationale === NO_OTHER_FAMILY;
-/** No model judged this Claim: none of another family than its writers' could, so a person must (ADR 0004). */
-export const noModelChecked = (verdict: CheckedVerdict) => verdict.rationale === NO_OTHER_FAMILY;
 
 // Field names avoid "reasoning": Claude declines to put its reasoning in structured output.
 const Verdicts = z.object({
@@ -98,7 +96,7 @@ async function check(
   evidence: Part[],
   hint: boolean,
   avoid: readonly string[] | undefined,
-): Promise<{ verdicts: CheckedVerdict[]; answer: Answer<z.infer<typeof Verdicts>> }> {
+): Promise<{ verdicts: CheckedVerdict[]; answers: Answer<unknown>[] }> {
   const answer = await gateway.generate({
     role: 'verifier',
     task: `factcheck.${kind}`,
@@ -117,7 +115,7 @@ async function check(
       ? { claimId: claim.id, verdict: v.verdict, model, rationale: v.rationale, quote: v.quote, fix: v.fix }
       : { claimId: claim.id, verdict: 'uncertain', model, rationale: NO_VERDICT, quote: null, fix: null };
   });
-  return { verdicts, answer };
+  return { verdicts, answers: [answer] };
 }
 
 // More claims than this in one request and verifiers start to skip some.
@@ -140,14 +138,16 @@ function byWriter(claims: Claim[], avoid: (claim: Claim) => readonly string[] | 
  * The blind check (ADR 0004): every Claim goes to the verifier Role with only its cited evidence, never the writer's
  * instructions, notes or other output. Outside-knowledge lines are checked as settled textbook fact, without evidence.
  * `rules` picks the rule set: a deck's Claims get its rules for tutor notes and answer fixes, a tutor's recorded session, a case presentation and a spot test's answer pages each get their own. `onProgress` gets each request's own
- * Verdicts and answer as it finishes, so a caller can keep them when a later request fails.
+ * Verdicts and answers as it finishes, so a caller can keep them when a later request fails.
+ * A Claim the verifier leaves out is asked for once more, with the request's other such Claims; one it leaves out again
+ * keeps a stand-in uncertain Verdict that makes a high Flag.
  * `avoid` names the families that wrote a Claim, when a fallback wrote any of it: no model of those families checks it,
  * and when none of another family will, the Claim gets a stand-in uncertain Verdict that makes a high Flag, and no answer.
  */
 export async function verifyClaims(
   gateway: Gateway,
   input: { groups: ClaimGroup[]; outside: Claim[]; rules?: keyof typeof RULES; avoid?: (claim: Claim) => readonly string[] | undefined },
-  onProgress?: (done: number, total: number, finished: { verdicts: CheckedVerdict[]; answer?: Answer<unknown> }) => void | Promise<void>,
+  onProgress?: (done: number, total: number, finished: { verdicts: CheckedVerdict[]; answers: Answer<unknown>[] }) => void | Promise<void>,
 ): Promise<{ verdicts: CheckedVerdict[]; answers: Answer<unknown>[] }> {
   const split = (claims: Claim[], group?: ClaimGroup) => byWriter(claims, input.avoid).flatMap((part) => batches(part.claims).map((claims) => ({ claims, group, avoid: part.avoid })));
   const requests = [...input.groups.flatMap((group) => split(group.claims, group)), ...split(input.outside)];
@@ -161,13 +161,21 @@ export async function verifyClaims(
     ]);
     if (group?.text) evidence.push({ type: 'text', text: `Evidence:\n${group.text}` });
     const kind = group ? 'evidence' : 'outside';
-    const result = await check(gateway, kind, RULES[input.rules ?? 'handout'][kind], claims, evidence, !group?.pages.some((p) => p.label), avoid).catch((error: unknown) => {
-      if (!avoid || !(error instanceof GatewayError && (error.problem === 'refused' || error.problem === 'same-family'))) throw error;
-      // No model judged these Claims, so none is named.
-      return { verdicts: claims.map((claim): CheckedVerdict => ({ claimId: claim.id, verdict: 'uncertain', model: 'none', rationale: NO_OTHER_FAMILY, quote: null, fix: null })) };
-    });
+    const ask = (claims: Claim[]) =>
+      check(gateway, kind, RULES[input.rules ?? 'handout'][kind], claims, evidence, !group?.pages.some((p) => p.label), avoid).catch((error: unknown) => {
+        if (!avoid || !(error instanceof GatewayError && (error.problem === 'refused' || error.problem === 'same-family'))) throw error;
+        // No model judged these Claims, so none is named.
+        return { verdicts: claims.map((claim): CheckedVerdict => ({ claimId: claim.id, verdict: 'uncertain', model: 'none', rationale: NO_OTHER_FAMILY, quote: null, fix: null })), answers: [] };
+      });
+    const first = await ask(claims);
+    const leftOut = claims.filter((c) => first.verdicts.some((v) => v.claimId === c.id && v.rationale === NO_VERDICT));
+    const second = leftOut.length ? await ask(leftOut) : undefined;
+    const result = {
+      verdicts: first.verdicts.map((v) => second?.verdicts.find((w) => w.claimId === v.claimId) ?? v),
+      answers: [...first.answers, ...(second?.answers ?? [])],
+    };
     verdicts.push(...result.verdicts);
-    if ('answer' in result) answers.push(result.answer);
+    answers.push(...result.answers);
     await onProgress?.(i + 1, requests.length, result);
   }
   return { verdicts, answers };
@@ -180,8 +188,8 @@ const SEVERITY: Record<Exclude<z.infer<typeof VerdictKind>, 'supported'>, Flag['
 };
 
 /**
- * Contradicted makes a high Flag, and so does a Claim no model of another family than its writer's could check;
- * unsupported or uncertain a medium one; a supported Claim makes none.
+ * Contradicted makes a high Flag, and so does a stand-in, since no model judged its Claim; unsupported or uncertain a
+ * medium one; a supported Claim makes none.
  */
 export function verdictFlag(verdict: CheckedVerdict, claim: Claim, label: string): Flag | undefined {
   if (verdict.verdict === 'supported') return undefined;
@@ -190,7 +198,7 @@ export function verdictFlag(verdict: CheckedVerdict, claim: Claim, label: string
   return {
     id: `flag-${claim.id}`,
     origin: 'verifier',
-    severity: noModelChecked(verdict) ? 'high' : SEVERITY[verdict.verdict],
+    severity: isStandIn(verdict) ? 'high' : SEVERITY[verdict.verdict],
     kind: verdict.verdict,
     message: `${label}: ${verdict.rationale}`,
     claimId: claim.id,
@@ -221,7 +229,7 @@ export interface FactcheckReport {
   contradicted: number;
   unsupported: number;
   uncertain: number;
-  /** Claims no model could check, each with a high Flag. */
+  /** Claims no model judged, each with a stand-in: the verifier left it out twice, or none of another family could check it. */
   unchecked: number;
   flags: number;
   open: number;
@@ -229,10 +237,10 @@ export interface FactcheckReport {
   model: string;
 }
 
-/** Counts for the fact-check report: Claims checked, Verdicts by kind, Claims no model could check and Flags still without a Review. */
+/** Counts for the fact-check report: Claims checked, Verdicts by kind, Claims no model judged and Flags still without a Review. */
 export function factcheckReport(all: CheckedVerdict[], flags: Flag[], reviews: Review[]): FactcheckReport {
   const reviewed = new Set(reviews.map((r) => r.flagId));
-  const verdicts = all.filter((v) => !noModelChecked(v));
+  const verdicts = all.filter((v) => !isStandIn(v));
   const count = (kind: z.infer<typeof VerdictKind>) => verdicts.filter((v) => v.verdict === kind).length;
   const open = flags.filter((f) => !reviewed.has(f.id));
   return {
