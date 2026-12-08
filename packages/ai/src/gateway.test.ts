@@ -236,6 +236,15 @@ describe('gateway', () => {
       expect(before.seen.map((s) => new URL(s.url).host)).toEqual(['api.anthropic.com', 'generativelanguage.googleapis.com']);
     });
 
+    it('refuses a Role nothing fills before it looks for another family, and sends nothing', async () => {
+      const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
+      const roles: Partial<Roles> = { planner: best.roles.planner, writer: best.roles.writer };
+      const error = await createGateway({ connections, roles, fallbacks: best.fallbacks, fetch }).generate({ ...verify, avoid: ['gemini'] }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(GatewayError);
+      expect((error as GatewayError).problem).toBe('no-role');
+      expect(seen).toEqual([]);
+    });
+
     it('skips the verifier of that family and asks the writer, which is no fallback', async () => {
       const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
       const answer = await createGateway({ connections, roles: best.roles, fallbacks: best.fallbacks, fetch }).generate({ ...verify, avoid: ['gemini'] });
