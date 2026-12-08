@@ -129,14 +129,6 @@ describe('fact-check Stage', () => {
     expect(await asked(2)).toEqual([undefined, undefined]);
   });
 
-  it('asks again for a claim the verifier gave no verdict on', async () => {
-    const { gateway, deps: d } = deps();
-    const skipped = { claimId: 't1.s1.b1', verdict: 'uncertain' as const, model: 'google:gemini-4-carbon', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null };
-    const job = await runHandout({ ...written(), verdicts: [skipped] }, d, 'factcheck');
-    expect(JSON.stringify(gateway.calls[0]!.content)).toContain('claim t1.s1.b1');
-    expect(job.verdicts.filter((v) => v.claimId === 't1.s1.b1').map((v) => v.verdict)).toEqual(['supported']);
-  });
-
   it.each([0, -1, 9])('flags lines that cite page %i, which the lecture lacks, in a handout that still reads back', async (made) => {
     const lines = [{ text: 'A fact.', contrast: null, pages: [made] }, { text: 'Lead inhibits [[⟨ALA synthase⟩]].', contrast: null, pages: [made, 3] }];
     const quiz = { stem: 'Quiz?', options: null, answer: 'Yes', explanation: 'Slide.', pages: [2] };
@@ -240,6 +232,33 @@ describe('a Claim the verifier returns no Verdict for (#245)', () => {
     const gate = checkPublishGate(job.flags, job.reviews);
     const blocking = gate.ok ? [] : gate.blocking.filter((f) => f.origin === 'verifier');
     expect(blocking.map((f) => f.claimId).sort()).toEqual([...LEFT_OUT, 't1.s1.b2'].sort());
+  });
+
+  it('asks no third time for a Claim left out twice when a stopped fact-check goes on, and still counts it', async () => {
+    const saved: HandoutJob[] = [];
+    let down = true;
+    const out = (id: string) => LEFT_OUT.includes(id);
+    const gateway = recordedGateway({
+      'factcheck.evidence': leaving(out),
+      'factcheck.outside': (req) => {
+        if (down) throw new Error('Rate limited.');
+        return leaving(out)(req);
+      },
+    });
+    const d = { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async (j: HandoutJob) => void saved.push(j) };
+    await expect(runHandout(three(), d, 'factcheck')).rejects.toThrow('Rate limited.');
+    const stopped = saved.at(-1)!;
+    expect(factcheckReport(stopped.verdicts, stopped.flags, stopped.reviews)).toMatchObject({ checked: 6, unchecked: 3 });
+
+    down = false;
+    const before = gateway.calls.length;
+    const job = await runHandout(stopped, d, 'factcheck');
+    expect(gateway.calls.slice(before).map(ids)).toEqual([['t1.x', 't1.u', 't2.x', 't2.u', 't3.x', 't3.u'], ['t2.x']]);
+    expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ checked: 11, unchecked: 4 });
+    // The same handout, checked in one go, has the same Verdicts and Flags.
+    const whole = await check(out);
+    expect(job.verdicts).toEqual(whole.job.verdicts);
+    expect(job.flags).toEqual(whole.job.flags);
   });
 
   it('counts the second ask in the Job’s numbers', async () => {

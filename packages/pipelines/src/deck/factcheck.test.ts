@@ -1,5 +1,6 @@
 import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate, type Review } from '@knowsis/core';
+import { factcheckReport } from '@knowsis/factcheck';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
 import { applyDeckReview, deckClaims, deckRawText, writeDeckClaim } from './factcheck.ts';
@@ -315,20 +316,22 @@ describe('deck fact-check', () => {
     expect(job.cards[0]![0]!.lines[1]).toBe('> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}}');
   });
 
-  it('asks again for a claim the verifier skipped, where a retry would otherwise keep its "no verdict" stand-in', async () => {
+  it('asks again at once for a claim the verifier skipped, flags it high when skipped again, and asks no third time when a stopped fact-check goes on (#245)', async () => {
     const saved: DeckJob[] = [];
     const deps = (gateway: ReturnType<typeof recordedGateway>) => ({ gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async (j: DeckJob) => void saved.push(j) });
+    const asked = (gateway: ReturnType<typeof recordedGateway>) => gateway.calls.flatMap((c) => c.content.flatMap((p) => (p.type === 'text' ? [...p.text.matchAll(/^- claim (\S+?):? /gm)].map((m) => m[1]!) : [])));
     const skipping = (request: GenerateRequest<unknown>) => ({ verdicts: verifier({})(request).verdicts.filter((v) => v.claim !== 'R-C1.l2') });
     const busy = recordedGateway({ 'factcheck.evidence': skipping, 'factcheck.outside': () => { throw new Error('The verifier is busy.'); } });
     await expect(runDeck(layered(), deps(busy))).rejects.toThrow('busy');
+    expect(asked(busy).filter((id) => id === 'R-C1.l2')).toHaveLength(2);
+    expect(asked(busy).filter((id) => id === 'R-C1.l3')).toHaveLength(1);
     expect(saved.at(-1)!.verdicts.find((v) => v.claimId === 'R-C1.l2')!.rationale).toContain('returned no verdict');
     const retry = recordedGateway({ 'factcheck.evidence': verifier({}), 'factcheck.outside': verifier({}) });
     const job = await runDeck(saved.at(-1)!, deps(retry));
-    const asked = retry.calls.flatMap((c) => c.content.flatMap((p) => (p.type === 'text' ? [...p.text.matchAll(/^- claim (\S+?):? /gm)].map((m) => m[1]!) : [])));
-    expect(asked).toContain('R-C1.l2');
-    expect(asked).not.toContain('R-C1.l3');
-    expect(job.verdicts.find((v) => v.claimId === 'R-C1.l2')!.rationale).toBe('Checked against the slide.');
-    expect(job.flags.map((f) => f.message).join('\n')).not.toContain('returned no verdict');
+    expect(asked(retry)).not.toContain('R-C1.l2');
+    expect(job.flags.find((f) => f.claimId === 'R-C1.l2')).toMatchObject({ severity: 'high', message: expect.stringContaining('returned no verdict') });
+    expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ unchecked: 1 });
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
   });
 
   it('tells the Review which answers follow the official key, and no others', () => {
