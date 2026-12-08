@@ -1,10 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import vue from '@vitejs/plugin-vue';
+import { marked } from 'marked';
 import { defineConfig } from 'vitest/config';
+
+// The repository is private, so lecture-kit.html serves the Lecture Kit's README. It is drawn from the README on every
+// serve and build, so the page never says something the README does not.
+const README = new URL('../../packages/lecture-kit/README.md', import.meta.url);
+const lectureKitReadme = {
+  name: 'lecture-kit-readme',
+  transformIndexHtml: (html: string) => html.replace(/<!-- README:.*-->/, () => marked.parse(readFileSync(README, 'utf8'), { async: false })),
+};
 
 // Vercel serves the Studio at its domain's root; the dev server and the Playwright specs use /knowsis/.
 export default defineConfig({
   base: process.env.VERCEL ? '/' : '/knowsis/',
-  plugins: [vue()],
+  plugins: [vue(), lectureKitReadme],
+  build: { rolldownOptions: { input: ['index.html', 'lecture-kit.html'].map((page) => fileURLToPath(new URL(page, import.meta.url))) } },
   // The Playwright specs in e2e/ are not unit tests.
   test: { include: ['src/**/*.test.ts'] },
 });
