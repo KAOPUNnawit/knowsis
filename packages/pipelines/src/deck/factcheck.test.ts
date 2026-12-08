@@ -2,6 +2,7 @@ import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate, type Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
+import type { PaperFile } from '../handout/papers.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { applyDeckReview, deckClaims, deckRawText, writeDeckClaim } from './factcheck.ts';
 import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
@@ -626,6 +627,19 @@ describe('deck Claims a fallback writer wrote (#181)', () => {
   it('has the answers Gemini wrote from Claude’s cards checked by no model, nor the layers written from them', async () => {
     const { job } = await whole((body) => body.includes('You answer the past-paper (AC) items'));
     expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual(['R.answers']);
+    expect(checkedBy(job)).toEqual({ ...all([...ANSWERS, ...LAYERS], 'none'), ...all([...LINES, 'R.p'], GEMINI) });
+  });
+
+  it('has the answers written from the past paper Gemini read checked by no model, nor the layers written from them', async () => {
+    // The fixture's two items, printed in one past paper; Claude declines to read it, so Gemini does.
+    const [one, two] = layered().pool;
+    const paper: PaperFile = { id: 'p', name: 'AC70 CVS.pdf', path: '', year: 'AC70', kind: 'paper', pages: [{ page: 1, text: `1. ${one!.stem} A. ${one!.options![0]} B. ${one!.options![1]}\n2. ${two!.stem}` }] };
+    const read = { items: [one!, two!].map((item, n) => ({ number: String(n + 1), stem: item.stem, options: item.options, topic: 1, answer: null, gloss: null })) };
+    const reading = (body: string) => body.includes('You read one past-paper (AC) file');
+    const { gateway } = bestCloud((body) => (reading(body) ? read : wholeReply(body)), reading);
+    const job = await runDeck(newDeckJob('f1', [reg], { course: 'CVS I', brand: 'Peer support 82', papers: [paper] }), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual(['papers']);
+    expect(job.pool.map((item) => item.stem)).toEqual([one!.stem, two!.stem]);
     expect(checkedBy(job)).toEqual({ ...all([...ANSWERS, ...LAYERS], 'none'), ...all([...LINES, 'R.p'], GEMINI) });
   });
 
