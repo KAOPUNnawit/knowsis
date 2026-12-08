@@ -1,0 +1,110 @@
+import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, newCaseJob, newDeckJob, newHandoutJob, newLectureJob } from '@knowsis/pipelines';
+import { describe, expect, it } from 'vitest';
+import { jobStatus } from './status.ts';
+
+const source = { id: 's1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+const at = '2026-12-08T10:00:00.000Z';
+const flag = (id: string) => ({ id, origin: 'verifier', severity: 'medium', kind: 'unsupported', message: 'Slide 2 does not say this.' });
+const approve = (flagId: string) => ({ flagId, decision: 'approve', reviewer: 'me', at });
+
+const RUNNABLE = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck'];
+const handout = (extra: object = {}) => HandoutJob.parse({ ...newHandoutJob('h1', source), ...extra });
+const deck = (extra: object = {}) => DeckJob.parse({ ...newDeckJob('d1', [source], { course: 'CVS I', brand: 'Peer' }), ...extra });
+const lecture = (extra: object = {}) => LectureJob.parse({ ...newLectureJob({ id: 'l1', url: 'a.mp4', title: 'EP1', durationSec: 60 }), ...extra });
+const kase = (extra: object = {}) => CaseJob.parse({ ...newCaseJob('c1', [source], { course: 'CVS I', text: 'A cold leg.' }), ...extra });
+const spot = (extra: object = {}) =>
+  SpotJob.parse({
+    id: 'p1', kind: 'spot', createdAt: at, title: 'Mock', course: 'NS I', chapters: ['Neck'], sources: [source], done: [], written: [null],
+    stations: [{ page: 2, number: 1, items: [{ number: '1', stem: 'Identify A', options: ['Artery', 'Vein'], answer: 'A' }] }],
+    ...extra,
+  });
+
+describe('a running Job', () => {
+  it('shows its step and the fraction when the run knows it, before anything else', () => {
+    expect(jobStatus(handout(), { step: 'Rendering page 2 of 9', fraction: 0.22 })).toEqual({ state: 'running', step: 'Rendering page 2 of 9', fraction: 0.22 });
+    expect(jobStatus(deck(), { step: 'Starting…' })).toEqual({ state: 'running', step: 'Starting…' });
+  });
+  it('is running when the step is an empty string, and over an earlier error', () => {
+    expect(jobStatus(handout(), { step: '', error: 'old' }).state).toBe('running');
+  });
+});
+
+describe('a stopped Job', () => {
+  it('keeps the reason, over a waiting plan and open Flags', () => {
+    const job = handout({ done: ['inventory', 'plan'], flags: [flag('f1')] });
+    expect(jobStatus(job, { error: 'The key was refused.' })).toEqual({ state: 'stopped', reason: 'The key was refused.' });
+  });
+});
+
+describe('a handout', () => {
+  it('waits for the plan to be approved once the plan Stage is done', () => {
+    expect(jobStatus(handout({ done: ['inventory', 'plan'] }))).toEqual({ state: 'waiting', for: 'approve the topic plan' });
+  });
+  it('is paused with its Stages done of the total before the plan is done', () => {
+    expect(jobStatus(handout({ done: ['inventory'] }))).toEqual({ state: 'paused', done: 1, of: 8 });
+  });
+  it('is paused after the plan is approved and Stages remain', () => {
+    const approved = handout({ done: ['inventory', 'plan', 'papers'] });
+    expect(jobStatus(approved)).toEqual({ state: 'paused', done: 3, of: 8 });
+  });
+  it('is in review when every runnable Stage is done, though review and export are not', () => {
+    const job = handout({ done: RUNNABLE, flags: [flag('f1'), flag('f2')], reviews: [approve('f2')] });
+    expect(jobStatus(job)).toEqual({ state: 'review', open: 1 });
+  });
+  it('is done when every runnable Stage is done and no Flag is open', () => {
+    expect(jobStatus(handout({ done: RUNNABLE, flags: [flag('f1')], reviews: [approve('f1')] }))).toEqual({ state: 'done' });
+    expect(jobStatus(handout({ done: RUNNABLE }))).toEqual({ state: 'done' });
+  });
+});
+
+describe('a deck', () => {
+  it('is paused with its Stages done of the total', () => {
+    expect(jobStatus(deck({ done: ['plan', 'cards'] }))).toEqual({ state: 'paused', done: 2, of: 6 });
+  });
+  it('is in review with Flags that have no Review, then done', () => {
+    const all = ['plan', 'cards', 'papers', 'answers', 'layers', 'factcheck'];
+    expect(jobStatus(deck({ done: all, flags: [flag('f1')] }))).toEqual({ state: 'review', open: 1 });
+    expect(jobStatus(deck({ done: all, flags: [flag('f1')], reviews: [approve('f1')] }))).toEqual({ state: 'done' });
+  });
+});
+
+describe('a lecture', () => {
+  const format = (flags: object[]) => ({
+    version: 1,
+    source: { title: 'EP1', durationSec: 60 },
+    segments: [{ start: 0, end: 5, text: 'Heme' }],
+    chapters: [{ start: 0, title: 'Intro' }],
+    summary: { overview: 'Heme.', bullets: [{ text: 'Iron', start: 0 }] },
+    quiz: [],
+    flags,
+    provenance: { models: { transcriber: 'gemini-flash' }, createdAt: at },
+  });
+  const analysed = ['transcribe', 'analyze'];
+  it('is paused after one of its two Stages', () => {
+    expect(jobStatus(lecture({ done: ['transcribe'] }))).toEqual({ state: 'paused', done: 1, of: 2 });
+  });
+  it('is done with no Flags, and in review with the Flags of its Lecture Format that have no Review', () => {
+    expect(jobStatus(lecture({ done: analysed, lecture: format([]) }))).toEqual({ state: 'done' });
+    const flags = [flag('f1'), flag('f2')];
+    expect(jobStatus(lecture({ done: analysed, lecture: format(flags) }))).toEqual({ state: 'review', open: 2 });
+    expect(jobStatus(lecture({ done: analysed, lecture: format(flags), reviews: [approve('f1'), approve('f2')] }))).toEqual({ state: 'done' });
+  });
+});
+
+describe('a case', () => {
+  it('is paused, in review and done', () => {
+    expect(jobStatus(kase({ done: ['web'] }))).toEqual({ state: 'paused', done: 1, of: 5 });
+    const all = ['web', 'plan', 'flow', 'slides', 'factcheck'];
+    expect(jobStatus(kase({ done: all, flags: [flag('f1'), flag('f2')] }))).toEqual({ state: 'review', open: 2 });
+    expect(jobStatus(kase({ done: all, flags: [flag('f1')], reviews: [approve('f1')] }))).toEqual({ state: 'done' });
+  });
+});
+
+describe('a spot test', () => {
+  it('is paused, in review and done', () => {
+    expect(jobStatus(spot({ done: ['write'] }))).toEqual({ state: 'paused', done: 1, of: 2 });
+    const all = ['write', 'factcheck'];
+    expect(jobStatus(spot({ done: all, flags: [flag('f1')] }))).toEqual({ state: 'review', open: 1 });
+    expect(jobStatus(spot({ done: all, flags: [flag('f1')], reviews: [approve('f1')] }))).toEqual({ state: 'done' });
+  });
+});
