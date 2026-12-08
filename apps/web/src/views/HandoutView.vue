@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type HandoutJob, STAGES, type Stage, handoutHtml, handoutNumbers, nextStage, rangeLabel } from '@knowsis/pipelines';
+import { type HandoutJob, STAGES, type Stage, handoutHtml, jobNumbers, nextStage, rangeLabel } from '@knowsis/pipelines';
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
@@ -208,7 +208,7 @@ const printLock = computed(() => {
   return checkPublishGate(job.value.flags, job.value.reviews).ok ? '' : 'Review the high-severity flags first';
 });
 // Shown once the Studio has nothing left to run: the handout is built and fact-checked, and the person's Review comes next.
-const numbers = computed(() => (job.value && !next.value ? numbersLine(handoutNumbers(job.value)) : undefined));
+const numbers = computed(() => (job.value && !next.value ? numbersLine(jobNumbers(job.value)) : undefined));
 const report = computed(() => (job.value?.done.includes('factcheck') ? factcheckReport(job.value.verdicts, job.value.flags, job.value.reviews) : undefined));
 const issuesFor = (stage: Stage) => job.value?.issues.filter((i) => i.stage === stage) ?? [];
 

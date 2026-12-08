@@ -1,5 +1,5 @@
 import type { Answer, Gateway } from '@knowsis/ai';
-import { ModelChoice, describeChoice, familyOf, listCost } from '@knowsis/ai/catalog';
+import { ModelChoice, describeChoice, familyOf } from '@knowsis/ai/catalog';
 import { Flag, JobEvent, MDCU_MEDICINE, Review, SpecialtyProfile } from '@knowsis/core';
 import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
 import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
@@ -12,6 +12,7 @@ import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummari
 import { PaperFile, PaperReport, PoolItem, buildPool, capPerTopic, readPaper, topicOutline } from './papers.ts';
 import { TopicPlan, planTopics } from './plan.ts';
 import { LectureSource, Numbering } from './source.ts';
+import { spentField, timeStage } from '../spent.ts';
 import { PlacedStation, isMock, placeStations, splitStations, spotLabel, stationId } from './spots.ts';
 
 /** The eight Stages of Handout ProMax, in order. A Stage runs only when every Stage before it is done. */
@@ -43,7 +44,7 @@ export const HandoutJob = z.object({
   source: LectureSource,
   done: z.array(z.enum(STAGES)),
   /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
-  spent: z.partialRecord(z.enum(STAGES), z.number().int().nonnegative()).default({}),
+  spent: spentField(STAGES),
   numbering: Numbering.optional(),
   plan: TopicPlan.optional(),
   /** Past papers and answer keys the person uploaded, with their text layers. */
@@ -463,13 +464,6 @@ export function nextStage(job: HandoutJob): Stage | undefined {
   return STAGES.find((stage) => !job.done.includes(stage) && RUNNERS[stage]);
 }
 
-/** What a finished Job took: time in Stages, claims checked, Flags raised, and the model calls at list prices. */
-export function handoutNumbers(job: HandoutJob): { ms: number | undefined; checked: number; flags: number; cost: { usd: number; unpriced: string[] } } {
-  const times = Object.values(job.spent);
-  const { checked, flags } = factcheckReport(job.verdicts, job.flags, job.reviews);
-  return { ms: times.length ? times.reduce((a, b) => a + b, 0) : undefined, checked, flags, cost: listCost(job.log) };
-}
-
 const PLAN_APPROVED = 'Topic plan approved by the tutor.';
 /** What `waitingFor` says of a Job whose topic plan nobody has approved yet. */
 export const PLAN_WAIT = 'approve the topic plan';
@@ -500,12 +494,7 @@ export function waitingFor(job: HandoutJob): string | undefined {
 export async function runHandout(job: HandoutJob, deps: HandoutDeps, until?: Stage): Promise<HandoutJob> {
   let current = job;
   for (let stage = nextStage(current); stage; stage = nextStage(current)) {
-    const began = clock(deps).getTime();
-    const had = current.spent[stage] ?? 0;
-    // Every save in a Stage carries the Stage's time so far, so a turn that ends partway keeps what it ran up to its last save.
-    const timed = (j: HandoutJob): HandoutJob => ({ ...j, spent: { ...j.spent, [stage]: had + Math.max(0, clock(deps).getTime() - began) } });
-    current = await RUNNERS[stage]!(current, { ...deps, save: (j) => deps.save(timed(j)) });
-    current = timed({ ...current, done: [...current.done, stage] });
+    current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage]!(current, d))), done: [...current.done, stage] };
     await deps.save(current);
     if (stage === until) break;
   }
