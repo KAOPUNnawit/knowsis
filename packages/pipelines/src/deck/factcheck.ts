@@ -2,7 +2,8 @@ import { type Claim, type Flag, type Review } from '@knowsis/core';
 import type { Answer } from '@knowsis/ai';
 import { type CheckedVerdict, type ClaimGroup, doseFlag, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { logAnswers } from '../handout/job.ts';
-import { keepMarks, readAnswer, reviewedText } from '../handout/review.ts';
+import { bareAnswer } from '../handout/pages.ts';
+import { keepMarks, offKeyNote, readAnswer, reviewedText } from '../handout/review.ts';
 import { PLACEMENT, PREFIX, leakedBlanks } from './cards.ts';
 import { type DeckFlow, checkDeckFlow } from './flow.ts';
 import type { DeckDeps, DeckJob } from './job.ts';
@@ -24,7 +25,6 @@ export interface DeckClaim {
   note?: string;
 }
 
-const bare = (answer: string) => answer.trim().replace(/\.$/, '');
 const OFFICIAL_KEY = 'This answer follows the official key. A fix that changes it moves the deck away from the key, so approve one only when the key itself is wrong.';
 
 const plain = (text: string) => text.replace(/<br\s*\/?>/g, ' ').replace(/<\/?(b|i|sub|sup)>/g, '').replace(/\{\{|\}\}/g, '');
@@ -125,12 +125,14 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
       const settled = q.answer && q.answer.basis !== 'uncertain';
       const outside = !settled || q.answer!.basis === 'textbook';
       const onCard = cite(pagesOf([cards[q.card]!]));
-      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard, q.item.keyAnswer && bare(q.answer!.answer) === bare(q.item.keyAnswer) ? { note: OFFICIAL_KEY } : {});
+      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard, q.item.keyAnswer && bareAnswer(q.answer!.answer) === bareAnswer(q.item.keyAnswer) ? { note: OFFICIAL_KEY } : {});
       const asked = ` (question ${q.id}: “${ask}”)`;
       const layer = layers?.questions.find((x) => x.id === q.id);
       layer?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)}${asked}`, `${at}, Thai answer bullet ${n + 1}`, outside, onCard));
       if (layer?.say) add(`${q.id}.s`, `${plain(layer.say)}${asked}`, `${at}, SAY line`, outside, onCard);
-      if (q.answer?.recallNote) add(`${q.id}.r`, `${plain(q.answer.recallNote)}${asked}`, `${at}, recall note`, outside, onCard);
+      // The note of an answer moved off the official key says what the key says; the key is its source, so it is no Claim.
+      const fromKey = !!q.item.keyAnswer && q.answer?.recallNote === offKeyNote(q.item.keyAnswer);
+      if (q.answer?.recallNote && !fromKey) add(`${q.id}.r`, `${plain(q.answer.recallNote)}${asked}`, `${at}, recall note`, outside, onCard);
     }
     const at = `Section ${section.id} “${section.short}”`;
     const onCards = cite(pagesOf(cards));
@@ -323,14 +325,14 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
     const answer = q.answer;
     const options = q.item.options;
     const write = (text: string) => {
-      const said = readAnswer(`Question ${q.id}`, text, options, [answer.answer, plain(answer.answer), ...(q.item.keyAnswer ? [bare(q.item.keyAnswer)] : [])]);
+      const said = readAnswer(`Question ${q.id}`, text, options, [answer.answer, plain(answer.answer), ...(q.item.keyAnswer ? [q.item.keyAnswer] : [])]);
       // An open answer gets its own marks back first, so a fix that only drops them does not move it.
       const key = options ? said.answer : withMarks(answer.answer, said.answer);
-      const moved = key !== answer.answer;
+      const moved = bareAnswer(key) !== bareAnswer(answer.answer);
       // As in the handout, an answer moved off the official key rests on the slides, and its recall note says what the key says.
       const official = q.item.keyAnswer;
-      const offKey = !!official && bare(key) !== bare(official);
-      const after = { basis: official ? (offKey ? ('handout' as const) : ('key' as const)) : answer.basis, recallNote: offKey ? `The official key says ${bare(official)}.` : null };
+      const offKey = !!official && bareAnswer(key) !== bareAnswer(official);
+      const after = { basis: official ? (offKey ? ('handout' as const) : ('key' as const)) : answer.basis, recallNote: offKey ? offKeyNote(official) : null };
       // The recall note, the Thai reasons and the SAY line argued for the old key; without them the deck shows the new explanation.
       // Marks come back inside the explanation only, so an old bold "B" can never land on the key letter.
       const explanation = withMarks(answer.explanation, said.explanation);
