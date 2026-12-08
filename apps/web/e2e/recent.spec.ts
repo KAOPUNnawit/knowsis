@@ -39,9 +39,21 @@ test('a finished handout with one open Flag reads Review 1, and its link opens t
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme');
 });
 
-test('a Job with no open Flags reads Done', async ({ page }) => {
+test('a finished Job with no open Flags shows its title and nothing more', async ({ page }) => {
   await seed(page, [{ save: 'saveJob', job: handout('h-d1') }]);
-  await expect(recent(page).getByRole('link', { name: 'Heme, Handout, done' })).toContainText('Done');
+  await expect(recent(page).getByRole('link', { name: 'Heme, Handout, done' })).toHaveText('Heme');
+});
+
+test('the history sits under a rule, below the menu, with no heading of its own', async ({ page }) => {
+  await seed(page, [{ save: 'saveJob', job: handout('h-u1') }]);
+  await expect(recent(page).getByRole('link')).toHaveText(['Heme']);
+  await expect(page.getByRole('complementary', { name: 'Knowsis' }).getByText('Recent', { exact: true })).toHaveCount(0);
+  const [rule, menuBottom, top] = await page.evaluate(() => {
+    const history = document.querySelector('.recent')!;
+    return [getComputedStyle(history).borderTopWidth, document.querySelector('.side nav[aria-label="Main"]')!.getBoundingClientRect().bottom, history.getBoundingClientRect().top];
+  });
+  expect(rule).toBe('1px');
+  expect(top).toBeGreaterThanOrEqual(menuBottom);
 });
 
 test('the Job that is open is the current row, and no other row of its kind', async ({ page }) => {
@@ -107,12 +119,11 @@ test('a long title is cut short on its line and leaves the sidebar its width', a
   expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
 });
 
-test('with no Jobs there is no Recent section', async ({ page }) => {
+test('with no Jobs the sidebar has no history', async ({ page }) => {
   await connect(page);
   await page.goto('#/gallery');
   await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
   await openMenu(page);
-  await expect(page.getByText('Recent', { exact: true })).toHaveCount(0);
   await expect(recent(page)).toHaveCount(0);
 });
 
@@ -130,7 +141,7 @@ test('on a phone the Recent Jobs are in the folded menu', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme');
 });
 
-test('a Job this tab is running shows Running on any screen, and its chip changes when the run ends', async ({ page, context }) => {
+test('a Job this tab is running carries a dot that pulses on any screen, until the run ends', async ({ page, context }) => {
   let asked = 0;
   let answer!: () => void;
   const held = new Promise<void>((done) => (answer = done));
@@ -141,17 +152,25 @@ test('a Job this tab is running shows Running on any screen, and its chip change
   });
   await seed(page, [{ save: 'saveDeck', job: deck('x-1') }]);
   const link = recent(page).getByRole('link', { name: /^CVS I, Deck/ });
-  await expect(link).toContainText('0 of 6 done');
+  await expect(link).toHaveText('CVS I0 of 6');
+  await expect(link.locator('.live')).toHaveCount(0);
 
   await page.goto('#/tutoring');
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect.poll(() => asked).toBe(1);
   await page.goto('#/library');
   await openMenu(page);
-  await expect(link).toContainText('Running');
+  const dot = link.locator('.live');
+  await expect(dot).toBeVisible();
+  await expect(link).toHaveText('CVS I');
+  const pulses = () => dot.evaluate((el) => getComputedStyle(el).animationName !== 'none');
+  expect(await pulses()).toBe(true);
+  // A person who asked their device for less motion gets the dot, still.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await pulses()).toBe(false);
   await expect(link).toHaveAccessibleName(/running/);
 
   answer();
-  await expect(link).not.toContainText('Running');
-  await expect(link).toContainText('0 of 6 done');
+  await expect(link).toHaveText('CVS I0 of 6');
+  await expect(link.locator('.live')).toHaveCount(0);
 });
