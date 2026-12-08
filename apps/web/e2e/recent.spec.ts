@@ -11,7 +11,7 @@ const handout = (id: string, flags = 0, title = 'Heme', createdAt = at(0)) => ({
 const deck = (id: string) => ({ id, kind: 'deck', createdAt: new Date().toISOString(), course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [] });
 
 /** Stores Jobs with the files of their source, then opens the Gallery with the menu open. */
-async function seed(page: Page, jobs: Array<{ save: 'saveJob' | 'saveDeck' | 'saveLecture'; job: { id: string } }>) {
+async function seed(page: Page, jobs: Array<{ save: 'saveJob' | 'saveDeck' | 'saveLecture' | 'saveCase' | 'saveSpot'; job: { id: string } }>) {
   await connect(page);
   await page.goto('#/library');
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
@@ -32,7 +32,7 @@ const recent = (page: Page) => page.getByRole('navigation', { name: 'Recent' });
 
 test('a finished handout with one open Flag reads Review 1, and its link opens that Job', async ({ page }) => {
   await seed(page, [{ save: 'saveJob', job: handout('h-r1', 1) }]);
-  const link = recent(page).getByRole('link', { name: 'Heme, Handout, 1 Flag to review' });
+  const link = recent(page).getByRole('link', { name: 'Heme, Handout, Review 1 Flag' });
   await expect(link).toContainText('Review 1');
   await link.click();
   await expect(page).toHaveURL(/#\/handout\?job=h-r1$/);
@@ -84,7 +84,7 @@ test('a Flag decided on the screen of its Job lowers the count at once', async (
   await page.getByRole('main').getByRole('button', { name: 'Dismiss' }).first().click();
   await expect(page.getByText('1 still to decide')).toBeVisible();
   await openMenu(page);
-  await expect(recent(page).getByRole('link', { name: 'CVS EP1, Lecture, 1 Flag to review' })).toContainText('Review 1');
+  await expect(recent(page).getByRole('link', { name: 'CVS EP1, Lecture, Review 1 Flag' })).toContainText('Review 1');
 });
 
 test('the five newest Jobs are listed, newest first', async ({ page }) => {
@@ -134,8 +134,12 @@ test('a handout made on the screen of an older one takes the current row, and th
   const older = recent(page).getByRole('link', { name: /^Older handout,/ });
   await expect(recent(page).getByRole('link', { name: /^heme metabolism 2026,/i })).toHaveAttribute('aria-current', 'page');
   await expect(older).not.toHaveAttribute('aria-current', 'page');
+  // The screen is the older Job's again with no navigation, so it must open at its top as any other Job does.
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => page.evaluate(() => Math.round(scrollY))).toBeGreaterThan(0);
   await older.click();
   await expect(title).toHaveText('Older handout');
+  await expect.poll(() => page.evaluate(() => Math.round(scrollY))).toBe(0);
 });
 
 test('on a phone, another Job of the same kind opens at its top, with the focus on the screen', async ({ page }) => {
@@ -177,7 +181,7 @@ test('on a phone the Recent Jobs are in the folded menu', async ({ page }) => {
   await page.getByRole('button', { name: 'Menu' }).click();
   await expect(recent(page)).toBeHidden();
   await openMenu(page);
-  const link = recent(page).getByRole('link', { name: 'Heme, Handout, 2 Flags to review' });
+  const link = recent(page).getByRole('link', { name: 'Heme, Handout, Review 2 Flags' });
   await expect(link).toContainText('Review 2');
   await link.click();
   await expect(page).toHaveURL(/#\/handout\?job=h-m1$/);
@@ -196,6 +200,7 @@ test('a Job this tab is running carries a dot that pulses on any screen, until t
   await seed(page, [{ save: 'saveDeck', job: deck('x-1') }]);
   const link = recent(page).getByRole('link', { name: /^CVS I, Deck/ });
   await expect(link).toHaveText('CVS I0 of 6');
+  await expect(link).toHaveAccessibleName('CVS I, Deck, 0 of 6 Stages done');
   await expect(link.locator('.live')).toHaveCount(0);
 
   await page.goto('#/tutoring');
@@ -217,3 +222,66 @@ test('a Job this tab is running carries a dot that pulses on any screen, until t
   await expect(link).toHaveText('CVS I0 of 6');
   await expect(link.locator('.live')).toHaveCount(0);
 });
+
+test('a row is a 44 px touch target', async ({ page }) => {
+  await seed(page, [{ save: 'saveJob', job: handout('h-h1') }]);
+  expect((await recent(page).getByRole('link').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
+test('the row of the Job the screen shows leaves a half-typed form alone', async ({ page }) => {
+  await seed(page, [{ save: 'saveDeck', job: deck('d-k1') }]);
+  await page.goto('#/tutoring?job=d-k1');
+  await page.getByRole('button', { name: 'New deck' }).click();
+  const course = page.getByLabel('Course or block');
+  await course.fill('Renal I');
+  await openMenu(page);
+  await recent(page).getByRole('link', { name: /^CVS I, Deck/ }).click();
+  await expect(course).toHaveValue('Renal I');
+});
+
+// A saved Job of each kind, its screen, and the function that saves it.
+const KINDS = {
+  deck: { screen: 'tutoring', save: 'saveDeck', title: 'CVS I', job: { course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [] } },
+  lecture: { screen: 'lecture', save: 'saveLecture', title: 'CVS EP.1', job: { source: 'file', url: 'a.mp4', title: 'CVS EP.1', durationSec: 60, done: ['transcribe'], segments: [{ start: 0, end: 5, text: 'Heme' }] } },
+  case: { screen: 'case', save: 'saveCase', title: 'CVS I', job: { course: 'CVS I', text: 'A man with a cold leg.', sources: [source], done: [] } },
+  spot: {
+    screen: 'spot', save: 'saveSpot', title: 'Mock spot',
+    job: { title: 'Mock spot', course: 'NS I', chapters: ['Neck'], sources: [source], done: [], written: [null], stations: [{ page: 2, number: 1, items: [{ number: '1', stem: 'Identify A', options: ['Artery', 'Vein'], answer: 'A' }] }] },
+  },
+} as const;
+const full = (kind: keyof typeof KINDS, id: string) => ({ id, kind, createdAt: at(0), reviews: [], log: [], ...KINDS[kind].job });
+
+for (const kind of ['deck', 'case', 'spot'] as const) {
+  test(`a ${kind} this tab stores changes its row with no change of screen`, async ({ page }) => {
+    await connect(page);
+    await page.goto('#/gallery');
+    await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
+    await openMenu(page);
+    await expect(recent(page)).toHaveCount(0);
+    await page.evaluate(async ({ save, job }) => (await import(/* @vite-ignore */ '/knowsis/src/jobs.ts'))[save](job as never), { save: KINDS[kind].save, job: full(kind, 's-1') });
+    await expect(recent(page).getByRole('link', { name: new RegExp(`^${KINDS[kind].title},`) })).toBeVisible();
+  });
+}
+
+test('a handout this tab deletes leaves the list with no change of screen', async ({ page }) => {
+  await seed(page, [{ save: 'saveJob', job: handout('h-x1') }]);
+  await expect(recent(page).getByRole('link')).toHaveCount(1);
+  await page.evaluate(async () => {
+    const store = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    await store.deleteJob((await store.loadJob('h-x1'))!);
+  });
+  await expect(recent(page)).toHaveCount(0);
+});
+
+for (const kind of ['handout', 'deck', 'lecture', 'case', 'spot'] as const) {
+  test(`the ${kind} screen marks the row of the Job it shows`, async ({ page }) => {
+    await seed(page, kind === 'handout' ? [{ save: 'saveJob', job: handout('c-1') }] : [{ save: KINDS[kind].save, job: full(kind, 'c-1') }]);
+    await page.goto(`#/${kind === 'handout' ? 'handout' : KINDS[kind].screen}?job=c-1`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    // The screen takes the focus as it loads, which closes the menu, so the menu is opened again until the row shows.
+    await expect(async () => {
+      await openMenu(page);
+      await expect(recent(page).getByRole('link')).toHaveAttribute('aria-current', 'page', { timeout: 1000 });
+    }).toPass();
+  });
+}
