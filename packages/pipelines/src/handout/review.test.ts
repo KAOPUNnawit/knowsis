@@ -153,7 +153,23 @@ describe('reviews', () => {
       expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', cut))).toMatchObject({ answer: 'St. Louis encephalitis', basis: 'key', recallNote: null });
     });
 
-    it.each(['U.S. Food and Drug Administration', 'approx. 5 mg', 'e.g. aspirin', 'Hep. B'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
+    // Shape probes: the full stop of a dotted abbreviation before a capital may end the answer ("Amoxicillin p.o. See slide
+    // 3. It is on the list.") or be part of it ("U.S. Food and Drug Administration. See slide 3."); no rule tells them apart.
+    it.each(['Amoxicillin p.o. See slide 3. It is on the list.', 'U.S. Food and Drug Administration. See slide 3.'])('refuses "Answer: %s" (shape probe)', (fix) => {
+      expect(() => fixed('t1.ac.ac-1', `Answer: ${fix}`, open('West Nile virus'))).toThrow(/Answer:/);
+      expect(() => fixed('t1.check.1', `Answer: ${fix}`, job())).toThrow(/Answer:/);
+      expect(() => fixed('sum1.quiz2', `Answer: ${fix}`)).toThrow(/Answer:/);
+    });
+
+    it('reads an answer with a dotted abbreviation that the key repeats whole, and refuses one stored cut short at it', () => {
+      const fda = 'U.S. Food and Drug Administration';
+      expect(key(fixed('t1.ac.ac-1', `Answer: ${fda}. See slide 3.`, open(fda, fda)))).toMatchObject({ answer: fda, basis: 'key' });
+      const base = open('West Nile virus');
+      const cut: HandoutJob = { ...base, pages: [{ ...base.pages[0]!, acKey: [{ ...key(base)!, answer: 'U.S', explanation: 'Food and Drug Administration. See slide 3.' }] }] };
+      expect(() => fixed('t1.ac.ac-1', `Answer: ${fda}. See slide 3.`, cut)).toThrow(/Answer:/);
+    });
+
+    it.each(['approx. 5 mg', 'e.g. aspirin', 'Hep. B'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
       expect(key(fixed('t1.ac.ac-1', `Answer: ${answer}. See slide 3.`, open('West Nile virus')))).toMatchObject({ answer, explanation: 'See slide 3.' });
       expect(fixed('t1.check.1', `Answer: ${answer}. See slide 3.`, job()).pages[0]!.checks[0]).toMatchObject({ answer, explanation: 'See slide 3.' });
       // With no reason after it, the abbreviation's full stop is not where the answer ends.

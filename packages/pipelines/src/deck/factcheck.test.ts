@@ -255,8 +255,12 @@ describe('deck fact-check', () => {
   };
   const storedR1 = (job: DeckJob) => job.answers[0]!.find((a) => a.id === 'ac-1')!;
 
-  it.each(['U.S. Food and Drug Administration', 'approx. 5 mg', 'e.g. aspirin', 'Hep. B'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
+  it.each(['approx. 5 mg', 'e.g. aspirin', 'Hep. B'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
     expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${answer}. See slide 2.`))).toMatchObject({ answer, explanation: 'See slide 2.' });
+  });
+
+  it.each(['Amoxicillin p.o. See slide 2. It is on the list.', 'U.S. Food and Drug Administration. See slide 2.'])('refuses "Answer: %s" (shape probe), whose dotted abbreviation may end the answer or be part of it', (fix) => {
+    expect(() => writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${fix}`)).toThrow(/Answer:/);
   });
 
   it.each(['carotid sinus nerve มาจาก CN IX. See slide 2.', 'because slide 2 says so. See slide 2.', '2 slides say so. See slide 2.'])(
