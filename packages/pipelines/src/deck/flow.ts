@@ -47,6 +47,29 @@ export const toDeckFlow = (raw: ModelDeckFlow, sourceId: string): DeckFlow => ({
   cases: raw.cases.map((c) => ({ id: c.id, label: c.label, vignette: c.vignette, path: c.path, expected: c.expected, ...opt('cite', c.cite) })),
 });
 
+/**
+ * Gives a section's flowcharts ids that no `stored` flowchart has, so that a flowchart id names one flowchart in the deck
+ * (#267): one whose id is taken moves to the first free "<id>_<n>", and the section's cards place it under that id.
+ */
+export function ownFlowIds<C extends { lines: string[] }>(cards: C[], flows: DeckFlow[], stored: DeckFlow[]): { cards: C[]; flows: DeckFlow[] } {
+  const taken = new Set([...stored, ...flows].map((f) => f.id));
+  const moved = new Map<string, string>();
+  for (const { id } of flows) {
+    if (!stored.some((f) => f.id === id)) continue;
+    // Cut so that "<id>_<n>" stays within FLOW_ID_RE's 41 characters.
+    const stem = id.slice(0, 36);
+    let n = 2;
+    while (taken.has(`${stem}_${n}`)) n++;
+    taken.add(`${stem}_${n}`);
+    moved.set(id, `${stem}_${n}`);
+  }
+  const place = (line: string) => {
+    const to = moved.get(/^@flow:(\w+)$/.exec(line.trim())?.[1] ?? '');
+    return to ? `@flow:${to}` : line;
+  };
+  return { cards: cards.map((c) => ({ ...c, lines: c.lines.map(place) })), flows: flows.map((f) => ({ ...f, id: moved.get(f.id) ?? f.id })) };
+}
+
 /** Converts a stored DeckFlow to the Engine's display shape with a human-readable slide citation. */
 export function toDeckDocFlow(flow: DeckFlow, sources: LectureSource[]): DeckDocFlow {
   const source = sources.find((s) => s.id === flow.cite.sourceId);
