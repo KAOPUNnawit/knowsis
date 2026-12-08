@@ -1,10 +1,10 @@
 # Knowsis on Vercel, with Docchula sign-in (plan, 7 Dec 2026)
 
-Status: partly done (8 Dec). PR 1 shipped. A code-gated version of PRs 3 and 6 shipped as judge mode for the pitch. Docchula sign-in (PR 2), large PDFs (PR 5), the per-member cap (PR 7) and the Docchula Preset (PR 4) wait until after 18 Dec. ADR 0006 (beside this plan) is accepted in part.
+Status: partly done (8 Dec). PR 1 shipped, and so did the cutover (PR 8): production is on Vercel, and GitHub Pages is off. A code-gated version of PRs 3 and 6 shipped as judge mode for the pitch. The repository went private on 7 Dec. Two steps of "Making the repository private" were skipped: step 2, the Studio's links to the repository (now #207), and step 4, a notice at the old address. Docchula sign-in (PR 2), large PDFs (PR 5), the per-member cap (PR 7) and the Docchula Preset (PR 4) wait until after 18 Dec. ADR 0006 (beside this plan) is accepted in part.
 
 ## What happened (7 to 8 Dec)
 
-The owner's answers, on 7 Dec:
+The owner's answers, in their chat message of 7 Dec (quoted in #187):
 - **D1:** a Claude Console API key, with no spend limit for now.
 - **D2:** Hobby.
 - **D3 = b:** a billed Gemini key from the Google AI Pro plan's Cloud credit.

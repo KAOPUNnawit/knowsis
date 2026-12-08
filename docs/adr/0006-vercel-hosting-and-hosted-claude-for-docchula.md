@@ -18,4 +18,4 @@ Knowsis Studio is served by Vercel instead of GitHub Pages, so the repository ca
 - The owner pays for members' Claude use. A monthly spend limit and rate limits on the Claude Console workspace cap it. For the pitch, the owner chose to set no limit (7 Dec), because only judges get the code.
 - Members' lecture slides and past papers pass through Knowsis's function. Bodies are never logged.
 - ADR 0002 still holds: no subscription login is used inside Knowsis. ADR 0004 still holds: the Docchula Preset's verifier is Gemini, from another family.
-- Browser storage belongs to one site. Jobs and keys saved at `kaopunnawit.github.io/knowsis` do not appear at the new address until a person exports a project ZIP there and imports it here.
+- Browser storage belongs to one site. Jobs and keys saved at `kaopunnawit.github.io/knowsis` do not appear at the new address. That address first redirected (#195), and then GitHub Pages was turned off (#202), so the Studio there can no longer export them. Before the pitch, few people besides the owner had used it.

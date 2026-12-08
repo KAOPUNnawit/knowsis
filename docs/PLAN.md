@@ -10,7 +10,7 @@ Four decisions change what I build first, and each row carries my recommendation
 
 | # | Decision | My recommendation | Alternatives | Why |
 | --- | --- | --- | --- | --- |
-| 1 | How Knowsis is built and delivered | Local-first web app: one TypeScript app served free from GitHub Pages (paste your own key, no install), plus the same app on your computer with a small Python Companion for any-source video, local Whisper, local models and ChatGPT sign-in | A local Python app only, built on your detector; or a hosted service with accounts | No server to pay for or maintain, zero install for judges and classmates, and the heavy work stays local |
+| 1 | How Knowsis is built and delivered | Local-first web app: one TypeScript app served free from Vercel at knowsis.vercel.app (paste your own key, no install), plus the same app on your computer with a small Python Companion for any-source video, local Whisper, local models and ChatGPT sign-in | A local Python app only, built on your detector; or a hosted service with accounts | No server to pay for or maintain, zero install for judges and classmates, and the heavy work stays local |
 | 2 | How subscriptions work | API keys and local models; ChatGPT Plus/Pro through OpenAI's official Sign in with ChatGPT in Local mode; Claude and Gemini plans through a Knowsis Skill Pack run inside Claude Code, claude.ai, Antigravity or Gemini CLI | API keys and local models only; or skip ChatGPT sign-in until it leaves preview | Anthropic and Google ban subscription logins in third-party apps; the Skill Pack keeps those users within the rules |
 | 3 | What the pitch demo shows | Three live slices: Handout Pro Max with a second-model fact-check and review; Lecture AI from a YouTube link; switching from a cloud model to a local model on your PC | Handout Pro Max only; or all four pillars at a basic level | Shows the key pillar, the fact-check story and model freedom within 7 minutes and 8 build days |
 | 4 | Repo name, visibility, license | KAOPUNnawit/knowsis, public, MIT for code; your private prompts move in and become public; the drama list stays CC BY-SA with attribution | Private until the pitch; or public code with your prompts kept in their private repos | Judges can read real code; OpenAI's sign-in program targets open-source apps; Fandom and Wikipedia text requires CC BY-SA |
@@ -89,7 +89,7 @@ Every pipeline asks for a role (writer, verifier, transcriber), never a specific
 
 Three ways to run the same pipelines:
 
-- **Knowsis Web:** the app on GitHub Pages. Keys stay in your browser. Handouts, decks, Anki, Playground and public YouTube lectures work with no install.
+- **Knowsis Web:** the app on Vercel (knowsis.vercel.app). Keys stay in your browser. Handouts, decks, Anki, Playground and public YouTube lectures work with no install.
 - **Knowsis Local:** one installer puts the same app on localhost with the Companion. It adds any-source video, local Whisper, local models, ChatGPT sign-in, folder access for large past-paper drives, and batch runs.
 - **Skill Pack:** the pipelines as SKILL.md files for agents people already pay for. Output matches the app because both use the same prompts, schemas and engines.
 
