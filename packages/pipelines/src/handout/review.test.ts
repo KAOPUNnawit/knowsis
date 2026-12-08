@@ -135,16 +135,19 @@ describe('reviews', () => {
       expect(key(fixed('t1.ac.ac-1', 'Answer: Dr. Snow. He mapped the pump.', open('Koch')))).toMatchObject({ answer: 'Dr. Snow', explanation: 'He mapped the pump.' });
       expect(key(fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('Koch')))).toMatchObject({ answer: 'C. difficile toxin', explanation: 'It causes colitis.' });
       // An open item keyed by a letter, whose options the paper lost: "C. because …" could be C or an initial, so it is refused.
-      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('B'))).toThrow('"Answer: <short answer>. <Why, starting with a capital letter>"');
-      expect(() => fixed('t1.ac.ac-1', 'Answer: S. aureus.', open('B'))).toThrow('starting with a capital letter');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('B'))).toThrow('"C." may be the letter C or an initial');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: S. aureus.', open('B'))).toThrow('"S." may be the letter S or an initial');
       expect(key(fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so. See slide 3.', open('B', 'B')))).toMatchObject({ answer: 'C', basis: 'handout', recallNote: 'The official key says B.' });
       // So is one with a second sentence, which would otherwise store "C. because the slide says so" off the key C, and an initial
       // on such an item: "E. coli" and "C. difficile toxin" read the same way as "C. because".
-      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so. See slide 3.', open('C', 'C'))).toThrow('starting with a capital letter');
-      expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli. Gram negative rod.', open('B', 'E'))).toThrow('starting with a capital letter');
-      expect(() => fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('C'))).toThrow('starting with a capital letter');
-      expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli.', open('B', 'E'))).toThrow('starting with a capital letter');
-      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('C', 'C'))).toThrow('starting with a capital letter');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so. See slide 3.', open('C', 'C'))).toThrow('"C." may be the letter C or an initial');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli. Gram negative rod.', open('B', 'E'))).toThrow(
+        'This question: "E." may be the letter E or an initial, as in "E. coli". For the letter, start the reason after it with a capital letter; write a name in full, or with no space after the initial ("E.coli").',
+      );
+      expect(key(fixed('t1.ac.ac-1', 'Answer: E.coli. Gram negative rod.', open('B', 'E')))).toMatchObject({ answer: 'E.coli', explanation: 'Gram negative rod.', recallNote: 'The official key says E.' });
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('C'))).toThrow('"C." may be the letter C or an initial');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli.', open('B', 'E'))).toThrow('"E." may be the letter E or an initial');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('C', 'C'))).toThrow('"C." may be the letter C or an initial');
       // An open official key moved off and back is the key again, whole; so is one stored cut short before this fix.
       const keyed = open('St. Louis encephalitis', 'St. Louis encephalitis');
       const off = fixed('t1.ac.ac-1', 'Answer: West Nile virus. The slide says so.', keyed);
@@ -214,6 +217,22 @@ describe('reviews', () => {
       expect(key(typed(open('Glossopharyngeal nerve', 'Glossopharyngeal nerve'), 't1.ac.ac-1'))).toMatchObject({ answer, explanation: reason });
       expect(typed(job(), 't1.check.1').pages[0]!.checks[0]).toMatchObject({ answer, explanation: reason });
       expect(typed(asked(), 'sum1.quiz2').summaries[0]!.quiz[1]).toMatchObject({ answer, explanation: reason });
+    });
+
+    // Each class of fix the reader refuses where it once guessed (shape probes): the message names the full stop it cannot
+    // place and says what to type, and the answer typed so is saved.
+    it.each([
+      ['a reason that opens with a number', 'Vagus nerve', '2 slides say so.'],
+      ['a reason that opens lower-case', 'Vagus nerve', 'because the slide says so.'],
+      ['an answer that ends in a dotted abbreviation', 'Amoxicillin p.o', 'See slide 3.'],
+      ['a reason that opens with a lone letter', 'Vagus nerve', 'X. See slide 3.'],
+    ])('refuses %s (shape probe), names its full stop, and saves the answer typed alone on its line', (_, answer, reason) => {
+      expect(() => fixed('t1.ac.ac-1', `Answer: ${answer}. ${reason}`, open('West Nile virus'))).toThrow(
+        `This question: the full stop after "${answer}" may end the answer or be part of it. Write the answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line.`,
+      );
+      expect(() => fixed('t1.check.1', `Answer: ${answer}. ${reason}`, job())).toThrow(`the full stop after "${answer}"`);
+      expect(key(fixed('t1.ac.ac-1', `Answer: ${answer}\n${reason}`, open('West Nile virus')))).toMatchObject({ answer, explanation: reason });
+      expect(fixed('t1.check.1', `Answer: ${answer}\n${reason}`, job()).pages[0]!.checks[0]).toMatchObject({ answer, explanation: reason });
     });
 
     it('reads a line that holds a full stop ending the answer as before, and refuses one that ends in a full stop', () => {

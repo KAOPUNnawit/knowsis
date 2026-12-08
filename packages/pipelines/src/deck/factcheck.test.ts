@@ -288,8 +288,25 @@ describe('deck fact-check', () => {
     expect(storedR1(fda)).toMatchObject({ answer: 'U.S. Food and Drug Administration', explanation: 'See slide 2.' });
   });
 
-  it('refuses "B. because …" on an open item keyed B, rather than store "B. because the slide says so" off the key', () => {
-    expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. because the slide says so. See slide 3.')).toThrow('starting with a capital letter');
+  it('refuses "B. because …" or an initial on an open item keyed B, says what to type, and saves what is typed so', () => {
+    expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. because the slide says so. See slide 3.')).toThrow('Question R1: "B." may be the letter B or an initial');
+    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. Because the slide says so. See slide 3.'))).toMatchObject({ answer: 'B', basis: 'key' });
+    // An initial on such an item is refused the same way; written with no space after it, the name is saved.
+    const vagus = 'The vagus carries the aortic arch afferents.';
+    expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', `Answer: N. vagus. ${vagus}`)).toThrow('"N." may be the letter N or an initial, as in "E. coli"');
+    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', `Answer: N.vagus. ${vagus}`))).toMatchObject({ answer: 'N.vagus', explanation: vagus, recallNote: 'The official key says B.' });
+  });
+
+  it.each([
+    ['a reason that opens with a number', 'Vagus nerve', '2 slides say so.'],
+    ['a reason that opens lower-case', 'Vagus nerve', 'because the slide says so.'],
+    ['an answer that ends in a dotted abbreviation', 'Amoxicillin p.o', 'See slide 2.'],
+    ['a reason that opens with a lone letter', 'Vagus nerve', 'X. See slide 2.'],
+  ])('refuses %s (shape probe), names its full stop, and saves the answer typed alone on its line', (_, answer, reason) => {
+    expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer: ${answer}. ${reason}`)).toThrow(
+      `Question R1: the full stop after "${answer}" may end the answer or be part of it. Write the answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line.`,
+    );
+    expect(storedR1(writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer: ${answer}\n${reason}`))).toMatchObject({ answer, explanation: reason });
   });
 
   it('prints an open answer stored with the key’s full stop once, keeps its Thai reasons on a new reason, and checks it clean after a move back', () => {
