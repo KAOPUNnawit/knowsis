@@ -1,0 +1,149 @@
+{
+  "sections": [
+    {
+      "heading": "Systole & Diastole",
+      "bullets": [
+        {
+          "text": "Systole is the contraction phase of a heart chamber; diastole is its relaxation phase.",
+          "contrast": "Whereas diastole allows ventricular filling, systole ejects blood.",
+          "pages": [
+            4
+          ]
+        },
+        {
+          "text": "A cardiac cycle is the sequence of pressure and volume changes in one heartbeat.",
+          "contrast": "Unlike a simple contraction, it includes filling, ejection, and relaxation.",
+          "pages": [
+            4
+          ]
+        },
+        {
+          "text": "At rest, each cycle spends longer in diastole than in systole.",
+          "contrast": "Whereas increased heart rate shortens diastole more than systole.",
+          "pages": [
+            4
+          ]
+        },
+        {
+          "text": "The duration of diastole exceeds systole at low heart rates, ensuring complete ventricular filling.",
+          "contrast": "Unlike high rates, diastolic duration is disproportionately shortened.",
+          "pages": [
+            4
+          ]
+        },
+        {
+          "text": "The systolic phase is subdivided into isovolumetric contraction, ejection, and isovolumetric relaxation.",
+          "contrast": "Unlike diastole, it includes valve closures and openings.",
+          "pages": [
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Cardiac Phases & Valve States",
+      "bullets": [
+        {
+          "text": "Atrial systole occurs just before ventricular systole, pushing the last of the filling blood into the ventricles; AV valves open, semilunar valves closed.",
+          "contrast": "Unlike ventricular systole, atrial systole contributes only a small volume.",
+          "pages": [
+            5
+          ]
+        },
+        {
+          "text": "Isovolumetric contraction follows atrial systole; ventricles contract, pressure rises ↑, volume unchanged; both AV and semilunar valves closed.",
+          "contrast": "Unlike ventricular ejection, no blood leaves the ventricles.",
+          "pages": [
+            5
+          ]
+        },
+        {
+          "text": "Ventricular ejection occurs when ventricular pressure exceeds arterial pressure; semilunar valves open, blood ejected, AV valves remain closed.",
+          "contrast": "Unlike isovolumetric contraction, volume decreases.",
+          "pages": [
+            5
+          ]
+        },
+        {
+          "text": "Isovolumetric relaxation follows ejection; ventricles relax, pressure falls ↓, volume unchanged; both AV and semilunar valves closed.",
+          "contrast": "Unlike ventricular filling, no blood enters the ventricles.",
+          "pages": [
+            5
+          ]
+        },
+        {
+          "text": "Ventricular filling begins when ventricular pressure falls below atrial pressure; blood flows in passively; AV valves open, semilunar valves closed.",
+          "contrast": "Unlike ejection, no blood leaves the ventricles.",
+          "pages": [
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Tape Targets",
+      "bullets": [
+        {
+          "text": "[[systole]]",
+          "contrast": "",
+          "pages": [
+            4
+          ]
+        },
+        {
+          "text": "[[diastole]]",
+          "contrast": "",
+          "pages": [
+            4
+          ]
+        },
+        {
+          "text": "[[atrial systole]]",
+          "contrast": "",
+          "pages": [
+            5
+          ]
+        },
+        {
+          "text": "[[isovolumetric contraction]]",
+          "contrast": "",
+          "pages": [
+            5
+          ]
+        },
+        {
+          "text": "[[ventricular ejection]]",
+          "contrast": "",
+          "pages": [
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Check",
+      "bullets": [
+        {
+          "text": "Q1: Which phase involves ventricles contracting with no change in volume? (A) Isovolumetric contraction (B) Ventricular ejection (C) Ventricular filling (D) Atrial systole. Answer: A. Explanation: All valves closed, pressure rises, no volume change.",
+          "contrast": "",
+          "pages": [
+            5
+          ]
+        },
+        {
+          "text": "Q2: During ventricular filling, which valves remain closed? (A) AV valves (B) Semilunar valves (C) Both (D) Neither. Answer: B. Explanation: Semilunar valves stay closed while blood flows into ventricles.",
+          "contrast": "",
+          "pages": [
+            5
+          ]
+        }
+      ]
+    }
+  ],
+  "mnemonic": "",
+  "lookalike": "",
+  "usmle": "",
+  "diagram": null,
+  "checks": [],
+  "acKey": []
+}
