@@ -105,6 +105,24 @@ describe('fact-check Stage', () => {
     expect(gateway.calls.map((c) => c.avoid)).toEqual([undefined, undefined]);
   });
 
+  it('has a topic’s Claims avoid the family a fallback read its past-paper items with, and no other topic’s (#181)', async () => {
+    const at = '2026-12-08T00:00:00.000Z';
+    const log: HandoutJob['log'] = [
+      { at, stage: 'papers', kind: 'fallback', message: 'Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.', model: 'google:gemini-4-carbon', unit: 'papers' },
+      { at, stage: 'papers', kind: 'call', message: 'Gemini 4 Carbon · high effort answered', model: 'google:gemini-4-carbon', unit: 'papers' },
+      { at, stage: 'pages', kind: 'call', message: 'Claude Opus 5.5 · high effort answered', model: 'anthropic:claude-opus-5-5', unit: 't1' },
+    ];
+    const q1 = { id: 'q1', topic: 1, stem: 'Which enzyme is deficient?', options: ['A', 'B'], gloss: null, years: ['AC72'], keyAnswer: null, sources: [{ file: 'f', number: '1' }] };
+    const asked = async (topic: number) => {
+      const { gateway, deps: d } = deps();
+      const acKey = [{ id: 'q1', answer: 'A', explanation: 'Page 3.', basis: 'handout' as const, recallNote: null }];
+      await runHandout({ ...written(), log, pool: [{ ...q1, topic }], pages: [{ ...page, checks: [], acKey }] }, d, 'factcheck');
+      return gateway.calls.map((c) => c.avoid);
+    };
+    expect(await asked(1)).toEqual([['gemini', 'claude'], ['gemini', 'claude']]);
+    expect(await asked(2)).toEqual([undefined, undefined]);
+  });
+
   it('asks again for a claim the verifier gave no verdict on', async () => {
     const { gateway, deps: d } = deps();
     const skipped = { claimId: 't1.s1.b1', verdict: 'uncertain' as const, model: 'google:gemini-4-carbon', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null };
