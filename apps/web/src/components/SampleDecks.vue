@@ -1,26 +1,18 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { errorText } from '../errors.ts';
-
-// Built from scripts/samples by its build script; every statement on them is listed in scripts/samples/FACTS.md.
-const SAMPLES = [
-  { label: 'Biology', file: 'cellular-respiration.pdf', title: 'Sample · Cellular respiration' },
-  { label: 'Medicine', file: 'cardiac-cycle.pdf', title: 'Sample · The cardiac cycle' },
-  { label: 'Physics', file: 'laws-of-motion.pdf', title: 'Sample · Forces and the laws of motion' },
-] as const;
+import { SAMPLES, type Sample, loadSample } from '../samples.ts';
 
 defineProps<{ disabled: boolean }>();
 const emit = defineEmits<{ pick: [file: File, title: string] }>();
 const loading = ref(false);
 const error = ref<string>();
 
-async function choose(sample: (typeof SAMPLES)[number]) {
+async function choose(sample: Sample) {
   loading.value = true;
   error.value = undefined;
   try {
-    const response = await fetch(`${import.meta.env.BASE_URL}samples/${sample.file}`);
-    if (!response.ok) throw new Error(`The ${sample.label} sample did not load (HTTP ${response.status}).`);
-    emit('pick', new File([await response.blob()], sample.file, { type: 'application/pdf' }), sample.title);
+    emit('pick', await loadSample(sample), sample.title);
   } catch (e) {
     error.value = errorText(e, 'Loading the sample');
   } finally {

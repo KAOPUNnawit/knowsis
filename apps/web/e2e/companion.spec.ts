@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect } from './fixtures.ts';
+import { CORS, claudeJson, connect, openMenu } from './fixtures.ts';
 
 const ANALYSIS = {
   title: 'NS I tutoring',
@@ -20,12 +20,15 @@ test('shows Knowsis Web when no Companion answers', async ({ page }) => {
   let probes = 0;
   page.on('request', (r) => r.url().endsWith(':8780/health') && probes++);
   await page.goto('#/library');
+  await openMenu(page);
   await expect(page.getByText('Knowsis Web')).toBeVisible();
   // Each probe with no Companion logs an error in the console, so other screens do not probe again.
   for (const screen of ['Peer Tutoring Studio', 'Handout ProMax', 'Playground', 'Review', 'Library']) {
     const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: screen });
+    await openMenu(page);
     await link.click();
-    await expect(link).toHaveAttribute('aria-current', 'page');
+    // On a phone the menu folds once the screen opens, so the current link is read from the page, not by its role.
+    await expect(page.locator('#side-menu nav a[aria-current="page"]')).toHaveText(screen);
   }
   expect(probes).toBe(1);
 });
@@ -55,7 +58,9 @@ test('switches to Knowsis Local and transcribes a lecture file on this computer'
   await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS }));
 
   await page.goto('#/lecture');
+  await openMenu(page);
   await expect(page.getByText('Knowsis Local · Companion 0.1.0')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.getByText(/runs Whisper with whisper.cpp-vulkan/)).toBeVisible();
   await page.getByLabel('Lecture file', { exact: true }).setInputFiles({ name: 'NS tutoring.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a real video') });
   await page.getByRole('button', { name: 'Start: transcribe on this computer' }).click();
