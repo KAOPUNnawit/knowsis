@@ -49,9 +49,12 @@ describe('one fact per line on a station', () => {
     expect(explained).toEqual(['Q1: the explanation joins facts with " · ": "Pale cone · no Nissl bodies.". One fact per line; write a separate sentence for each fact.']);
     const cell = problemsOf({ ...GOOD[1]!, board: { kind: 'table', title: 'T', columns: ['Part', 'Nissl'], rows: [['Soma · hillock', 'many']] } });
     expect(cell).toHaveLength(1);
-    expect(cell[0]).toContain('in a map box use ", " between names of the same kind and "; " between attributes');
+    expect(cell[0]).toContain('A table cell joins facts with " · "');
+    expect(cell[0]).toContain('give each fact its own cell or row');
     const box = problemsOf({ ...GOOD[3]!, board: { kind: 'map', title: 'H', nodes: [{ name: 'Spiral organ · cochlea', kind: 'structure' }, { name: 'Nerve', kind: 'nerve' }], links: [{ from: 0, to: 1, type: 'branch' }] } });
     expect(box).toHaveLength(1);
+    expect(box[0]).toContain('A map box joins facts with " · "');
+    expect(box[0]).toContain('use ", " between names of the same kind and "; " between attributes');
   });
 });
 

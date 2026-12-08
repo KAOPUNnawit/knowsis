@@ -79,9 +79,14 @@ export function stationProblems(items: SpotItem[], written: WrittenStation, chap
     if (board.columns.length < 2 || board.columns.length > 4 || board.rows.length < 1 || board.rows.length > 6) problems.push('The table needs two to four columns and one to six rows.');
     if (board.rows.some((row) => row.length !== board.columns.length)) problems.push('A table row does not have one cell for each column.');
   }
-  const boxes = board?.kind === 'map' ? board.nodes.flatMap((node) => [node.name, node.note ?? '']) : board?.rows.flat().concat(board.columns) ?? [];
   problems.push(...dotProblems(written.answers.map((a, i) => ({ where: `Q${items[i]?.number ?? i + 1}: the explanation`, text: a.explanation })), 'write a separate sentence for each fact'));
-  problems.push(...dotProblems(boxes.map((text) => ({ where: 'A board box or cell', text })), 'in a map box use ", " between names of the same kind and "; " between attributes, and in a table give each fact its own cell'));
+  if (board?.kind === 'map') {
+    const boxes = board.nodes.flatMap((node) => [node.name, node.note ?? '']);
+    problems.push(...dotProblems(boxes.map((text) => ({ where: 'A map box', text })), 'use ", " between names of the same kind and "; " between attributes'));
+  } else if (board) {
+    const cells = [...board.columns, ...board.rows.flat()];
+    problems.push(...dotProblems(cells.map((text) => ({ where: 'A table cell', text })), 'give each fact its own cell or row'));
+  }
   return problems;
 }
 
