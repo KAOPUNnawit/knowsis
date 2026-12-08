@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- The share image (1200 x 630) and the home-screen icon (?touch, 180 x 180). build.mjs draws the mark into every .mark. -->
+<html lang="en">
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@600&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500&display=swap" />
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    body { width: 1200px; height: 630px; display: flex; background: #f2f4f7; color: #18202c; font: 400 27px/1.45 "IBM Plex Sans", sans-serif; }
+    .mark { fill: currentColor; }
+    .say { flex: 1; display: flex; flex-direction: column; padding: 64px 0 60px 72px; }
+    .brand { display: flex; align-items: center; gap: 16px; font: 600 40px "Bai Jamjuree", sans-serif; }
+    .brand .mark { width: 60px; height: 60px; }
+    h1 { margin-top: auto; max-width: 13em; font: 600 60px/1.12 "Bai Jamjuree", sans-serif; letter-spacing: -0.01em; }
+    .lede { margin-top: 22px; max-width: 24em; color: #4f5a6b; text-wrap: balance; }
+    .at { margin-top: 30px; color: #4f5a6b; font: 500 20px "IBM Plex Mono", monospace; letter-spacing: 0.06em; }
+    /* Three handout pages, as the Studio draws a document: accent rule on top, a dotted notes margin. */
+    .pages { position: relative; width: 430px; }
+    .leaf { position: absolute; width: 300px; height: 424px; padding: 30px 0 0 30px; display: grid; grid-template-columns: 1fr 44px; gap: 0 18px; border: 1.5px solid #c3cbd6; border-top: 7px solid var(--a); background: #ffffff; }
+    .leaf .margin { margin-top: -30px; border-left: 1.5px solid #d6dce5; background-image: radial-gradient(circle, #c3cbd6 1.5px, transparent 1.8px); background-size: 13px 13px; }
+    .leaf i { display: block; height: 9px; margin-bottom: 15px; border-radius: 2px; background: #d6dce5; }
+    .leaf i.h { width: 62%; height: 14px; margin-bottom: 22px; background: var(--a); }
+    .leaf i.k { background: #18202c; }
+    .l1 { --a: #1e5288; left: 76px; top: 150px; transform: rotate(7deg); }
+    .l2 { --a: #54387d; left: 34px; top: 116px; transform: rotate(-4deg); }
+    .l3 { --a: #9e1f2f; left: 58px; top: 96px; }
+    .check { position: absolute; left: 30px; bottom: 28px; display: flex; align-items: center; gap: 10px; padding: 5px 12px; border-radius: 5px; background: #e3f2ea; color: #1d6b46; font: 500 19px "IBM Plex Sans", sans-serif; }
+    .touch { align-items: center; justify-content: center; width: 180px; height: 180px; background: #18202c; color: #ffffff; }
+    .touch .mark { width: 132px; height: 132px; }
+  </style>
+  <body>
+    <div class="say">
+      <div class="brand"><svg class="mark"></svg>Knowsis</div>
+      <h1>Checked study material, from your own lectures.</h1>
+      <p class="lede">Lecture notes, peer-tutoring decks and handouts. Every fact cites its slide, a second AI checks it, and a person approves.</p>
+      <p class="at">KNOWSIS.VERCEL.APP</p>
+    </div>
+    <div class="pages" aria-hidden="true">
+      <div class="leaf l1"><div></div><div class="margin"></div></div>
+      <div class="leaf l2"><div></div><div class="margin"></div></div>
+      <div class="leaf l3">
+        <div><i class="h"></i><i></i><i style="width: 88%"></i><i class="k" style="width: 46%"></i><i></i><i style="width: 72%"></i><i></i><i class="k" style="width: 34%"></i><i style="width: 90%"></i><i style="width: 58%"></i></div>
+        <div class="margin"></div>
+        <span class="check">Checked · slide 12</span>
+      </div>
+    </div>
+    <script>
+      if (location.search === '?touch') {
+        document.body.className = 'touch';
+        document.body.innerHTML = '<svg class="mark"></svg>';
+      }
+    </script>
+  </body>
+</html>
