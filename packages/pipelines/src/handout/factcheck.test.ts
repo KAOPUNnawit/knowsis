@@ -313,6 +313,15 @@ describe('a page a fallback writer wrote (#181)', () => {
     expect(sent).toEqual([]);
   });
 
+  it('has no model check a summary Gemini wrote from a page that Claude wrote before units existed', async () => {
+    const paged = await run(() => false, pagesToWrite, { until: 'pages' }).done;
+    const resumed: HandoutJob = { ...paged, done: ['inventory', 'plan', 'papers'], summaries: [], log: paged.log.filter((e) => e.unit === 't1').map(({ unit: _, ...e }) => e) };
+    const { done } = run((body) => body.includes('Write the Summary pages'), resumed);
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual(['sum']);
+    expect(checkedBy(job)).toEqual({ ...all(T1, GEMINI), ...all(SUM, 'none') });
+  });
+
   it('stops, and says which key to add, when the only model of another family has no Connection', async () => {
     const built = await run(writing, pagesToWrite, { until: 'build' }).done;
     const { sent, done } = run(() => false, built, { connections: { google: { apiKey: 'AIza-test' } } });
