@@ -63,10 +63,6 @@ function fullStop(said: string, at: number): 'part' | 'either' | 'ends' {
   return /\.\p{L}$/u.test(before) || /^\s+(?:[\p{Ll}\p{N}]|\p{Lu}(?:\.(?!\s+\p{Ll})|$))/u.test(after) ? 'either' : 'ends';
 }
 
-/** The first full stop of `said` from `from` on that is not part of the answer, and what it does. */
-const firstStop = (said: string, from: number) =>
-  [...said.matchAll(/\./g)].map((m) => ({ at: m.index, does: fullStop(said, m.index) })).find((s) => s.at >= from && s.does !== 'part');
-
 /** The recall note of an answer moved off the official key: what the key says, taken from the key and not the slides. */
 export const offKeyNote = (official: string) => `The official key says ${bareAnswer(official)}.`;
 
@@ -76,10 +72,11 @@ export const offKeyNote = (official: string) => `The official key says ${bareAns
  * letters; an open one gives the words, or an old answer whole, up to the first full stop that is not part of the answer
  * (`fullStop`), if that one ends it, or the answer alone on the line after "Answer:"; never with a full stop of its own
  * at the end ("C." is the answer C).
- * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason.
+ * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason; the error
+ * says what to type for the shape it refused.
  */
 export function readAnswer(who: string, text: string, options: string[] | null, old: string[]): { answer: string; explanation: string } {
-  const read = () => {
+  const read = (): { answer: string; explanation: string } | string | undefined => {
     if ((text.match(/answer\s*[:：]/gi) ?? []).length !== 1) return undefined;
     if (options) {
       const [, answer = '', explanation = ''] = /(?:^|\s)Answer: ([A-H]+)\. (\S[\s\S]*)$/.exec(text) ?? [];
@@ -90,7 +87,9 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     const olds = old.map(bareAnswer);
     // On an item answered by a letter, a lone letter that opens the fix is that letter: "C. because …" could be C or an
     // initial, as in "E. coli", so it has no reading.
-    if (olds.some((o) => /^\p{Lu}$/u.test(o)) && /^\p{Lu}\.\s/u.test(said) && fullStop(said, 1) !== 'ends') return undefined;
+    if (olds.some((o) => /^\p{Lu}$/u.test(o)) && /^\p{Lu}\.\s/u.test(said) && fullStop(said, 1) !== 'ends') {
+      return `"${said[0]}." may be the letter ${said[0]} or an initial, as in "E. coli". For the letter, start the reason after it with a capital letter; write a name in full, or with no space after the initial ("E.coli").`;
+    }
     // The answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line: every full
     // stop in that line is the answer's, unless one ends it, as in "Vagus nerve. It carries …".
     const [line = '', ...next] = said.split('\n');
@@ -100,16 +99,19 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     // the next full stop that is not part of it, and only if that one ends it: one that may also be part of it leaves two
     // readings, so the fix is refused.
     const whole = olds.filter((o) => said.startsWith(`${o}.`) && fullStop(said, o.length) !== 'part').reduce((a, b) => (b.length > a.length ? b : a), '');
-    const stop = firstStop(said, whole.length);
+    const stop = [...said.matchAll(/\./g)].map((m) => ({ at: m.index, does: fullStop(said, m.index) })).find((s) => s.at >= whole.length && s.does !== 'part');
+    if (stop?.does === 'either') {
+      return `the full stop after "${said.slice(0, stop.at).trim()}" may end the answer or be part of it. Write the answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line.`;
+    }
     if (stop?.does !== 'ends') return undefined;
     const answer = bareAnswer(said.slice(0, stop.at));
     const explanation = said.slice(stop.at).replace(/^[\s.]*/, '').trim();
     return answer && explanation ? { answer, explanation } : undefined;
   };
   const said = read();
+  if (typeof said === 'object') return said;
   const several = [...new Set(old)].filter((o) => /^[A-H]{2,}$/.test(o)).map((o) => ` or ${o}`).join('');
-  if (!said) throw new Error(`${who}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}${several}>` : '<short answer>'}. <${options ? 'why' : 'Why, starting with a capital letter'}>", with "Answer:" written once, to change its answer.`);
-  return said;
+  throw new Error(`${who}: ${said ?? `write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}${several}>` : '<short answer>'}. <${options ? 'why' : 'Why, starting with a capital letter'}>", with "Answer:" written once, to change its answer.`}`);
 }
 
 const withAnswer = (item: CheckItem, who: string, text: string): CheckItem => ({ ...item, ...readAnswer(who, text, item.options, [item.answer]) });
