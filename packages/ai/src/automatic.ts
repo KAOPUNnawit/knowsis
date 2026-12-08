@@ -20,8 +20,8 @@ const PROVIDER_RANK: Record<ProviderId, number> = { anthropic: 0, openai: 0, goo
 const byRank = (a: ModelChoice, b: ModelChoice) =>
   (FAMILY_RANK[familyOf(a)] ?? 3) - (FAMILY_RANK[familyOf(b)] ?? 3) || PROVIDER_RANK[a.provider] - PROVIDER_RANK[b.provider];
 
-/** What a model must read to fill a Role. */
-const NEEDS: Partial<Record<Role, ModelInfo['inputs'][number]>> = { transcriber: 'audio', vision: 'image' };
+/** What a model must read to fill a Role. The verifier is sent the pictures of pages with no text (packages/factcheck). */
+const NEEDS: Partial<Record<Role, ModelInfo['inputs'][number]>> = { transcriber: 'audio', vision: 'image', verifier: 'image' };
 
 // The Presets are the source of truth for which model of a provider fills a Role. Balanced comes first
 // so a person gets the everyday model, and the rest follow in file order.
