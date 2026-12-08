@@ -78,3 +78,26 @@ for (const kind of Object.keys(JOBS) as Array<keyof typeof JOBS>) {
     expect(asked).toBe(1);
   });
 }
+
+test('a deck screen opened after a run stopped shows the deck as saved since, not as the run left it', async ({ page }) => {
+  await page.route('https://api.anthropic.com/**', (route) =>
+    route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'No.' } }, headers: CORS }),
+  );
+  await connect(page);
+  await seed(page, 'deck');
+  await page.goto('#/tutoring');
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(page.getByRole('alert')).toHaveText('Anthropic returned an error (400).');
+
+  // Another screen changes the saved deck after the stop, as a Review decision does.
+  await page.evaluate(async () => {
+    const jobs = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const [deck] = await jobs.listDecks();
+    await jobs.saveDeck({ ...deck, course: 'CVS II' });
+  });
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.goto('#/tutoring');
+  await expect(page.locator('.section-h', { hasText: 'Files' })).toContainText('CVS II');
+  await expect(page.getByRole('alert')).toHaveText('Anthropic returned an error (400).');
+});
