@@ -1,0 +1,83 @@
+import { readFileSync } from 'node:fs';
+import { type Page, type Route, expect, test } from '@playwright/test';
+import { CORS, connect, geminiJson } from './fixtures.ts';
+
+const PLANNER = 'https://api.anthropic.com/**';
+const base64 = (file: string) => readFileSync(new URL(`../public/samples/${file}`, import.meta.url)).toString('base64');
+
+/** Slide numbers are read from the page images; the planner's provider is out of credit, so a run stops at its topic plan. */
+async function mockModels(page: Page): Promise<string[]> {
+  await connect(page);
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const body = route.request().postDataJSON() as { contents: Array<{ parts: Array<{ text?: string }> }> };
+    const asked = body.contents.flatMap((c) => c.parts).flatMap((p) => [...(p.text ?? '').matchAll(/^PDF page (\d+):$/gm)].map((m) => Number(m[1])));
+    await route.fulfill({ json: geminiJson({ pages: asked.map((n) => ({ page: n, printed: n === 1 ? null : String(n) })) }), headers: CORS });
+  });
+  const planner: string[] = [];
+  await page.route(PLANNER, async (route) => {
+    planner.push(route.request().postData() ?? '');
+    await route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }, headers: CORS });
+  });
+  return planner;
+}
+
+/** Keeps the planner waiting until `answer`, so a run stays in its topic plan Stage. */
+async function holdPlanner(page: Page) {
+  const waiting: Route[] = [];
+  const hold = (route: Route) => void waiting.push(route);
+  await page.route(PLANNER, hold);
+  const answer = async () => {
+    await page.unroute(PLANNER, hold);
+    for (const route of waiting) await route.fallback();
+  };
+  return { waiting, answer };
+}
+
+const handouts = (page: Page) =>
+  page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((done) => { const open = indexedDB.open('synapse-jobs'); open.onsuccess = () => done(open.result); });
+    return new Promise<number>((done) => { const count = db.transaction('jobs').objectStore('jobs').count(); count.onsuccess = () => done(count.result); });
+  });
+
+test('a Handout screen opened again during a run says why the run stopped', async ({ page }) => {
+  const planner = await mockModels(page);
+  const { waiting, answer } = await holdPlanner(page);
+  await page.goto('#/handout');
+  await page.getByRole('button', { name: 'Medicine' }).click();
+  await expect.poll(() => waiting.length, { timeout: 30_000 }).toBe(1);
+
+  // Leave for Home and open Handout ProMax again while the run waits for its topic plan.
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Start Handout ProMax' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle');
+  await expect(page.getByRole('button', { name: /^Continue/ })).toHaveCount(0);
+
+  await answer();
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
+  await expect(page.getByRole('button', { name: 'Continue: Topic plan' })).toBeVisible();
+  expect(planner).toHaveLength(1);
+});
+
+test('a sample tapped on Home while another sample loads starts nothing more', async ({ page }) => {
+  const planner = await mockModels(page);
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/samples\/cardiac-cycle\.pdf/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Try the Medicine sample handout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toHaveText('Loading the Medicine sample…');
+  await page.goBack();
+  await page.getByRole('link', { name: 'Try the Physics sample handout' }).click();
+  await expect.soft(page.getByRole('status').filter({ hasText: 'not started' })).toHaveText('Another handout is still loading, so the Physics sample was not started.');
+  release();
+
+  // The Medicine sample's run reaches the planner, which has no credit, and stops.
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left', { timeout: 30_000 });
+  await expect.poll(() => planner.some((body) => body.includes(base64('cardiac-cycle.pdf'))), { timeout: 30_000 }).toBe(true);
+  expect(await handouts(page)).toBe(1);
+  expect(planner).toHaveLength(1);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle');
+});
