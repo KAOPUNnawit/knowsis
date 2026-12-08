@@ -94,7 +94,7 @@ function scrollPreview() {
 watch(job, (j) => j && !preview.value && renderPreview(), { immediate: true });
 watch(selected, scrollPreview);
 
-const models = () => ({ writer: describeChoice(roles.value.writer), verifier: modelLabel(job.value?.verdicts[0]?.model) ?? 'Code checks' });
+const models = () => ({ writer: roles.value.writer ? describeChoice(roles.value.writer) : 'No writer connected', verifier: modelLabel(job.value?.verdicts[0]?.model) ?? 'Code checks' });
 
 function downloadReport() {
   if (!job.value) return;

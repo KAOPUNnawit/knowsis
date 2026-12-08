@@ -6,14 +6,14 @@ import {
   PRESETS,
   PROVIDERS,
   type TestableProvider,
+  SAME_FAMILY_WARNING,
   describeChoice,
-  familyOf,
-  familyWarning,
+  sharesFamily,
   testConnection,
 } from '@knowsis/ai';
 import type { Role } from '@knowsis/core';
 import { computed, reactive, ref } from 'vue';
-import { ai, choosePreset, preset, roles } from '../ai.ts';
+import { AUTOMATIC, ai, choosePreset, preset, roles } from '../ai.ts';
 import { judge, judging, signIn, signOut } from '../judge.ts';
 import { PROFILES, profileId } from '../profiles.ts';
 import { TOKEN_URL, githubLogin, publishing } from '../publish.ts';
@@ -40,8 +40,9 @@ const drafts = reactive<Record<string, string>>({ local: ai.connections.local?.b
 const editing = ref<string | null>(null);
 const tests = reactive<Partial<Record<TestableProvider, ConnectionTest | 'testing'>>>({});
 
-const warning = computed(() => familyWarning(roles.value));
-const sameFamily = computed(() => familyOf(roles.value.writer) === familyOf(roles.value.verifier));
+// One sentence for ADR 0004, whether Automatic, a Preset or a pick of the person's own put one family on both Roles.
+const sameFamily = computed(() => sharesFamily(roles.value));
+const PICKERS = [AUTOMATIC, ...PRESETS];
 const customised = computed(() => Object.keys(ai.choices.overrides).length);
 
 const value = (c: ModelChoice) => `${c.provider}|${c.model}`;
@@ -66,7 +67,7 @@ function pick(role: Role, encoded: string) {
   const model = rest.join('|');
   const fromPreset = preset.value.roles[role];
   const choice: ModelChoice =
-    fromPreset.provider === provider && fromPreset.model === model ? fromPreset : ({ provider, model } as ModelChoice);
+    fromPreset && fromPreset.provider === provider && fromPreset.model === model ? fromPreset : ({ provider, model } as ModelChoice);
   const { [role]: _drop, ...others } = ai.choices.overrides;
   ai.choices.overrides = choice === fromPreset ? others : { ...others, [role]: choice };
 }
@@ -104,7 +105,7 @@ async function saveLocal() {
 
 async function test(provider: TestableProvider) {
   tests[provider] = 'testing';
-  const prefer = Object.values(roles.value).find((c) => c.provider === 'local')?.model;
+  const prefer = Object.values(roles.value).find((c) => c?.provider === 'local')?.model;
   const plain = JSON.parse(JSON.stringify(ai.connections));
   const result = await testConnection(provider, plain, prefer ? { prefer } : {});
   tests[provider] = result;
@@ -217,7 +218,7 @@ function status(provider: TestableProvider) {
     </div>
     <div class="seg" role="group" aria-label="Preset">
       <button
-        v-for="p in PRESETS"
+        v-for="p in PICKERS"
         :key="p.id"
         type="button"
         :aria-pressed="p.id === preset.id"
@@ -257,17 +258,18 @@ function status(provider: TestableProvider) {
                 <select
                   class="select"
                   :aria-label="`${row.label} model`"
-                  :value="value(roles[row.role])"
+                  :value="roles[row.role] ? value(roles[row.role]!) : ''"
                   :disabled="judging"
                   @change="pick(row.role, ($event.target as HTMLSelectElement).value)"
                 >
+                  <option v-if="!roles[row.role]" value="" disabled>Nothing connected fills this Role</option>
                   <optgroup v-for="g in groups.filter((x) => x.models.length)" :key="g.provider" :label="g.label">
                     <option v-for="m in g.models" :key="m.id" :value="`${m.provider}|${m.id}`">
-                      {{ m.provider === roles[row.role].provider && m.id === roles[row.role].model ? describeChoice(roles[row.role]) : m.label }}
+                      {{ m.provider === roles[row.role]?.provider && m.id === roles[row.role]?.model ? describeChoice(roles[row.role]!) : m.label }}
                     </option>
                   </optgroup>
                 </select>
-                <template v-if="row.role === 'verifier'">
+                <template v-if="row.role === 'verifier' && roles.verifier && roles.writer">
                   <span v-if="sameFamily" class="v v-warn">Same family as the writer</span>
                   <span v-else class="v v-ok">Other family</span>
                 </template>
@@ -278,7 +280,7 @@ function status(provider: TestableProvider) {
         </tbody>
       </table>
     </div>
-    <p v-if="warning" class="inset" role="status">{{ warning }}</p>
+    <p v-if="sameFamily" class="inset" role="status">{{ SAME_FAMILY_WARNING }}</p>
   </section>
 
   <div class="cols">

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { describeChoice } from '@knowsis/ai/catalog';
 import { ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
-import { anyConnection, preset, roles } from './ai.ts';
+import { anyConnection, doing, preset } from './ai.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judging } from './judge.ts';
 
@@ -54,8 +53,8 @@ const main = [
       <div class="model">
         <template v-if="anyConnection">
           <span class="eyebrow">Preset · {{ preset.name }}</span>
-          <span>{{ describeChoice(roles.writer) }} writes</span>
-          <span>{{ describeChoice(roles.verifier) }} checks</span>
+          <span>{{ doing('writer') }}</span>
+          <span>{{ doing('verifier') }}</span>
         </template>
         <template v-else>
           <span class="eyebrow">No AI connected yet</span>
