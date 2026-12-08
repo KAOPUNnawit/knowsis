@@ -51,19 +51,20 @@ onMounted(async () => {
   // Home's "Try a sample" names the sample in the address. It leaves the address first, so a reload starts nothing.
   // The screen then shows that sample, or the handout it gave way to, never an older Job.
   const sample = SAMPLES.find((s) => s.id === route.query.sample);
-  if (!sample) {
-    saved.value = opened(await listJobs(), route.query.job);
+  if (sample) await router.replace({ query: {} });
+  const [id, run] = inHand() ?? [];
+  if (sample && !run) {
+    await start(sample);
     return;
   }
-  await router.replace({ query: {} });
-  const [id, run] = inHand() ?? [];
-  if (!id || !run) {
-    await start(sample);
+  // A lecture being read is the newest handout but not yet a saved Job, so a screen that names no Job shows it too.
+  if (!id || !run || (!sample && (run.job || route.query.job))) {
+    saved.value = opened(await listJobs(), route.query.job);
     return;
   }
   // One handout at a time in this tab: a sample tapped on Home while another is read or run opens that one instead.
   saved.value = run.job;
-  notice.value = `${run.job ? `“${run.job.title}” is still being made` : 'Another handout is still loading'}, so the ${sample.label} sample was not started.`;
+  if (sample) notice.value = `${run.job ? `“${run.job.title}” is still being made` : 'Another handout is still loading'}, so the ${sample.label} sample was not started.`;
   // That holds for the run's turn, which this screen follows from the read to the stop.
   const stop = watch(
     [() => live[id]?.job, () => live[id]?.step],
