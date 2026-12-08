@@ -1,5 +1,6 @@
 import { type Connections, type GenerateRequest, PRESETS, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate } from '@knowsis/core';
+import { factcheckReport } from '@knowsis/factcheck';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Measure } from './build.ts';
@@ -331,6 +332,40 @@ describe('a page a fallback writer wrote (#181)', () => {
     const job = await done;
     expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual(['sum']);
     expect(checkedBy(job)).toEqual({ ...all(T1, GEMINI), ...all(SUM, 'none') });
+  });
+
+  // A fact-check that older code began on that Job and stopped: Gemini, which wrote topic 1's page, checked the page's
+  // evidence Claims; GPT, which wrote none of the handout, checked t1.x; and one Verdict names its model by id alone.
+  const PAGE = T1.slice(0, 3);
+  const GPT = 'openai:gpt-6.2-sol';
+  const olderCheck = async (shape: (e: HandoutJob['log'][number]) => HandoutJob['log'][number]): Promise<HandoutJob> => {
+    const built = await run(writing, pagesToWrite, { until: 'build' }).done;
+    const by = (model: string, ids: string[]) => ids.map((claimId) => ({ claimId, verdict: 'supported' as const, model, rationale: 'The page states it.', quote: null, fix: null }));
+    return {
+      ...built,
+      log: [...built.log.map(shape), { at: built.log[0]!.at, stage: 'factcheck', kind: 'call', message: 'Gemini 4 Carbon · high effort answered', model: GEMINI }],
+      verdicts: [...by(GEMINI, PAGE), ...by(GPT, ['t1.x']), ...by('gemini-4-carbon', ['sum1.quiz1'])],
+    };
+  };
+
+  it('asks Claude again for each Claim of the page an older fact-check had Gemini check, keeps GPT’s Verdict, and has no model check the summary', async () => {
+    const { sent, done } = run(() => false, await olderCheck((e) => e));
+    const job = await done;
+    expect(sent.map((s) => [s.host, claimsSent(s.body)])).toEqual([['api.anthropic.com', PAGE]]);
+    expect(checkedBy(job)).toEqual({ ...all(PAGE, CLAUDE), 't1.x': GPT, ...all(SUM, 'none') });
+    expect(job.flags.find((f) => f.claimId === 't1.s1.b2')).toMatchObject({ severity: 'high', kind: 'contradicted' });
+    expect(standIns(job)).toEqual([...SUM].sort());
+    expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ checked: 4, unchecked: 4 });
+  });
+
+  it('has no model check a Claim an older fact-check had a family that wrote it check, in a Job logged before units existed', async () => {
+    const { sent, done } = run(() => false, await olderCheck(({ unit: _, ...e }) => e));
+    const job = await done;
+    expect(sent).toEqual([]);
+    expect(checkedBy(job)).toEqual({ ...all([...PAGE, ...SUM], 'none'), 't1.x': GPT });
+    expect(standIns(job)).toEqual([...PAGE, ...SUM].sort());
+    expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ checked: 1, unchecked: 7 });
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
   });
 
   it('stops, and says which key to add, when the only model of another family has no Connection', async () => {
