@@ -253,6 +253,15 @@ describe('reviews', () => {
       expect(key(fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so.', off))).toMatchObject({ answer: 'C', basis: 'key', recallNote: null });
     });
 
+    it('saves the Edit box of a key stored as "C." unchanged as the key C, without its full stop, and keeps its recall note', () => {
+      const base = open('C.', 'C.');
+      const stop: HandoutJob = { ...base, pages: [{ ...base.pages[0]!, acKey: [{ ...key(base)!, recallNote: 'Recalled as B.' }] }] };
+      const box = rawTextAt(stop, 't1.ac.ac-1')!;
+      expect(box).toBe('Answer: C.. Old reason.');
+      const flagged: HandoutJob = { ...stop, flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong.', claimId: 't1.ac.ac-1' }] };
+      expect(key(applyReview(flagged, { flagId: 'f', decision: 'edit', editedText: box, reviewer: 'Tutor Ploy', at }))).toMatchObject({ answer: 'C', explanation: 'Old reason.', basis: 'key', recallNote: 'Recalled as B.' });
+    });
+
     it('sends back the writer’s line "C." on a multiple-choice item keyed C, as a letter with a full stop is no letter', () => {
       const base = asked();
       expect(checkAcKeys([{ id: 'ac-1', answer: 'C.', explanation: 'Slide 3 names UROD.', basis: 'key', recallNote: null }], [{ ...base.pool[0]!, keyAnswer: 'C' }])).toEqual([

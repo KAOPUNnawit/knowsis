@@ -309,6 +309,15 @@ describe('deck fact-check', () => {
     expect(storedR1(writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer: ${answer}\n${reason}`))).toMatchObject({ answer, explanation: reason });
   });
 
+  it('saves the Edit box of an answer stored with the key’s full stop unchanged as the answer without it, and keeps its Thai reasons', () => {
+    const stop = openR1('Glossopharyngeal nerve.', 'Glossopharyngeal nerve.', 'It carries the carotid sinus afferents.');
+    const box = deckRawText(stop, 'R1.a')!;
+    expect(box).toBe('Answer: Glossopharyngeal nerve.. It carries the carotid sinus afferents.');
+    const saved = writeDeckClaim(stop, 'R1.a', box);
+    expect(storedR1(saved)).toMatchObject({ answer: 'Glossopharyngeal nerve', explanation: 'It carries the carotid sinus afferents.', basis: 'key' });
+    expect([shown(saved).thai, shown(saved).say]).toEqual([shown(stop).thai, shown(stop).say]);
+  });
+
   it('prints an open answer stored with the key’s full stop once, keeps its Thai reasons on a new reason, and checks it clean after a move back', () => {
     const stop = openR1('Glossopharyngeal nerve.', 'Glossopharyngeal nerve.', 'It carries the carotid sinus afferents.');
     const before = shown(stop);
