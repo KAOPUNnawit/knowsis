@@ -58,7 +58,7 @@ const verifierFlag = (claimId: string, kind: Flag['kind'] = 'contradicted'): Fla
 describe('seeded-error scoring', () => {
   it('counts only verifier Flags on the planted Claim as found, and every other verifier Flag as extra', () => {
     const rule: Flag = { id: 'flag-dose-t1.s1.b2', origin: 'rule', severity: 'high', kind: 'uncertain', message: 'dose', claimId: 't1.s1.b2' };
-    const score = scoreSeeded([verifierFlag('t1.s1.b1', 'unsupported'), rule, verifierFlag('t2.s1.b1')], seeded);
+    const score = scoreSeeded([verifierFlag('t1.s1.b1', 'unsupported'), rule, verifierFlag('t2.s1.b1')], seeded, []);
     expect(score.rows.map((r) => r.found?.kind)).toEqual(['unsupported', undefined]);
     expect(score.extra.map((f) => f.claimId)).toEqual(['t2.s1.b1']);
     expect(score.recall).toBe(0.5);
@@ -81,14 +81,14 @@ describe('seeded-error scoring', () => {
   });
 
   it('reports no precision when the verifier raised no Flags', () => {
-    expect(scoreSeeded([], seeded).precision).toBeUndefined();
+    expect(scoreSeeded([], seeded, []).precision).toBeUndefined();
   });
 
   it('writes one column per verifier run', () => {
     const set: SeededSet = { kind: 'handout', name: 'Heme seeded', jobFile: 'jobs/heme.job.json', source: 'Planted by hand.', seeded };
     const card = seededScorecard(set, { preset: 'Best quality', writtenBy: 'anthropic:claude-opus-5-5', date: '2026-12-05' }, [
-      { label: 'Cross-family: Gemini 4 Carbon', tokens: { input: 90_000, output: 3_000 }, score: scoreSeeded([verifierFlag('t1.s1.b1'), verifierFlag('t1.s1.b2', 'uncertain')], seeded) },
-      { label: 'Single model: Claude Opus 5.5', tokens: { input: 90_000, output: 3_000 }, score: scoreSeeded([], seeded) },
+      { label: 'Cross-family: Gemini 4 Carbon', tokens: { input: 90_000, output: 3_000 }, score: scoreSeeded([verifierFlag('t1.s1.b1'), verifierFlag('t1.s1.b2', 'uncertain')], seeded, []) },
+      { label: 'Single model: Claude Opus 5.5', tokens: { input: 90_000, output: 3_000 }, score: scoreSeeded([], seeded, []) },
     ]);
     expect(card).toContain('Handout written by anthropic:claude-opus-5-5. Seeded errors checked against the handout by Ploy.');
     expect(card).toContain('- **Cross-family: Gemini 4 Carbon**: found 2 of 2 (100%), precision 100%, extra Flags 0.');
