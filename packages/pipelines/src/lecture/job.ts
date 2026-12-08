@@ -2,6 +2,7 @@ import { type Gateway, GatewayError } from '@knowsis/ai';
 import { JobEvent, LectureFormat, Review } from '@knowsis/core';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
+import { spentField, timeStage } from '../spent.ts';
 import { LectureAnalysis, analyzeLecture, toLectureFormat } from './analyze.ts';
 import { LectureCheck } from './check.ts';
 import { NOT_PUBLIC } from './link.ts';
@@ -25,6 +26,8 @@ export const LectureJob = z.object({
   /** The Handout Job whose key terms spell the transcript, kept here so a resumed Job sends the same hints. */
   handout: z.object({ id: z.string().min(1), title: z.string().min(1), terms: z.array(z.string().min(1)) }).optional(),
   done: z.array(z.enum(LECTURE_STAGES)),
+  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
+  spent: spentField(LECTURE_STAGES),
   /** Transcribed windows so far, so a reload resumes mid-transcript. */
   windowsDone: z.number().int().nonnegative().default(0),
   segments: z.array(Segment).default([]),
@@ -85,53 +88,58 @@ export async function runLecture(job: LectureJob, deps: LectureDeps): Promise<Le
   let current = job;
   const clock = () => deps.now?.() ?? new Date();
   if (!current.done.includes('transcribe')) {
-    const parts = windows(current.durationSec);
-    const hints = current.handout?.terms.join(', ');
-    for (let i = current.windowsDone; i < parts.length; i++) {
-      deps.progress?.(`Transcribing ${stamp(parts[i]!.start)}–${stamp(parts[i]!.end)} of ${stamp(current.durationSec)}`, i / parts.length);
-      try {
-        const { segments, answer } = await transcribeWindow(deps.gateway, { url: current.url, window: parts[i]!, ...(hints ? { hints } : {}) });
-        current = {
-          ...current,
-          segments: [...current.segments, ...segments],
-          windowsDone: i + 1,
-          log: [...current.log, ...logAnswers('pages', [answer], clock()).map((e) => ({ ...e, stage: 'transcribe' }))],
-        };
-      } catch (error) {
-        // A video Gemini cannot open (unlisted, private, removed) fails on the first window.
-        if (i === 0 && error instanceof GatewayError && CANNOT_READ.has(error.problem)) {
-          throw new GatewayError(error.problem, `${error.message} ${NOT_PUBLIC}`, error.provider);
+    current = await timeStage(current, 'transcribe', deps, async (d) => {
+      const parts = windows(current.durationSec);
+      const hints = current.handout?.terms.join(', ');
+      for (let i = current.windowsDone; i < parts.length; i++) {
+        deps.progress?.(`Transcribing ${stamp(parts[i]!.start)}–${stamp(parts[i]!.end)} of ${stamp(current.durationSec)}`, i / parts.length);
+        try {
+          const { segments, answer } = await transcribeWindow(deps.gateway, { url: current.url, window: parts[i]!, ...(hints ? { hints } : {}) });
+          current = {
+            ...current,
+            segments: [...current.segments, ...segments],
+            windowsDone: i + 1,
+            log: [...current.log, ...logAnswers('pages', [answer], clock()).map((e) => ({ ...e, stage: 'transcribe' }))],
+          };
+        } catch (error) {
+          // A video Gemini cannot open (unlisted, private, removed) fails on the first window.
+          if (i === 0 && error instanceof GatewayError && CANNOT_READ.has(error.problem)) {
+            throw new GatewayError(error.problem, `${error.message} ${NOT_PUBLIC}`, error.provider);
+          }
+          throw error;
         }
-        throw error;
+        await d.save(current);
       }
-      await deps.save(current);
-    }
+      return current;
+    });
     current = { ...current, done: [...current.done, 'transcribe'] };
     await deps.save(current);
   }
   if (!current.done.includes('analyze')) {
-    deps.progress?.('Writing chapters, summary, quiz and flags…', 0.9);
-    const { analysis, answer } = await analyzeLecture(deps.gateway, { title: current.title, segments: current.segments });
-    const transcriber = current.log.find((e) => e.kind === 'call' && e.stage === 'transcribe')?.model;
-    const lecture = toLectureFormat(
-      {
-        id: current.id,
-        title: current.title,
-        ...(current.source === 'youtube' ? { url: current.url } : {}),
-        durationSec: current.durationSec,
-        models: { ...(transcriber ? { transcriber } : {}), writer: `${answer.model.provider}:${answer.model.model}` },
-        createdAt: clock().toISOString(),
-      },
-      current.segments,
-      analysis,
-    );
-    current = {
-      ...current,
-      analysis,
-      lecture,
-      done: [...current.done, 'analyze'],
-      log: [...current.log, ...logAnswers('pages', [answer], clock()).map((e) => ({ ...e, stage: 'analyze' }))],
-    };
+    current = await timeStage(current, 'analyze', deps, async () => {
+      deps.progress?.('Writing chapters, summary, quiz and flags…', 0.9);
+      const { analysis, answer } = await analyzeLecture(deps.gateway, { title: current.title, segments: current.segments });
+      const transcriber = current.log.find((e) => e.kind === 'call' && e.stage === 'transcribe')?.model;
+      const lecture = toLectureFormat(
+        {
+          id: current.id,
+          title: current.title,
+          ...(current.source === 'youtube' ? { url: current.url } : {}),
+          durationSec: current.durationSec,
+          models: { ...(transcriber ? { transcriber } : {}), writer: `${answer.model.provider}:${answer.model.model}` },
+          createdAt: clock().toISOString(),
+        },
+        current.segments,
+        analysis,
+      );
+      return {
+        ...current,
+        analysis,
+        lecture,
+        log: [...current.log, ...logAnswers('pages', [answer], clock()).map((e) => ({ ...e, stage: 'analyze' }))],
+      };
+    });
+    current = { ...current, done: [...current.done, 'analyze'] };
     await deps.save(current);
   }
   return current;
