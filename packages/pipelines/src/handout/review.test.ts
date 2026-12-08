@@ -2,7 +2,7 @@ import type { Flag, Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import { type HandoutJob, handoutHtml, jobClaims, newHandoutJob } from './job.ts';
 import { decideNumbering } from './numbering.ts';
-import type { TopicPage } from './pages.ts';
+import { checkAcKeys, type TopicPage } from './pages.ts';
 import { applyReview, keepTargets, openFlags, rawTextAt, reviewReport } from './review.ts';
 
 const page: TopicPage = {
@@ -72,6 +72,12 @@ describe('reviews', () => {
     });
     const fixed = (claimId: string, suggestion: string, base = asked()) =>
       applyReview({ ...base, flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong.', claimId, suggestion }] }, review('f', 'approve'));
+    /** The AC item as an open question, its options lost, with `answer` on the page and `keyAnswer` as the official key. */
+    const open = (answer: string, keyAnswer: string | null = null): HandoutJob => {
+      const base = asked();
+      return { ...base, pool: [{ ...base.pool[0]!, options: null, keyAnswer }], pages: [{ ...base.pages[0]!, acKey: [{ id: 'ac-1', answer, explanation: 'Old reason.', basis: keyAnswer ? 'key' : 'handout', recallNote: null }] }] };
+    };
+    const key = (job: HandoutJob) => job.pages[0]!.acKey[0];
 
     it('moves the printed letter and its reason together, and drops the note about the old one', () => {
       const next = fixed('t1.ac.ac-1', 'Answer: C. UROD is deficient; give .5 of the dose.');
@@ -120,33 +126,176 @@ describe('reviews', () => {
       };
       const moved = fixed('t1.ac.ac-1', 'Answer: C. Only UROD is deficient in PCT.', both);
       expect(moved.pages[0]!.acKey[0]).toMatchObject({ answer: 'C', basis: 'handout', recallNote: 'The official key says AC.' });
-      expect(reviewReport(moved, { writer: 'w', verifier: 'v' })).toContain('Answer: C. Only UROD is deficient in PCT. Recall note: The official key says AC. |');
+      expect(reviewReport(moved, { writer: 'w', label: (model) => model })).toContain('Answer: C. Only UROD is deficient in PCT. Recall note: The official key says AC. |');
       expect(fixed('t1.ac.ac-1', 'Answer: AC. Both are marked on the key.', moved).pages[0]!.acKey[0]).toMatchObject({ answer: 'AC', basis: 'key', recallNote: null });
     });
 
     it('reads an open answer to the full stop that ends it, past titles such as St. and Dr.', () => {
-      const open = (answer: string, keyAnswer: string | null = null): HandoutJob => {
-        const base = asked();
-        return { ...base, pool: [{ ...base.pool[0]!, options: null, keyAnswer }], pages: [{ ...base.pages[0]!, acKey: [{ id: 'ac-1', answer, explanation: 'Old reason.', basis: keyAnswer ? 'key' : 'handout', recallNote: null }] }] };
-      };
-      const key = (job: HandoutJob) => job.pages[0]!.acKey[0];
       expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', open('West Nile virus')))).toMatchObject({ answer: 'St. Louis encephalitis', explanation: 'A mosquito spreads it.' });
       expect(key(fixed('t1.ac.ac-1', 'Answer: Dr. Snow. He mapped the pump.', open('Koch')))).toMatchObject({ answer: 'Dr. Snow', explanation: 'He mapped the pump.' });
-      expect(key(fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('C')))).toMatchObject({ answer: 'C. difficile toxin', explanation: 'It causes colitis.' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('Koch')))).toMatchObject({ answer: 'C. difficile toxin', explanation: 'It causes colitis.' });
       // An open item keyed by a letter, whose options the paper lost: "C. because …" could be C or an initial, so it is refused.
-      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('B'))).toThrow('"Answer: <short answer>. <Why, starting with a capital letter>"');
-      expect(() => fixed('t1.ac.ac-1', 'Answer: S. aureus.', open('B'))).toThrow('starting with a capital letter');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('B'))).toThrow('"C." may be the letter C or an initial');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: S. aureus.', open('B'))).toThrow('"S." may be the letter S or an initial');
       expect(key(fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so. See slide 3.', open('B', 'B')))).toMatchObject({ answer: 'C', basis: 'handout', recallNote: 'The official key says B.' });
-      expect(key(fixed('t1.ac.ac-1', 'Answer: E. coli. Gram negative rod.', open('B', 'E')))).toMatchObject({ answer: 'E. coli', basis: 'handout', recallNote: 'The official key says E.' });
-      // With no reason, "E. coli." is not the old letter E with "coli." as its reason.
-      expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli.', open('B', 'E'))).toThrow('starting with a capital letter');
-      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('C', 'C'))).toThrow('starting with a capital letter');
+      // So is one with a second sentence, which would otherwise store "C. because the slide says so" off the key C, and an initial
+      // on such an item: "E. coli" and "C. difficile toxin" read the same way as "C. because".
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so. See slide 3.', open('C', 'C'))).toThrow('"C." may be the letter C or an initial');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli. Gram negative rod.', open('B', 'E'))).toThrow(
+        'This question: "E." may be the letter E or an initial, as in "E. coli". For the letter, put it on a line of its own under "Answer:", with no full stop after it, and the reason on the next line; write a name in full, or with no space after the initial ("E.coli").',
+      );
+      // No name goes on from an initial with a number, so before one the letter is read; before "I.V." it may be an initial.
+      expect(key(fixed('t1.ac.ac-1', 'Answer: B. 2 doses are given.', open('B', 'B')))).toMatchObject({ answer: 'B', explanation: '2 doses are given.', basis: 'key' });
+      expect(() => fixed('t1.ac.ac-1', 'Answer: B. I.V. is faster.', open('B', 'B'))).toThrow('"B." may be the letter B or an initial');
+      expect(key(fixed('t1.ac.ac-1', 'Answer:\nB\nI.V. is faster.', open('B', 'B')))).toMatchObject({ answer: 'B', explanation: 'I.V. is faster.', basis: 'key' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer: E.coli. Gram negative rod.', open('B', 'E')))).toMatchObject({ answer: 'E.coli', explanation: 'Gram negative rod.', recallNote: 'The official key says E.' });
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('C'))).toThrow('"C." may be the letter C or an initial');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli.', open('B', 'E'))).toThrow('"E." may be the letter E or an initial');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('C', 'C'))).toThrow('"C." may be the letter C or an initial');
       // An open official key moved off and back is the key again, whole; so is one stored cut short before this fix.
       const keyed = open('St. Louis encephalitis', 'St. Louis encephalitis');
       const off = fixed('t1.ac.ac-1', 'Answer: West Nile virus. The slide says so.', keyed);
       expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', off))).toMatchObject({ answer: 'St. Louis encephalitis', basis: 'key', recallNote: null });
       const cut: HandoutJob = { ...keyed, pages: [{ ...keyed.pages[0]!, acKey: [{ id: 'ac-1', answer: 'St', explanation: 'Louis encephalitis. Old reason.', basis: 'handout', recallNote: 'The official key says St. Louis encephalitis.' }] }] };
       expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', cut))).toMatchObject({ answer: 'St. Louis encephalitis', basis: 'key', recallNote: null });
+    });
+
+    // Shape probes: the full stop of a dotted abbreviation before a capital may end the answer ("Amoxicillin p.o. See slide
+    // 3. It is on the list.") or be part of it ("U.S. Food and Drug Administration. See slide 3."); no rule tells them apart.
+    it.each(['Amoxicillin p.o. See slide 3. It is on the list.', 'U.S. Food and Drug Administration. See slide 3.'])('refuses "Answer: %s" (shape probe)', (fix) => {
+      expect(() => fixed('t1.ac.ac-1', `Answer: ${fix}`, open('West Nile virus'))).toThrow(/Answer:/);
+      expect(() => fixed('t1.check.1', `Answer: ${fix}`, job())).toThrow(/Answer:/);
+      expect(() => fixed('sum1.quiz2', `Answer: ${fix}`)).toThrow(/Answer:/);
+    });
+
+    it('reads an answer with a dotted abbreviation that the key repeats whole, and refuses one stored cut short at it', () => {
+      const fda = 'U.S. Food and Drug Administration';
+      expect(key(fixed('t1.ac.ac-1', `Answer: ${fda}. See slide 3.`, open(fda, fda)))).toMatchObject({ answer: fda, basis: 'key' });
+      const base = open('West Nile virus');
+      const cut: HandoutJob = { ...base, pages: [{ ...base.pages[0]!, acKey: [{ ...key(base)!, answer: 'U.S', explanation: 'Food and Drug Administration. See slide 3.' }] }] };
+      expect(() => fixed('t1.ac.ac-1', `Answer: ${fda}. See slide 3.`, cut)).toThrow(/Answer:/);
+    });
+
+    // Shape probes: a lone capital letter that ends a sentence after a full stop. The answer may end in it ("Hep. B. See
+    // slide 3.") or the reason may start with it ("Vagus nerve. X. See slide 3."); one shape, so both are refused. The answer
+    // typed on a line of its own, or the key repeated whole, is saved.
+    it.each(['Hep. B. See slide 3.', 'Vagus nerve. X. See slide 3.'])('refuses "Answer: %s" (shape probe)', (fix) => {
+      expect(() => fixed('t1.ac.ac-1', `Answer: ${fix}`, open('West Nile virus'))).toThrow(/Answer:/);
+      expect(() => fixed('t1.check.1', `Answer: ${fix}`, job())).toThrow(/Answer:/);
+      expect(() => fixed('sum1.quiz2', `Answer: ${fix}`)).toThrow(/Answer:/);
+    });
+
+    it('saves "Hep. B" typed on a line of its own, or repeated whole as the key', () => {
+      expect(key(fixed('t1.ac.ac-1', 'Answer:\nHep. B\nSee slide 3.', open('West Nile virus')))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
+      expect(fixed('t1.check.1', 'Answer:\nHep. B\nSee slide 3.', job()).pages[0]!.checks[0]).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer: Hep. B. See slide 3.', open('Hep. B', 'Hep. B')))).toMatchObject({ answer: 'Hep. B', basis: 'key' });
+    });
+
+    it.each(['approx. 5 mg', 'e.g. aspirin'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
+      expect(key(fixed('t1.ac.ac-1', `Answer: ${answer}. See slide 3.`, open('West Nile virus')))).toMatchObject({ answer, explanation: 'See slide 3.' });
+      expect(fixed('t1.check.1', `Answer: ${answer}. See slide 3.`, job()).pages[0]!.checks[0]).toMatchObject({ answer, explanation: 'See slide 3.' });
+      // With no reason after it, the abbreviation's full stop is not where the answer ends.
+      expect(() => fixed('t1.ac.ac-1', `Answer: ${answer}.`, open('West Nile virus'))).toThrow('starting with a capital letter');
+    });
+
+    // Shape probes with the repo's answer and Thai bullet: a reason of two sentences, the first starting with a lower-case
+    // word or a number. Its first full stop may end the answer or belong to it, as in "approx. 5 mg".
+    it.each(['carotid sinus nerve มาจาก CN IX. See slide 2.', 'because slide 2 says so. See slide 2.', '2 slides say so. See slide 2.'])(
+      'refuses "Answer: <answer>. %s" (shape probe) rather than store the answer glued to its reason',
+      (reason) => {
+        expect(() => fixed('t1.ac.ac-1', `Answer: Glossopharyngeal nerve. ${reason}`, open('Glossopharyngeal nerve', 'Glossopharyngeal nerve'))).toThrow(/Answer:/);
+        expect(() => fixed('t1.check.1', `Answer: UROD. ${reason}`, job())).toThrow(/Answer:/);
+        expect(() => fixed('sum1.quiz2', `Answer: ALA synthase. ${reason}`)).toThrow(/Answer:/);
+      },
+    );
+
+    // The way out of such a refusal, typed in the Edit box: the answer on a line of its own under "Answer:", with no full stop
+    // after it, and the reason on the next line. Every full stop in that line is the answer's.
+    it.each([
+      ['U.S. Food and Drug Administration', 'See slide 3.'],
+      ['Glossopharyngeal nerve', 'carotid sinus nerve มาจาก CN IX. See slide 2.'],
+      ['Glossopharyngeal nerve', '2 slides say so. See slide 2.'],
+    ])('saves "%s" typed on a line of its own under "Answer:", with "%s" on the next line', (answer, reason) => {
+      const typed = (base: HandoutJob, claimId: string) =>
+        applyReview({ ...base, flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong.', claimId }] }, { flagId: 'f', decision: 'edit', editedText: `Answer:\n${answer}\n${reason}`, reviewer: 'Tutor Ploy', at });
+      expect(key(typed(open('Glossopharyngeal nerve', 'Glossopharyngeal nerve'), 't1.ac.ac-1'))).toMatchObject({ answer, explanation: reason });
+      expect(typed(job(), 't1.check.1').pages[0]!.checks[0]).toMatchObject({ answer, explanation: reason });
+      expect(typed(asked(), 'sum1.quiz2').summaries[0]!.quiz[1]).toMatchObject({ answer, explanation: reason });
+    });
+
+    // Each class of fix the reader refuses where it once guessed (shape probes): the message names the full stop it cannot
+    // place and says what to type, and the answer typed so is saved.
+    it.each([
+      ['a reason that opens with a number', 'Vagus nerve', '2 slides say so.'],
+      ['a reason that opens lower-case', 'Vagus nerve', 'because the slide says so.'],
+      ['an answer that ends in a dotted abbreviation', 'Amoxicillin p.o', 'See slide 3.'],
+      ['a reason that opens with a lone letter', 'Vagus nerve', 'X. See slide 3.'],
+    ])('refuses %s (shape probe), names its full stop, and saves the answer typed on a line of its own', (_, answer, reason) => {
+      expect(() => fixed('t1.ac.ac-1', `Answer: ${answer}. ${reason}`, open('West Nile virus'))).toThrow(
+        `This question: the full stop after "${answer}" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line.`,
+      );
+      expect(() => fixed('t1.check.1', `Answer: ${answer}. ${reason}`, job())).toThrow(`the full stop after "${answer}"`);
+      expect(key(fixed('t1.ac.ac-1', `Answer:\n${answer}\n${reason}`, open('West Nile virus')))).toMatchObject({ answer, explanation: reason });
+      expect(fixed('t1.check.1', `Answer:\n${answer}\n${reason}`, job()).pages[0]!.checks[0]).toMatchObject({ answer, explanation: reason });
+    });
+
+    it('reads a line that holds a full stop ending the answer as before, and refuses one that ends in a full stop', () => {
+      const text = 'Answer:\nGlossopharyngeal nerve. It carries the carotid sinus afferents\nSee slide 2.';
+      expect(key(fixed('t1.ac.ac-1', text, open('West Nile virus')))).toMatchObject({ answer: 'Glossopharyngeal nerve', explanation: 'It carries the carotid sinus afferents\nSee slide 2.' });
+      expect(() => fixed('t1.ac.ac-1', 'Answer:\nGlossopharyngeal nerve. because slide 2 says so.\nSee slide 2.', open('West Nile virus'))).toThrow(/Answer:/);
+    });
+
+    // Shape probes: the answer and a reason on the line of "Answer:", then a line break, as a reason of several lines may be
+    // written. Only a line break right after "Answer:" sets the answer apart.
+    it.each(['carotid sinus nerve มาจาก CN IX', '2 slides say so'])(
+      'refuses "Answer: Glossopharyngeal nerve. %s", a line break and "See slide 2." (shape probe), rather than store its first line as the answer',
+      (reason) => {
+        const fix = `Answer: Glossopharyngeal nerve. ${reason}\nSee slide 2.`;
+        expect(() => fixed('t1.ac.ac-1', fix, open('Glossopharyngeal nerve', 'Glossopharyngeal nerve'))).toThrow(/Answer:/);
+        expect(() => fixed('t1.check.1', fix, job())).toThrow(/Answer:/);
+        expect(() => fixed('sum1.quiz2', fix)).toThrow(/Answer:/);
+      },
+    );
+
+    // Shape probes: the answer on the line of "Answer:" and the reason on the next. The line break may end the answer, so
+    // the answer is not read past it, nor cut at a full stop before a lone letter that ends the line ("Hep. B").
+    it.each([
+      ['Glossopharyngeal nerve', 'carotid sinus nerve มาจาก CN IX. See slide 2.', 'line break'],
+      ['Hep. B', 'See slide 3.', 'full stop'],
+    ])('refuses "Answer: %s", a line break and "%s" (shape probe), and names the %s that may end the answer', (answer, reason, mark) => {
+      const fix = `Answer: ${answer}\n${reason}`;
+      expect(() => fixed('t1.ac.ac-1', fix, open('West Nile virus'))).toThrow(`This question: the ${mark} after "${answer.split('.')[0]}" may end the answer`);
+      expect(() => fixed('t1.check.1', fix, job())).toThrow(`the ${mark} after`);
+      expect(() => fixed('sum1.quiz2', fix)).toThrow(`the ${mark} after`);
+    });
+
+    it('reads an open official key written with a full stop, "C.", as the key C', () => {
+      const base = open('C.', 'C.');
+      const stop: HandoutJob = { ...base, pages: [{ ...base.pages[0]!, acKey: [{ ...key(base)!, recallNote: 'Recalled as B.' }] }] };
+      const kept = fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so. See slide 3.', stop);
+      expect(key(kept)).toMatchObject({ answer: 'C', basis: 'key', recallNote: 'Recalled as B.' });
+      expect(jobClaims(kept).find((c) => c.claim.id === 't1.ac.ac-1')?.note).toContain('official key');
+      expect(checkAcKeys(kept.pages[0]!.acKey, kept.pool)).toEqual([]);
+      const off = fixed('t1.ac.ac-1', 'Answer: B. Because the slide says so.', stop);
+      expect(key(off)).toMatchObject({ answer: 'B', basis: 'handout', recallNote: 'The official key says C.' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so.', off))).toMatchObject({ answer: 'C', basis: 'key', recallNote: null });
+    });
+
+    it('saves the Edit box of a key stored as "C." unchanged as the key C, without its full stop, and keeps its recall note', () => {
+      const base = open('C.', 'C.');
+      const stop: HandoutJob = { ...base, pages: [{ ...base.pages[0]!, acKey: [{ ...key(base)!, recallNote: 'Recalled as B.' }] }] };
+      const box = rawTextAt(stop, 't1.ac.ac-1')!;
+      expect(box).toBe('Answer: C.. Old reason.');
+      const flagged: HandoutJob = { ...stop, flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong.', claimId: 't1.ac.ac-1' }] };
+      expect(key(applyReview(flagged, { flagId: 'f', decision: 'edit', editedText: box, reviewer: 'Tutor Ploy', at }))).toMatchObject({ answer: 'C', explanation: 'Old reason.', basis: 'key', recallNote: 'Recalled as B.' });
+    });
+
+    it('sends back the writer’s line "C." on a multiple-choice item keyed C, as a letter with a full stop is no letter', () => {
+      const base = asked();
+      expect(checkAcKeys([{ id: 'ac-1', answer: 'C.', explanation: 'Slide 3 names UROD.', basis: 'key', recallNote: null }], [{ ...base.pool[0]!, keyAnswer: 'C' }])).toEqual([
+        'AC item ac-1 has an official key (C); keep that answer with basis "key", and add a recall note if the lecture disagrees.',
+        'AC item ac-1 has 3 options, so its answer must be one letter from A to C.',
+      ]);
     });
 
     it('keeps a short answer whole when it starts with an initial, as in S. aureus', () => {
@@ -196,11 +345,26 @@ describe('reviews', () => {
 
   it('reports every Flag with its decision, reviewer and the text on the page now', () => {
     const next = applyReview(applyReview(job(), review('flag-t1.s1.b1', 'approve')), review('flag-rule-build-1', 'reject'));
-    const md = reviewReport(next, { writer: 'Claude Opus 5.5', verifier: 'Gemini 4 Carbon' });
+    const md = reviewReport(next, { writer: 'Claude Opus 5.5', label: (model) => model });
     expect(md).toContain('# Fact-check report: Heme metabolism');
     expect(md).toContain('Publish gate: open.');
     expect(md).toMatch(/\| 1 \| high \| contradicted \| Topic 1, “Porphyrias” \| Slide 3 names UROD\. \| Approved the fix \| Tutor Ploy \| 2026-12-05 10:00 \| Porphyria cutanea tarda: deficiency of ⟨uroporphyrinogen decarboxylase⟩/);
     expect(md).toContain('| 2 | medium | uncertain | Topic 1, lookalike | Hard to check. | Not reviewed |');
     expect(md).toContain('| 3 | low | layout | rule | Topic 1 is still too long for one A4 page. | Rejected the flag | Tutor Ploy |');
+  });
+
+  it('names every model that checked a Claim, and counts a Claim no model could check apart from those checked (#181)', () => {
+    const LABELS: Record<string, string> = { 'anthropic:claude-opus-5-5': 'Claude Opus 5.5', 'google:gemini-4-carbon': 'Gemini 4 Carbon' };
+    // Claude checked the line a fallback wrote; no model could check the lookalike.
+    const verdicts: HandoutJob['verdicts'] = [
+      { claimId: 't1.s1.b1', verdict: 'contradicted', model: 'anthropic:claude-opus-5-5', rationale: 'Slide 3 names UROD.', quote: null, fix: null },
+      { claimId: 't1.s1.b2', verdict: 'supported', model: 'google:gemini-4-carbon', rationale: 'The page states it.', quote: null, fix: null },
+      { claimId: 't1.x', verdict: 'uncertain', model: 'none', rationale: 'No model from another family could check this; a person must.', quote: null, fix: null },
+    ];
+    const md = reviewReport({ ...job(), verdicts }, { writer: 'Claude Opus 5.5', label: (model) => LABELS[model] ?? model });
+    expect(md).toContain('Writer: Claude Opus 5.5. Verifier: Claude Opus 5.5, Gemini 4 Carbon.');
+    expect(md).toContain('Claims checked: 2. Supported 1, contradicted 1, unsupported 0, uncertain 0.');
+    expect(md).toContain('Not checked by any model: 1. No model of a family other than the writers’ could check it, so it has a high Flag for a person to review.');
+    expect(reviewReport(job(), { writer: 'Claude Opus 5.5', label: (model) => model })).not.toContain('Not checked by any model');
   });
 });

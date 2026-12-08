@@ -196,5 +196,7 @@ export const JobEvent = z.object({
   message: z.string().min(1),
   model: z.string().optional(),
   tokens: z.object({ input: z.number().int().nonnegative(), output: z.number().int().nonnegative() }).optional(),
+  /** The part of the Material a writer's answer became, such as "t2" for a handout's topic 2, so the fact-check knows who wrote it. */
+  unit: z.string().min(1).optional(),
 });
 export type JobEvent = z.infer<typeof JobEvent>;
