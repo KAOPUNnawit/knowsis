@@ -174,14 +174,14 @@ describe('reviews', () => {
 
     // Shape probes: a lone capital letter that ends a sentence after a full stop. The answer may end in it ("Hep. B. See
     // slide 3.") or the reason may start with it ("Vagus nerve. X. See slide 3."); one shape, so both are refused. The answer
-    // typed alone on its line, or the key repeated whole, is saved.
+    // typed on a line of its own, or the key repeated whole, is saved.
     it.each(['Hep. B. See slide 3.', 'Vagus nerve. X. See slide 3.'])('refuses "Answer: %s" (shape probe)', (fix) => {
       expect(() => fixed('t1.ac.ac-1', `Answer: ${fix}`, open('West Nile virus'))).toThrow(/Answer:/);
       expect(() => fixed('t1.check.1', `Answer: ${fix}`, job())).toThrow(/Answer:/);
       expect(() => fixed('sum1.quiz2', `Answer: ${fix}`)).toThrow(/Answer:/);
     });
 
-    it('saves "Hep. B" typed alone on its line, or repeated whole as the key', () => {
+    it('saves "Hep. B" typed on a line of its own, or repeated whole as the key', () => {
       expect(key(fixed('t1.ac.ac-1', 'Answer:\nHep. B\nSee slide 3.', open('West Nile virus')))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
       expect(fixed('t1.check.1', 'Answer:\nHep. B\nSee slide 3.', job()).pages[0]!.checks[0]).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
       expect(key(fixed('t1.ac.ac-1', 'Answer: Hep. B. See slide 3.', open('Hep. B', 'Hep. B')))).toMatchObject({ answer: 'Hep. B', basis: 'key' });
@@ -205,13 +205,13 @@ describe('reviews', () => {
       },
     );
 
-    // The way out of such a refusal, typed in the Edit box: the answer alone on the line after "Answer:", with no full stop
+    // The way out of such a refusal, typed in the Edit box: the answer on a line of its own under "Answer:", with no full stop
     // after it, and the reason on the next line. Every full stop in that line is the answer's.
     it.each([
       ['U.S. Food and Drug Administration', 'See slide 3.'],
       ['Glossopharyngeal nerve', 'carotid sinus nerve มาจาก CN IX. See slide 2.'],
       ['Glossopharyngeal nerve', '2 slides say so. See slide 2.'],
-    ])('saves "%s" typed alone on the line after "Answer:", with "%s" on the next line', (answer, reason) => {
+    ])('saves "%s" typed on a line of its own under "Answer:", with "%s" on the next line', (answer, reason) => {
       const typed = (base: HandoutJob, claimId: string) =>
         applyReview({ ...base, flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong.', claimId }] }, { flagId: 'f', decision: 'edit', editedText: `Answer:\n${answer}\n${reason}`, reviewer: 'Tutor Ploy', at });
       expect(key(typed(open('Glossopharyngeal nerve', 'Glossopharyngeal nerve'), 't1.ac.ac-1'))).toMatchObject({ answer, explanation: reason });
@@ -226,9 +226,9 @@ describe('reviews', () => {
       ['a reason that opens lower-case', 'Vagus nerve', 'because the slide says so.'],
       ['an answer that ends in a dotted abbreviation', 'Amoxicillin p.o', 'See slide 3.'],
       ['a reason that opens with a lone letter', 'Vagus nerve', 'X. See slide 3.'],
-    ])('refuses %s (shape probe), names its full stop, and saves the answer typed alone on its line', (_, answer, reason) => {
+    ])('refuses %s (shape probe), names its full stop, and saves the answer typed on a line of its own', (_, answer, reason) => {
       expect(() => fixed('t1.ac.ac-1', `Answer: ${answer}. ${reason}`, open('West Nile virus'))).toThrow(
-        `This question: the full stop after "${answer}" may end the answer or be part of it. Write the answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line.`,
+        `This question: the full stop after "${answer}" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line.`,
       );
       expect(() => fixed('t1.check.1', `Answer: ${answer}. ${reason}`, job())).toThrow(`the full stop after "${answer}"`);
       expect(key(fixed('t1.ac.ac-1', `Answer:\n${answer}\n${reason}`, open('West Nile virus')))).toMatchObject({ answer, explanation: reason });

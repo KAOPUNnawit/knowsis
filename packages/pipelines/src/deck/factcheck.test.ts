@@ -263,7 +263,7 @@ describe('deck fact-check', () => {
     expect(() => writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${fix}`)).toThrow(/Answer:/);
   });
 
-  it('saves "Hep. B" typed alone on the line after "Answer:"', () => {
+  it('saves "Hep. B" typed on a line of its own under "Answer:"', () => {
     expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer:\nHep. B\nSee slide 2.'))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 2.' });
   });
 
@@ -294,7 +294,7 @@ describe('deck fact-check', () => {
     },
   );
 
-  it('saves an answer typed alone on the line after "Answer:", with the reason on the next line, and keeps the key’s Thai reasons', () => {
+  it('saves an answer typed on a line of its own under "Answer:", with the reason on the next line, and keeps the key’s Thai reasons', () => {
     const keyed = openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY);
     const before = shown(keyed);
     const kept = writeDeckClaim(keyed, 'R1.a', 'Answer:\nGlossopharyngeal nerve\ncarotid sinus nerve มาจาก CN IX. See slide 2.');
@@ -318,9 +318,9 @@ describe('deck fact-check', () => {
     ['a reason that opens lower-case', 'Vagus nerve', 'because the slide says so.'],
     ['an answer that ends in a dotted abbreviation', 'Amoxicillin p.o', 'See slide 2.'],
     ['a reason that opens with a lone letter', 'Vagus nerve', 'X. See slide 2.'],
-  ])('refuses %s (shape probe), names its full stop, and saves the answer typed alone on its line', (_, answer, reason) => {
+  ])('refuses %s (shape probe), names its full stop, and saves the answer typed on a line of its own', (_, answer, reason) => {
     expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer: ${answer}. ${reason}`)).toThrow(
-      `Question R1: the full stop after "${answer}" may end the answer or be part of it. Write the answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line.`,
+      `Question R1: the full stop after "${answer}" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line.`,
     );
     expect(storedR1(writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer:\n${answer}\n${reason}`))).toMatchObject({ answer, explanation: reason });
   });

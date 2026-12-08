@@ -70,7 +70,7 @@ export const offKeyNote = (official: string) => `The official key says ${bareAns
  * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>", or with
  * an old answer (`old`, as it may be written, the official key among them) whole, such as a key of several marked
  * letters; an open one gives the words, or an old answer whole, up to the first full stop that is not part of the answer
- * (`fullStop`), if that one ends it, or the answer alone on the line after "Answer:"; never with a full stop of its own
+ * (`fullStop`), if that one ends it, or the answer on a line of its own under "Answer:"; never with a full stop of its own
  * at the end ("C." is the answer C).
  * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason; the error
  * says what to type for the shape it refused.
@@ -83,25 +83,27 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
       const known = old.includes(answer) || (answer.length === 1 && LETTERS.indexOf(answer) < options.length);
       return answer && known ? { answer, explanation: explanation.trim() } : undefined;
     }
-    const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
+    const [, opener = '', rest = ''] = /(?:^|\s)Answer:([^\S\n]*\n)?([\s\S]*)$/i.exec(text) ?? [];
+    const said = rest.trim();
     const olds = old.map(bareAnswer);
     // On an item answered by a letter, a lone letter that opens the fix is that letter: "C. because …" could be C or an
     // initial, as in "E. coli", so it has no reading.
     if (olds.some((o) => /^\p{Lu}$/u.test(o)) && /^\p{Lu}\.\s/u.test(said) && fullStop(said, 1) !== 'ends') {
       return `"${said[0]}." may be the letter ${said[0]} or an initial, as in "E. coli". For the letter, start the reason after it with a capital letter; write a name in full, or with no space after the initial ("E.coli").`;
     }
-    // The answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line: every full
-    // stop in that line is the answer's, unless one ends it, as in "Vagus nerve. It carries …".
+    // The answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line: every
+    // full stop in that line is the answer's, unless one ends it, as in "Vagus nerve. It carries …". A reason of several
+    // lines may follow the answer on the line of "Answer:", so only a line break right after "Answer:" sets it apart.
     const [line = '', ...next] = said.split('\n');
     const reason = next.join('\n').trim();
-    if (reason && !/\.\s*$/.test(line) && ![...line.matchAll(/\./g)].some((m) => fullStop(line, m.index) === 'ends')) return { answer: line.trim(), explanation: reason };
+    if (opener && reason && !/\.\s*$/.test(line) && ![...line.matchAll(/\./g)].some((m) => fullStop(line, m.index) === 'ends')) return { answer: line.trim(), explanation: reason };
     // The old answer stays whole when the fix repeats it, full stops and all, the longest first. The answer then ends at
     // the next full stop that is not part of it, and only if that one ends it: one that may also be part of it leaves two
     // readings, so the fix is refused.
     const whole = olds.filter((o) => said.startsWith(`${o}.`)).reduce((a, b) => (b.length > a.length ? b : a), '');
     const stop = [...said.matchAll(/\./g)].map((m) => ({ at: m.index, does: fullStop(said, m.index) })).find((s) => s.at >= whole.length && s.does !== 'part');
     if (stop?.does === 'either') {
-      return `the full stop after "${said.slice(0, stop.at).trim()}" may end the answer or be part of it. Write the answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line.`;
+      return `the full stop after "${said.slice(0, stop.at).trim()}" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line.`;
     }
     if (stop?.does !== 'ends') return undefined;
     const answer = bareAnswer(said.slice(0, stop.at));
