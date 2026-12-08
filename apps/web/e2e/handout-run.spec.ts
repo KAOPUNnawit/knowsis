@@ -191,3 +191,27 @@ test('an older Job opened while another handout is read shows its own state, not
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle');
   await expect(page.getByRole('button', { name: 'Continue: Topic plan' })).toBeVisible();
 });
+
+test('a Handout screen opened again while a sample loads shows that handout once it is read, and offers no second sample', async ({ page }) => {
+  const planner = await mockModels(page);
+  const { waiting, answer } = await holdPlanner(page);
+  const release = await holdSample(page, 'cardiac-cycle');
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Try the Medicine sample handout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toHaveText('Loading the Medicine sample…');
+  await page.goBack();
+  await page.getByRole('link', { name: 'Start Handout ProMax' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toHaveText('Loading the Medicine sample…');
+  await expect(page.getByRole('button', { name: 'Physics' })).toBeDisabled();
+
+  // Read, the sample's Job plans; this screen shows it, so there is no form to start a second one from.
+  release();
+  await expect.poll(() => waiting.length, { timeout: 30_000 }).toBe(1);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle');
+  await expect(page.getByRole('button', { name: 'Physics' })).toHaveCount(0);
+
+  await answer();
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
+  expect(await handouts(page)).toBe(1);
+  expect(planner).toHaveLength(1);
+});
