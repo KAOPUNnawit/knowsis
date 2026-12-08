@@ -65,6 +65,22 @@ export function findModel(choice: ModelChoice): ModelInfo | undefined {
   return MODELS.find((m) => m.provider === choice.provider && m.id === choice.model);
 }
 
+/** What a Job's logged calls would cost at the catalog's list prices; a model with no price is named, never guessed. */
+export function listCost(events: { model?: string; tokens?: { input: number; output: number } }[]): { usd: number; unpriced: string[] } {
+  let usd = 0;
+  const unpriced = new Set<string>();
+  for (const { model, tokens } of events) {
+    if (!model || !tokens) continue;
+    const at = model.indexOf(':');
+    const provider = model.slice(0, at);
+    if (provider === 'local' || provider === 'companion') continue;
+    const price = MODELS.find((m) => m.provider === provider && m.id === model.slice(at + 1))?.price;
+    if (price) usd += (tokens.input * price[0]) / 1e6 + (tokens.output * price[1]) / 1e6;
+    else unpriced.add(model);
+  }
+  return { usd, unpriced: [...unpriced] };
+}
+
 // A model id the catalogue has never seen still gets a family, so a model released tomorrow
 // keeps the cross-family rule working.
 const FAMILY_PATTERNS: Array<[RegExp, string]> = [
