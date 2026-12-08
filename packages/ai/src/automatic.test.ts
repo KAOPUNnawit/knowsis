@@ -1,11 +1,14 @@
 import { Role } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { MODELS, type ModelInfo, ProviderId, familyOf, findModel } from './catalog.ts';
+import { MODELS, type ModelInfo, PRESETS, ProviderId, familyOf, findModel } from './catalog.ts';
 import { SAME_FAMILY_WARNING, automaticRoles } from './automatic.ts';
 import { createGateway } from './gateway.ts';
 
 type Provider = ProviderId;
+/** Every catalogued local model, as a server that has pulled them all lists them. */
+const LOCAL = MODELS.filter((m) => m.provider === 'local').map((m) => m.id);
+const auto = (connected: ReadonlySet<Provider>) => automaticRoles(connected, { localModels: LOCAL });
 
 /** What a Role needs, read from the catalog: the transcriber hears audio, vision reads images, the Companion only transcribes. */
 const fits = (m: ModelInfo, role: Role) =>
@@ -19,7 +22,7 @@ function subsets(providers: readonly Provider[]): Set<Provider>[] {
 }
 const COMBINATIONS = subsets(ProviderId.options);
 const name = (s: ReadonlySet<Provider>) => `{${[...s].join(', ') || 'nothing'}}`;
-const choose = (...p: Provider[]) => automaticRoles(new Set(p));
+const choose = (...p: Provider[]) => auto(new Set(p));
 const model = (a: ReturnType<typeof choose>, role: Role) => a.roles[role]?.model;
 const missing = (a: ReturnType<typeof choose>) => (a.complete ? new Set() : a.missing);
 
@@ -29,7 +32,7 @@ describe('automaticRoles: every combination of connected providers', () => {
   });
 
   it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: every chosen model is connected, catalogued and fit for its Role', (_n, connected) => {
-    const { roles } = automaticRoles(connected);
+    const { roles } = auto(connected);
     for (const role of Role.options) {
       const choice = roles[role];
       if (!choice) continue;
@@ -40,7 +43,7 @@ describe('automaticRoles: every combination of connected providers', () => {
   });
 
   it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: a Role is missing only when no connected provider offers a model for it', (_n, connected) => {
-    const result = automaticRoles(connected);
+    const result = auto(connected);
     const unfillable = Role.options.filter((r) => offered(connected, r).length === 0);
     expect(new Set(Role.options.filter((r) => !result.roles[r]))).toEqual(new Set(unfillable));
     expect(missing(result)).toEqual(new Set(unfillable));
@@ -48,7 +51,7 @@ describe('automaticRoles: every combination of connected providers', () => {
   });
 
   it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: writer and planner take Claude, then GPT, then Gemini, then the computer; a direct key before OpenRouter', (_n, connected) => {
-    const result = automaticRoles(connected);
+    const result = auto(connected);
     const offers = offered(connected, 'writer');
     const top = ['claude', 'gpt', 'gemini'].find((f) => offers.some((m) => m.family === f));
     for (const role of ['writer', 'planner'] as const) {
@@ -64,7 +67,7 @@ describe('automaticRoles: every combination of connected providers', () => {
   });
 
   it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: the verifier is another family whenever one is offered, else the warning', (_n, connected) => {
-    const result = automaticRoles(connected);
+    const result = auto(connected);
     const { writer, verifier } = result.roles;
     const another = !!writer && offered(connected, 'verifier').some((m) => m.family !== familyOf(writer));
     if (another) expect(familyOf(verifier!)).not.toBe(familyOf(writer!));
@@ -74,7 +77,7 @@ describe('automaticRoles: every combination of connected providers', () => {
   });
 
   it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: each Role falls back to another family whenever one is offered', (_n, connected) => {
-    const { roles, fallbacks } = automaticRoles(connected);
+    const { roles, fallbacks } = auto(connected);
     for (const role of Role.options) {
       // The verifier's fallback is never the writer's family either (ADR 0004), and the gateway calls no Companion model.
       const avoid = new Set([roles[role], role === 'verifier' ? roles.writer : undefined].flatMap((c) => (c ? [familyOf(c)] : [])));
@@ -87,7 +90,7 @@ describe('automaticRoles: every combination of connected providers', () => {
   });
 
   it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: the transcriber is Gemini, else the Companion', (_n, connected) => {
-    const { transcriber } = automaticRoles(connected).roles;
+    const { transcriber } = auto(connected).roles;
     if (connected.has('google')) expect(transcriber?.provider).toBe('google');
     else if (connected.has('companion')) expect(transcriber?.provider).toBe('companion');
     else expect(transcriber).toBeUndefined();
@@ -202,10 +205,48 @@ describe('automaticRoles: named cases', () => {
   });
 
   it('every provider: cloud preference wins, the check is another family', () => {
-    const r = automaticRoles(new Set(ProviderId.options));
+    const r = auto(new Set(ProviderId.options));
     expect(r.roles.writer?.provider).toBe('anthropic');
     expect(r.roles.verifier?.provider).toBe('openai');
     expect(r.complete).toBe(true);
+  });
+});
+
+describe('automaticRoles: a model on your computer only when the server has it', () => {
+  const named = (a: ReturnType<typeof choose>) => [...Object.values(a.roles), ...Object.values(a.fallbacks)];
+  const lists: Array<[string, readonly string[] | undefined]> = [
+    ['no list', undefined],
+    ['an empty list', []],
+    ...LOCAL.map((id): [string, string[]] => [id, [id]]),
+    ['untagged and uncatalogued names', ['gemma4', 'gemma4:latest', 'llama3.2:3b']],
+  ];
+
+  it.each(lists)('%s: no combination names a local model outside the list', (_n, localModels) => {
+    for (const connected of COMBINATIONS) {
+      const result = automaticRoles(connected, localModels ? { localModels } : {});
+      for (const c of named(result).filter((c) => c.provider === 'local')) expect(localModels ?? [], name(connected)).toContain(c.model);
+    }
+  });
+
+  it('Claude and a server with only gpt-oss: gpt-oss checks Claude, and no other local model is named', () => {
+    const r = automaticRoles(new Set(['anthropic', 'local']), { localModels: ['gpt-oss:20b'] });
+    expect(r.roles.writer).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5' });
+    expect(r.roles.verifier).toEqual({ provider: 'local', model: 'gpt-oss:20b' });
+    expect(r.sameFamily).toBe(false);
+    expect(new Set(named(r).filter((c) => c.provider === 'local').map((c) => c.model))).toEqual(new Set(['gpt-oss:20b']));
+  });
+
+  it('Claude and a server with no models: Claude checks itself, with the warning', () => {
+    const r = automaticRoles(new Set(['anthropic', 'local']), { localModels: [] });
+    expect(r.roles.verifier?.provider).toBe('anthropic');
+    expect(r.sameFamily).toBe(true);
+    if (r.sameFamily) expect(r.warning).toBe(SAME_FAMILY_WARNING);
+  });
+
+  it('a server with the three catalogued models gives the Fully local Preset; the transcriber needs the Companion', () => {
+    const { transcriber, ...rest } = PRESETS.find((p) => p.id === 'local')!.roles;
+    expect(choose('local').roles).toEqual(rest);
+    expect(choose('local', 'companion').roles).toEqual({ ...rest, transcriber });
   });
 });
 
