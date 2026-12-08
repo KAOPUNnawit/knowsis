@@ -2,6 +2,8 @@ import { type Page, expect, test } from '@playwright/test';
 import { CORS, DECK, HEME_PLAN, anthropicRouter, claudeJson, deckPdf, geminiJson, geminiRouter } from './fixtures.ts';
 
 const SAME_FAMILY = 'Checks use the same family as the writer. Add a second key for a stronger check.';
+/** The Fact-check Stage's line when a Role is unfilled or a family is unknown. */
+const NO_FAMILY = 'The verifier checks every claim blind';
 const LOCAL = ['gpt-oss:20b', 'gemma4:12b', 'qwen3.6:27b'];
 
 type Stored = { connections?: object; ai?: object };
@@ -74,6 +76,25 @@ test('the Fact-check Stage of a handout says which family will check: the writer
   await startWith(second, { connections: { ...ANTHROPIC, ...GOOGLE } });
   await expect(await factcheckLine(second)).toHaveText('A model from another family checks every claim blind');
   await second.context().close();
+});
+
+test('one model of no known family on both Roles: no screen says another family checks', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } }, ai: { localModels: ['phi4:14b'] } });
+  await page.goto('#/connections');
+  await page.getByLabel('Writer model').selectOption('local|phi4:14b');
+  await page.getByLabel('Verifier model').selectOption('local|phi4:14b');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('local|phi4:14b');
+  await expect(page.getByText('Other family')).toHaveCount(0);
+  await expect(page.getByText('Same family as the writer', { exact: true })).toHaveCount(0);
+  await expect(await factcheckLine(page)).toHaveText(NO_FAMILY);
+});
+
+test('a writer but no verifier: the Fact-check Stage names no family', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } }, ai: { localModels: ['qwen3.6:27b'] } });
+  await page.goto('#/connections');
+  await expect(page.getByLabel('Writer model')).toHaveValue('local|qwen3.6:27b');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('');
+  await expect(await factcheckLine(page)).toHaveText(NO_FAMILY);
 });
 
 test('two families: no warning, and a second key added later takes over without a stored result', async ({ page }) => {
