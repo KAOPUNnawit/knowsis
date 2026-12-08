@@ -36,6 +36,19 @@ describe('page rules', () => {
     expect(checkTopicPage(page, topic)).toEqual([]);
   });
 
+  it('flags " · " in bullets, contrast, memory aids, Check and AC explanations, and passes the split bullets', () => {
+    const joined = (p: TopicPage) => checkTopicPage(p, topic, []).filter((m) => m.includes(' · '));
+    const sentence = 'Carotid sinus = [[baroreceptor]] · carotid body = chemoreceptor';
+    expect(joined(bullet(sentence))).toEqual([`The bullet "${sentence}" joins facts with " · ": "${sentence}". One fact per line; make each fact its own bullet under the same subtopic heading.`]);
+    expect(joined({ ...page, sections: [{ heading: 'H', bullets: [{ text: 'A [[b]]', contrast: 'whereas x · y', pages: [31] }] }] })).toHaveLength(1);
+    expect(joined({ ...page, lookalike: 'a · b', mnemonic: 'c · d', usmle: 'e · f' })).toHaveLength(3);
+    expect(joined({ ...page, checks: [{ ...page.checks[0]!, explanation: 'a · b' }] })).toHaveLength(1);
+    const item = { id: 'ac-1', topic: 1, stem: 'Q', options: ['A', 'B'], gloss: null, years: ['AC70', 'AC74'], keyAnswer: null, sources: [] };
+    const key = { id: 'ac-1', answer: 'A', explanation: 'x · y', basis: 'handout' as const, recallNote: 'p · q' };
+    expect(checkTopicPage({ ...page, checks: [], acKey: [key] }, topic, [item as never]).filter((m) => m.includes(' · '))).toHaveLength(2);
+    expect(joined(bullet('Carotid sinus = [[baroreceptor]]'))).toEqual([]);
+  });
+
   it.each([
     ['a citation outside the topic', bullet('ALA rises with [[fasting]] and [[phenobarbital]].', [12]), /cites PDF page 12, outside this topic's pages 31–34/],
     ['a long tape target', bullet('It causes [[severe abdominal pain with nausea and vomiting]].'), /more than five words/],

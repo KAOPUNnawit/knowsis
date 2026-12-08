@@ -6,7 +6,7 @@ import type { LectureSource } from '../handout/source.ts';
 import { applySpotReview } from './factcheck.ts';
 import { type SpotDeps, type SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
 import type { SpotStation } from './station.ts';
-import { type WrittenStation, candidatePages } from './write.ts';
+import { type WrittenStation, candidatePages, stationProblems } from './write.ts';
 
 const file = (id: string, name: string, pages: string[]): LectureSource => ({ id, name, pageCount: pages.length, pages: pages.map((text, i) => ({ page: i + 1, text, landscape: true })) });
 const tissue = file('tissue', 'Nervous tissue.pdf', ['Outline of the course', 'Neurons: the axon hillock has no Nissl bodies', 'Glia: astrocytes and oligodendrocytes']);
@@ -38,6 +38,23 @@ const GOOD: Record<number, WrittenStation> = {
     lecture: [{ source: 'ear', page: 1, shows: 'The spiral organ' }],
   },
 };
+describe('one fact per line on a station', () => {
+  const items = KEY[0]!.items;
+  const given = [{ source: 'tissue', page: 2 }];
+  const problemsOf = (w: WrittenStation) => stationProblems(items, w, ['Nervous tissue', 'Ear'], given).filter((p) => p.includes(' · '));
+  it('flags " · " in explanations, map boxes and table cells and passes the split text', () => {
+    expect(problemsOf(GOOD[1]!)).toEqual([]);
+    expect(problemsOf(GOOD[3]!.board ? { ...GOOD[1]!, board: GOOD[3]!.board } : GOOD[1]!)).toEqual([]);
+    const explained = problemsOf({ ...GOOD[1]!, answers: [{ explanation: 'Pale cone · no Nissl bodies.', doubt: null }, GOOD[1]!.answers[1]!] });
+    expect(explained).toEqual(['Q1: the explanation joins facts with " · ": "Pale cone · no Nissl bodies.". One fact per line; write a separate sentence for each fact.']);
+    const cell = problemsOf({ ...GOOD[1]!, board: { kind: 'table', title: 'T', columns: ['Part', 'Nissl'], rows: [['Soma · hillock', 'many']] } });
+    expect(cell).toHaveLength(1);
+    expect(cell[0]).toContain('in a map box use ", " between names of the same kind and "; " between attributes');
+    const box = problemsOf({ ...GOOD[3]!, board: { kind: 'map', title: 'H', nodes: [{ name: 'Spiral organ · cochlea', kind: 'structure' }, { name: 'Nerve', kind: 'nerve' }], links: [{ from: 0, to: 1, type: 'branch' }] } });
+    expect(box).toHaveLength(1);
+  });
+});
+
 const textOf = (request: GenerateRequest<unknown>) => request.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
 const stationOf = (request: GenerateRequest<unknown>) => Number(/^Station (\d+)\./m.exec(textOf(request))![1]);
 
