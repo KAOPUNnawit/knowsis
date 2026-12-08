@@ -1,7 +1,8 @@
-import { GatewayError, type GenerateRequest, recordedGateway } from '@knowsis/ai';
+import { type Gateway, GatewayError, type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { LectureFormat } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import type { TopicPage } from '../handout/pages.ts';
+import { jobNumbers } from '../spent.ts';
 import { LectureAnalysis, toLectureFormat } from './analyze.ts';
 import { MAX_HINTS, handoutTerms } from './hints.ts';
 import { LectureJob, fileLectureJob, lectureDescription, newLectureJob, pinnedCorrections, reviewLectureFlag, runLecture, toVtt } from './job.ts';
@@ -117,6 +118,40 @@ describe('Lecture Job', () => {
     expect(lecture.flags).toHaveLength(1);
     expect(lecture.flags[0]).toMatchObject({ origin: 'lecture-check', kind: 'factual_error', locator: { kind: 'time', start: 905 } });
     expect(lecture.chapters.map((c) => c.start)).toEqual([0, 600, 1200]);
+  });
+
+  it('keeps the time of each Stage, also across a transcript that stopped after its first window, and a Job saved before that still opens', async () => {
+    let t = Date.parse('2026-12-08T09:00:00Z');
+    const stepped = (gateway: ReturnType<typeof recordedGateway>): Gateway => ({
+      ...gateway,
+      generate: async <T,>(request: GenerateRequest<T>) => {
+        t += 1000;
+        return gateway.generate(request);
+      },
+    });
+    const saved: LectureJob[] = [];
+    let dropped = false;
+    const flaky = recordedGateway({
+      'lecture.transcribe': (req) => {
+        if ((req.content.find((p) => p.type === 'video') as { start: number }).start === 900 && !dropped) {
+          dropped = true;
+          throw new Error('connection dropped');
+        }
+        return transcriptFor(req);
+      },
+    });
+    await expect(runLecture(job(), { gateway: stepped(flaky), save: async (j) => void saved.push(j), now: () => new Date(t) })).rejects.toThrow('connection dropped');
+    expect(saved.at(-1)!.spent).toEqual({ transcribe: 1000 });
+
+    const gateway = recordedGateway({ 'lecture.transcribe': transcriptFor, 'lecture.analyze': [analysis] });
+    const done = await runLecture(LectureJob.parse(JSON.parse(JSON.stringify(saved.at(-1)))), { gateway: stepped(gateway), save: async () => {}, now: () => new Date(t) });
+    expect(done.spent).toEqual({ transcribe: 2000, analyze: 1000 });
+
+    // A Lecture has no Verdicts; its Flags are those of its Lecture Format file.
+    expect(jobNumbers({ ...done, flags: done.lecture!.flags })).toMatchObject({ ms: 3000, checked: undefined, flags: 1 });
+
+    const { spent: _, ...before } = done;
+    expect(LectureJob.parse(before).spent).toEqual({});
   });
 
   it('explains that only public videos work when Gemini cannot open the first window', async () => {

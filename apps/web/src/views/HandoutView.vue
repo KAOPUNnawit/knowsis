@@ -130,11 +130,6 @@ function pickPapers(event: Event) {
   paperFiles.value = [...paperFiles.value, ...pickedPapers(event)];
 }
 
-function startSample(file: File) {
-  lectures.value = [file];
-  return start();
-}
-
 /** Shows each state a run saves; a new Job closes the form it was started from. */
 function show(j: HandoutJob) {
   if (saved.value?.id !== j.id) {
@@ -151,8 +146,8 @@ function fail(e: unknown, what: string, before: typeof active.value) {
 }
 
 async function start(sample?: Sample) {
-  const [file, ...more] = lectures.value;
-  const lecture = sample ?? file;
+  // A sample starts alone, whatever lectures the form holds.
+  const [lecture, ...more] = sample ? [sample] : lectures.value;
   if (!lecture) return;
   error.value = undefined;
   notice.value = undefined;
@@ -258,7 +253,7 @@ const numberingLine = computed(() => {
         <input type="file" accept="application/pdf" multiple :disabled="running" @change="pickLecture" />
       </label>
       <p class="muted small">Choose 10 to 20 PDFs to queue a block: one Job each, run one at a time, each checked and reviewed on its own.</p>
-      <SampleDecks :disabled="running" @pick="startSample" />
+      <SampleDecks :disabled="running" @pick="start" />
       <div class="field">
         <span id="papers-l">Past papers and answer keys (optional)</span>
         <p class="muted small">PDFs or photos. Choose files, or a course folder from the AC drive so its MDCU year folders give each paper its year. A typed spot-test key with “spot” in its name, one station a page and the answers in colour, adds its stations to the handout; name a mock test “mock spot 82”.</p>

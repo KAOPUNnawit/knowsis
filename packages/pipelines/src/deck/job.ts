@@ -97,12 +97,10 @@ const RUNNERS: Record<DeckStage, Runner> = {
       if (current.cards[i]) continue;
       deps.progress?.(`Writing the cards of section ${section.id}, ${i + 1} of ${job.plan.sections.length}`, i / job.plan.sections.length);
       const source = job.sources.find((s) => s.id === section.source)!;
-      const { cards, flows, problems, answers } = await writeCards(deps.gateway, { section, source, image: (p) => deps.image(source.id, p, 'full') });
+      const { cards, flows, problems, answers } = await writeCards(deps.gateway, { section, source, image: (p) => deps.image(source.id, p, 'full'), deck: current });
       const all = [...current.cards];
       all[i] = cards;
-      const nextFlows = flows.length
-        ? [...(current.flows ?? []).filter((f) => !flows.some((n) => n.id === f.id)), ...flows]
-        : current.flows;
+      const nextFlows = flows.length ? [...(current.flows ?? []), ...flows] : current.flows;
       current = {
         ...current,
         cards: all,

@@ -29,7 +29,7 @@ const progress = ref(0);
 const error = ref<string>();
 const readNote = ref<string>();
 const printing = ref(false);
-followRun(job, busy, progress);
+followRun(job, busy, progress, error);
 const running = computed(() => Boolean(busy.value));
 const next = computed(() => (job.value ? nextSpotStage(job.value) : undefined));
 // Shown once the Studio has nothing left to run: the Review of its Flags comes next.

@@ -15,7 +15,8 @@ import { numbersLine } from '../numbers.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
-import { followRun, runOnce } from '../runs.ts';
+import { followRun, inHand, newRun, runOnce } from '../runs.ts';
+import { type Sample, loadSample } from '../samples.ts';
 
 const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   plan: ['Section plan', 'One section per lecture and per lab'],
@@ -36,7 +37,10 @@ const brand = ref('Peer support');
 const busy = ref<string>();
 const progress = ref(0);
 const error = ref<string>();
-followRun(job, busy, progress);
+/** The new deck this screen started reading, or found being read when it opened on no deck. */
+const reading = ref<string>();
+// A screen with no deck shows that read to its end, its Job or why it stopped; a form open over a deck shows a read only while it is in hand.
+followRun(job, busy, progress, error, () => (!job.value ? reading.value : starting.value ? inHand('deck') : undefined));
 const running = computed(() => Boolean(busy.value));
 const printing = ref(false);
 const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
@@ -66,7 +70,9 @@ const questionsPerSection = computed(() => {
 });
 
 onMounted(async () => {
-  job.value = opened(await listDecks(), route.query.job);
+  // A deck being read is the newest deck but not saved yet, so a screen that names no deck shows that read, and then its Job.
+  reading.value = route.query.job ? undefined : inHand('deck');
+  if (!reading.value) job.value = opened(await listDecks(), route.query.job);
 });
 
 function stageClass(stage: DeckStage) {
@@ -104,26 +110,22 @@ const pick = (event: Event) => {
   files.value = [...((event.target as HTMLInputElement).files ?? [])].filter((f) => f.type === 'application/pdf');
 };
 
-function startSample(file: File, title: string) {
-  files.value = [file];
-  course.value = title;
-  return start();
-}
-
-async function start() {
-  if (!files.value.length || !course.value.trim()) return;
+async function start(sample?: Sample) {
+  const name = sample?.title ?? course.value.trim();
+  if ((!sample && !files.value.length) || !name) return;
   error.value = undefined;
   const id = `d-${Date.now().toString(36)}`;
+  // The read is the deck's run from its first step, so a deck screen opened meanwhile shows it and takes no second sample.
+  const read = newRun(id, 'deck', sample ? `Loading the ${sample.label} sample…` : 'Reading the files…');
+  reading.value = id;
+  let failed: string | undefined;
   try {
     const sources: LectureSource[] = [];
-    for (const [n, file] of files.value.entries()) {
+    for (const [n, file] of (sample ? [await loadSample(sample)] : files.value).entries()) {
       const sourceId = `f${n + 1}`;
-      busy.value = `Reading ${file.name}`;
+      read.step = `Reading ${file.name}`;
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const pages = await renderPdf(bytes, (done, total) => {
-        busy.value = `Rendering ${file.name}: page ${done} of ${total}`;
-        progress.value = done / total;
-      });
+      const pages = await renderPdf(bytes, (done, total) => Object.assign(read, { step: `Rendering ${file.name}: page ${done} of ${total}`, fraction: done / total }));
       await putFile(`pdf:${id}:${sourceId}`, bytes);
       for (const p of pages) {
         await putFile(`full:${id}:${sourceId}:${p.info.page}`, p.full);
@@ -131,8 +133,8 @@ async function start() {
       }
       sources.push({ id: sourceId, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) });
     }
-    const papers = await readPaperFiles(id, paperFiles.value, (text) => (busy.value = text));
-    job.value = newDeckJob(id, sources, { course: course.value.trim(), brand: brand.value.trim() || 'Peer support', papers });
+    const papers = await readPaperFiles(id, paperFiles.value, (text) => (read.step = text));
+    job.value = newDeckJob(id, sources, { course: name, brand: brand.value.trim() || 'Peer support', papers });
     starting.value = false;
     files.value = [];
     paperFiles.value = [];
@@ -142,8 +144,13 @@ async function start() {
     await saveDeck(job.value);
     await run();
   } catch (e) {
-    error.value = errorText(e, 'Building the deck');
-    busy.value = undefined;
+    failed = read.error = errorText(e, 'Building the deck');
+  } finally {
+    // The first turn has taken the run over by now, or never started: either way the read is over.
+    read.step = undefined;
+    // A form open over a deck lets go of the read as it ends and shows that deck's last turn again, so the screen that
+    // started the read says why it failed after that.
+    if (failed) error.value = failed;
   }
 }
 
@@ -295,6 +302,7 @@ async function downloadZip() {
 
   <p v-if="job?.done.includes('factcheck') && publishLock" class="inset lock" role="status">{{ publishLock }}</p>
 
+  <p v-if="busy && !job" class="inset" role="status">{{ busy }}</p>
   <section v-if="!job || starting" class="sheet pad start" aria-labelledby="deck-start-h">
     <h2 id="deck-start-h">Start from your course files</h2>
     <p class="muted">Each PDF is drawn in this browser. The files and their pages stay on this device; only the models in your Preset see them.</p>
@@ -311,7 +319,7 @@ async function downloadZip() {
       <input type="file" multiple accept="application/pdf" :disabled="running" @change="pick" />
     </label>
     <span v-if="files.length" class="meta">{{ files.length }} file{{ files.length === 1 ? '' : 's' }} chosen</span>
-    <SampleDecks :disabled="running" @pick="startSample" />
+    <SampleDecks :disabled="running" @pick="start" />
     <div class="field">
       <span id="deck-papers-l">Past papers and answer keys (optional)</span>
       <p class="muted small">PDFs or photos. Choose files, or a course folder from the AC drive so its MDCU year folders give each paper its year.</p>
@@ -322,7 +330,7 @@ async function downloadZip() {
       <span v-if="paperFiles.length" class="meta">{{ paperFiles.length }} past-paper file{{ paperFiles.length === 1 ? '' : 's' }} chosen</span>
     </div>
     <div class="actions">
-      <button class="btn btn-primary" type="button" :disabled="!files.length || !course.trim() || running" @click="start">Build the deck</button>
+      <button class="btn btn-primary" type="button" :disabled="!files.length || !course.trim() || running" @click="start()">Build the deck</button>
       <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
     </div>
   </section>

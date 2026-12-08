@@ -131,11 +131,22 @@ test('on a phone the bar never covers the control that has the focus', async ({ 
 });
 
 test('on a phone the menu opens over the screen, so opening and closing it leaves the page where it was', async ({ page }) => {
+  // The page's fonts come from Google Fonts and can land after the scroll. Here they land then on every run; until they
+  // do, the page has not finished loading.
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/fonts\.gstatic\.com/, async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('#/');
+  await page.goto('#/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const top = () => page.evaluate(() => Math.round(scrollY));
   await page.evaluate(() => scrollTo(0, 600));
+  // As the fonts land the browser keeps the screen still by moving scrollY, so the place is read once they are in.
+  release();
+  await page.evaluate(() => document.fonts.ready);
   const left = await top();
   expect(left).toBeGreaterThan(400);
   const bar = page.getByRole('complementary', { name: 'Knowsis' });
