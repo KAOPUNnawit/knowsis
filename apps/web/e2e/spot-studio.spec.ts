@@ -3,6 +3,8 @@ import { type Browser, type Page, type TestInfo, expect, test } from '@playwrigh
 import { CORS, claudeJson, connect, geminiRouter, spotKeyPdf } from './fixtures.ts';
 
 test.setTimeout(120_000);
+// Building reads the key and draws every handout page before the first reply: about 3 s on an idle PC, far longer on a busy one.
+const BUILT = { timeout: 60_000 };
 
 // A made-up key (stations on pages 2, 5 and 6; pages 3 and 4 cannot be read), two made-up handouts and recorded replies.
 // The key's station numbers are its places in the key: 1, 4 and 5, with 2 and 3 left out.
@@ -92,12 +94,12 @@ test('builds a spot test from a key and handouts, prints its question and answer
   await page.getByRole('button', { name: 'Build the test' }).click();
 
   // Station 4 is the second of the three stations that can be printed.
-  await expect(page.locator('.now h2')).toHaveText('Writing station 4, 2 of 3');
+  await expect(page.locator('.now h2')).toHaveText('Writing station 4, 2 of 3', BUILT);
   await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '33');
   await expect(page.getByRole('status').first()).toHaveText('Read 3 stations of the key. Could not read pages 3, 4; they are left out and listed for you to decide.');
   await shot(page, info, 'progress');
   release();
-  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(2, BUILT);
 
   await expect(page.locator('h1')).toHaveText('Mock spot 82');
   expect(writes).toEqual([1, 4, 5]);
@@ -145,7 +147,7 @@ test('resumes a run the fact-check stopped, and keeps printing locked while a do
   await fillForm(page, browser);
   await page.getByRole('button', { name: 'Build the test' }).click();
 
-  await expect(page.getByRole('alert')).toHaveText('Google Gemini returned an error (400).');
+  await expect(page.getByRole('alert')).toHaveText('Google Gemini returned an error (400).', BUILT);
   await expect(page.locator('.step.done')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Print the PDF' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Print the PDF' })).toHaveAttribute('title', 'Printing waits for the fact-check.');
@@ -153,7 +155,7 @@ test('resumes a run the fact-check stopped, and keeps printing locked while a do
   await page.reload();
   checksFail.on = false;
   await page.getByRole('button', { name: 'Continue: Fact-check' }).click();
-  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(2, BUILT);
   expect(writes).toEqual([1, 4, 5]);
 
   // Station 4's doubt is a high flag, and the two pages left out are medium ones.
@@ -168,7 +170,7 @@ test('names the page A4 cannot hold and prints nothing', async ({ page, browser 
   await replies(page, { explanation: `${Array(900).fill('lengthy').join(' ')}.` });
   await fillForm(page, browser);
   await page.getByRole('button', { name: 'Build the test' }).click();
-  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(2, BUILT);
 
   await page.getByRole('button', { name: 'Print the PDF' }).click();
   await expect(page.getByRole('alert')).toHaveText('A4 cannot hold page 4 (Station 1), so nothing was printed.');
@@ -183,7 +185,7 @@ test('reviews each flag against its picture or handout page, prints the decision
   await replies(page, { explanation: said, doubt: true });
   await fillForm(page, browser);
   await page.getByRole('button', { name: 'Build the test' }).click();
-  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(2, BUILT);
   await expect(page.getByRole('button', { name: 'Print the PDF' })).toBeDisabled();
 
   await page.getByRole('link', { name: 'Review 4 flags' }).click();
@@ -237,7 +239,7 @@ test('shows the wording the verifier suggests for a caption, which takes no fix'
   await replies(page, { shows: 'Vessels that contradict the page' });
   await fillForm(page, browser);
   await page.getByRole('button', { name: 'Build the test' }).click();
-  await expect(page.locator('.step.done')).toHaveCount(2, { timeout: 60_000 });
+  await expect(page.locator('.step.done')).toHaveCount(2, BUILT);
   await page.getByRole('link', { name: /^Review/ }).filter({ hasText: 'flags' }).click();
   await expect(page.locator('.claim').first()).toContainText('Vessels that contradict the page');
   await expect(page.getByText('Suggested wording: The corrected wording from the page.')).toBeVisible();
@@ -256,7 +258,7 @@ test('refuses a key with nothing to print before it renders any handout', async 
   await printer.close();
   await page.getByLabel('Answer key (PDF, one station a page)').setInputFiles({ name: 'Mock spot 82.pdf', mimeType: 'application/pdf', buffer: unmarked });
   await page.getByRole('button', { name: 'Build the test' }).click();
-  await expect(page.getByRole('alert')).toContainText('No station of this key can be printed');
+  await expect(page.getByRole('alert')).toContainText('No station of this key can be printed', BUILT);
   // No handout page was rendered and stored on the way to that answer.
   const stored = await page.evaluate(
     () =>
