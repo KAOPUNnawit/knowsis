@@ -457,9 +457,11 @@ export async function runHandout(job: HandoutJob, deps: HandoutDeps, until?: Sta
   let current = job;
   for (let stage = nextStage(current); stage; stage = nextStage(current)) {
     const began = clock(deps).getTime();
-    current = await RUNNERS[stage]!(current, deps);
-    const took = Math.max(0, clock(deps).getTime() - began);
-    current = { ...current, done: [...current.done, stage], spent: { ...current.spent, [stage]: (current.spent[stage] ?? 0) + took } };
+    const had = current.spent[stage] ?? 0;
+    // Every save in a Stage carries the Stage's time so far, so a turn that ends partway keeps what it ran up to its last save.
+    const timed = (j: HandoutJob): HandoutJob => ({ ...j, spent: { ...j.spent, [stage]: had + Math.max(0, clock(deps).getTime() - began) } });
+    current = await RUNNERS[stage]!(current, { ...deps, save: (j) => deps.save(timed(j)) });
+    current = timed({ ...current, done: [...current.done, stage] });
     await deps.save(current);
     if (stage === until) break;
   }
