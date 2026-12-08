@@ -71,7 +71,7 @@ describe('a deck', () => {
 describe('a lecture', () => {
   const format = (flags: object[]) => ({
     version: 1,
-    source: { title: 'EP1', durationSec: 60 },
+    source: { title: 'EP1', durationSec: 60, language: 'th' },
     segments: [{ start: 0, end: 5, text: 'Heme' }],
     chapters: [{ start: 0, title: 'Intro' }],
     summary: { overview: 'Heme.', bullets: [{ text: 'Iron', start: 0 }] },

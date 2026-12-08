@@ -1,0 +1,46 @@
+import { factcheckReport } from '@knowsis/factcheck';
+import { CASE_STAGES, DECK_STAGES, LECTURE_STAGES, PLAN_WAIT, SPOT_STAGES, STAGES, nextStage, waitingFor } from '@knowsis/pipelines';
+import type { AnyJob } from './job-zip.ts';
+
+/** What a Job is doing now, in the order the sidebar and the Library read it. */
+export type JobStatus =
+  | { state: 'running'; step: string; fraction?: number }
+  | { state: 'stopped'; reason: string }
+  | { state: 'waiting'; for: string }
+  | { state: 'review'; open: number }
+  | { state: 'paused'; done: number; of: number }
+  | { state: 'done' };
+
+/** What this tab's runner says of a Job: the step in flight, how far it is, or why it stopped. */
+export type Run = { step?: string | undefined; fraction?: number | undefined; error?: string | undefined };
+
+type Of<K extends AnyJob['kind']> = Extract<AnyJob, { kind: K }>;
+
+/** How many Stages each kind of Job has, as the Library counts them. */
+export const STAGE_COUNT = { handout: STAGES.length, deck: DECK_STAGES.length, lecture: LECTURE_STAGES.length, case: CASE_STAGES.length, spot: SPOT_STAGES.length } as const;
+
+const flagsOpen = (job: { verdicts: Parameters<typeof factcheckReport>[0]; flags: Parameters<typeof factcheckReport>[1]; reviews: Parameters<typeof factcheckReport>[2] }) =>
+  factcheckReport(job.verdicts, job.flags, job.reviews).open;
+const stagesLeft = (job: { kind: AnyJob['kind']; done: readonly unknown[] }) => job.done.length < STAGE_COUNT[job.kind];
+
+/** What differs by kind: whether a Stage remains to run, and how many Flags have no Review. */
+const KINDS: { [K in AnyJob['kind']]: { remains: (job: Of<K>) => boolean; open: (job: Of<K>) => number } } = {
+  // A handout's STAGES end in `review` and `export`, which no runner runs, so `nextStage` says when it is built.
+  handout: { remains: (job) => nextStage(job) !== undefined, open: flagsOpen },
+  deck: { remains: stagesLeft, open: flagsOpen },
+  // A lecture's Flags, the tutor check's too, sit on its Lecture Format.
+  lecture: { remains: stagesLeft, open: (job) => (job.lecture?.flags ?? []).filter((f) => !job.reviews.some((r) => r.flagId === f.id)).length },
+  case: { remains: stagesLeft, open: flagsOpen },
+  spot: { remains: stagesLeft, open: flagsOpen },
+};
+
+/** The one status of a Job, from the Job as saved (or as its runner has it) and this tab's run of it. */
+export function jobStatus(job: AnyJob, run: Run = {}): JobStatus {
+  if (run.step !== undefined) return { state: 'running', step: run.step, ...(run.fraction === undefined ? {} : { fraction: run.fraction }) };
+  if (run.error) return { state: 'stopped', reason: run.error };
+  const kind = KINDS[job.kind] as { remains: (job: AnyJob) => boolean; open: (job: AnyJob) => number };
+  if (job.kind === 'handout' && waitingFor(job) === PLAN_WAIT) return { state: 'waiting', for: PLAN_WAIT };
+  if (kind.remains(job)) return { state: 'paused', done: job.done.length, of: STAGE_COUNT[job.kind] };
+  const open = kind.open(job);
+  return open ? { state: 'review', open } : { state: 'done' };
+}
