@@ -100,8 +100,13 @@ describe('fact-check Stage', () => {
 
   it('reads a fallback in an earlier fact-check as no writer of any Claim (#181)', async () => {
     const { gateway, deps: d } = deps();
-    const fallback = { at: '2026-12-08T00:00:00.000Z', stage: 'factcheck', kind: 'fallback' as const, message: 'Claude Opus 5.5 · high effort declined; Knowsis retried it on GPT-6.2 Sol.', model: 'openai:gpt-6.2-sol' };
-    await runHandout({ ...written(), log: [fallback] }, d, 'factcheck');
+    const at = '2026-12-08T00:00:00.000Z';
+    const log: HandoutJob['log'] = [
+      { at, stage: 'pages', kind: 'call', message: 'Claude Opus 5.5 · high effort answered', model: 'anthropic:claude-opus-5-5', unit: 't1' },
+      { at, stage: 'factcheck', kind: 'fallback', message: 'Claude Opus 5.5 · high effort declined; Knowsis retried it on GPT-6.2 Sol.', model: 'openai:gpt-6.2-sol' },
+      { at, stage: 'factcheck', kind: 'call', message: 'GPT-6.2 Sol answered', model: 'openai:gpt-6.2-sol' },
+    ];
+    await runHandout({ ...written(), log }, d, 'factcheck');
     expect(gateway.calls.map((c) => c.avoid)).toEqual([undefined, undefined]);
   });
 
