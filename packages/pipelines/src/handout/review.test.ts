@@ -253,6 +253,14 @@ describe('reviews', () => {
       expect(key(fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so.', off))).toMatchObject({ answer: 'C', basis: 'key', recallNote: null });
     });
 
+    it('sends back the writer’s line "C." on a multiple-choice item keyed C, as a letter with a full stop is no letter', () => {
+      const base = asked();
+      expect(checkAcKeys([{ id: 'ac-1', answer: 'C.', explanation: 'Slide 3 names UROD.', basis: 'key', recallNote: null }], [{ ...base.pool[0]!, keyAnswer: 'C' }])).toEqual([
+        'AC item ac-1 has an official key (C); keep that answer with basis "key", and add a recall note if the lecture disagrees.',
+        'AC item ac-1 has 3 options, so its answer must be one letter from A to C.',
+      ]);
+    });
+
     it('keeps a short answer whole when it starts with an initial, as in S. aureus', () => {
       expect(fixed('t1.check.1', 'Answer: S. aureus. It is the commonest cause.', job()).pages[0]!.checks[0]).toMatchObject({ answer: 'S. aureus', explanation: 'It is the commonest cause.' });
       expect(fixed('sum1.quiz2', 'Answer: E. coli. Gram negative rod.').summaries[0]!.quiz[1]).toMatchObject({ answer: 'E. coli', explanation: 'Gram negative rod.' });

@@ -239,6 +239,11 @@ describe('deck questions', () => {
     const several = { ...item, keyAnswer: 'AB' };
     expect(checkAnswers([{ id: 'ac-1', answer: 'AB', explanation: 'Both nerves.', basis: 'key', recallNote: null, core: true }], [several])).toEqual([]);
     expect(checkAnswers([{ id: 'ac-1', answer: 'A', explanation: 'CN X.', basis: 'key', recallNote: null, core: true }], [several])).toHaveLength(1);
+    // A letter with a full stop is no letter, so the deck would show the question open; it goes back to the writer.
+    expect(checkAnswers([{ id: 'ac-1', answer: 'A.', explanation: 'CN X.', basis: 'key', recallNote: null, core: true }], [item])).toEqual([
+      'AC item ac-1 has an official key (A); keep that answer with basis "key", and add a recall note if the lecture disagrees.',
+      'AC item ac-1 has 3 options, so its answer must be one letter from A to C.',
+    ]);
     expect(checkAnswers([{ id: 'ac-1', answer: 'AB', explanation: 'Both nerves.', basis: 'handout', recallNote: null, core: true }], [{ ...item, keyAnswer: null }])).toEqual([
       'AC item ac-1 has 3 options, so its answer must be one letter from A to C.',
     ]);
