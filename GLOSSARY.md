@@ -62,7 +62,7 @@ _Avoid_: report (the fact-check report goes out with a handout)
 ### Making material
 
 **Pillar**:
-One of Knowsis's four product areas: Lecture, Peer Tutoring Studio, Handout Pro Max and Playground.
+One of Knowsis's four product areas: Lecture, Peer Tutoring Studio, Handout ProMax and Playground.
 _Avoid_: module, feature (a Pillar holds several features)
 
 **Pipeline**:

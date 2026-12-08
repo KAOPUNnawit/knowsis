@@ -12,7 +12,7 @@ Knowsis Studio runs at https://knowsis.vercel.app.
 | --- | --- | --- |
 | Lecture | A YouTube, Google Drive, MP4 or MDCU E-Learning link, or a file | Captions, chapters, a summary, a quiz that jumps to the moment each idea was taught, and flagged errors |
 | Peer Tutoring Studio | A tutoring recording; handouts and past papers | A fact-check with a ready YouTube description; a student deck, a tutor deck and PDFs |
-| Handout Pro Max | A lecture PDF and past papers | A GoodNotes-ready handout with cited bullets, tape targets, diagrams, past-paper items and a drama or real-case hook |
+| Handout ProMax | A lecture PDF and past papers | A GoodNotes-ready handout with cited bullets, tape targets, diagrams, past-paper items and a drama or real-case hook |
 | Playground | An idea in plain English | A web game or study tool, published to GitHub Pages |
 
 Every claim cites its slide, page or timestamp. A second model from another family checks it, and a person approves before anything is published.

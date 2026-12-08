@@ -227,7 +227,7 @@ async function downloadZip() {
   <template v-if="job">
     <header class="head" :data-subject="job.subject">
       <div>
-        <p class="crumbs"><RouterLink to="/handout">Handout Pro Max</RouterLink><span>/</span><span>Review</span></p>
+        <p class="crumbs"><RouterLink to="/handout">Handout ProMax</RouterLink><span>/</span><span>Review</span></p>
         <h1>{{ job.plan?.lecture?.title ?? job.title }}</h1>
         <p class="lede">
           {{ job.flags.length }} {{ job.flags.length === 1 ? 'flag' : 'flags' }}, {{ open }} still to review.
@@ -318,7 +318,7 @@ async function downloadZip() {
   <section v-else class="sheet pad stack">
     <h1>Review</h1>
     <p class="muted">No handout is waiting for review. Flags appear here after a handout’s fact-check.</p>
-    <RouterLink class="btn" to="/handout">Go to Handout Pro Max</RouterLink>
+    <RouterLink class="btn" to="/handout">Go to Handout ProMax</RouterLink>
   </section>
 </template>
 

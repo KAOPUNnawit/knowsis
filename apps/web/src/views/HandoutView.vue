@@ -192,8 +192,8 @@ const numberingLine = computed(() => {
   <div :data-subject="job?.subject" class="handout">
     <header class="head">
       <div>
-        <p class="crumbs"><span>Handout Pro Max</span><template v-if="job"><span>/</span><span>{{ job.title }}</span></template></p>
-        <h1>{{ job ? job.title : 'Handout Pro Max' }}</h1>
+        <p class="crumbs"><span>Handout ProMax</span><template v-if="job"><span>/</span><span>{{ job.title }}</span></template></p>
+        <h1>{{ job ? job.title : 'Handout ProMax' }}</h1>
         <p class="lede">
           <template v-if="job">{{ job.source.pageCount }} pages, {{ preset.name }} preset. </template>
           Every bullet cites its slide; nothing is published until a person has reviewed the flags.
