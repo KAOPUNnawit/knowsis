@@ -155,6 +155,45 @@ test('a claim the verifier leaves out twice is checked by no model on the Handou
   expect(md).toContain('Publish gate: closed (1 high-severity Flag without a Review).');
 });
 
+test('a handout saved before #245 with a medium Flag for a claim the verifier left out stays locked until a person reviews it', async ({ page, browser }) => {
+  await connect(page);
+  const gemini = geminiRouter(DECK);
+  // The verifier answers every claim but one, the line of topic 2's page, each time it is asked.
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const raw = route.request().postData() ?? '';
+    if (!raw.includes('Return one verdict for every claim')) return gemini(route);
+    const ids = [...raw.matchAll(/- claim ([\w.-]+)/g)].map((m) => m[1]!);
+    const verdicts = ids.filter((id) => id !== 't2.s1.b1').map((claim) => ({ claim, verdict: 'supported', rationale: 'The cited page states it.', quote: null, fix: null }));
+    return route.fulfill({ json: geminiJson({ verdicts }), headers: CORS });
+  });
+  await page.route('https://api.anthropic.com/**', anthropicRouter());
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  await expect(page.getByRole('link', { name: 'Review 1 flag', exact: true })).toBeVisible({ timeout: 60_000 });
+  // What code before #245 saved: the same stand-in Verdict, its Flag medium.
+  await page.evaluate(async () => {
+    const { listJobs, saveJob } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const job = (await listJobs())[0];
+    await saveJob({ ...job, flags: job.flags.map((f: { claimId?: string }) => (f.claimId === 't2.s1.b1' ? { ...f, severity: 'medium' } : f)) });
+  });
+  await page.reload();
+
+  await expect(page.locator('.row', { hasText: 'Fact-check' })).toContainText('1 Flag, 1 still to review (1 high).');
+  await page.getByRole('link', { name: 'Review 1 flag', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Not checked by any model' })).toBeVisible();
+  await expect(page.locator('.sev')).toHaveText(['high', 'high']);
+  await expect(page.getByRole('button', { name: 'Publish' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Print to PDF' })).toBeDisabled();
+  const report = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report' }).click();
+  expect(readFileSync((await (await report).path())!, 'utf8')).toContain('Publish gate: closed (1 high-severity Flag without a Review).');
+
+  await page.getByLabel('Your name, for the review log').fill('Tutor Ploy');
+  await page.getByRole('button', { name: 'Approve as is' }).click();
+  await expect(page.getByRole('button', { name: 'Publish' })).toBeEnabled();
+});
+
 test('a handout whose fact-check stopped can be neither printed nor published', async ({ page, browser }) => {
   await connect(page);
   const gemini = geminiRouter(DECK);
