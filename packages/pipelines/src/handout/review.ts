@@ -1,7 +1,7 @@
 import { checkPublishGate, type Flag, type Review } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
 import { type HandoutJob, jobClaims } from './job.ts';
-import type { CheckItem, TopicPage, WrittenSection } from './pages.ts';
+import { bareAnswer, type CheckItem, type TopicPage, type WrittenSection } from './pages.ts';
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -49,21 +49,27 @@ const LETTERS = 'ABCDEFGH';
 const TITLE = /(?:^|\s)(?:St|Dr|Mt|Mr|Mrs|Ms|Prof)$/;
 
 /**
- * Where an open answer ends: at the first full stop with a reason after it that ends no abbreviation, such as "St.",
- * "Dr." or the initial in "S. aureus". "C. because …" could be the answer C or an initial, so it has no reading.
+ * Whether the full stop that opens `rest` can end an answer. A reason must follow, and it starts with a capital letter, so
+ * a full stop before a lower-case word or a number is an abbreviation's ("e.g. aspirin", "approx. 5 mg", "E. coli"). A
+ * lone letter that ends a sentence starts no reason either: it ends the answer ("Hep. B. …").
  */
+const endsAnswer = (rest: string) => /^\.\s+\S/u.test(rest) && !/^\.\s+(?:[\p{Ll}\p{N}]|\p{Lu}\.(?!\s+\p{Ll}))/u.test(rest);
+
+/** Where an open answer ends: at the first full stop that can (`endsAnswer`) and closes no title ("St.", "Dr.") or dotted abbreviation ("U.S."). */
 function openAnswer(said: string): string | undefined {
-  const stops = [...said.matchAll(/\.(?=\s+\S)/g)].map((m) => m.index);
-  const abbreviation = (at: number) => TITLE.test(said.slice(0, at)) || (/^\p{Lu}$/u.test(said.slice(0, at)) && /^\.\s+\p{Ll}/u.test(said.slice(at)));
-  const at = stops.find((i) => !abbreviation(i));
+  const closes = (before: string) => TITLE.test(before) || /\.\p{L}$/u.test(before);
+  const at = [...said.matchAll(/\./g)].map((m) => m.index).find((i) => endsAnswer(said.slice(i)) && !closes(said.slice(0, i)));
   return at === undefined ? undefined : said.slice(0, at);
 }
+
+/** The recall note of an answer moved off the official key: what the key says, taken from the key and not the slides. */
+export const offKeyNote = (official: string) => `The official key says ${bareAnswer(official)}.`;
 
 /**
  * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>", or with
  * an old answer (`old`, as it may be written, the official key among them) whole, such as a key of several marked
  * letters; an open one gives the words up to the full stop that ends the answer (`openAnswer`) or an old answer whole,
- * whichever is longer.
+ * whichever is longer, and never with a full stop of its own at the end ("C." is the answer C).
  * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason.
  */
 export function readAnswer(who: string, text: string, options: string[] | null, old: string[]): { answer: string; explanation: string } {
@@ -75,14 +81,16 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
       return answer && known ? { answer, explanation: explanation.trim() } : undefined;
     }
     const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
-    // The old answer stays whole when the fix repeats it, full stops and all.
-    // The longest reading wins, so an answer stored cut short ("St") is mended by the fix that repeats it whole. An old
-    // letter before a lower-case word may be an initial ("E. coli"), so it is no reading.
-    const initial = (whole: string) => /^\p{Lu}$/u.test(whole) && /^\.\s+\p{Ll}/u.test(said.slice(whole.length));
-    const readings = [...old.filter((whole) => said.startsWith(`${whole}.`) && !initial(whole)), openAnswer(said) ?? ''];
+    const olds = old.map(bareAnswer);
+    // On an item answered by a letter, a lone letter that opens the fix is that letter: "C. because …" could be C or an
+    // initial, as in "E. coli", so it has no reading.
+    if (olds.some((o) => /^\p{Lu}$/u.test(o)) && /^\p{Lu}\.\s/u.test(said) && !endsAnswer(said.slice(1))) return undefined;
+    // The old answer stays whole when the fix repeats it, full stops and all, and a reason can start after it.
+    // The longest reading wins, so an answer stored cut short ("St") is mended by the fix that repeats it whole.
+    const readings = [...olds.filter((whole) => said.startsWith(`${whole}.`) && endsAnswer(said.slice(whole.length))), openAnswer(said) ?? ''];
     const answer = readings.reduce((a, b) => (b.length > a.length ? b : a), '');
-    const explanation = said.slice(answer?.length ?? 0).replace(/^[\s.]*/, '').trim();
-    return answer && explanation ? { answer, explanation } : undefined;
+    const explanation = said.slice(answer.length).replace(/^[\s.]*/, '').trim();
+    return answer && explanation ? { answer: bareAnswer(answer), explanation } : undefined;
   };
   const said = read();
   const several = [...new Set(old)].filter((o) => /^[A-H]{2,}$/.test(o)).map((o) => ` or ${o}`).join('');
@@ -140,12 +148,12 @@ export function writeClaim(job: HandoutJob, claimId: string, text: string): Hand
           if (k.id !== id) return k;
           // The official key can always come back, though the page now shows another answer.
           const said = readAnswer('This question', text, item?.options ?? null, [k.answer, ...(official ? [official] : [])]);
-          const offKey = !!official && said.answer !== official;
+          const offKey = !!official && said.answer !== bareAnswer(official);
           // An answer a person gives is no longer uncertain, and one off the official key rests on the handout. A moved
           // answer loses the recall note, which argued about the old one; off the key, the page says what the key says.
           const basis = official ? (offKey ? 'handout' : 'key') : k.basis === 'uncertain' ? 'handout' : k.basis;
-          const moved = said.answer !== k.answer;
-          return { ...k, ...said, basis, ...(moved ? { recallNote: offKey ? `The official key says ${official}.` : null } : {}) };
+          const moved = said.answer !== bareAnswer(k.answer);
+          return { ...k, ...said, basis, ...(moved ? { recallNote: offKey ? offKeyNote(official) : null } : {}) };
         }),
       };
     } else if (rest.startsWith('check.')) {
