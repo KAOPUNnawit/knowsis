@@ -94,6 +94,9 @@ export function checkAcKeys(keys: AcKey[], items: PoolItem[]): string[] {
 export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'from' | 'to'>, items: PoolItem[] = []): string[] {
   const problems = checkAcKeys(page.acKey, items);
   if (items.length && page.checks.length) problems.push('This topic has AC items, so it takes no Check items.');
+  if (!items.length && !page.checks.length) {
+    problems.push('This topic has no AC items, so it takes one or two Check items; put them in "checks", never as bullets in a subtopic.');
+  }
   const inRange = (p: number) => p >= topic.from && p <= topic.to;
   const title = plain(topic.title);
   for (const section of page.sections) {
@@ -114,6 +117,9 @@ export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'fr
         }
       }
       if (/\]\]\s+\[\[/.test(text)) problems.push(`The bullet "${bullet.text}" puts two tape targets side by side.`);
+      if (targets(bullet.text).length && !/[^\s\p{P}]/u.test(bullet.text.replace(/\[\[.+?\]\]/g, ''))) {
+        problems.push(`The bullet "${bullet.text}" holds nothing but tape targets; mark each target inside the bullet that states its fact, never in a bullet of its own.`);
+      }
       const banned = BANNED.find((phrase) => text.toLowerCase().includes(phrase));
       if (banned) problems.push(`The bullet "${bullet.text}" says "${banned}"; every bullet must stand alone and use brackets for synonyms.`);
     }

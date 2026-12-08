@@ -71,8 +71,8 @@ describe('the time a Job spent', () => {
   it('keeps the time of a Stage that stopped partway, up to its last save, and adds the resumed turn to it', async () => {
     const two = { ...deck, pageCount: 6, pages: [1, 2, 3, 4, 5, 6].map((page) => ({ page, text: `Slide ${page}`, landscape: true })) };
     const topics = { ...plan, topics: [{ title: 'Heme synthesis', from: 2, to: 3 }, { title: 'The porphyrias', from: 4, to: 5 }], skipped: [{ page: 1, reason: 'Title page' }, { page: 6, reason: 'References' }] };
-    const page = (cited: number) => ({ sections: [{ heading: 'H', bullets: [{ text: '[[⟨ALA synthase⟩]] needs [[vitamin B6]].', contrast: null, pages: [cited] }] }], mnemonic: null, lookalike: null, usmle: null, diagram: null, checks: [], acKey: [] });
     const quiz = (stem: string, cited: number) => ({ stem, options: null, answer: 'Vitamin B6', explanation: 'It is the cofactor.', pages: [cited] });
+    const page = (cited: number) => ({ sections: [{ heading: 'H', bullets: [{ text: '[[⟨ALA synthase⟩]] needs [[vitamin B6]].', contrast: null, pages: [cited] }] }], mnemonic: null, lookalike: null, usmle: null, diagram: null, checks: [quiz('Which vitamin does ALA synthase need?', cited)], acKey: [] });
     const summary = { pages: [{ title: 'Summary', sections: page(3).sections, quiz: [quiz('Quiz: Which vitamin does ALA synthase need?', 3), quiz('Think: Why does fasting trigger an attack?', 4)] }] };
     let t = Date.parse('2026-01-01T00:00:00Z');
     let stored: HandoutJob | undefined;

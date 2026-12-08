@@ -8,68 +8,78 @@ import SampleDecks from '../components/SampleDecks.vue';
 import { preset } from '../ai.ts';
 import { errorText } from '../errors.ts';
 import { fitPreview, printDocument } from '../files.ts';
-import { STAGE_TEXT, current, live, lockedNotice, pageUrls, queueHandouts, runBatch, runJob, startHandout, turns, unread } from '../handouts.ts';
-import { listJobs, loadJob, opened, saveJob } from '../jobs.ts';
+import { STAGE_TEXT, current, inHand, live, lockedNotice, makeHandout, pageUrls, queueHandouts, runBatch, runJob, turns, unread } from '../handouts.ts';
+import { listJobs, loadJob, opened } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
-import { SAMPLES, loadSample } from '../samples.ts';
+import { SAMPLES, type Sample } from '../samples.ts';
 
 const route = useRoute();
 const router = useRouter();
 const saved = ref<HandoutJob>();
 const job = computed(() => (saved.value ? current(saved.value) : undefined));
+/** The shown Job's run in this tab, whichever screen started it. */
 const active = computed(() => (saved.value ? live[saved.value.id] : undefined));
 const subject = ref('');
 const starting = ref(false);
+/** A lecture this tab is reading into a new Job. Having no Job yet, it shows with the form, on a screen that shows no Job or whose form is open. */
+const reading = computed(() => (!job.value || starting.value ? Object.values(live).find((run) => run.step !== undefined && !run.job) : undefined));
 const lectures = ref<File[]>([]);
 const paperFiles = ref<File[]>([]);
-const busy = ref<string>();
-const progress = ref(0);
+/** This screen's own failure; a run that stops keeps why on the run. */
 const error = ref<string>();
 const notice = ref<string>();
 
-const running = computed(() => Boolean(busy.value) || active.value?.step !== undefined);
+const now = computed(() => reading.value ?? (active.value?.step !== undefined ? active.value : undefined));
+const running = computed(() => now.value !== undefined);
 const next = computed(() => (job.value ? nextStage(job.value) : undefined));
-const nowText = computed(
-  () => busy.value ?? (active.value?.step !== undefined ? active.value.step || (next.value ? `${STAGE_TEXT[next.value][0]}…` : 'Running…') : undefined),
-);
-const nowProgress = computed(() => (busy.value ? progress.value : job.value ? job.value.done.length / STAGES.length : 0));
+/** Why the shown Job's last turn stopped; a screen that shows a lecture being read shows no older reason. */
+const reason = computed(() => error.value ?? (reading.value ? undefined : active.value?.error));
+/** The topic pages written so far, while the Pages Stage writes them. */
+const writing = computed(() => (job.value?.plan && next.value === 'pages' ? { done: job.value.pages.filter(Boolean).length, topics: job.value.plan.topics } : undefined));
+// A run says what it is doing in its own words, or else by the Stage it is on.
+const nowText = computed(() => {
+  const w = writing.value;
+  if (!now.value || now.value.step) return now.value?.step;
+  if (w) return w.done < w.topics.length ? `Writing topic ${w.done + 1} of ${w.topics.length}: ${w.topics[w.done]!.title}` : 'Writing the summary pages and hooks…';
+  return next.value && `${STAGE_TEXT[next.value][0]}…`;
+});
+const nowProgress = computed(() => now.value?.fraction ?? (writing.value ? writing.value.done / writing.value.topics.length : job.value ? job.value.done.length / STAGES.length : 0));
 
 onMounted(async () => {
-  saved.value = opened(await listJobs(), route.query.job);
   // Home's "Try a sample" names the sample in the address. It leaves the address first, so a reload starts nothing.
+  // The screen then shows that sample, or the handout it gave way to, never an older Job.
   const sample = SAMPLES.find((s) => s.id === route.query.sample);
-  if (!sample) return;
-  await router.replace({ query: {} });
-  // One handout at a time in this tab, as on this screen: a sample tapped on Home during a run opens that run.
-  const inHand = Object.values(live).find((entry) => entry.step !== undefined);
-  if (inHand) {
-    saved.value = inHand.job;
-    notice.value = `“${inHand.job.title}” is still being made, so the ${sample.label} sample was not started.`;
-    // That holds for the run's turn. The screen that started the run is gone, so this one says why it stopped.
-    const stop = watch(
-      () => inHand.step,
-      (step) => {
-        if (step !== undefined) return;
-        stop();
-        notice.value = undefined;
-        error.value = inHand.error;
-      },
-    );
+  if (sample) await router.replace({ query: {} });
+  const [id, run] = inHand() ?? [];
+  if (sample && !run) {
+    await start(sample);
     return;
   }
-  busy.value = `Loading the ${sample.label} sample…`;
-  try {
-    await startSample(await loadSample(sample));
-  } catch (e) {
-    error.value = errorText(e, 'Loading the sample');
-    busy.value = undefined;
+  // A lecture being read is the newest handout but not yet a saved Job, so a screen that names no Job shows it too.
+  if (!id || !run || (!sample && (run.job || route.query.job))) {
+    saved.value = opened(await listJobs(), route.query.job);
+    return;
   }
+  // One handout at a time in this tab: a sample tapped on Home while another is read or run opens that one instead.
+  saved.value = run.job;
+  if (sample) notice.value = `${run.job ? `“${run.job.title}” is still being made` : 'Another handout is still loading'}, so the ${sample.label} sample was not started.`;
+  // That holds for the run's turn, which this screen follows from the read to the stop.
+  const stop = watch(
+    [() => live[id]?.job, () => live[id]?.step],
+    ([shown, step]) => {
+      if (shown) saved.value = shown;
+      if (step !== undefined) return;
+      stop();
+      notice.value = undefined;
+      if (!shown) error.value = live[id]?.error;
+    },
+  );
 });
 // An error is shown under a long form; on a phone that is below the first screen, so it is brought into view.
 const alert = ref<HTMLElement>();
-watch(error, async (text) => {
+watch(reason, async (text) => {
   if (!text) return;
   await nextTick();
   alert.value?.scrollIntoView({ block: 'nearest' });
@@ -123,42 +133,41 @@ function startSample(file: File) {
   return start();
 }
 
-const ui = {
-  progress: (text: string, fraction?: number) => {
-    busy.value = text;
-    if (fraction !== undefined) progress.value = fraction;
-  },
-  show: (j: HandoutJob) => {
-    saved.value = j;
-    announce();
-  },
-};
+/** Shows each state a run saves; a new Job closes the form it was started from. */
+function show(j: HandoutJob) {
+  if (saved.value?.id !== j.id) {
+    starting.value = false;
+    lectures.value = [];
+    paperFiles.value = [];
+  }
+  saved.value = j;
+}
 
-async function start() {
+/** A turn that stops keeps why on its run, which this screen shows; a failure before a turn took over from `before` is this screen's to say. */
+function fail(e: unknown, what: string, before: typeof active.value) {
+  if (active.value === before) error.value = errorText(e, what);
+}
+
+async function start(sample?: Sample) {
   const [file, ...more] = lectures.value;
-  if (!file) return;
+  const lecture = sample ?? file;
+  if (!lecture) return;
   error.value = undefined;
   notice.value = undefined;
   // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
   const options = { ...(subject.value ? { subject: subject.value } : {}), profile: profile.value, papers: paperFiles.value };
+  const before = active.value;
   try {
     if (more.length) {
-      const batch = await queueHandouts(lectures.value, options, ui.progress);
-      busy.value = undefined;
+      const batch = await queueHandouts(lectures.value, options);
       if (unread.value.length === lectures.value.length) throw new Error(`No PDF could be read: ${unread.value.join('; ')}`);
       void runBatch(batch);
       await router.push('/library');
       return;
     }
-    saved.value = await startHandout(file, options, ui.progress);
-    starting.value = false;
-    lectures.value = [];
-    paperFiles.value = [];
-    await saveJob(saved.value);
-    await run();
+    await makeHandout(lecture, options, show);
   } catch (e) {
-    error.value = errorText(e, 'Starting the handout');
-    busy.value = undefined;
+    fail(e, 'Starting the handout', before);
   }
 }
 
@@ -167,29 +176,14 @@ async function run() {
   if (!id) return;
   error.value = undefined;
   notice.value = undefined;
+  const before = active.value;
   try {
-    const res = await runJob(id, ui);
+    const res = await runJob(id, { show });
     if (res.job) saved.value = res.job;
     if (res.status === 'locked') notice.value = lockedNotice(id);
   } catch (e) {
-    error.value = errorText(e, 'Running the handout');
-  } finally {
-    busy.value = undefined;
+    fail(e, 'Running the handout', before);
   }
-}
-
-function announce() {
-  const j = job.value;
-  const stage = j ? nextStage(j) : undefined;
-  if (j && stage === 'pages' && j.plan) {
-    const written = j.pages.filter(Boolean).length;
-    const total = j.plan.topics.length;
-    busy.value = written < total ? `Writing topic ${written + 1} of ${total}: ${j.plan.topics[written]!.title}` : 'Writing the summary pages and hooks…';
-    progress.value = written / total;
-    return;
-  }
-  busy.value = stage ? `${STAGE_TEXT[stage][0]}…` : undefined;
-  progress.value = j ? j.done.length / STAGES.length : 0;
 }
 
 const preview = ref<string>();
@@ -250,7 +244,7 @@ const numberingLine = computed(() => {
       </div>
     </header>
 
-    <p v-if="busy && !job" class="inset" role="status">{{ busy }}</p>
+    <p v-if="reading && !job" class="inset" role="status">{{ reading.step }}</p>
     <section v-if="!job || starting" class="sheet pad start" aria-labelledby="start-h">
       <h2 id="start-h">Start from a lecture PDF</h2>
       <p class="muted">
@@ -280,13 +274,13 @@ const numberingLine = computed(() => {
         </select>
       </label>
       <div class="actions">
-        <button class="btn btn-primary" type="button" :disabled="!lectures.length || running" @click="start">{{ lectures.length > 1 ? `Queue ${lectures.length} handouts` : 'Start the handout' }}</button>
+        <button class="btn btn-primary" type="button" :disabled="!lectures.length || running" @click="start()">{{ lectures.length > 1 ? `Queue ${lectures.length} handouts` : 'Start the handout' }}</button>
         <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
       </div>
     </section>
 
     <p v-if="notice" class="inset" role="status">{{ notice }}</p>
-    <p v-if="error" ref="alert" class="inset err" role="alert">{{ error }}</p>
+    <p v-if="reason" ref="alert" class="inset err" role="alert">{{ reason }}</p>
 
     <div v-if="job" class="cols">
       <section class="col-narrow sheet" aria-labelledby="stages-h">
