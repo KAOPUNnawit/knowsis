@@ -7,11 +7,11 @@ export const SAME_FAMILY_WARNING = 'Checks use the same family as the writer. Ad
 type Check = { sameFamily: false } | { sameFamily: true; warning: typeof SAME_FAMILY_WARNING };
 
 /**
- * Automatic's answer. A Role nothing connected can fill is named in `missing`, never defaulted. `fallbacks` answer a
- * refused request, as a Preset's do, so `roles` and `fallbacks` go to `createGateway` as they are.
+ * Automatic's answer, plain JSON. A Role nothing connected can fill is named once in `missing`, in Role order, never
+ * defaulted. `fallbacks` answer a refused request, as a Preset's do, so `roles` and `fallbacks` go to `createGateway` as they are.
  */
 export type Automatic = Check & { fallbacks: Partial<Roles> } &
-  ({ complete: true; roles: Roles } | { complete: false; roles: Partial<Roles>; missing: ReadonlySet<Role> });
+  ({ complete: true; roles: Roles } | { complete: false; roles: Partial<Roles>; missing: readonly Role[] });
 
 /** Claude, then GPT, then Gemini, then (3) any other family, such as a model on the computer. */
 const FAMILY_RANK: Record<string, number> = { claude: 0, gpt: 1, gemini: 2 };
@@ -71,10 +71,10 @@ export function automaticRoles(connected: ReadonlySet<ProviderId>, { localModels
   for (const role of Role.options) if (role !== 'verifier') fallBack(role, [roles[role]], role === 'planner' || role === 'writer' ? [roles.verifier] : []);
   fallBack('verifier', [roles.verifier, roles.planner, writer], [fallbacks.planner, fallbacks.writer]);
 
-  const missing = new Set(Role.options.filter((role) => !roles[role]));
+  const missing = Role.options.filter((role) => !roles[role]);
   const check: Check =
     writer && roles.verifier && familyOf(writer) === familyOf(roles.verifier)
       ? { sameFamily: true, warning: SAME_FAMILY_WARNING }
       : { sameFamily: false };
-  return missing.size ? { ...check, fallbacks, complete: false, roles, missing } : { ...check, fallbacks, complete: true, roles: roles as Roles };
+  return missing.length ? { ...check, fallbacks, complete: false, roles, missing } : { ...check, fallbacks, complete: true, roles: roles as Roles };
 }
