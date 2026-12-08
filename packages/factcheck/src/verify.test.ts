@@ -215,6 +215,22 @@ describe('a Claim the verifier returns no Verdict for (#245)', () => {
     expect(finished.map((f) => f.answers.length)).toEqual([2]);
     expect(answers).toHaveLength(2);
   });
+
+  it('hands the caller the first ask’s answer and Verdicts when the second ask fails, and no Verdict for the Claims it left out', async () => {
+    const reply = verifier((id) => LEFT_OUT.includes(id));
+    let asks = 0;
+    const gateway = recordedGateway({
+      'factcheck.evidence': (req) => {
+        asks += 1;
+        if (asks === 2) throw new GatewayError('rate-limit', 'Try again later.', 'google');
+        return reply(req);
+      },
+    });
+    const finished: Array<{ verdicts: CheckedVerdict[]; answers: Answer<unknown>[] }> = [];
+    await expect(verifyClaims(gateway, { groups: [{ claims: fifteen, pages }], outside: [] }, (_, __, f) => void finished.push(f))).rejects.toMatchObject({ problem: 'rate-limit' });
+    expect(finished.map((f) => f.answers.length)).toEqual([1]);
+    expect(finished.flatMap((f) => f.verdicts.map((v) => v.claimId))).toEqual(fifteen.map((c) => c.id).filter((id) => !LEFT_OUT.includes(id)));
+  });
 });
 
 describe('Flags', () => {

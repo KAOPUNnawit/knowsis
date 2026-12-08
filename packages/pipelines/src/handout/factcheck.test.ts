@@ -269,6 +269,30 @@ describe('a Claim the verifier returns no Verdict for (#245)', () => {
     expect(handoutNumbers(whole.job).cost.usd).toBeGreaterThan(0);
     expect(handoutNumbers(left.job).cost.usd).toBeCloseTo(2 * handoutNumbers(whole.job).cost.usd);
   });
+
+  it('logs the first ask when the second fails, so a retry asks again only for the Claims it left out', async () => {
+    const saved: HandoutJob[] = [];
+    let asks = 0;
+    const out = (id: string) => LEFT_OUT.includes(id);
+    const gateway = recordedGateway({
+      'factcheck.evidence': (req) => {
+        asks += 1;
+        if (asks === 2) throw new Error('Rate limited.');
+        return leaving(out)(req);
+      },
+      'factcheck.outside': leaving(out),
+    });
+    const d = { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async (j: HandoutJob) => void saved.push(j) };
+    await expect(runHandout(three(), d, 'factcheck')).rejects.toThrow('Rate limited.');
+    const stopped = saved.at(-1) ?? three();
+    expect(stopped.log.filter((e) => e.stage === 'factcheck' && e.kind === 'call')).toHaveLength(1);
+    expect(stopped.verdicts.map((v) => v.claimId)).toEqual(['t1.s1.b2', 't1.check.1']);
+
+    const before = gateway.calls.length;
+    await runHandout(stopped, d, 'factcheck');
+    expect(gateway.calls.slice(before).map(ids).slice(0, 2)).toEqual([['t1.s1.b1'], ['t1.s1.b1']]);
+    expect(gateway.calls.slice(before).flatMap(ids)).not.toContain('t1.s1.b2');
+  });
 });
 
 describe('a page a fallback writer wrote (#181)', () => {
