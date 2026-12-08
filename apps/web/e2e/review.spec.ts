@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiRouter, openMenu } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiJson, geminiRouter, openMenu } from './fixtures.ts';
 
 test.setTimeout(90_000);
 
@@ -112,6 +112,47 @@ test('a flag from a code check gives its own reason, not the verifier’s', asyn
   await expect(page.getByRole('heading', { name: 'Code check' })).toBeVisible();
   await expect(page.getByText('Topic 1: gives a drug dose.')).toBeVisible();
   await expect(page.getByText('The cited page states it.')).toHaveCount(0);
+});
+
+test('a claim the verifier leaves out twice is checked by no model on the Handout screen, the Review panel and the report (#245)', async ({ page, browser }) => {
+  await connect(page);
+  const gemini = geminiRouter(DECK);
+  const asked: string[] = [];
+  // The verifier answers every claim but one, the line of topic 2's page, each time it is asked.
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const raw = route.request().postData() ?? '';
+    if (!raw.includes('Return one verdict for every claim')) return gemini(route);
+    const ids = [...raw.matchAll(/- claim ([\w.-]+)/g)].map((m) => m[1]!);
+    asked.push(...ids);
+    const verdicts = ids.filter((id) => id !== 't2.s1.b1').map((claim) => ({ claim, verdict: 'supported', rationale: 'The cited page states it.', quote: null, fix: null }));
+    return route.fulfill({ json: geminiJson({ verdicts }), headers: CORS });
+  });
+  await page.route('https://api.anthropic.com/**', anthropicRouter());
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  const review = page.getByRole('link', { name: 'Review 1 flag', exact: true });
+  await expect(review).toBeVisible({ timeout: 60_000 });
+  expect(asked.filter((id) => id === 't2.s1.b1')).toHaveLength(2);
+  const checked = new Set(asked).size - 1;
+
+  await expect(page.locator('.steps .d', { hasText: 'claims checked' })).toHaveText(`${checked} claims checked; 1 not checked by any model; 1 Flag to review`);
+  const factcheck = page.locator('.row', { hasText: 'Fact-check' });
+  await expect(factcheck).toContainText(`${checked} claims checked blind by google:gemini-4-carbon: ${checked} supported`);
+  await expect(factcheck).toContainText('1 claim not checked by any model.');
+  await expect(factcheck).toContainText('1 Flag, 1 still to review (1 high).');
+
+  await review.click();
+  await expect(page.getByRole('heading', { name: 'Not checked by any model' })).toBeVisible();
+  await expect(page.getByText('The verifier returned no verdict for this claim.')).toBeVisible();
+  await expect(page.getByText('Checked blind')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Publish' })).toBeDisabled();
+  const report = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report' }).click();
+  const md = readFileSync((await (await report).path())!, 'utf8');
+  expect(md).toContain(`Claims checked: ${checked}. Supported ${checked}, contradicted 0, unsupported 0, uncertain 0.`);
+  expect(md).toContain('Not checked by any model: 1. A person must review its Flag.');
+  expect(md).toContain('Publish gate: closed (1 high-severity Flag without a Review).');
 });
 
 test('a handout whose fact-check stopped can be neither printed nor published', async ({ page, browser }) => {
