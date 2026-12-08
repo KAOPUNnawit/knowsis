@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type Page, type Route, expect, test } from '@playwright/test';
-import { CORS, connect, geminiJson } from './fixtures.ts';
+import { CORS, connect, deckPdf, geminiJson } from './fixtures.ts';
 
 const PLANNER = 'https://api.anthropic.com/**';
 const base64 = (file: string) => readFileSync(new URL(`../public/samples/${file}`, import.meta.url)).toString('base64');
@@ -31,6 +31,30 @@ async function holdPlanner(page: Page) {
     for (const route of waiting) await route.fallback();
   };
   return { waiting, answer };
+}
+
+/** Keeps a sample's PDF from arriving until `release`, so its handout stays in its read. */
+async function holdSample(page: Page, id: string) {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(new RegExp(`samples/${id}\\.pdf`), async (route) => {
+    await held;
+    await route.fallback();
+  });
+  return release;
+}
+
+/** Holds every lecture PDF this page reads from now on until `release`, as a slow phone holds a long one. */
+async function holdRead(page: Page) {
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    const held = new Promise<void>((done) => ((window as unknown as { releaseRead: () => void }).releaseRead = done));
+    File.prototype.arrayBuffer = async function (this: File) {
+      await held;
+      return read.call(this);
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
 }
 
 const handouts = (page: Page) =>
@@ -103,4 +127,43 @@ test('a sample tapped on Home while another sample loads starts nothing more', a
   expect(await handouts(page)).toBe(1);
   expect(planner).toHaveLength(1);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle');
+});
+
+test('a sample tapped on Home after a stop shows its own loading on the first screen, and no older reason', async ({ page }) => {
+  const planner = await mockModels(page);
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Try the Medicine sample handout' }).click();
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left', { timeout: 30_000 });
+
+  const release = await holdSample(page, 'laws-of-motion');
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Try the Physics sample handout' }).click();
+  await expect(page.getByText('Loading the Physics sample…')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // On a phone too, the first screen says what is happening.
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeInViewport();
+
+  release();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('laws-of-motion', { timeout: 30_000 });
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
+  expect(planner).toHaveLength(2);
+});
+
+test('a new lecture read after a stop shows no older reason', async ({ page, browser }) => {
+  const planner = await mockModels(page);
+  await page.goto('#/handout');
+  await page.getByRole('button', { name: 'Medicine' }).click();
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left', { timeout: 30_000 });
+
+  await page.getByRole('button', { name: 'New handout' }).click();
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  const release = await holdRead(page);
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  await expect(page.getByText('Reading heme.pdf')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  await release();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('heme', { timeout: 30_000 });
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
+  expect(planner).toHaveLength(2);
 });
