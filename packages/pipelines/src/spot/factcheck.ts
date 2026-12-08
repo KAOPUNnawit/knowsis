@@ -97,7 +97,7 @@ export async function factcheckSpot(job: SpotJob, deps: SpotDeps): Promise<SpotJ
   const paid: Answer<unknown>[] = [];
   const checked = (): SpotJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
   // A station's writer wrote all of its Claims; the write Stage logs it as "s" and the station's number.
-  const avoid = (claim: Claim) => writers(`s${job.stations[byId.get(claim.id)!.station]!.number}`);
+  const avoid = (claim: Claim) => writers([`s${job.stations[byId.get(claim.id)!.station]!.number}`]);
   await verifyClaims(deps.gateway, { groups, outside: [], rules: 'spot', avoid }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
     if (finished.answer) paid.push(finished.answer);

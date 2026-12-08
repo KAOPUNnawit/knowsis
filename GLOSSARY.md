@@ -40,6 +40,10 @@ _Avoid_: source (a Citation points into a Source)
 A verifier's judgement on one Claim: supported, contradicted, unsupported or uncertain.
 _Avoid_: score, result
 
+**Stand-in**:
+An uncertain Verdict that no model gave, saved for a Claim the verifier skipped or for one that no model of a family other than its writers' could check. A retry asks for the Claim again; the second kind makes a high Flag and counts as not checked.
+_Avoid_: placeholder, dummy verdict
+
 **Flag**:
 An issue a person must decide on, raised by a rule check, a verifier or the lecture misconception check, with a severity of high, medium or low.
 _Avoid_: issue, warning, error
@@ -79,6 +83,10 @@ _Avoid_: task, run (in prose)
 
 **Batch**:
 The Jobs queued together from one block of lecture PDFs, one Job per PDF, run one at a time. Each Job keeps its own Flags, Reviews and publish gate.
+
+**Unit**:
+The part of the Material one model answer became, such as a handout's topic plan, topic 2's page or its summary. The Job's log names it for each answer, so the fact-check knows which model families wrote each Claim and the text the Claim was written from.
+_Avoid_: chunk, part
 
 **Topic**:
 A run of consecutive slides that teaches one idea; it becomes one handout page.

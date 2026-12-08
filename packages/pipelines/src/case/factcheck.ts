@@ -127,7 +127,7 @@ export async function factcheckCase(job: CaseJob, deps: CaseDeps): Promise<CaseJ
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): CaseJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
-  await verifyClaims(deps.gateway, { groups, outside: [], rules: 'case', avoid: (claim) => writers(byId.get(claim.id)!.group) }, async (done, total, finished) => {
+  await verifyClaims(deps.gateway, { groups, outside: [], rules: 'case', avoid: (claim) => writers([byId.get(claim.id)!.group]) }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
     if (finished.answer) paid.push(finished.answer);
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);

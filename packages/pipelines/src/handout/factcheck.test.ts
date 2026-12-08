@@ -1,8 +1,10 @@
-import { type GenerateRequest, PRESETS, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
+import { type Connections, type GenerateRequest, PRESETS, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate } from '@knowsis/core';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Measure } from './build.ts';
-import { HandoutJob, jobClaims, newHandoutJob, runHandout, waitingFor } from './job.ts';
+import { type DramaRow, parseDramas } from './hooks.ts';
+import { HandoutJob, type Stage, jobClaims, newHandoutJob, runHandout, waitingFor } from './job.ts';
 import { decideNumbering } from './numbering.ts';
 import type { TopicPage } from './pages.ts';
 import type { TopicPlan } from './plan.ts';
@@ -96,6 +98,36 @@ describe('fact-check Stage', () => {
     expect(job.verdicts).toEqual(whole.verdicts);
   });
 
+  it('reads a fallback in an earlier fact-check as no writer of any Claim (#181)', async () => {
+    const { gateway, deps: d } = deps();
+    const at = '2026-12-08T00:00:00.000Z';
+    const log: HandoutJob['log'] = [
+      { at, stage: 'pages', kind: 'call', message: 'Claude Opus 5.5 · high effort answered', model: 'anthropic:claude-opus-5-5', unit: 't1' },
+      { at, stage: 'factcheck', kind: 'fallback', message: 'Claude Opus 5.5 · high effort declined; Knowsis retried it on GPT-6.2 Sol.', model: 'openai:gpt-6.2-sol' },
+      { at, stage: 'factcheck', kind: 'call', message: 'GPT-6.2 Sol answered', model: 'openai:gpt-6.2-sol' },
+    ];
+    await runHandout({ ...written(), log }, d, 'factcheck');
+    expect(gateway.calls.map((c) => c.avoid)).toEqual([undefined, undefined]);
+  });
+
+  it('has a topic’s Claims avoid the family a fallback read its past-paper items with, and no other topic’s (#181)', async () => {
+    const at = '2026-12-08T00:00:00.000Z';
+    const log: HandoutJob['log'] = [
+      { at, stage: 'papers', kind: 'fallback', message: 'Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.', model: 'google:gemini-4-carbon', unit: 'papers' },
+      { at, stage: 'papers', kind: 'call', message: 'Gemini 4 Carbon · high effort answered', model: 'google:gemini-4-carbon', unit: 'papers' },
+      { at, stage: 'pages', kind: 'call', message: 'Claude Opus 5.5 · high effort answered', model: 'anthropic:claude-opus-5-5', unit: 't1' },
+    ];
+    const q1 = { id: 'q1', topic: 1, stem: 'Which enzyme is deficient?', options: ['A', 'B'], gloss: null, years: ['AC72'], keyAnswer: null, sources: [{ file: 'f', number: '1' }] };
+    const asked = async (topic: number) => {
+      const { gateway, deps: d } = deps();
+      const acKey = [{ id: 'q1', answer: 'A', explanation: 'Page 3.', basis: 'handout' as const, recallNote: null }];
+      await runHandout({ ...written(), log, pool: [{ ...q1, topic }], pages: [{ ...page, checks: [], acKey }] }, d, 'factcheck');
+      return gateway.calls.map((c) => c.avoid);
+    };
+    expect(await asked(1)).toEqual([['gemini', 'claude'], ['gemini', 'claude']]);
+    expect(await asked(2)).toEqual([undefined, undefined]);
+  });
+
   it('asks again for a claim the verifier gave no verdict on', async () => {
     const { gateway, deps: d } = deps();
     const skipped = { claimId: 't1.s1.b1', verdict: 'uncertain' as const, model: 'google:gemini-4-carbon', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null };
@@ -175,66 +207,139 @@ describe('a page a fallback writer wrote (#181)', () => {
   });
   const topicPage: TopicPage = { ...page, usmle: null };
   const summary = { pages: [{ title: 'Summary', sections: topicPage.sections, quiz: [topicPage.checks[0]!, topicPage.checks[0]!] }] };
+  const hookPick = { hooks: [{ topic: 1, episode: 'House M.D. S1E22', summary: 'House treats Mark, whose stomach pain and normal tests hide a failing brain.' }] };
+  const dramas = parseDramas(readFileSync(new URL('../../../../data/dramas/episodes.tsv', import.meta.url), 'utf8'));
   // Each request's own data: the verifier's are Verdicts on the claims it was sent.
-  const reply = (body: string) => (body.includes('You check') ? verdictsIn(body) : body.includes('Write the Summary pages') ? summary : topicPage);
+  const reply = (body: string) =>
+    body.includes('You check') ? verdictsIn(body)
+    : body.includes('Write the Summary pages') ? summary
+    : body.includes('Return the episodes you use') ? hookPick
+    : body.includes('planning a follow-along lecture handout') ? plan
+    : topicPage;
   const pagesToWrite: HandoutJob = { ...written(), done: ['inventory', 'plan', 'papers'], pages: [null], issues: [], flags: [] };
-  const run = (claudeDeclines: (body: string) => boolean, job = pagesToWrite, layouts: Measure[] = []) => {
+  const BOTH: Connections = { anthropic: { apiKey: 'sk-ant-test' }, google: { apiKey: 'AIza-test' } };
+  type Options = { layouts?: Measure[]; dramas?: DramaRow[]; until?: Stage; connections?: Connections; answer?: (body: string) => unknown };
+  const run = (claudeDeclines: (body: string) => boolean, job = pagesToWrite, { layouts = [], dramas, until = 'factcheck', connections = BOTH, answer = reply }: Options = {}) => {
     const sent: Array<{ host: string; body: string }> = [];
     const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const host = new URL(input instanceof Request ? input.url : String(input)).host;
       const body = String(init?.body);
       sent.push({ host, body });
-      const answer = host === GOOGLE ? geminiSays(reply(body)) : claudeDeclines(body) ? claudeRefuses : claudeSays(reply(body));
-      return new Response(JSON.stringify(answer), { headers: { 'content-type': 'application/json' } });
+      const data = host === GOOGLE ? geminiSays(answer(body)) : claudeDeclines(body) ? claudeRefuses : claudeSays(answer(body));
+      return new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
     };
-    const gateway = createGateway({ connections: { anthropic: { apiKey: 'sk-ant-test' }, google: { apiKey: 'AIza-test' } }, roles: best.roles, fallbacks: best.fallbacks, fetch });
+    const gateway = createGateway({ connections, roles: best.roles, fallbacks: best.fallbacks, fetch });
     const measure = async () => layouts.shift() ?? { overflow: [], diagramErrors: [] };
-    const done = runHandout(job, { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, measure }, 'factcheck');
+    const done = runHandout(job, { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, measure, ...(dramas ? { dramas } : {}) }, until);
     return { sent, done };
   };
   const writing = (body: string) => body.includes('Write the page for topic');
   const writingAndChecking = (body: string) => writing(body) || body.includes('You check');
   const claimsSent = (body: string) => [...body.matchAll(/- claim ([\w.-]+)/g)].map((m) => m[1]);
   const T1 = ['t1.s1.b1', 't1.s1.b2', 't1.check.1', 't1.x'];
-  const standIns = (job: HandoutJob) => job.flags.map((f) => [f.claimId, f.severity, f.message.endsWith('No model from another family could check this; a person must.')]);
+  const SUM = ['sum1.s1.b1', 'sum1.s1.b2', 'sum1.quiz1', 'sum1.quiz2'];
+  const NO_OTHER = 'No model from another family could check this; a person must.';
+  const standIns = (job: HandoutJob) => job.flags.filter((f) => f.message.endsWith(NO_OTHER)).map((f) => f.claimId).sort();
+  /** Which model checked each Claim: "none" for a stand-in. */
+  const checkedBy = (job: HandoutJob) => Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]));
+  const all = (ids: string[], model: string) => Object.fromEntries(ids.map((id) => [id, model]));
+  const CLAUDE = 'anthropic:claude-opus-5-5';
+  const GEMINI = 'google:gemini-4-carbon';
 
-  it('has a page that Claude declined and Gemini wrote checked by Claude, and every other part by the Preset’s verifier', async () => {
+  it('has a page that Claude declined and Gemini wrote checked by Claude, and the summary Claude wrote from it by no model', async () => {
     const { sent, done } = run(writing);
     const job = await done;
     expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.message)).toEqual(['Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']);
-    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual({
-      't1.s1.b1': 'anthropic:claude-opus-5-5',
-      't1.s1.b2': 'anthropic:claude-opus-5-5',
-      't1.check.1': 'anthropic:claude-opus-5-5',
-      't1.x': 'anthropic:claude-opus-5-5',
-      'sum1.s1.b1': 'google:gemini-4-carbon',
-      'sum1.s1.b2': 'google:gemini-4-carbon',
-      'sum1.quiz1': 'google:gemini-4-carbon',
-      'sum1.quiz2': 'google:gemini-4-carbon',
-    });
-    expect(sent.filter((s) => s.host === GOOGLE && /claim t1\./.test(s.body))).toEqual([]);
+    expect(checkedBy(job)).toEqual({ ...all(T1, CLAUDE), ...all(SUM, 'none') });
+    expect(standIns(job)).toEqual([...SUM].sort());
+    expect(sent.filter((s) => s.host === GOOGLE && /claim (t1|sum1)\./.test(s.body))).toEqual([]);
+  });
+
+  it('has a summary that Claude declined and Gemini wrote from Claude’s page checked by no model, and the page by the Preset’s verifier', async () => {
+    const { sent, done } = run((body) => body.includes('Write the Summary pages'));
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback')).toHaveLength(1);
+    expect(checkedBy(job)).toEqual({ ...all(T1, GEMINI), ...all(SUM, 'none') });
+    expect(standIns(job)).toEqual([...SUM].sort());
+    expect(sent.filter((s) => /claim sum1\./.test(s.body))).toEqual([]);
+  });
+
+  it('has a hook that Claude declined and Gemini wrote checked by Claude, and every other Claim by the Preset’s verifier', async () => {
+    const { done } = run((body) => body.includes('Return the episodes you use'), pagesToWrite, { dramas });
+    const job = await done;
+    expect(job.hooks.map((h) => h.row.id)).toEqual(['House M.D. S1E22']);
+    expect(checkedBy(job)).toEqual({ ...all(T1, GEMINI), ...all(SUM, GEMINI), 't1.hook': CLAUDE });
+  });
+
+  it('has no model check any Claim when Gemini wrote the topic plan every page was written from', async () => {
+    const { sent, done } = run((body) => body.includes('planning a follow-along lecture handout'), { ...pagesToWrite, done: ['inventory'], pages: [] });
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.stage)).toEqual(['plan']);
+    expect(checkedBy(job)).toEqual(all([...T1, ...SUM], 'none'));
+    expect(sent.filter((s) => s.body.includes('You check'))).toEqual([]);
   });
 
   it('flags each Claim of that page high, and keeps the publish gate closed, when Claude declines to check it too', async () => {
     const { sent, done } = run(writingAndChecking);
     const job = await done;
-    expect(standIns(job)).toEqual(T1.map((id) => [id, 'high', true]));
+    expect(standIns(job)).toEqual([...T1, ...SUM].sort());
+    expect(job.flags.every((f) => f.severity === 'high')).toBe(true);
     expect(checkPublishGate(job.flags, job.reviews)).toEqual({ ok: false, blocking: job.flags });
-    expect(waitingFor(job)).toBe('review 4 flags');
-    expect(sent.filter((s) => s.host === GOOGLE && /claim t1\./.test(s.body))).toEqual([]);
+    expect(waitingFor(job)).toBe('review 8 flags');
+    expect(sent.filter((s) => s.host === GOOGLE && /claim (t1|sum1)\./.test(s.body))).toEqual([]);
 
-    // A fact-check that runs again asks for those Claims again, and only for them.
+    // A fact-check that runs again asks for the page's Claims again, and only for them; no model may check the summary.
     const again = run(writing, { ...job, done: job.done.filter((s) => s !== 'factcheck') });
     const rechecked = await again.done;
     expect(again.sent.map((s) => [s.host, claimsSent(s.body)])).toEqual([['api.anthropic.com', ['t1.s1.b1', 't1.s1.b2', 't1.check.1']], ['api.anthropic.com', ['t1.x']]]);
-    expect(standIns(rechecked)).toEqual([['t1.s1.b2', 'high', false]]);
+    expect(standIns(rechecked)).toEqual([...SUM].sort());
+    expect(rechecked.flags.find((f) => f.claimId === 't1.s1.b2')).toMatchObject({ severity: 'high', kind: 'contradicted' });
   });
 
-  it('has no model check a page Gemini wrote and Claude then shortened, and flags each of its Claims high', async () => {
-    const { sent, done } = run(writing, pagesToWrite, [{ overflow: [1], diagramErrors: [] }]);
+  it('has no model check a page Gemini wrote and Claude then shortened, nor the summary written from it, and flags each of their Claims high', async () => {
+    const { sent, done } = run(writing, pagesToWrite, { layouts: [{ overflow: [1], diagramErrors: [] }] });
     const job = await done;
     expect(job.log.filter((e) => e.kind === 'note').map((e) => e.message)).toEqual(['Topic 1 ran long; the writer shortened it.']);
-    expect(sent.filter((s) => /claim t1\./.test(s.body))).toEqual([]);
-    expect(standIns(job)).toEqual(T1.map((id) => [id, 'high', true]));
+    expect(sent.filter((s) => /claim (t1|sum1)\./.test(s.body))).toEqual([]);
+    expect(standIns(job)).toEqual([...T1, ...SUM].sort());
+  });
+
+  it('has no model check any Claim of a Job logged before units existed, when a fallback wrote any of it', async () => {
+    const built = await run(writing, pagesToWrite, { until: 'build' }).done;
+    const before: HandoutJob = { ...built, log: built.log.map(({ unit: _, ...e }) => e) };
+    const { sent, done } = run(() => false, before);
+    const job = await done;
+    expect(checkedBy(job)).toEqual(all([...T1, ...SUM], 'none'));
+    expect(sent).toEqual([]);
+  });
+
+  it('stops, and says which key to add, when the only model of another family has no Connection', async () => {
+    const built = await run(writing, pagesToWrite, { until: 'build' }).done;
+    const { sent, done } = run(() => false, built, { connections: { google: { apiKey: 'AIza-test' } } });
+    await expect(done).rejects.toMatchObject({ problem: 'missing-key', message: 'Add a Anthropic key in AI connections to use Claude Opus 5.5 · high effort.' });
+    expect(sent.flatMap((s) => claimsSent(s.body))).toEqual([]);
+  });
+
+  it.each([1, 11])('tells topic %i of eleven from every other topic, so only its Claims and the summary avoid the fallback’s family', async (n) => {
+    const topics = Array.from({ length: 11 }, (_, t) => ({ title: `The porphyrias, part ${t + 1}`, from: 2 + 2 * t, to: 3 + 2 * t }));
+    const texts = source.pages.slice(1, 3).map((p) => p.text);
+    const eleven: HandoutJob = {
+      ...pagesToWrite,
+      source: { ...source, pageCount: 24, pages: Array.from({ length: 24 }, (_, i) => ({ page: i + 1, text: i === 0 || i === 23 ? source.pages[i === 0 ? 0 : 3]!.text : texts[(i - 1) % 2]!, landscape: true })) },
+      numbering: decideNumbering(24, new Map(Array.from({ length: 24 }, (_, i) => [i + 1, null] as const))),
+      plan: { ...plan, topics, skipped: [{ page: 1, reason: 'Title' }, { page: 24, reason: 'References' }] },
+      pages: topics.map(() => null),
+    };
+    // Each topic's page cites only its own pages.
+    const pageOf = (body: string) => {
+      const { from, to } = topics[Number(/Write the page for topic (\d+),/.exec(body)![1]) - 1]!;
+      const [first, second] = topicPage.sections[0]!.bullets;
+      return { ...topicPage, sections: [{ heading: 'Porphyrias', bullets: [{ ...first!, pages: [from] }, { ...second!, pages: [to] }] }], checks: [{ ...topicPage.checks[0]!, pages: [to] }] };
+    };
+    const { done } = run((body) => body.includes(`Write the page for topic ${n},`), eleven, { answer: (body) => (writing(body) ? pageOf(body) : reply(body)) });
+    const job = await done;
+    const ids = (t: number) => T1.map((id) => id.replace('t1.', `t${t}.`));
+    const others = topics.flatMap((_, t) => (t + 1 === n ? [] : ids(t + 1)));
+    expect(checkedBy(job)).toEqual({ ...all(ids(n), CLAUDE), ...all(others, GEMINI), ...all(SUM, 'none') });
   });
 });

@@ -229,9 +229,14 @@ export function openFlags(job: HandoutJob): Flag[] {
 
 const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 
-/** The fact-check report that goes out with the handout: what was checked, every Flag, and every Review's decision. */
-export function reviewReport(job: HandoutJob, models: { writer: string; verifier: string }): string {
+/**
+ * The fact-check report that goes out with the handout: what was checked and by which models, named by `label`, every
+ * Flag, and every Review's decision.
+ */
+export function reviewReport(job: HandoutJob, models: { writer: string; label: (model: string) => string }): string {
   const report = factcheckReport(job.verdicts, job.flags, job.reviews);
+  const verifier = report.model ? report.model.split(', ').map(models.label).join(', ') : 'Code checks';
+  const unchecked = report.unchecked === 1 ? 'it, so it has' : 'them, so each has';
   const claims = new Map(jobClaims(job).map((c) => [c.claim.id, c]));
   const decision = (flag: Flag): [string, string, string] => {
     const review = job.reviews.find((r) => r.flagId === flag.id);
@@ -255,8 +260,9 @@ export function reviewReport(job: HandoutJob, models: { writer: string; verifier
   return [
     `# Fact-check report: ${job.plan?.lecture?.title ?? job.title}`,
     '',
-    `Source: ${job.source.name} (${job.source.pageCount} pages). Writer: ${models.writer}. Verifier: ${models.verifier}.`,
+    `Source: ${job.source.name} (${job.source.pageCount} pages). Writer: ${models.writer}. Verifier: ${verifier}.`,
     `Claims checked: ${report.checked}. Supported ${report.supported}, contradicted ${report.contradicted}, unsupported ${report.unsupported}, uncertain ${report.uncertain}.`,
+    ...(report.unchecked ? [`Not checked by any model: ${report.unchecked}. No model of a family other than the writers’ could check ${unchecked} a high Flag for a person to review.`] : []),
     `Flags: ${report.flags}, of which ${report.flags - report.open} reviewed. Publish gate: ${gate.ok ? 'open' : `closed (${gate.blocking.length} high-severity Flag${gate.blocking.length === 1 ? '' : 's'} without a Review)`}.`,
     '',
     'The verifier saw only each claim and the lecture pages it cites, never the writer’s instructions or notes. Outside-knowledge lines were checked as settled textbook fact.',
