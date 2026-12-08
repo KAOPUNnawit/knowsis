@@ -21,12 +21,12 @@ const shown = computed(() => GALLERY.examples.filter((e) => !kind.value || e.kin
     <h2 id="collections-h">Collections on Google Drive</h2>
     <div class="leaves">
       <a v-for="c in collections" :key="c.id" class="leaf" :href="c.url!" target="_blank" rel="noopener">
-        <span class="body">
+        <div class="body">
           <span class="code">Google Drive</span>
           <h3>{{ c.title }}</h3>
           <span class="muted">{{ c.holds }}</span>
           <span class="sr">(opens in a new tab)</span>
-        </span>
+        </div>
         <span class="margin" aria-hidden="true"></span>
       </a>
     </div>
@@ -64,5 +64,5 @@ const base = import.meta.env.BASE_URL;
 .leaf { min-height: 116px; }
 .leaf .muted { font-size: 13.5px; }
 /* The five filter buttons stay on one line on a phone. */
-@media (max-width: 420px) { .seg button { padding: 0 9px; } }
+@media (max-width: 420px) { .seg button { min-width: 44px; padding: 0 9px; } }
 </style>

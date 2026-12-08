@@ -4,6 +4,8 @@ import { type Page, expect, test } from '@playwright/test';
 type Data = { collections: Array<{ id: string; title: string; holds: string; url: string | null }>; examples: Array<{ id: string; kind: string; title: string; url: string }> };
 const DATA = JSON.parse(readFileSync(new URL('../../../data/gallery.json', import.meta.url), 'utf8')) as Data;
 const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+// The dev server serves the data file as a module, so a test can give the Studio its own.
+const serve = (page: Page, data: unknown) => page.route(/\/data\/gallery\.json/, (route) => route.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(data)}` }));
 
 test('shows every example as one link with its picture, opening in a new tab, and no collection that has no address', async ({ page }) => {
   await page.goto('#/gallery');
@@ -40,7 +42,7 @@ test('shows a collection once it has a Drive folder, and opens that folder in a 
   // The dev server serves the data file as a module; this one gives two of the five collections an address.
   const folder = (id: string) => `https://drive.google.com/drive/folders/e2e-${id}`;
   const collections = DATA.collections.map((c) => ({ ...c, url: c.id === 'handouts' || c.id === 'anki' ? folder(c.id) : null }));
-  await page.route(/\/data\/gallery\.json/, (route) => route.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify({ ...DATA, collections })}` }));
+  await serve(page, { ...DATA, collections });
   await page.goto('#/gallery');
   await expect(page.getByRole('heading', { name: 'Collections on Google Drive' })).toBeVisible();
   const cards = page.locator('.leaves a');
@@ -52,6 +54,31 @@ test('shows a collection once it has a Drive folder, and opens that folder in a 
     await expect(card).toHaveAttribute('rel', 'noopener');
   }
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
+});
+
+test('at 390 px every filter button is a 44 px target on one line, and a long word wraps inside its card', async ({ page }) => {
+  const long = 'Pseudopseudohypoparathyroidism-and-pseudopseudohypoparathyroidism-again-and-once-more';
+  await serve(page, { ...DATA, examples: [{ ...DATA.examples[0], title: long, line: long }, ...DATA.examples.slice(1)] });
+  for (const width of [390, 320, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('#/gallery');
+    await expect(page.locator('.shots a h3').first()).toHaveText(long);
+    const boxes = await Promise.all((await page.getByRole('group', { name: 'Kind of material' }).getByRole('button').all()).map((b) => b.boundingBox()));
+    for (const box of boxes) expect(box!.width, `at ${width} px`).toBeGreaterThanOrEqual(44);
+    if (width === 390) expect(new Set(boxes.map((box) => box!.y)).size, 'one line').toBe(1);
+    expect(await noSidewaysScroll(page), `at ${width} px`).toBeLessThanOrEqual(0);
+    const card = page.locator('.shots a').first();
+    expect(await card.evaluate((a) => a.scrollWidth - a.clientWidth), `the card at ${width} px`).toBeLessThanOrEqual(0);
+  }
+});
+
+test('a bad data file stops the Studio as it starts and names the field', async ({ page }) => {
+  await serve(page, { ...DATA, examples: [{ ...DATA.examples[0], url: 'http://example.org/' }, ...DATA.examples.slice(1)] });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('#/');
+  await expect.poll(() => errors).toEqual(['data/gallery.json: examples.0.url: an example opens an https address']);
+  await expect(page.locator('#app')).toBeEmpty();
 });
 
 test('the sidebar opens the Gallery', async ({ page }) => {

@@ -11,30 +11,37 @@ export const KINDS = {
 export type Kind = keyof typeof KINDS;
 
 const Id = z.string().regex(/^[a-z0-9-]+$/, 'an id is lower-case letters, digits and hyphens');
+const Text = z.string().trim().min(1);
+/** An https address on a named host with no sign-in part, so a link cannot pose as another site. */
+function isHttps(address: string): boolean {
+  if (/\s/.test(address) || !URL.canParse(address)) return false;
+  const url = new URL(address);
+  return url.protocol === 'https:' && !url.username && !url.password && url.hostname.includes('.');
+}
 const Collection = z.object({
   id: Id,
-  title: z.string().min(1),
-  holds: z.string().min(1),
+  title: Text,
+  holds: Text,
   /** null until the owner gives the folder's address; a collection without one is not shown. */
   url: z.string().regex(/^https:\/\/drive\.google\.com\/drive\/(u\/\d+\/)?folders\/[\w-]+(\?[\w=&-]*)?$/, 'a collection opens a Google Drive folder').nullable(),
 });
 const Example = z.object({
   id: Id,
   kind: z.enum(Object.keys(KINDS) as [Kind, ...Kind[]]),
-  title: z.string().min(1),
-  line: z.string().min(1),
-  url: z.string().regex(/^https:\/\/[^\s/]+\/\S*$/, 'an example opens an https address'),
+  title: Text,
+  line: Text,
+  url: z.string().refine(isHttps, 'an example opens an https address'),
 });
-const Gallery = z.object({ collections: z.array(Collection), examples: z.array(Example) }).superRefine((g, ctx) => {
+const Gallery = z.object({ collections: z.array(Collection), examples: z.array(Example).min(1, 'the Gallery needs an example') }).superRefine((g, ctx) => {
   const ids = [...g.collections, ...g.examples].map((x) => x.id);
   for (const id of new Set(ids.filter((x, i) => ids.indexOf(x) !== i))) ctx.addIssue({ code: 'custom', message: `the id "${id}" is used twice` });
 });
 export type Gallery = z.infer<typeof Gallery>;
 
-/** data/gallery.json as the Gallery reads it. A bad file stops the app and names the field. */
+/** data/gallery.json as the Gallery reads it. main.ts loads this file, so a bad one stops the Studio as it starts and names the field. */
 export function parseGallery(data: unknown): Gallery {
   const parsed = Gallery.safeParse(data);
-  if (!parsed.success) throw new Error(`data/gallery.json: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+  if (!parsed.success) throw new Error(`data/gallery.json: ${parsed.error.issues.map((i) => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; ')}`);
   return parsed.data;
 }
 
