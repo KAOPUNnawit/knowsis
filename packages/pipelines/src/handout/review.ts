@@ -75,7 +75,8 @@ export const offKeyNote = (official: string) => `The official key says ${bareAns
  * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>", or with
  * an old answer (`old`, as it may be written, the official key among them) whole, such as a key of several marked
  * letters; an open one gives the words, or an old answer whole, up to the first full stop that is not part of the answer
- * (`fullStop`), if that one ends it, and never with a full stop of its own at the end ("C." is the answer C).
+ * (`fullStop`), if that one ends it, or the answer alone on the line after "Answer:"; never with a full stop of its own
+ * at the end ("C." is the answer C).
  * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason.
  */
 export function readAnswer(who: string, text: string, options: string[] | null, old: string[]): { answer: string; explanation: string } {
@@ -91,6 +92,11 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     // On an item answered by a letter, a lone letter that opens the fix is that letter: "C. because …" could be C or an
     // initial, as in "E. coli", so it has no reading.
     if (olds.some((o) => /^\p{Lu}$/u.test(o)) && /^\p{Lu}\.\s/u.test(said) && fullStop(said, 1) !== 'ends') return undefined;
+    // The answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line: every full
+    // stop in that line is the answer's, unless one ends it, as in "Vagus nerve. It carries …".
+    const [line = '', ...next] = said.split('\n');
+    const reason = next.join('\n').trim();
+    if (reason && !/\.\s*$/.test(line) && ![...line.matchAll(/\./g)].some((m) => fullStop(line, m.index) === 'ends')) return { answer: line.trim(), explanation: reason };
     // The old answer stays whole when the fix repeats it, full stops and all, the longest first. The answer then ends at
     // the next full stop that is not part of it, and only if that one ends it: one that may also be part of it leaves two
     // readings, so the fix is refused.
