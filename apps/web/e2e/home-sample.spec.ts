@@ -103,8 +103,11 @@ test('Home offers no samples until the Preset’s AI is connected, and offers th
   await page.goto('#/');
   await expect(page.locator('.hero .status')).toContainText('No AI is connected yet');
   await expect(page.locator('.hero .try')).toHaveCount(0);
-  // A sample runs the writer and the verifier, so one connected provider of the Preset's two is not enough.
-  await page.evaluate(() => localStorage.setItem('synapse.connections', JSON.stringify({ google: { apiKey: 'AIza-e2e' } })));
+  // A sample runs the writer and the verifier, so one connected provider of Best quality's two is not enough.
+  await page.evaluate(() => {
+    localStorage.setItem('synapse.ai', JSON.stringify({ preset: 'best' }));
+    localStorage.setItem('synapse.connections', JSON.stringify({ google: { apiKey: 'AIza-e2e' } }));
+  });
   await page.reload();
   await expect(page.locator('.hero .status')).toContainText('One more step');
   await expect(page.locator('.hero .try')).toHaveCount(0);
