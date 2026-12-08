@@ -111,7 +111,7 @@ function stageNote(stage: Stage): string {
   }
   if (j?.done.includes('factcheck') && stage === 'factcheck') {
     const r = factcheckReport(j.verdicts, j.flags, j.reviews);
-    return `${r.checked} claims checked; ${r.flags} ${r.flags === 1 ? 'Flag' : 'Flags'} to review`;
+    return `${r.checked} claims checked; ${r.unchecked ? `${r.unchecked} not checked by any model; ` : ''}${r.flags} ${r.flags === 1 ? 'Flag' : 'Flags'} to review`;
   }
   if (j?.done.includes('build') && stage === 'build') {
     const long = issuesFor('build').length;
@@ -404,6 +404,7 @@ const numberingLine = computed(() => {
                   {{ report.checked }} claims checked blind by {{ report.model || 'the verifier' }}: {{ report.supported }} supported,
                   {{ report.contradicted }} contradicted, {{ report.unsupported + report.uncertain }} unsupported or uncertain.
                 </span>
+                <span v-if="report.unchecked" class="meta">{{ report.unchecked }} {{ report.unchecked === 1 ? 'claim' : 'claims' }} not checked by any model.</span>
                 <span class="meta">{{ report.flags }} {{ report.flags === 1 ? 'Flag' : 'Flags' }}, {{ report.open }} still to review ({{ report.openHigh }} high).</span>
               </div>
             </div>

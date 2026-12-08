@@ -1,6 +1,6 @@
 import type { Answer, Gateway } from '@knowsis/ai';
 import type { Claim, Flag } from '@knowsis/core';
-import { CheckedVerdict, type ClaimGroup, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { CheckedVerdict, type ClaimGroup, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
 import type { LectureSource } from '../handout/source.ts';
@@ -150,8 +150,7 @@ export async function checkAgainstHandout(job: LectureJob, source: LectureSource
     current = { ...current, check: { sourceId: source.id, statements, verdicts: [] }, log: [...current.log, ...stage([answer])] };
     await deps.save(current);
   }
-  const { statements, verdicts: given } = current.check!;
-  const kept = given.filter((v) => !isStandIn(v));
+  const { statements, verdicts: kept } = current.check!;
   const todo = statements.filter((s) => s.pages.length && !kept.some((v) => v.claimId === s.id));
   const sets = new Map<string, Statement[]>();
   for (const s of todo) sets.set(s.pages.join(), [...(sets.get(s.pages.join()) ?? []), s]);
@@ -175,7 +174,7 @@ export async function checkAgainstHandout(job: LectureJob, source: LectureSource
   };
   await verifyClaims(deps.gateway, { groups, outside: [], rules: 'lecture' }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
-    if (finished.answer) paid.push(finished.answer);
+    paid.push(...finished.answers);
     deps.progress?.(`Checking the tutor's statements: part ${done} of ${total}`, done / total);
     await deps.save(checked());
   });

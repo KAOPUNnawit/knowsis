@@ -1,6 +1,6 @@
 import type { Gateway } from '@knowsis/ai';
 import { Flag, JobEvent, Review } from '@knowsis/core';
-import { CheckedVerdict } from '@knowsis/factcheck';
+import { CheckedVerdict, standInFlagsHigh } from '@knowsis/factcheck';
 import { type DeckDoc, type DeckFigure, type DeckItem, deckPdfFile } from '@knowsis/engines';
 import { z } from 'zod';
 import { WebUrl, logAnswers } from '../handout/job.ts';
@@ -9,7 +9,7 @@ import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../hando
 import { LectureSource } from '../handout/source.ts';
 import { spentField, timeStage } from '../spent.ts';
 import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
-import { factcheckDeck } from './factcheck.ts';
+import { deckUnit, factcheckDeck } from './factcheck.ts';
 import { DeckFlow, toDeckDocFlow } from './flow.ts';
 import { SectionPlan, planSections } from './plan.ts';
 import { type LayerQuestion, SectionLayers, VideoPlan, planVideos, writeLayers } from './layers.ts';
@@ -56,7 +56,7 @@ export const DeckJob = z.object({
   log: z.array(JobEvent).default([]),
   /** Where the deck's site went live (its own address, with a trailing slash): the start card's QR codes. A ZIP from someone else can say anything, so an address that is not a web link is dropped, not the Job. */
   published: z.object({ url: WebUrl, at: z.iso.datetime() }).optional().catch(undefined),
-});
+}).overwrite(standInFlagsHigh);
 export type DeckJob = z.infer<typeof DeckJob>;
 
 export interface DeckDeps {
@@ -87,7 +87,7 @@ const issuesFor = (job: DeckJob, stage: DeckStage, section: string | undefined, 
 const RUNNERS: Record<DeckStage, Runner> = {
   async plan(job, deps) {
     const { plan, problems, answers } = await planSections(deps.gateway, { sources: job.sources, pdf: deps.pdf, image: (s, p) => deps.image(s, p, 'view') });
-    const next = { ...job, plan, cards: plan.sections.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps)).map((e) => ({ ...e, stage: 'plan' }))] };
+    const next = { ...job, plan, cards: plan.sections.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps), deckUnit('plan')).map((e) => ({ ...e, stage: 'plan' }))] };
     return { ...next, issues: issuesFor(next, 'plan', undefined, problems) };
   },
   async cards(job, deps) {
@@ -108,7 +108,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
         cards: all,
         ...(nextFlows ? { flows: nextFlows } : {}),
         issues: issuesFor(current, 'cards', section.id, problems),
-        log: [...current.log, ...logAnswers('pages', answers, clock(deps)).map((e) => ({ ...e, stage: 'cards' }))],
+        log: [...current.log, ...logAnswers('pages', answers, clock(deps), deckUnit('cards', section.id)).map((e) => ({ ...e, stage: 'cards' }))],
       };
       await deps.save(current);
     }
@@ -144,7 +144,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
       read.push({ file, items: kept });
       report.read.push({ file: file.name, year: file.year, kind: file.kind, kept: kept.length });
       report.dropped.push(...dropped.map((d) => ({ file: file.name, number: d.number, reason: d.reason })));
-      log = [...log, ...logAnswers('papers', answers, clock(deps)).map((e) => ({ ...e, stage: 'papers' }))];
+      log = [...log, ...logAnswers('papers', answers, clock(deps), deckUnit('papers')).map((e) => ({ ...e, stage: 'papers' }))];
     }
     // A section's cards share its slides, so a paper and its key may place one item on neighbouring cards.
     const { pool, merged } = buildPool(read, (a, b) => cards[a - 1]?.section === cards[b - 1]?.section);
@@ -164,7 +164,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
         const source = job.sources.find((s) => s.id === section.source)!;
         const result = await answerQuestions(deps.gateway, { section, source, items, cardOf: (item) => cards[item.topic - 1]?.card, image: (p) => deps.image(source.id, p, 'full') });
         ({ answers, problems } = result);
-        current = { ...current, log: [...current.log, ...logAnswers('pages', result.replies, clock(deps)).map((e) => ({ ...e, stage: 'answers' }))] };
+        current = { ...current, log: [...current.log, ...logAnswers('pages', result.replies, clock(deps), deckUnit('answers', section.id)).map((e) => ({ ...e, stage: 'answers' }))] };
       }
       const all = [...current.answers];
       all[i] = answers;
@@ -193,7 +193,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
         ...current,
         layers: all,
         issues: issuesFor(current, 'layers', section.id, problems),
-        log: [...current.log, ...logAnswers('pages', replies, clock(deps)).map((e) => ({ ...e, stage: 'layers' }))],
+        log: [...current.log, ...logAnswers('pages', replies, clock(deps), deckUnit('layers', section.id)).map((e) => ({ ...e, stage: 'layers' }))],
       };
       await deps.save(current);
     }
@@ -208,7 +208,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
       ...current,
       videoPlan: plan,
       issues: issuesFor(current, 'layers', undefined, problems),
-      log: [...current.log, ...logAnswers('pages', replies, clock(deps)).map((e) => ({ ...e, stage: 'layers' }))],
+      log: [...current.log, ...logAnswers('pages', replies, clock(deps), deckUnit('videos')).map((e) => ({ ...e, stage: 'layers' }))],
     };
   },
   factcheck: factcheckDeck,

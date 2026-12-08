@@ -263,7 +263,6 @@ const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').t
 export function reviewReport(job: HandoutJob, models: { writer: string; label: (model: string) => string }): string {
   const report = factcheckReport(job.verdicts, job.flags, job.reviews);
   const verifier = report.model ? report.model.split(', ').map(models.label).join(', ') : 'Code checks';
-  const unchecked = report.unchecked === 1 ? 'it, so it has' : 'them, so each has';
   const claims = new Map(jobClaims(job).map((c) => [c.claim.id, c]));
   const decision = (flag: Flag): [string, string, string] => {
     const review = job.reviews.find((r) => r.flagId === flag.id);
@@ -289,7 +288,7 @@ export function reviewReport(job: HandoutJob, models: { writer: string; label: (
     '',
     `Source: ${job.source.name} (${job.source.pageCount} pages). Writer: ${models.writer}. Verifier: ${verifier}.`,
     `Claims checked: ${report.checked}. Supported ${report.supported}, contradicted ${report.contradicted}, unsupported ${report.unsupported}, uncertain ${report.uncertain}.`,
-    ...(report.unchecked ? [`Not checked by any model: ${report.unchecked}. No model of a family other than the writers’ could check ${unchecked} a high Flag for a person to review.`] : []),
+    ...(report.unchecked ? [`Not checked by any model: ${report.unchecked}. A person must review ${report.unchecked === 1 ? 'its' : 'each one’s'} Flag.`] : []),
     `Flags: ${report.flags}, of which ${report.flags - report.open} reviewed. Publish gate: ${gate.ok ? 'open' : `closed (${gate.blocking.length} high-severity Flag${gate.blocking.length === 1 ? '' : 's'} without a Review)`}.`,
     '',
     'The verifier saw only each claim and the lecture pages it cites, never the writer’s instructions or notes. Outside-knowledge lines were checked as settled textbook fact.',

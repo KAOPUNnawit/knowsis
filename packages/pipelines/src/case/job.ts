@@ -1,6 +1,6 @@
 import { type Gateway, OpenedPage } from '@knowsis/ai';
 import { Flag, JobEvent, Review } from '@knowsis/core';
-import { CheckedVerdict } from '@knowsis/factcheck';
+import { CheckedVerdict, standInFlagsHigh } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { WebUrl, logAnswers } from '../handout/job.ts';
 import { LectureSource } from '../handout/source.ts';
@@ -43,7 +43,7 @@ export const CaseJob = z.object({
   log: z.array(JobEvent).default([]),
   /** Where the case site went live (with a trailing slash): sets per-slide QR codes. Non-http(s) URLs are dropped on parse. */
   published: z.object({ url: WebUrl, at: z.iso.datetime() }).optional().catch(undefined),
-});
+}).overwrite(standInFlagsHigh);
 export type CaseJob = z.infer<typeof CaseJob>;
 
 export interface CaseDeps {
@@ -61,7 +61,8 @@ export function newCaseJob(id: string, sources: LectureSource[], { now, ...input
   return CaseJob.parse({ id, kind: 'case', createdAt: (now ?? new Date()).toISOString(), ...input, sources, done: [] });
 }
 
-const logged = (job: CaseJob, stage: CaseStage, answers: Parameters<typeof logAnswers>[1], deps: CaseDeps) => [...job.log, ...logAnswers('plan', answers, deps.now?.() ?? new Date()).map((e) => ({ ...e, stage }))];
+/** A Stage's answers as log lines, each naming the unit it became: "web", "plan", "flow" or a slide's id, so the fact-check knows who wrote it. */
+const logged = (job: CaseJob, stage: CaseStage, answers: Parameters<typeof logAnswers>[1], deps: CaseDeps, unit: string) => [...job.log, ...logAnswers('plan', answers, deps.now?.() ?? new Date(), unit).map((e) => ({ ...e, stage }))];
 /** A slide's issues replace those of its last try. */
 const issuesOf = (job: CaseJob, slide: string, problems: Array<{ severity: 'high' | 'medium'; message: string }>) => [...job.issues.filter((i) => i.slide !== slide), ...problems.map((p) => ({ slide, ...p }))];
 
@@ -73,15 +74,15 @@ const RUNNERS: Record<CaseStage, (job: CaseJob, deps: CaseDeps) => Promise<CaseJ
     if (!deps.gateway.browse) return job;
     const content = [{ type: 'text' as const, text: `The case:\n${job.text}\n\nThe course files already given (look beyond them): ${job.sources.map((s) => s.name).join('; ')}` }];
     const answer = await deps.gateway.browse({ role: 'writer', task: 'case.web', system: BROWSE, content });
-    return { ...job, opened: answer.data, log: logged(job, 'web', [answer], deps) };
+    return { ...job, opened: answer.data, log: logged(job, 'web', [answer], deps, 'web') };
   },
   async plan(job, deps) {
     const { plan, answers } = await planCase(deps.gateway, job, deps);
-    return { ...job, plan, slides: plan.slides.map(() => null), log: logged(job, 'plan', answers, deps) };
+    return { ...job, plan, slides: plan.slides.map(() => null), log: logged(job, 'plan', answers, deps, 'plan') };
   },
   async flow(job, deps) {
     const { written, problems, answers } = await writeFlow(deps.gateway, job, deps);
-    return { ...job, flow: written, issues: issuesOf(job, 'flow', problems), log: logged(job, 'flow', answers, deps) };
+    return { ...job, flow: written, issues: issuesOf(job, 'flow', problems), log: logged(job, 'flow', answers, deps, 'flow') };
   },
   async slides(job, deps) {
     let current = job;
@@ -89,7 +90,7 @@ const RUNNERS: Record<CaseStage, (job: CaseJob, deps: CaseDeps) => Promise<CaseJ
       if (current.slides[i]) continue;
       deps.progress?.(`Writing slide ${planned.id}, ${i + 1} of ${job.plan!.slides.length}`, i / job.plan!.slides.length);
       const { written, problems, answers } = await writeSlide(deps.gateway, current, i, deps);
-      current = { ...current, slides: current.slides.map((s, k) => (k === i ? written : s)), issues: issuesOf(current, planned.id, problems), log: logged(current, 'slides', answers, deps) };
+      current = { ...current, slides: current.slides.map((s, k) => (k === i ? written : s)), issues: issuesOf(current, planned.id, problems), log: logged(current, 'slides', answers, deps, planned.id) };
       await deps.save(current);
     }
     return current;

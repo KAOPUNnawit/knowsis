@@ -41,7 +41,7 @@ A verifier's judgement on one Claim: supported, contradicted, unsupported or unc
 _Avoid_: score, result
 
 **Stand-in**:
-An uncertain Verdict that no model gave, saved for a Claim the verifier skipped or for one that no model of a family other than its writers' could check. A retry asks for the Claim again; the second kind makes a high Flag and counts as not checked.
+An uncertain Verdict that no model gave, saved for a Claim the verifier left out though asked twice, or for one that no model of a family other than its writers' could check. Either kind makes a high Flag and counts as not checked; a retry asks for the second kind again.
 _Avoid_: placeholder, dummy verdict
 
 **Flag**:
