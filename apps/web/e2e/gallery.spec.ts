@@ -57,7 +57,8 @@ test('shows a collection once it has a Drive folder, and opens that folder in a 
 });
 
 test('at 390 px every filter button is a 44 px target on one line, and a long word wraps inside its card', async ({ page }) => {
-  const long = 'Pseudopseudohypoparathyroidism-and-pseudopseudohypoparathyroidism-again-and-once-more';
+  // One unbroken word: a hyphen would be a place to wrap.
+  const long = 'Pseudopseudohypoparathyroidism'.repeat(3);
   await serve(page, { ...DATA, examples: [{ ...DATA.examples[0], title: long, line: long }, ...DATA.examples.slice(1)] });
   for (const width of [390, 320, 1280]) {
     await page.setViewportSize({ width, height: 844 });
@@ -70,6 +71,12 @@ test('at 390 px every filter button is a 44 px target on one line, and a long wo
     const card = page.locator('.shots a').first();
     expect(await card.evaluate((a) => a.scrollWidth - a.clientWidth), `the card at ${width} px`).toBeLessThanOrEqual(0);
   }
+});
+
+test('a browser without URL.canParse still opens the Studio', async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(URL, 'canParse'));
+  await page.goto('#/gallery');
+  await expect(page.locator('.shots a')).toHaveCount(DATA.examples.length);
 });
 
 test('a bad data file stops the Studio as it starts and names the field', async ({ page }) => {

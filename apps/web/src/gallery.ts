@@ -14,9 +14,15 @@ const Id = z.string().regex(/^[a-z0-9-]+$/, 'an id is lower-case letters, digits
 const Text = z.string().trim().min(1);
 /** An https address on a named host with no sign-in part, so a link cannot pose as another site. */
 function isHttps(address: string): boolean {
-  if (/\s/.test(address) || !URL.canParse(address)) return false;
-  const url = new URL(address);
-  return url.protocol === 'https:' && !url.username && !url.password && url.hostname.includes('.');
+  // "https:example.org" parses too, but as a link it opens a page of the Studio's own site.
+  if (!/^https:\/\/\S+$/i.test(address)) return false;
+  try {
+    // new URL in a try, not URL.canParse: this runs as the Studio starts, also on an iPhone that stops at iOS 16.
+    const url = new URL(address);
+    return !url.username && !url.password && url.hostname.includes('.');
+  } catch {
+    return false;
+  }
 }
 const Collection = z.object({
   id: Id,

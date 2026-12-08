@@ -22,7 +22,7 @@ describe('data/gallery.json', () => {
   it('refuses an address that is not https, a collection that is not a Drive folder, an unknown kind and an id used twice, naming the field', () => {
     const bad = (data: unknown) => () => parseGallery(data);
     expect(bad({ collections: [], examples: [{ ...example, url: 'http://example.org/' }] })).toThrow('data/gallery.json: examples.0.url: an example opens an https address');
-    for (const url of ['javascript:alert(1)', 'https://user:pw@evil.example/', 'https://kaopunnawit.github.io@evil.example/x', 'https://?/', 'https://localhost/', 'https://example.org/a b']) {
+    for (const url of ['javascript:alert(1)', 'https://user:pw@evil.example/', 'https://kaopunnawit.github.io@evil.example/x', 'https://?/', 'https://localhost/', 'https://example.org/a b', 'https:example.org', 'https:/example.org']) {
       expect(bad({ collections: [], examples: [{ ...example, url }] }), url).toThrow('examples.0.url');
     }
     expect(parseGallery({ collections: [], examples: [{ ...example, url: 'https://example.org' }] }).examples[0]!.url).toBe('https://example.org');
