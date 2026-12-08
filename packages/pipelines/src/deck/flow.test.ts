@@ -319,8 +319,8 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
    * The plan and the cards through the real gateway, Claude declining what `declines` picks; then the fact-check, with no
    * answers or layers. A `planned` deck starts with its plan in place and no plan writer logged. `flow` is every flowchart Claim.
    */
-  const run = async (sections: Array<ReturnType<typeof at>>, declines: (body: string) => boolean, { placesT = true, planned = false } = {}) => {
-    const { gateway, sent } = bestCloud(reply(sections, placesT), declines);
+  const run = async (sections: Array<ReturnType<typeof at>>, declines: (body: string) => boolean, { placesT = true, planned = false, answer = reply(sections, placesT) } = {}) => {
+    const { gateway, sent } = bestCloud(answer, declines);
     const deps: DeckDeps = { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} };
     const fresh = newDeckJob('f4', [source], { course: 'NS I', brand: 'Peer support 82' });
     const carded = await runDeck(planned ? { ...fresh, done: ['plan'], plan: { sections }, cards: sections.map(() => null) } : fresh, deps, 'cards');
@@ -388,6 +388,22 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
     expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 18 });
     expect(job.issues).toEqual([]);
     expect(job.flags).toEqual([]);
+  });
+
+  it('gives section T’s flowchart an id of its own, apart from every id T drew and short enough for the deck to load again', async () => {
+    // Both sections name a flowchart with the longest id allowed, and T draws a second one under a shorter form of it.
+    const long = 'a'.repeat(41);
+    const drawn = (id: string, page: number) => ({ ...validModelFlow(), id, page });
+    const placed = (id: string, page: number) => ({ ...cardWithFlow, lines: [...cardWithFlow.lines.slice(0, 3), `@flow:${id}`], figures: [{ page, caption: 'Audiogram decision chart' }] });
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [placed(long, 3)], flows: [drawn(long, 3), drawn(`${long.slice(0, 36)}_2`, 3)] }
+      : { cards: [placed(long, 2)], flows: [drawn(long, 2)] };
+    const { sent, job, flow } = await run([at('S', 1, 2), at('T', 3, 3)], () => false, { planned: true, answer });
+    expect(DeckJobSchema.safeParse(JSON.parse(JSON.stringify(job))).success).toBe(true);
+    expect(shown(job)).toEqual({ 'S-C1': 'Sound slides.pdf, p.2', 'T-C1': 'Sound slides.pdf, p.3' });
+    expect(new Set(flow).size).toBe(54);
+    expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 36 });
   });
 
   // Section T draws its flowchart but places it on no card, and gives it the id of the one S's card places; the deck keeps
