@@ -4,7 +4,7 @@
 # plain import of any of them in App.vue, or in a module it imports plainly, puts it in the entry chunk, and the
 # typecheck, the build and the screen tests all still pass.
 # Usage: check-entry.sh [dist folder]. With no folder, it reads apps/web/dist of the repository the script is in.
-if [ -n "$1" ]; then dist="$1"; else cd "$(dirname "$0")/.." || exit 1; dist=apps/web/dist; fi
+if [ -n "${1:-}" ]; then dist="$1"; else cd "$(dirname "$0")/.." || exit 1; dist=apps/web/dist; fi
 # The entry chunk is about 1,650,000 bytes at #278. A plain import of pdf.js adds about 445 kB and one of handouts.ts
 # about 627 kB, so either crosses this. jobs.ts alone adds about 20 kB, which only the chunk check below catches.
 # Raise this when the shell itself grows.

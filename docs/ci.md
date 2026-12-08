@@ -2,7 +2,7 @@
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`: typecheck, unit tests, the Studio build, the Skill Pack build, the Playwright screens (desktop, phone, WebKit), and the Companion's ruff and pytest.
 
-After the Studio build, `scripts/check-entry.sh` fails the run when the Job code is in the first download. `App.vue` reaches `jobs.ts`, `handouts.ts` and pdf.js only through `import()`, and one plain import undoes that without failing any other check. The script checks two things: that a `jobs-*.js` chunk exists, and that the entry chunk stays under a ceiling. To run it locally:
+After the Studio build, `scripts/check-entry.sh` fails the run when the Job code is in the first download. `App.vue` reaches `jobs.ts` only through `import()`, and `handouts.ts` and pdf.js sit behind the screens that use them. One plain import of any of them in `App.vue` undoes that without failing any other check. The script checks two things: that a `jobs-<hash>.js` chunk exists, and that the entry chunk stays under a ceiling. To run it locally:
 
 ```sh
 pnpm build && bash scripts/check-entry.sh
