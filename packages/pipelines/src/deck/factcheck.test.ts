@@ -1,6 +1,7 @@
 import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate, type Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
+import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { applyDeckReview, deckClaims, deckRawText, writeDeckClaim } from './factcheck.ts';
 import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
@@ -493,5 +494,52 @@ describe('deck fact-check', () => {
   ])('keeps a mark inside an English word on that word or drops it, never moving it into a word or number the fix adds: %s', (_, line, fix, after) => {
     const job: DeckJob = { ...layered(), cards: [[{ ...card, lines: ['## Afferent limb', line] }]] };
     expect(writeDeckClaim(job, 'R-C1.l2', fix).cards[0]![0]!.lines[1]).toBe(after);
+  });
+});
+
+describe('layers a fallback writer wrote (#181)', () => {
+  // The answers are settled: the layers Stage writes section R's layers and the recording plan, then the fact-check runs.
+  const toLayer = (): DeckJob => ({ ...layered(), done: ['plan', 'cards', 'papers', 'answers'], layers: [] });
+  const videos = { videos: [{ label: 'Video 1', sections: ['R'], covers: 'Regulation of blood pressure.', minutes: '40–50 min' }] };
+  const reply = (body: string) => (checking(body) ? supportedIn(body) : body.includes('You plan the recorded videos') ? videos : layered().layers[0]);
+  const writingLayers = (body: string) => body.includes('You write the Thai layers');
+  const run = (declines?: (body: string) => boolean) => {
+    const { gateway, sent } = bestCloud(reply, declines);
+    return { sent, done: runDeck(toLayer(), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} }) };
+  };
+  // The layers' Claims, in the order the fact-check sends them; R2 is unsettled, so its Thai bullet is dropped.
+  const LAYERS = ['R-C1.k1', 'R-C1.x1', 'R-C1.s', 'R1.b1', 'R1.s', 'R.big', 'R.t1', 'R.o', 'R.u1', 'R-C1.n1', 'R-C1.n2', 'R-C1.n3', 'R-C1.d'];
+  // The card lines, the answer and its recall note, and the plan's blurb.
+  const OTHERS = ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7', 'R1.a', 'R1.r', 'R.p'];
+  const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
+
+  it.fails('has the layers Claude declined and Gemini wrote checked by Claude, and the cards, answers and plan by the Preset’s verifier', async () => {
+    const { sent, done } = run(writingLayers);
+    const job = await done;
+    expect(new Set(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.message].join(': ')))).toEqual(new Set(['layers: Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']));
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual({
+      ...Object.fromEntries(LAYERS.map((id) => [id, 'anthropic:claude-opus-5-5'])),
+      ...Object.fromEntries(OTHERS.map((id) => [id, 'google:gemini-4-carbon'])),
+    });
+    expect(toGoogle(sent).filter((id) => LAYERS.includes(id))).toEqual([]);
+  });
+
+  it.fails('flags each Claim of those layers high, and keeps the publish gate closed, when Claude declines to check them too', async () => {
+    const { sent, done } = run((body) => writingLayers(body) || checking(body));
+    const job = await done;
+    const standIns = job.flags.filter((f) => f.message.endsWith('No model from another family could check this; a person must.'));
+    expect(standIns.map((f) => [f.claimId, f.severity])).toEqual(LAYERS.map((id) => [id, 'high']));
+    expect(checkPublishGate(job.flags, job.reviews)).toEqual({ ok: false, blocking: [job.flags.find((f) => f.id === 'flag-dose-R-C1.n3'), ...standIns] });
+    expect(toGoogle(sent).filter((id) => LAYERS.includes(id))).toEqual([]);
+  });
+
+  it('sends the fact-check’s requests as before, all to the Preset’s verifier, when no fallback wrote any part', async () => {
+    const { sent, done } = run();
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback')).toEqual([]);
+    expect(sent.filter((s) => checking(s.body)).map((s) => [s.host, claimsIn(s.body)])).toEqual([
+      [GOOGLE, ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7', 'R-C1.k1', 'R-C1.x1', 'R-C1.s', 'R1.a', 'R1.b1', 'R1.s', 'R1.r', 'R.p', 'R.big', 'R.t1', 'R.o', 'R.u1']],
+      [GOOGLE, ['R-C1.n1', 'R-C1.n2', 'R-C1.n3', 'R-C1.d']],
+    ]);
   });
 });
