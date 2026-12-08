@@ -1,4 +1,5 @@
-import { type Ref, reactive, watch } from 'vue';
+import { type Ref, computed, reactive, watch } from 'vue';
+import { errorText } from './errors.ts';
 
 const held = new Set<string>();
 
@@ -16,27 +17,30 @@ export async function tryLock<T>(name: string, run: () => Promise<T>): Promise<{
   }
 }
 
-/** The decks, lectures, cases and spot tests this tab is running, by Job id. */
-const runs = reactive<Record<string, { job: unknown; step: string; fraction: number }>>({});
+/**
+ * A deck, lecture, case or spot test this tab is running or has run, by Job id: its Job, what it is doing and how far (`step` is
+ * unset once the turn ends), and why its last turn stopped (a new turn starts without it). Gone after a restart.
+ */
+const runs = reactive<Record<string, { job: unknown; step?: string | undefined; fraction: number; error?: string }>>({});
 
-/** Keeps a screen on the run of the Job it shows, so one opened again mid-run finds the run it left. */
-export function followRun<J extends { id: string }>(job: Ref<J | undefined>, busy: Ref<string | undefined>, progress: Ref<number>) {
+/** Keeps a screen on the run of the Job it shows, whichever screen started it: its step, its Job as it runs, and why it stopped. */
+export function followRun<J extends { id: string }>(job: Ref<J | undefined>, busy: Ref<string | undefined>, progress: Ref<number>, error: Ref<string | undefined>) {
+  const run = computed(() => job.value && runs[job.value.id]);
   watch(
-    () => {
-      const run = job.value && runs[job.value.id];
-      return run && { ...run };
-    },
-    (run) => {
+    [run, () => run.value?.step, () => run.value?.fraction, () => run.value?.job],
+    ([run]) => {
       busy.value = run?.step;
       if (!run) return;
       progress.value = run.fraction;
-      job.value = run.job as J;
+      // A run that has ended keeps its last Job, which may have changed since, so the screen keeps the Job it loaded.
+      if (run.step === undefined) error.value = run.error;
+      else job.value = run.job as J;
     },
     { flush: 'sync' },
   );
 }
 
-/** Runs a Job under its Web Lock from its last saved state, so neither a second click nor another tab repeats a Stage. */
+/** Runs a Job under its Web Lock from its last saved state, so neither a second click nor another tab repeats a Stage. Why a turn stopped stays on its run. */
 export async function runOnce<J extends { id: string }>(
   id: string,
   store: { list: () => Promise<J[]>; save: (job: J) => Promise<void> },
@@ -54,8 +58,10 @@ export async function runOnce<J extends { id: string }>(
         },
         progress: (step, fraction) => Object.assign(runs[id]!, { step, fraction }),
       });
+    } catch (e) {
+      runs[id]!.error = errorText(e, 'The run');
     } finally {
-      delete runs[id];
+      runs[id]!.step = undefined;
     }
   });
   if (attempt.locked) throw new Error('This is already running in another tab of Knowsis.');

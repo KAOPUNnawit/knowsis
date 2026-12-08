@@ -37,7 +37,7 @@ const checked = ref<{ videoId: string; url: string; title?: string; channel?: st
 const error = ref<string>();
 const busy = ref<string>();
 const progress = ref(0);
-followRun(job, busy, progress);
+followRun(job, busy, progress, error);
 const tab = ref<'transcript' | 'summary' | 'glossary' | 'quiz' | 'flags' | 'kit'>('transcript');
 const showDescription = ref(false);
 const quizAt = ref(0);

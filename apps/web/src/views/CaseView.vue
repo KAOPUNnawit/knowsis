@@ -31,7 +31,7 @@ const minutes = ref<string | number>('');
 const busy = ref<string>();
 const progress = ref(0);
 const error = ref<string>();
-followRun(job, busy, progress);
+followRun(job, busy, progress, error);
 const running = computed(() => Boolean(busy.value));
 const printing = ref(false);
 const next = computed(() => (job.value ? nextCaseStage(job.value) : undefined));
