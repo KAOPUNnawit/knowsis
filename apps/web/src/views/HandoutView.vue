@@ -2,7 +2,7 @@
 import { type HandoutJob, STAGES, type Stage, handoutHtml, nextStage, rangeLabel } from '@knowsis/pipelines';
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import SampleDecks from '../components/SampleDecks.vue';
 import { preset } from '../ai.ts';
@@ -41,11 +41,27 @@ onMounted(async () => {
   const sample = SAMPLES.find((s) => s.id === route.query.sample);
   if (!sample) return;
   await router.replace({ query: {} });
+  // One handout at a time in this tab, as on this screen: a sample tapped on Home during a run opens that run.
+  const inHand = Object.values(live).find((entry) => entry.step !== undefined);
+  if (inHand) {
+    saved.value = inHand.job;
+    notice.value = `“${inHand.job.title}” is still being made, so the ${sample.label} sample was not started.`;
+    return;
+  }
+  busy.value = `Loading the ${sample.label} sample…`;
   try {
     await startSample(await loadSample(sample));
   } catch (e) {
     error.value = errorText(e, 'Loading the sample');
+    busy.value = undefined;
   }
+});
+// An error is shown under a long form; on a phone that is below the first screen, so it is brought into view.
+const alert = ref<HTMLElement>();
+watch(error, async (text) => {
+  if (!text) return;
+  await nextTick();
+  alert.value?.scrollIntoView({ block: 'nearest' });
 });
 watch(turns, async () => {
   if (saved.value) saved.value = (await loadJob(saved.value.id)) ?? saved.value;
@@ -220,6 +236,7 @@ const numberingLine = computed(() => {
       </div>
     </header>
 
+    <p v-if="busy && !job" class="inset" role="status">{{ busy }}</p>
     <section v-if="!job || starting" class="sheet pad start" aria-labelledby="start-h">
       <h2 id="start-h">Start from a lecture PDF</h2>
       <p class="muted">
@@ -255,7 +272,7 @@ const numberingLine = computed(() => {
     </section>
 
     <p v-if="notice" class="inset" role="status">{{ notice }}</p>
-    <p v-if="error" class="inset err" role="alert">{{ error }}</p>
+    <p v-if="error" ref="alert" class="inset err" role="alert">{{ error }}</p>
 
     <div v-if="job" class="cols">
       <section class="col-narrow sheet" aria-labelledby="stages-h">

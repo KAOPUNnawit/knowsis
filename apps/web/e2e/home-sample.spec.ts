@@ -44,6 +44,45 @@ test('one tap on Home starts the Medicine sample handout, and a reload starts no
   expect(await handouts(page)).toBe(1);
 });
 
+test('a sample tapped while another is being made opens that one and starts nothing more', async ({ page }) => {
+  await mockModels(page);
+  // The planner never answers, so the first sample stays in its plan Stage.
+  let asked = 0;
+  await page.route('https://api.anthropic.com/**', () => void asked++);
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Try the Medicine sample handout' }).click();
+  await expect(page.locator('.row', { hasText: 'cardiac-cycle.pdf' })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => asked).toBe(1);
+  await page.goBack();
+  await page.getByRole('link', { name: 'Try the Physics sample handout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'still being made' })).toHaveText('“cardiac-cycle” is still being made, so the Physics sample was not started.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle');
+  await expect(page).toHaveURL(/#\/handout$/);
+  expect(await handouts(page)).toBe(1);
+  expect(asked).toBe(1);
+});
+
+test('says the sample is loading, and shows why when it does not load, on the first screen of a phone', async ({ page }) => {
+  await mockModels(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  let answer = (_status: number) => {};
+  const held = new Promise<number>((done) => (answer = done));
+  await page.route(/samples\/cardiac-cycle\.pdf/, async (route) => route.fulfill({ status: await held, body: 'gone' }));
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Try the Medicine sample handout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toHaveText('Loading the Medicine sample…');
+  // Meanwhile the form's own samples cannot start a second handout.
+  await expect(page.getByRole('button', { name: 'Medicine' })).toBeDisabled();
+  answer(404);
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText('The Medicine sample did not load (HTTP 404).');
+  // The page stops with the reason at its lower edge, to within a fraction of a pixel.
+  await expect(alert).toBeInViewport({ ratio: 0.95 });
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Medicine' })).toBeEnabled();
+  expect(await handouts(page)).toBe(0);
+});
+
 test('an address that names no known sample opens the Handout screen as usual', async ({ page }) => {
   const planner = await mockModels(page);
   await page.goto('#/handout?sample=not-a-sample');
