@@ -34,7 +34,8 @@ const notice = ref<string>();
 const now = computed(() => reading.value ?? (active.value?.step !== undefined ? active.value : undefined));
 const running = computed(() => now.value !== undefined);
 const next = computed(() => (job.value ? nextStage(job.value) : undefined));
-const reason = computed(() => error.value ?? active.value?.error);
+/** Why the shown Job's last turn stopped; a screen that shows a lecture being read shows no older reason. */
+const reason = computed(() => error.value ?? (reading.value ? undefined : active.value?.error));
 /** The topic pages written so far, while the Pages Stage writes them. */
 const writing = computed(() => (job.value?.plan && next.value === 'pages' ? { done: job.value.pages.filter(Boolean).length, topics: job.value.plan.topics } : undefined));
 // A run says what it is doing in its own words, or else by the Stage it is on.
@@ -47,10 +48,13 @@ const nowText = computed(() => {
 const nowProgress = computed(() => now.value?.fraction ?? (writing.value ? writing.value.done / writing.value.topics.length : job.value ? job.value.done.length / STAGES.length : 0));
 
 onMounted(async () => {
-  saved.value = opened(await listJobs(), route.query.job);
   // Home's "Try a sample" names the sample in the address. It leaves the address first, so a reload starts nothing.
+  // The screen then shows that sample, or the handout it gave way to, never an older Job.
   const sample = SAMPLES.find((s) => s.id === route.query.sample);
-  if (!sample) return;
+  if (!sample) {
+    saved.value = opened(await listJobs(), route.query.job);
+    return;
+  }
   await router.replace({ query: {} });
   const [id, run] = inHand() ?? [];
   if (!id || !run) {
@@ -58,7 +62,7 @@ onMounted(async () => {
     return;
   }
   // One handout at a time in this tab: a sample tapped on Home while another is read or run opens that one instead.
-  if (run.job) saved.value = run.job;
+  saved.value = run.job;
   notice.value = `${run.job ? `“${run.job.title}” is still being made` : 'Another handout is still loading'}, so the ${sample.label} sample was not started.`;
   // That holds for the run's turn, which this screen follows from the read to the stop.
   const stop = watch(
