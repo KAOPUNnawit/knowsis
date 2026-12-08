@@ -13,7 +13,7 @@ type Check = { sameFamily: false } | { sameFamily: true; warning: typeof SAME_FA
 export type Automatic = Check & { fallbacks: Partial<Roles> } &
   ({ complete: true; roles: Roles } | { complete: false; roles: Partial<Roles>; missing: ReadonlySet<Role> });
 
-/** Claude, then GPT, then Gemini, then any other family (3), such as a model on the computer. */
+/** Claude, then GPT, then Gemini, then (3) any other family, such as a model on the computer. */
 const FAMILY_RANK: Record<string, number> = { claude: 0, gpt: 1, gemini: 2 };
 /** Within one family, a direct key before a gateway service. A Record, so a new provider must be ranked. */
 const PROVIDER_RANK: Record<ProviderId, number> = { anthropic: 0, openai: 0, google: 0, local: 0, companion: 0, openrouter: 1 };
@@ -65,6 +65,5 @@ export function automaticRoles(connected: ReadonlySet<ProviderId>): Automatic {
     writer && roles.verifier && familyOf(writer) === familyOf(roles.verifier)
       ? { sameFamily: true, warning: SAME_FAMILY_WARNING }
       : { sameFamily: false };
-  const result = { ...check, fallbacks };
-  return missing.size ? { ...result, complete: false, roles, missing } : { ...result, complete: true, roles: roles as Roles };
+  return missing.size ? { ...check, fallbacks, complete: false, roles, missing } : { ...check, fallbacks, complete: true, roles: roles as Roles };
 }
