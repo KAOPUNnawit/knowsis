@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { type LectureSource, SPOT_STAGES, type SpotJob, type SpotStage, newSpotJob, nextSpotStage, runSpot } from '@knowsis/pipelines';
+import { type LectureSource, SPOT_STAGES, type SpotJob, type SpotStage, newSpotJob, nextSpotStage, jobNumbers, runSpot } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { gateway } from '../ai.ts';
 import { errorText } from '../errors.ts';
 import { printSpotTest } from '../files.ts';
 import { fileBytes, listSpots, opened, putFile, saveSpot } from '../jobs.ts';
+import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { followRun, runOnce } from '../runs.ts';
 import { readSpotPdf, spotHtml, spotPrintLock, spotTitle } from '../spots.ts';
@@ -31,6 +32,8 @@ const printing = ref(false);
 followRun(job, busy, progress);
 const running = computed(() => Boolean(busy.value));
 const next = computed(() => (job.value ? nextSpotStage(job.value) : undefined));
+// Shown once the Studio has nothing left to run: the Review of its Flags comes next.
+const numbers = computed(() => (job.value && !next.value ? numbersLine(jobNumbers(job.value)) : undefined));
 const printLock = computed(() => (job.value ? spotPrintLock(job.value) : ''));
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
 
@@ -139,6 +142,7 @@ async function print() {
       <p class="crumbs"><span>Spot test</span></p>
       <h1>{{ job?.title ?? 'Spot test' }}</h1>
       <p class="lede">Turn a spot-test answer key and your lecture handouts into a printable PDF that alternates each station's question page and its answer page.</p>
+      <p v-if="numbers" class="lede">{{ numbers }}</p>
     </div>
     <div class="actions">
       <button v-if="job" class="btn btn-primary" type="button" :disabled="Boolean(printLock) || running || printing" :title="printLock" @click="print">{{ printing ? 'Preparing PDF…' : 'Print the PDF' }}</button>

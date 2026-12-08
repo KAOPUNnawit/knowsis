@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { checkPublishGate } from '@knowsis/core';
 import { type DeckPdfKind, deckPdfFile, deckSlug } from '@knowsis/engines';
-import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, runDeck } from '@knowsis/pipelines';
+import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, newDeckJob, nextDeckStage, jobNumbers, runDeck } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import PublishDialog from '../components/PublishDialog.vue';
@@ -11,6 +11,7 @@ import { checkDeckPdfName, deckPdfHtml, deckRepoName, deckSiteFiles, deckUrl } f
 import { errorText } from '../errors.ts';
 import { download, printDeckPdf } from '../files.ts';
 import { fileBytes, listDecks, opened, putFile, saveDeck } from '../jobs.ts';
+import { numbersLine } from '../numbers.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
@@ -39,6 +40,8 @@ followRun(job, busy, progress);
 const running = computed(() => Boolean(busy.value));
 const printing = ref(false);
 const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
+// Shown once the Studio has nothing left to run: the Review of its Flags comes next.
+const numbers = computed(() => (job.value && !next.value ? numbersLine(jobNumbers(job.value)) : undefined));
 const cardCount = computed(() => (job.value?.cards ?? []).reduce((n, c) => n + (c?.length ?? 0), 0));
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
 /** Both printing and publishing wait for the fact-check and for every high-severity flag to have a decision. */
@@ -271,6 +274,7 @@ async function downloadZip() {
       <p class="crumbs"><span>Peer Tutoring Studio</span></p>
       <h1>Deck builder</h1>
       <p class="lede">Lecture handouts and lab manuals become a question-first deck: short concept cards built on whole slides, with cloze blanks on the ideas the exam tests.</p>
+      <p v-if="numbers" class="lede">{{ numbers }}</p>
       <p v-if="job?.published" class="lede live" role="status">
         Published at <a :href="job.published.url" target="_blank" rel="noopener">{{ job.published.url }}</a> (<a :href="tutorLiveUrl" target="_blank" rel="noopener">tutor deck</a>)<template v-if="stillBuilding">; GitHub Pages is still building, so the link works in a few minutes</template>.
       </p>
