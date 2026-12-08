@@ -73,7 +73,9 @@ export function checkAcKeys(keys: AcKey[], items: PoolItem[]): string[] {
       continue;
     }
     const line = key[0]!;
-    if (item.keyAnswer && (line.basis !== 'key' || bareAnswer(line.answer) !== bareAnswer(item.keyAnswer))) {
+    // An open line keeps the key with or without a closing full stop; a multiple-choice line is the letters only.
+    const keeps = !!item.keyAnswer && (item.options ? line.answer.trim() === item.keyAnswer : bareAnswer(line.answer) === bareAnswer(item.keyAnswer));
+    if (item.keyAnswer && (line.basis !== 'key' || !keeps)) {
       problems.push(`AC item ${item.id} has an official key (${item.keyAnswer}); keep that answer with basis "key", and add a recall note if the lecture disagrees.`);
     }
     if (!item.keyAnswer && line.basis === 'key') problems.push(`AC item ${item.id} has no official key, so its basis cannot be "key".`);
@@ -81,7 +83,6 @@ export function checkAcKeys(keys: AcKey[], items: PoolItem[]): string[] {
       problems.push(`AC item ${item.id} is answered from textbook knowledge; end its explanation with "(not in the handout)".`);
     }
     // An official key may mark several letters ("AC"); a line that keeps it is the one answer allowed more than one.
-    const keeps = !!item.keyAnswer && bareAnswer(line.answer) === bareAnswer(item.keyAnswer);
     if (item.options && line.basis !== 'uncertain' && !keeps && !new RegExp(`^[A-${'ABCDEFGH'[item.options.length - 1]}]$`).test(line.answer.trim())) {
       problems.push(`AC item ${item.id} has ${item.options.length} options, so its answer must be one letter from A to ${'ABCDEFGH'[item.options.length - 1]}.`);
     }
