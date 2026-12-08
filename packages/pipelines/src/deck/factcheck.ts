@@ -19,8 +19,8 @@ export interface DeckClaim {
   claim: Claim;
   label: string;
   section: number;
-  /** The writer's answer its text came from, as `deckUnit` names it, so the fact-check knows who wrote it. */
-  unit: string;
+  /** The units its text came from, as `deckUnit` names them: its own and those its writer read, so the fact-check knows who wrote it. */
+  units: string[];
   /** A table row is checked with its header; a fix cannot be written back cell by cell, so it goes in the message. */
   tableRow?: true;
   /** What the Review tells the tutor before they decide on a Flag of this Claim. */
@@ -99,9 +99,12 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
   (job.plan?.sections ?? []).forEach((section, i) => {
     const pages = range(section.from, section.to);
     const cite = (first: number[] = []) => [...new Set([...first, ...pages])].map((page) => ({ locator: { kind: 'page' as const, sourceId: section.source, page } }));
-    const add = (unit: string, id: string, text: string, label: string, outside: boolean, citations = cite(), extra: Pick<DeckClaim, 'tableRow' | 'note'> = {}) =>
-      out.push({ claim: { id, text, citations: outside ? [] : citations, outsideKnowledge: outside }, label, section: i, unit, ...extra });
-    const by = { cards: deckUnit('cards', section.id), answers: deckUnit('answers', section.id), layers: deckUnit('layers', section.id) };
+    const add = (units: string[], id: string, text: string, label: string, outside: boolean, citations = cite(), extra: Pick<DeckClaim, 'tableRow' | 'note'> = {}) =>
+      out.push({ claim: { id, text, citations: outside ? [] : citations, outsideKnowledge: outside }, label, section: i, units, ...extra });
+    // Cards are written from the plan; answers from the cards and the past papers; layers from all of them.
+    const cardsFrom = [deckUnit('plan'), deckUnit('cards', section.id)];
+    const answersFrom = [...cardsFrom, ...(sectionQuestions(job, i).length ? [deckUnit('papers')] : []), deckUnit('answers', section.id)];
+    const by = { cards: cardsFrom, answers: answersFrom, layers: [...answersFrom, deckUnit('layers', section.id)] };
     const layers = job.layers[i];
     const cards = job.cards[i] ?? [];
     for (const card of cards) {
@@ -146,7 +149,7 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
     }
     const at = `Section ${section.id} “${section.short}”`;
     const onCards = cite(pagesOf(cards));
-    add(deckUnit('plan'), `${section.id}.p`, `${plain(section.blurb)} (section “${section.title}”)`, `${at}, section blurb`, false, onCards);
+    add([deckUnit('plan')], `${section.id}.p`, `${plain(section.blurb)} (section “${section.title}”)`, `${at}, section blurb`, false, onCards);
     if (layers) {
       add(by.layers, `${section.id}.big`, `${plain(layers.big)} (section “${section.title}”)`, `${at}, Thai big picture`, false, onCards);
       layers.traps.forEach((t, n) => add(by.layers, `${section.id}.t${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, exam trap ${n + 1}`, false, onCards));
@@ -161,7 +164,7 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
     const cite = [{ locator: flow.cite }];
     const nodeById = new Map(flow.nodes.map((n) => [n.id, n]));
     // A section's cards writer writes its flowcharts.
-    const push = (id: string, text: string, label: string) => out.push({ claim: { id, text, citations: cite, outsideKnowledge: false }, label, section: sIdx, unit: deckUnit('cards', secId) });
+    const push = (id: string, text: string, label: string) => out.push({ claim: { id, text, citations: cite, outsideKnowledge: false }, label, section: sIdx, units: [deckUnit('plan'), deckUnit('cards', secId)] });
     for (const n of flow.nodes) {
       push(`${head}.fn.${flow.id}.${n.id}`, `${n.label} (flowchart “${flow.title}”, ${n.kind} box)`, `Section ${secId}, flowchart “${flow.title}”, box “${n.label}”`);
       if (n.note) push(`${head}.fnn.${flow.id}.${n.id}`, `${n.note} (flowchart “${flow.title}”, note on box “${n.label}”)`, `Section ${secId}, flowchart “${flow.title}”, note on box “${n.label}”`);
@@ -212,7 +215,7 @@ export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJ
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): DeckJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
-  await verifyClaims(deps.gateway, { groups, outside, rules: 'deck', avoid: (claim) => writers([byId.get(claim.id)!.unit]) }, async (done, total, finished) => {
+  await verifyClaims(deps.gateway, { groups, outside, rules: 'deck', avoid: (claim) => writers(byId.get(claim.id)!.units) }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
     if (finished.answer) paid.push(finished.answer);
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
