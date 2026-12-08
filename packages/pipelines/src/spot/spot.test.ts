@@ -271,6 +271,26 @@ describe('a station a fallback writer wrote (#181)', () => {
     });
   });
 
+  it('asks Claude again for the station Gemini wrote through OpenRouter when an older fact-check had Gemini check it through Google, as the family is the same', async () => {
+    const checked = await run(writing3).done;
+    // The writer's fallback was Gemini through OpenRouter; the older fact-check asked Gemini through Google's own API.
+    const viaOpenRouter = 'openrouter:google/gemini-4-hydrogen';
+    const older: SpotJob = {
+      ...checked,
+      done: checked.done.filter((s) => s !== 'factcheck'),
+      log: checked.log.map((e) => (e.stage === 'write' && e.model === 'google:gemini-4-carbon' ? { ...e, model: viaOpenRouter } : e)),
+      verdicts: checked.verdicts.map((v) => ({ ...v, model: 'google:gemini-4-carbon' })),
+    };
+    expect(older.log.filter((e) => e.unit === 's3').map((e) => [e.kind, e.model])).toEqual([['fallback', viaOpenRouter], ['call', viaOpenRouter]]);
+    const { gateway, sent } = bestCloud(reply);
+    const job = await runSpot(older, { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async () => {} });
+    expect(sent.map((s) => [s.host, claimsIn(s.body)])).toEqual([['api.anthropic.com', S3]]);
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual({
+      ...Object.fromEntries(S1.map((id) => [id, 'google:gemini-4-carbon'])),
+      ...Object.fromEntries(S3.map((id) => [id, 'anthropic:claude-opus-5-5'])),
+    });
+  });
+
   it('has no model check a Claim an older fact-check had Gemini check in a spot test logged before units existed, though Claude wrote first', async () => {
     const checked = await run(writing3).done;
     // As older code left it: no log line names a unit, so Claude, which wrote station 1 first, and Gemini, which wrote
