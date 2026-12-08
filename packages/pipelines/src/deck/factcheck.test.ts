@@ -485,6 +485,10 @@ describe('deck fact-check', () => {
     const offStop = writeDeckClaim(stop, 'R1.a', 'Answer: B. Only CN IX.')!;
     expect(stored(offStop)).toMatchObject({ basis: 'handout', recallNote: 'The official key says A.' });
     expect(stored(writeDeckClaim(offStop, 'R1.a', 'Answer: A. The vagus carries it.')!)).toMatchObject({ basis: 'key', recallNote: null });
+    // So is a key of several letters written so, which a fix names by its letters, as on main.
+    const severalStop = { ...several, pool: several.pool.map((item) => (item.id === 'ac-1' ? { ...item, keyAnswer: 'AB.' } : item)) };
+    const offSeveral = writeDeckClaim(severalStop, 'R1.a', 'Answer: B. Only CN IX.')!;
+    expect(stored(writeDeckClaim(offSeveral, 'R1.a', 'Answer: AB. Both are marked.')!)).toMatchObject({ answer: 'AB', basis: 'key', recallNote: null });
   });
 
   it('keeps the note an answer moved off the official key gets out of the Claims, as it says only what the key says', () => {
