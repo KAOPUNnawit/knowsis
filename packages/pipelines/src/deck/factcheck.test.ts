@@ -271,6 +271,14 @@ describe('deck fact-check', () => {
     expect(() => writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${fix}`)).toThrow(/Answer:/);
   });
 
+  it('reads an answer with a dotted abbreviation that the key repeats whole (shape probe), and keeps its Thai reasons', () => {
+    const fda = 'U.S. Food and Drug Administration';
+    const keyed = openR1(fda, fda, WHY);
+    const saved = writeDeckClaim(keyed, 'R1.a', `Answer: ${fda}. See slide 2.`);
+    expect(storedR1(saved)).toMatchObject({ answer: fda, explanation: 'See slide 2.', basis: 'key' });
+    expect(shown(saved).thai).toEqual(shown(keyed).thai);
+  });
+
   it.each(['carotid sinus nerve มาจาก CN IX. See slide 2.', 'because slide 2 says so. See slide 2.', '2 slides say so. See slide 2.'])(
     'refuses "Answer: Glossopharyngeal nerve. %s" (shape probe) on R1 keyed so, rather than store it glued and off the key',
     (reason) => {

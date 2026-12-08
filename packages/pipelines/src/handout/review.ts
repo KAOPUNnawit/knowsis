@@ -98,7 +98,7 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     // The old answer stays whole when the fix repeats it, full stops and all, the longest first. The answer then ends at
     // the next full stop that is not part of it, and only if that one ends it: one that may also be part of it leaves two
     // readings, so the fix is refused.
-    const whole = olds.filter((o) => said.startsWith(`${o}.`) && fullStop(said, o.length) !== 'part').reduce((a, b) => (b.length > a.length ? b : a), '');
+    const whole = olds.filter((o) => said.startsWith(`${o}.`)).reduce((a, b) => (b.length > a.length ? b : a), '');
     const stop = [...said.matchAll(/\./g)].map((m) => ({ at: m.index, does: fullStop(said, m.index) })).find((s) => s.at >= whole.length && s.does !== 'part');
     if (stop?.does === 'either') {
       return `the full stop after "${said.slice(0, stop.at).trim()}" may end the answer or be part of it. Write the answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line.`;
