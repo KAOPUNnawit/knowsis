@@ -4,6 +4,7 @@ import { CheckedVerdict } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { WebUrl, logAnswers } from '../handout/job.ts';
 import { LectureSource } from '../handout/source.ts';
+import { spentField, timeStage } from '../spent.ts';
 import { factcheckCase } from './factcheck.ts';
 import { CasePlan, WrittenFlow, WrittenSlide, planCase, writeFlow, writeSlide } from './write.ts';
 
@@ -27,6 +28,8 @@ export const CaseJob = z.object({
   /** The course files. The id "case" is the case's own. */
   sources: z.array(LectureSource).min(1),
   done: z.array(z.enum(CASE_STAGES)),
+  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
+  spent: spentField(CASE_STAGES),
   /** The web pages a provider's fetch tool returned text for. A slide may cite a web page only if it is here. */
   opened: z.array(OpenedPage).default([]),
   plan: CasePlan.optional(),
@@ -100,8 +103,7 @@ export const nextCaseStage = (job: CaseJob) => CASE_STAGES.find((s) => !job.done
 export async function runCase(job: CaseJob, deps: CaseDeps, until?: CaseStage): Promise<CaseJob> {
   let current = job;
   for (let stage = nextCaseStage(current); stage; stage = nextCaseStage(current)) {
-    current = await RUNNERS[stage](current, deps);
-    current = { ...current, done: [...current.done, stage] };
+    current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage](current, d))), done: [...current.done, stage] };
     await deps.save(current);
     if (stage === until) break;
   }
