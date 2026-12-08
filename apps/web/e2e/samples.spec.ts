@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, type Route, expect, test } from '@playwright/test';
 import { CORS, connect, geminiJson } from './fixtures.ts';
 
 const SAMPLES = [
@@ -64,6 +64,35 @@ test('each sample starts a deck with its PDF, named after the sample', async ({ 
     await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
     expect(planner.slice(before).some((body) => body.includes(base64(sample.file)))).toBe(true);
   }
+});
+
+test('a deck sample that does not load says why once, on its form and on a deck screen opened while it loaded', async ({ page }) => {
+  await mockModels(page);
+  // Each Medicine download waits until the test fails it.
+  const downloads: Route[] = [];
+  await page.route(/samples\/cardiac-cycle\.pdf/, (route) => void downloads.push(route));
+  const lose = async (n: number) => {
+    await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(n);
+    await downloads[n - 1]!.fulfill({ status: 404, body: 'gone' });
+  };
+  const alert = page.getByRole('alert');
+  const medicine = page.getByRole('button', { name: 'Medicine' });
+
+  await page.goto('#/tutoring');
+  await medicine.click();
+  await lose(1);
+  await expect(alert).toHaveText('The Medicine sample did not load (HTTP 404).');
+  await expect(medicine).toBeEnabled();
+
+  await medicine.click();
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.goto('#/tutoring');
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toHaveText('Loading the Medicine sample…');
+  await lose(2);
+  await expect(alert).toHaveText('The Medicine sample did not load (HTTP 404).');
+  await expect(medicine).toBeEnabled();
+  expect(await saved(page, 'listDecks')).toBe(0);
 });
 
 /** The forms that offer samples: their screen, the saved Jobs they make, and how the screen shows the Medicine sample's Job. */
