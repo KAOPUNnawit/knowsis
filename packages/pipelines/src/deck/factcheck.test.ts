@@ -255,8 +255,16 @@ describe('deck fact-check', () => {
   };
   const storedR1 = (job: DeckJob) => job.answers[0]!.find((a) => a.id === 'ac-1')!;
 
-  it.each(['approx. 5 mg', 'e.g. aspirin', 'Hep. B'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
+  it.each(['approx. 5 mg', 'e.g. aspirin'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
     expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${answer}. See slide 2.`))).toMatchObject({ answer, explanation: 'See slide 2.' });
+  });
+
+  it.each(['Hep. B. See slide 2.', 'Vagus nerve. X. See slide 2.'])('refuses "Answer: %s" (shape probe), whose lone letter may end the answer or open the reason', (fix) => {
+    expect(() => writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${fix}`)).toThrow(/Answer:/);
+  });
+
+  it('saves "Hep. B" typed alone on the line after "Answer:"', () => {
+    expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer: Hep. B\nSee slide 2.'))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 2.' });
   });
 
   it.each(['Amoxicillin p.o. See slide 2. It is on the list.', 'U.S. Food and Drug Administration. See slide 2.'])('refuses "Answer: %s" (shape probe), whose dotted abbreviation may end the answer or be part of it', (fix) => {

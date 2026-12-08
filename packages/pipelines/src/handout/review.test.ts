@@ -169,7 +169,22 @@ describe('reviews', () => {
       expect(() => fixed('t1.ac.ac-1', `Answer: ${fda}. See slide 3.`, cut)).toThrow(/Answer:/);
     });
 
-    it.each(['approx. 5 mg', 'e.g. aspirin', 'Hep. B'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
+    // Shape probes: a lone capital letter that ends a sentence after a full stop. The answer may end in it ("Hep. B. See
+    // slide 3.") or the reason may start with it ("Vagus nerve. X. See slide 3."); one shape, so both are refused. The answer
+    // typed alone on its line, or the key repeated whole, is saved.
+    it.each(['Hep. B. See slide 3.', 'Vagus nerve. X. See slide 3.'])('refuses "Answer: %s" (shape probe)', (fix) => {
+      expect(() => fixed('t1.ac.ac-1', `Answer: ${fix}`, open('West Nile virus'))).toThrow(/Answer:/);
+      expect(() => fixed('t1.check.1', `Answer: ${fix}`, job())).toThrow(/Answer:/);
+      expect(() => fixed('sum1.quiz2', `Answer: ${fix}`)).toThrow(/Answer:/);
+    });
+
+    it('saves "Hep. B" typed alone on its line, or repeated whole as the key', () => {
+      expect(key(fixed('t1.ac.ac-1', 'Answer: Hep. B\nSee slide 3.', open('West Nile virus')))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
+      expect(fixed('t1.check.1', 'Answer: Hep. B\nSee slide 3.', job()).pages[0]!.checks[0]).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer: Hep. B. See slide 3.', open('Hep. B', 'Hep. B')))).toMatchObject({ answer: 'Hep. B', basis: 'key' });
+    });
+
+    it.each(['approx. 5 mg', 'e.g. aspirin'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
       expect(key(fixed('t1.ac.ac-1', `Answer: ${answer}. See slide 3.`, open('West Nile virus')))).toMatchObject({ answer, explanation: 'See slide 3.' });
       expect(fixed('t1.check.1', `Answer: ${answer}. See slide 3.`, job()).pages[0]!.checks[0]).toMatchObject({ answer, explanation: 'See slide 3.' });
       // With no reason after it, the abbreviation's full stop is not where the answer ends.
