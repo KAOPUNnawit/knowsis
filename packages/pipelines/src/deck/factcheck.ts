@@ -163,7 +163,8 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
     const head = cardId ?? flow.id;
     const cite = [{ locator: flow.cite }];
     const nodeById = new Map(flow.nodes.map((n) => [n.id, n]));
-    // While two sections' flowcharts can share an id (#267), which cards writer drew a stored one is unknown, so its Claims list every section's cards.
+    // A Job does not store which section's cards writer drew a flowchart, and in one saved before #267 a flowchart may have
+    // replaced another section's of its id, so its Claims list every section's cards.
     const units = [deckUnit('plan'), ...(job.plan?.sections ?? []).map((s) => deckUnit('cards', s.id))];
     const push = (id: string, text: string, label: string) => out.push({ claim: { id, text, citations: cite, outsideKnowledge: false }, label, section: sIdx, units });
     for (const n of flow.nodes) {
