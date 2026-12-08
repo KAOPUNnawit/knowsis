@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
-import { CORS, connect } from './fixtures.ts';
+import { CORS, claudeJson, connect } from './fixtures.ts';
 
 const at = '2026-12-07T10:00:00.000Z';
 const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
@@ -99,6 +99,40 @@ test('a deck form opened again says why the deck’s last turn stopped, not why 
   await page.getByRole('button', { name: 'New deck' }).click();
   await expect(page.getByRole('heading', { name: 'Start from your course files' })).toBeVisible();
   await expect(alert).toHaveText('Anthropic returned an error (400).');
+});
+
+test('a turn that ends well leaves no reason from the turn before, on its screen or on one opened after it', async ({ page }) => {
+  const analysis = {
+    title: 'CVS EP.1', overview: 'Heme', topics: [{ start: '00:00:00', end: '00:00:05', title: 'Heme', summary: 'Heme', subtopics: [] }],
+    youtube: { intro: 'Heme', chapters: [], hashtags: [] }, issues: [], summary: [], quiz: [], glossary: [],
+  };
+  let fail = true;
+  await page.route('https://api.anthropic.com/**', (route) =>
+    fail
+      ? route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'No.' } }, headers: CORS })
+      : route.fulfill({ json: claudeJson(analysis), headers: CORS }),
+  );
+  await connect(page);
+  await seed(page, 'lecture');
+  await page.goto('#/lecture');
+  const alert = page.getByRole('alert');
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(alert).toHaveText('Anthropic returned an error (400).');
+
+  fail = false;
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  // The chapters come with the turn's last save, and the note for a file lecture when the turn has ended.
+  const chapters = page.getByRole('heading', { name: 'Chapters' });
+  const ended = page.getByText('To play the recording beside the transcript');
+  await expect(chapters).toBeVisible();
+  await expect(ended).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.goto('#/lecture');
+  await expect(chapters).toBeVisible();
+  await expect(ended).toBeVisible();
+  await expect(alert).toHaveCount(0);
 });
 
 test('a deck screen opened after a run stopped shows the deck as saved since, not as the run left it', async ({ page }) => {
