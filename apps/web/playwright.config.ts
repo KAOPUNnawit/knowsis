@@ -5,6 +5,8 @@ export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
   reporter: process.env.CI ? 'github' : 'list',
+  // The runner shares its PC with other test runs and local models, so there an assertion and a test get three times the default wait.
+  ...(process.env.CI ? { timeout: 90_000, expect: { timeout: 15_000 } } : {}),
   use: { baseURL: 'http://localhost:5173/knowsis/', trace: 'retain-on-failure' },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 860 } } },
