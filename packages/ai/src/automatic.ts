@@ -39,9 +39,15 @@ function candidates(role: Role, provider: ProviderId): ModelChoice[] {
   return [presetChoice(role, provider), presetChoice('writer', provider), ...catalog].filter((c): c is ModelChoice => !!c && (!need || canRead(c, need)));
 }
 
-export function automaticRoles(connected: ReadonlySet<ProviderId>): Automatic {
+/**
+ * Fills each Role from the connected providers. `localModels` are the ids the local server listed at its connection
+ * test, tag included as the catalog writes them; a local model is offered only when it is named there, so with `local`
+ * connected and an empty or missing list Automatic names no local model.
+ */
+export function automaticRoles(connected: ReadonlySet<ProviderId>, { localModels = [] }: { localModels?: readonly string[] } = {}): Automatic {
   const providers = ProviderId.options.filter((p) => connected.has(p));
-  const options = (role: Role) => providers.flatMap((p) => candidates(role, p)).sort(byRank);
+  const served = (c: ModelChoice) => c.provider !== 'local' || localModels.includes(c.model);
+  const options = (role: Role) => providers.flatMap((p) => candidates(role, p)).filter(served).sort(byRank);
 
   const roles: Partial<Roles> = {};
   for (const role of Role.options) {
