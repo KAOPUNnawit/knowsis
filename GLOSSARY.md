@@ -121,6 +121,10 @@ _Avoid_: agent (unless it loops with tools), model (a Role is filled by a model)
 A named choice of model for every Role, such as Best quality or Fully local.
 _Avoid_: profile, mode
 
+**Automatic**:
+The Preset-like choice that fills each Role from a person's Connections, and the transcriber also from the Companion: Claude, then GPT, then Gemini, then a local model Knowsis knows by name that the local model server also lists, for writing (a server that lists only other models adds none); a verifier that reads images, from a family other than the writer's whenever one is offered, else the writer's own with a plain warning. A Role nothing offered can fill stays empty and is named.
+_Avoid_: default preset, auto mode
+
 **Connection**:
 A way to reach models: an API key, the ChatGPT sign-in or a local model server.
 _Avoid_: provider (a provider can have several Connections), account
