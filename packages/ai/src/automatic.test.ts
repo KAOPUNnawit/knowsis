@@ -301,7 +301,7 @@ describe('automaticRoles: the result drives the gateway as it is', () => {
   }
 
   /** Asks the writing Role, then the verifier; the refusing Role's model declines. Returns the families that answered. */
-  async function written(connected: ReadonlySet<Provider>, writes: 'planner' | 'writer', refuser: Role) {
+  async function answeredBy(connected: ReadonlySet<Provider>, writes: 'planner' | 'writer', refuser: Role) {
     const r = auto(connected);
     let refuse = false;
     const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
@@ -329,7 +329,7 @@ describe('automaticRoles: the result drives the gateway as it is', () => {
 
   it.each(refusals)('%s, the %s refuses: another family answers, and checks come from a family that did not write whenever three are offered', async (_n, refuser, connected) => {
     const n = families(connected);
-    const outcome = written(connected, refuser === 'planner' ? 'planner' : 'writer', refuser);
+    const outcome = answeredBy(connected, refuser === 'planner' ? 'planner' : 'writer', refuser);
     // A fallback is another family than its Role's; the verifier's is never the writer's either, so it needs a third.
     if (n < (refuser === 'verifier' ? 3 : 2)) return expect(outcome).rejects.toMatchObject({ problem: 'refused' });
     const { wrote, checked } = await outcome;
