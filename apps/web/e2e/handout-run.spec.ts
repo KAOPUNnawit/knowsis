@@ -58,6 +58,27 @@ test('a Handout screen opened again during a run says why the run stopped', asyn
   expect(planner).toHaveLength(1);
 });
 
+test('Continue after a stop shows no old reason while the turn runs, and the next stop shows only its own', async ({ page }) => {
+  const planner = await mockModels(page);
+  const offline = (route: Route) => route.abort('internetdisconnected');
+  await page.route(PLANNER, offline);
+  await page.goto('#/handout');
+  await page.getByRole('button', { name: 'Medicine' }).click();
+  await expect(page.getByRole('alert')).toContainText('Could not reach Anthropic', { timeout: 30_000 });
+
+  await page.unroute(PLANNER, offline);
+  const { waiting, answer } = await holdPlanner(page);
+  await page.getByRole('button', { name: 'Continue: Topic plan' }).click();
+  await expect.poll(() => waiting.length, { timeout: 30_000 }).toBe(1);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  // The planner answers that the account has no credit: that is the reason now, and the old one is gone.
+  await answer();
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
+  await expect(page.getByRole('alert')).not.toContainText('Could not reach');
+  expect(planner).toHaveLength(1);
+});
+
 test('a sample tapped on Home while another sample loads starts nothing more', async ({ page }) => {
   const planner = await mockModels(page);
   let release = () => {};
