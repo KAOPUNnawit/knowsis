@@ -94,12 +94,34 @@ const DECK: WritePath<DeckJob> = {
   save: (job, text) => writeDeckClaim(job, 'R1.a', text.trim()),
   stored: (job) => ({ ...job.answers[0]![0]!, thai: job.layers[0]!.questions[0]!.bullets }),
 };
-const save = <J>(p: WritePath<J>, job: J, text: string): J | undefined => {
+/** Saves `text`, or gives the refusal's message. */
+const attempt = <J>(p: WritePath<J>, job: J, text: string): J | string => {
   try {
     return p.save(job, text);
-  } catch {
-    return undefined;
+  } catch (error) {
+    return (error as Error).message;
   }
+};
+const save = <J>(p: WritePath<J>, job: J, text: string): J | undefined => {
+  const after = attempt(p, job, text);
+  return typeof after === 'string' ? undefined : after;
+};
+
+/**
+ * The fix a refusal tells the person to type for `answer` and `reason`, built from the form its message names, or none
+ * when it names no form this test can follow. A message that names a form which is refused again fails the properties.
+ */
+function retyped(message: string, answer: string, reason: string): string | undefined {
+  if (message.includes('on a line of its own under "Answer:"')) return `Answer:\n${answer}\n${reason}`;
+  if (/start the reason after it with a capital letter|<Why, starting with a capital letter>/.test(message)) return `Answer: ${answer}. ${reason.charAt(0).toUpperCase()}${reason.slice(1)}`;
+  return undefined;
+}
+/** Saves `text`, or, when it is refused, the fix retyped as its message says. */
+const saveOrRetype = <J>(p: WritePath<J>, job: J, text: string, answer: string, reason: string): { after: J | undefined; refused: boolean } => {
+  const first = attempt(p, job, text);
+  if (typeof first !== 'string') return { after: first, refused: false };
+  const again = retyped(first, answer, reason);
+  return { after: again === undefined ? undefined : save(p, job, again), refused: true };
 };
 const show = (s: Stored) => `${JSON.stringify(s.answer)} basis ${s.basis}${s.recallNote ? `, note ${JSON.stringify(s.recallNote)}` : ''}${s.thai?.length === 0 ? ', Thai bullets gone' : ''}`;
 
@@ -141,20 +163,46 @@ function boxMoved<J>(p: WritePath<J>): { moved: string[]; refused: number; saved
       for (const [how, job] of forms) {
         if (!job) continue;
         const before = p.stored(job);
-        // A refused box has a way out, the one its message names: the answer on a line of its own, the reason after it.
-        const unchanged = save(p, job, p.box(job));
-        const after = unchanged ?? save(p, job, `Answer:
-${before.answer}
-${before.explanation}`);
+        // A refused box has a way out, the one its message names.
+        const { after, refused: again } = saveOrRetype(p, job, p.box(job), before.answer, before.explanation);
         saved++;
-        if (!unchanged) refused++;
+        if (again) refused++;
         if (!after || show(p.stored(after)) !== show(before)) {
-          moved.push(`${p.name}, ${how}, ${JSON.stringify(reason)}: ${show(before)} -> box ${JSON.stringify(p.box(job))}${unchanged ? '' : ' refused, typed on its own line'} -> ${after ? show(p.stored(after)) : 'refused'}`);
+          moved.push(`${p.name}, ${how}, ${JSON.stringify(reason)}: ${show(before)} -> box ${JSON.stringify(p.box(job))}${again ? ' refused, retyped as its message says' : ''} -> ${after ? show(p.stored(after)) : 'refused'}`);
         }
       }
     }
   }
   return { moved, refused, saved };
+}
+
+/** Reasons that open, after a key letter's full stop, with a dotted abbreviation, a number or a capital word. */
+const LETTER_REASONS = [
+  ...REASONS, 'I.V. is faster.', 'U.S. guidance says so.', 'E.g. slide 3 shows it.', 'I.e. the vagus.', 'P.o. is fine.', '2 doses are given.',
+  'Two doses are given.', 'mRNA vaccines exist.', 'เพราะเป็น DNA virus',
+];
+
+/**
+ * Every fix "Answer: <letter>. <reason>" on an open item keyed by that letter, stored as the key or as another letter,
+ * that stores anything but the key with that reason, saved as typed or, when refused, retyped as its message says.
+ */
+function letterMoved<J>(p: WritePath<J>): string[] {
+  const moved: string[] = [];
+  for (const key of ['B', 'C']) {
+    for (const written of [key, `${key}.`]) {
+      for (const stored of [key, 'D']) {
+        for (const reason of LETTER_REASONS) {
+          const fix = `Answer: ${key}. ${reason}`;
+          const { after, refused: again } = saveOrRetype(p, p.job(stored, written, 'Old reason.'), fix, key, reason);
+          const s = after && p.stored(after);
+          // The Thai reasons argued for the stored answer, so they go when it moves.
+          const meant = s && s.answer === key && s.basis === 'key' && s.recallNote === null && s.explanation.toLowerCase() === reason.toLowerCase() && (stored !== key || s.thai?.length !== 0);
+          if (!meant) moved.push(`${p.name}, stored ${stored}, key ${JSON.stringify(written)}: ${JSON.stringify(fix)}${again ? ' refused, retyped as its message says' : ''} -> ${s ? `${show(s)}, reason ${JSON.stringify(s.explanation)}` : 'refused'}`);
+        }
+      }
+    }
+  }
+  return moved;
 }
 
 describe('an answer fix on an open item', () => {
@@ -179,6 +227,12 @@ ${reason}`;
   // refusal names, and that keeps the answer.
   it('saves the Edit box of any stored answer unchanged, or retyped as its refusal says, without moving it, on the handout and in the deck (property)', () => {
     expect([...boxMoved(HANDOUT).moved, ...boxMoved(DECK).moved]).toEqual([]);
+  }, 30_000);
+
+  // The letter class: an open item keyed by one letter, as when the paper lost its options. "B. <reason>" may be refused,
+  // as "B." may be an initial; retyped as the refusal says, it is the key with that reason, whatever the reason opens with.
+  it('stores the key letter, then any reason, as the key on an open item keyed by a letter, typed so or retyped as its refusal says (property)', () => {
+    expect([...letterMoved(HANDOUT), ...letterMoved(DECK)]).toEqual([]);
   }, 30_000);
 });
 
