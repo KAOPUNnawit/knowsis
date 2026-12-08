@@ -134,6 +134,18 @@ describe('a Claim a fallback wrote (ADR 0004)', () => {
     });
     await expect(verifyClaims(gateway, { groups: [{ claims, pages }], outside: [] })).rejects.toMatchObject({ problem: 'refused' });
   });
+
+  it.each<Problem>(['rate-limit', 'missing-key'])('stops on %s for a Claim a fallback wrote, as for any other, with no stand-in', async (problem) => {
+    const gateway = recordedGateway({
+      'factcheck.evidence': (req) => {
+        if (req.avoid) throw new GatewayError(problem, 'Try again later.', 'anthropic');
+        return supported(req);
+      },
+    });
+    const finished: CheckedVerdict[] = [];
+    await expect(verifyClaims(gateway, { groups: [{ claims, pages }], outside: [], avoid }, (_, __, f) => void finished.push(...f.verdicts))).rejects.toMatchObject({ problem });
+    expect(finished.map((v) => v.claimId)).toEqual(['t1.s1.b1']);
+  });
 });
 
 describe('Flags', () => {
