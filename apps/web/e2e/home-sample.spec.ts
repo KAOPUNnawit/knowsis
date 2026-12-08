@@ -1,0 +1,70 @@
+import { readFileSync } from 'node:fs';
+import { type Page, expect, test } from '@playwright/test';
+import { CORS, connect, geminiJson } from './fixtures.ts';
+
+const base64 = (file: string) => readFileSync(new URL(`../public/samples/${file}`, import.meta.url)).toString('base64');
+
+/** Slide numbers are read from the page images; the planner's provider is out of credit, so a run stops after sending the PDF to the planner. */
+async function mockModels(page: Page): Promise<string[]> {
+  await connect(page);
+  await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+    const body = route.request().postDataJSON() as { contents: Array<{ parts: Array<{ text?: string }> }> };
+    const asked = body.contents.flatMap((c) => c.parts).flatMap((p) => [...(p.text ?? '').matchAll(/^PDF page (\d+):$/gm)].map((m) => Number(m[1])));
+    await route.fulfill({ json: geminiJson({ pages: asked.map((n) => ({ page: n, printed: n === 1 ? null : String(n) })) }), headers: CORS });
+  });
+  const planner: string[] = [];
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    planner.push(route.request().postData() ?? '');
+    await route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }, headers: CORS });
+  });
+  return planner;
+}
+const handouts = (page: Page) =>
+  page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((done) => { const open = indexedDB.open('synapse-jobs'); open.onsuccess = () => done(open.result); });
+    return new Promise<number>((done) => { const count = db.transaction('jobs').objectStore('jobs').count(); count.onsuccess = () => done(count.result); });
+  });
+
+test('one tap on Home starts the Medicine sample handout, and a reload starts nothing more', async ({ page }) => {
+  const planner = await mockModels(page);
+  await page.goto('#/');
+  const samples = page.locator('.hero .try');
+  await expect(samples.getByRole('link')).toHaveText(['Biology', 'Medicine', 'Physics']);
+  await samples.getByRole('link', { name: 'Try the Medicine sample handout' }).click();
+
+  await expect(page.locator('.row', { hasText: 'cardiac-cycle.pdf' })).toContainText('10 pages · lecture handout', { timeout: 30_000 });
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
+  expect(planner.some((body) => body.includes(base64('cardiac-cycle.pdf')))).toBe(true);
+  // The sample has left the address, so neither a reload nor a shared link starts another handout.
+  await expect(page).toHaveURL(/#\/handout$/);
+  expect(await handouts(page)).toBe(1);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle');
+  await page.waitForTimeout(1500);
+  expect(await handouts(page)).toBe(1);
+});
+
+test('an address that names no known sample opens the Handout screen as usual', async ({ page }) => {
+  const planner = await mockModels(page);
+  await page.goto('#/handout?sample=not-a-sample');
+  await expect(page.getByRole('heading', { name: 'Start from a lecture PDF' })).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(planner).toHaveLength(0);
+  expect(await handouts(page)).toBe(0);
+});
+
+test('Home offers no samples until the Preset’s AI is connected, and offers them in judge mode', async ({ page }) => {
+  await page.goto('#/');
+  await expect(page.locator('.hero .status')).toContainText('No AI is connected yet');
+  await expect(page.locator('.hero .try')).toHaveCount(0);
+  // A sample runs the writer and the verifier, so one connected provider of the Preset's two is not enough.
+  await page.evaluate(() => localStorage.setItem('synapse.connections', JSON.stringify({ google: { apiKey: 'AIza-e2e' } })));
+  await page.reload();
+  await expect(page.locator('.hero .status')).toContainText('One more step');
+  await expect(page.locator('.hero .try')).toHaveCount(0);
+
+  await page.route('**/api/session', (route) => route.fulfill({ json: { role: 'judge' } }));
+  await page.reload();
+  await expect(page.locator('.hero .status')).toContainText('Judge mode');
+  await expect(page.locator('.hero .try').getByRole('link')).toHaveCount(3);
+});

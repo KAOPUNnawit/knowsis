@@ -12,6 +12,7 @@ import { STAGE_TEXT, current, live, lockedNotice, pageUrls, queueHandouts, runBa
 import { listJobs, loadJob, opened, saveJob } from '../jobs.ts';
 import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
+import { SAMPLES, loadSample } from '../samples.ts';
 
 const route = useRoute();
 const router = useRouter();
@@ -36,6 +37,15 @@ const nowProgress = computed(() => (busy.value ? progress.value : job.value ? jo
 
 onMounted(async () => {
   saved.value = opened(await listJobs(), route.query.job);
+  // Home's "Try a sample" names the sample in the address. It leaves the address first, so a reload starts nothing.
+  const sample = SAMPLES.find((s) => s.id === route.query.sample);
+  if (!sample) return;
+  await router.replace({ query: {} });
+  try {
+    await startSample(await loadSample(sample));
+  } catch (e) {
+    error.value = errorText(e, 'Loading the sample');
+  }
 });
 watch(turns, async () => {
   if (saved.value) saved.value = (await loadJob(saved.value.id)) ?? saved.value;
