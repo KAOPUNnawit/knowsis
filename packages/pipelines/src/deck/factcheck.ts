@@ -1,7 +1,7 @@
 import { type Claim, type Flag, type Review } from '@knowsis/core';
 import type { Answer } from '@knowsis/ai';
 import { type CheckedVerdict, type ClaimGroup, doseFlag, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
-import { logAnswers } from '../handout/job.ts';
+import { fallbackWriters, logAnswers } from '../handout/job.ts';
 import { bareAnswer } from '../handout/pages.ts';
 import { keepMarks, offKeyNote, readAnswer, reviewedText } from '../handout/review.ts';
 import { PLACEMENT, PREFIX, leakedBlanks } from './cards.ts';
@@ -19,11 +19,19 @@ export interface DeckClaim {
   claim: Claim;
   label: string;
   section: number;
+  /** The writer's answer its text came from, as `deckUnit` names it, so the fact-check knows who wrote it. */
+  unit: string;
   /** A table row is checked with its header; a fix cannot be written back cell by cell, so it goes in the message. */
   tableRow?: true;
   /** What the Review tells the tutor before they decide on a Flag of this Claim. */
   note?: string;
 }
+
+/**
+ * The unit a deck writer's answers are logged under (#181): "plan" for the section plan, which writes every blurb, or one
+ * section's cards (with its flowcharts), answers or layers, such as "R.layers".
+ */
+export const deckUnit = (...[stage, section]: ['plan'] | ['cards' | 'answers' | 'layers', string]) => (section ? `${section}.${stage}` : stage);
 
 const OFFICIAL_KEY = 'This answer follows the official key. A fix that changes it moves the deck away from the key, so approve one only when the key itself is wrong.';
 
@@ -90,8 +98,9 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
   (job.plan?.sections ?? []).forEach((section, i) => {
     const pages = range(section.from, section.to);
     const cite = (first: number[] = []) => [...new Set([...first, ...pages])].map((page) => ({ locator: { kind: 'page' as const, sourceId: section.source, page } }));
-    const add = (id: string, text: string, label: string, outside: boolean, citations = cite(), extra: Pick<DeckClaim, 'tableRow' | 'note'> = {}) =>
-      out.push({ claim: { id, text, citations: outside ? [] : citations, outsideKnowledge: outside }, label, section: i, ...extra });
+    const add = (unit: string, id: string, text: string, label: string, outside: boolean, citations = cite(), extra: Pick<DeckClaim, 'tableRow' | 'note'> = {}) =>
+      out.push({ claim: { id, text, citations: outside ? [] : citations, outsideKnowledge: outside }, label, section: i, unit, ...extra });
+    const by = { cards: deckUnit('cards', section.id), answers: deckUnit('answers', section.id), layers: deckUnit('layers', section.id) };
     const layers = job.layers[i];
     const cards = job.cards[i] ?? [];
     for (const card of cards) {
@@ -107,17 +116,17 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
           if (head === k) return;
           const header = cells(card.lines[head]!);
           const text = cells(line).map((c, n) => (header[n] ? `${header[n]}: ${c}` : c)).join('; ');
-          return add(`${card.id}.l${k + 1}`, `${text}${context}`, `${at}, table row`, false, onCard, { tableRow: true });
+          return add(by.cards, `${card.id}.l${k + 1}`, `${text}${context}`, `${at}, table row`, false, onCard, { tableRow: true });
         }
-        add(`${card.id}.l${k + 1}`, `${plain(line.replace(PREFIX, ''))}${context}`, `${at}, line ${k + 1}`, false, onCard);
+        add(by.cards, `${card.id}.l${k + 1}`, `${plain(line.replace(PREFIX, ''))}${context}`, `${at}, line ${k + 1}`, false, onCard);
       });
       const thai = layers?.cards.find((c) => c.id === card.id);
       const context = ` (card “${card.title}”)`;
-      thai?.keyPoints.forEach((t, n) => add(`${card.id}.k${n + 1}`, `${plain(t)}${context}`, `${at}, Thai key point ${n + 1}`, false, onCard));
-      thai?.explain.forEach((t, n) => add(`${card.id}.x${n + 1}`, `${plain(t)}${context}`, `${at}, Thai explanation ${n + 1}`, false, onCard));
-      thai?.notes.forEach((note, n) => add(`${card.id}.n${n + 1}`, `${plain(note.text)}${context}`, `${at}, tutor note ${n + 1}`, true));
-      if (thai) add(`${card.id}.s`, `${plain(thai.say)}${context}`, `${at}, SAY line`, false, onCard);
-      if (thai?.diagram) add(`${card.id}.d`, `${plain(thai.diagram)}${context}`, `${at}, tutor diagram`, true);
+      thai?.keyPoints.forEach((t, n) => add(by.layers, `${card.id}.k${n + 1}`, `${plain(t)}${context}`, `${at}, Thai key point ${n + 1}`, false, onCard));
+      thai?.explain.forEach((t, n) => add(by.layers, `${card.id}.x${n + 1}`, `${plain(t)}${context}`, `${at}, Thai explanation ${n + 1}`, false, onCard));
+      thai?.notes.forEach((note, n) => add(by.layers, `${card.id}.n${n + 1}`, `${plain(note.text)}${context}`, `${at}, tutor note ${n + 1}`, true));
+      if (thai) add(by.layers, `${card.id}.s`, `${plain(thai.say)}${context}`, `${at}, SAY line`, false, onCard);
+      if (thai?.diagram) add(by.layers, `${card.id}.d`, `${plain(thai.diagram)}${context}`, `${at}, tutor diagram`, true);
     }
     for (const q of sectionQuestions(job, i)) {
       const at = `Section ${section.id}, question ${q.id} (${q.item.years.join(' · ')})`;
@@ -125,23 +134,23 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
       const settled = q.answer && q.answer.basis !== 'uncertain';
       const outside = !settled || q.answer!.basis === 'textbook';
       const onCard = cite(pagesOf([cards[q.card]!]));
-      if (settled) add(`${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard, q.item.keyAnswer && bareAnswer(q.answer!.answer) === bareAnswer(q.item.keyAnswer) ? { note: OFFICIAL_KEY } : {});
+      if (settled) add(by.answers, `${q.id}.a`, `Question: ${ask} Answer: ${q.answer!.answer}. ${q.answer!.explanation}`, `${at}, answer`, outside, onCard, q.item.keyAnswer && bareAnswer(q.answer!.answer) === bareAnswer(q.item.keyAnswer) ? { note: OFFICIAL_KEY } : {});
       const asked = ` (question ${q.id}: “${ask}”)`;
       const layer = layers?.questions.find((x) => x.id === q.id);
-      layer?.bullets.forEach((b, n) => add(`${q.id}.b${n + 1}`, `${plain(b)}${asked}`, `${at}, Thai answer bullet ${n + 1}`, outside, onCard));
-      if (layer?.say) add(`${q.id}.s`, `${plain(layer.say)}${asked}`, `${at}, SAY line`, outside, onCard);
+      layer?.bullets.forEach((b, n) => add(by.layers, `${q.id}.b${n + 1}`, `${plain(b)}${asked}`, `${at}, Thai answer bullet ${n + 1}`, outside, onCard));
+      if (layer?.say) add(by.layers, `${q.id}.s`, `${plain(layer.say)}${asked}`, `${at}, SAY line`, outside, onCard);
       // The note of an answer moved off the official key says what the key says; the key is its source, so it is no Claim.
       const fromKey = !!q.item.keyAnswer && q.answer?.recallNote === offKeyNote(q.item.keyAnswer);
-      if (q.answer?.recallNote && !fromKey) add(`${q.id}.r`, `${plain(q.answer.recallNote)}${asked}`, `${at}, recall note`, outside, onCard);
+      if (q.answer?.recallNote && !fromKey) add(by.answers, `${q.id}.r`, `${plain(q.answer.recallNote)}${asked}`, `${at}, recall note`, outside, onCard);
     }
     const at = `Section ${section.id} “${section.short}”`;
     const onCards = cite(pagesOf(cards));
-    add(`${section.id}.p`, `${plain(section.blurb)} (section “${section.title}”)`, `${at}, section blurb`, false, onCards);
+    add(deckUnit('plan'), `${section.id}.p`, `${plain(section.blurb)} (section “${section.title}”)`, `${at}, section blurb`, false, onCards);
     if (layers) {
-      add(`${section.id}.big`, `${plain(layers.big)} (section “${section.title}”)`, `${at}, Thai big picture`, false, onCards);
-      layers.traps.forEach((t, n) => add(`${section.id}.t${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, exam trap ${n + 1}`, false, onCards));
-      add(`${section.id}.o`, `${plain(layers.open)} (section “${section.title}”)`, `${at}, opening SAY line`, false, onCards);
-      layers.summary.forEach((t, n) => add(`${section.id}.u${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, summary point ${n + 1}`, false, onCards));
+      add(by.layers, `${section.id}.big`, `${plain(layers.big)} (section “${section.title}”)`, `${at}, Thai big picture`, false, onCards);
+      layers.traps.forEach((t, n) => add(by.layers, `${section.id}.t${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, exam trap ${n + 1}`, false, onCards));
+      add(by.layers, `${section.id}.o`, `${plain(layers.open)} (section “${section.title}”)`, `${at}, opening SAY line`, false, onCards);
+      layers.summary.forEach((t, n) => add(by.layers, `${section.id}.u${n + 1}`, `${plain(t)} (section “${section.title}”)`, `${at}, summary point ${n + 1}`, false, onCards));
     }
   });
   for (const flow of job.flows ?? []) {
@@ -150,7 +159,8 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
     const head = cardId ?? flow.id;
     const cite = [{ locator: flow.cite }];
     const nodeById = new Map(flow.nodes.map((n) => [n.id, n]));
-    const push = (id: string, text: string, label: string) => out.push({ claim: { id, text, citations: cite, outsideKnowledge: false }, label, section: sIdx });
+    // A section's cards writer writes its flowcharts.
+    const push = (id: string, text: string, label: string) => out.push({ claim: { id, text, citations: cite, outsideKnowledge: false }, label, section: sIdx, unit: deckUnit('cards', secId) });
     for (const n of flow.nodes) {
       push(`${head}.fn.${flow.id}.${n.id}`, `${n.label} (flowchart “${flow.title}”, ${n.kind} box)`, `Section ${secId}, flowchart “${flow.title}”, box “${n.label}”`);
       if (n.note) push(`${head}.fnn.${flow.id}.${n.id}`, `${n.note} (flowchart “${flow.title}”, note on box “${n.label}”)`, `Section ${secId}, flowchart “${flow.title}”, note on box “${n.label}”`);
@@ -179,7 +189,7 @@ const issueFlag = (issue: DeckJob['issues'][number], index: number): Flag => ({
 /**
  * The fact-check Stage: each section's Claims go to the verifier with only that section's slides (ADR 0004). Each
  * finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet; a stand-in
- * for a Claim the verifier skipped counts as none.
+ * for a Claim the verifier skipped counts as none. A Claim whose unit a fallback wrote goes to none of the families that wrote it.
  */
 export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJob> {
   const claims = deckClaims(job);
@@ -196,17 +206,18 @@ export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJ
     groups.push({ claims: mine, pages });
   }
   const outside = todo.filter((c) => c.claim.outsideKnowledge).map((c) => c.claim);
+  const byId = new Map(claims.map((c) => [c.claim.id, c]));
+  const writers = fallbackWriters(job.log);
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): DeckJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
-  await verifyClaims(deps.gateway, { groups, outside, rules: 'deck' }, async (done, total, finished) => {
+  await verifyClaims(deps.gateway, { groups, outside, rules: 'deck', avoid: (claim) => writers(byId.get(claim.id)!.unit) }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
     if (finished.answer) paid.push(finished.answer);
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
     await deps.save(checked());
   });
   const verdicts = [...kept, ...fresh];
-  const byId = new Map(claims.map((c) => [c.claim.id, c]));
   const uncertain = (job.plan?.sections ?? []).flatMap((section, i) =>
     sectionQuestions(job, i)
       .filter((q) => !q.answer || q.answer.basis === 'uncertain')

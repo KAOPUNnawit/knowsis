@@ -513,7 +513,7 @@ describe('layers a fallback writer wrote (#181)', () => {
   const OTHERS = ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7', 'R1.a', 'R1.r', 'R.p'];
   const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
 
-  it.fails('has the layers Claude declined and Gemini wrote checked by Claude, and the cards, answers and plan by the Preset’s verifier', async () => {
+  it('has the layers Claude declined and Gemini wrote checked by Claude, and the cards, answers and plan by the Preset’s verifier', async () => {
     const { sent, done } = run(writingLayers);
     const job = await done;
     expect(new Set(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.message].join(': ')))).toEqual(new Set(['layers: Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']));
@@ -524,13 +524,23 @@ describe('layers a fallback writer wrote (#181)', () => {
     expect(toGoogle(sent).filter((id) => LAYERS.includes(id))).toEqual([]);
   });
 
-  it.fails('flags each Claim of those layers high, and keeps the publish gate closed, when Claude declines to check them too', async () => {
+  it('flags each Claim of those layers high, and keeps the publish gate closed, when Claude declines to check them too', async () => {
     const { sent, done } = run((body) => writingLayers(body) || checking(body));
     const job = await done;
     const standIns = job.flags.filter((f) => f.message.endsWith('No model from another family could check this; a person must.'));
     expect(standIns.map((f) => [f.claimId, f.severity])).toEqual(LAYERS.map((id) => [id, 'high']));
     expect(checkPublishGate(job.flags, job.reviews)).toEqual({ ok: false, blocking: [job.flags.find((f) => f.id === 'flag-dose-R-C1.n3'), ...standIns] });
     expect(toGoogle(sent).filter((id) => LAYERS.includes(id))).toEqual([]);
+  });
+
+  it('names the unit each Claim came from: the plan, or its section’s cards, answers or layers', () => {
+    const units = deckClaims(layered()).reduce<Record<string, string[]>>((all, c) => ({ ...all, [c.unit]: [...(all[c.unit] ?? []), c.claim.id] }), {});
+    expect(units).toEqual({
+      'R.cards': ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7'],
+      'R.layers': ['R-C1.k1', 'R-C1.x1', 'R-C1.n1', 'R-C1.n2', 'R-C1.n3', 'R-C1.s', 'R-C1.d', 'R1.b1', 'R1.s', 'R2.b1', 'R.big', 'R.t1', 'R.o', 'R.u1'],
+      'R.answers': ['R1.a', 'R1.r'],
+      plan: ['R.p'],
+    });
   });
 
   it('sends the fact-check’s requests as before, all to the Preset’s verifier, when no fallback wrote any part', async () => {

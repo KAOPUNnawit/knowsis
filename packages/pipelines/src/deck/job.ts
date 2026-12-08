@@ -8,7 +8,7 @@ import { bareAnswer } from '../handout/pages.ts';
 import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../handout/papers.ts';
 import { LectureSource } from '../handout/source.ts';
 import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
-import { factcheckDeck } from './factcheck.ts';
+import { deckUnit, factcheckDeck } from './factcheck.ts';
 import { DeckFlow, toDeckDocFlow } from './flow.ts';
 import { SectionPlan, planSections } from './plan.ts';
 import { type LayerQuestion, SectionLayers, VideoPlan, planVideos, writeLayers } from './layers.ts';
@@ -84,7 +84,7 @@ const issuesFor = (job: DeckJob, stage: DeckStage, section: string | undefined, 
 const RUNNERS: Record<DeckStage, Runner> = {
   async plan(job, deps) {
     const { plan, problems, answers } = await planSections(deps.gateway, { sources: job.sources, pdf: deps.pdf, image: (s, p) => deps.image(s, p, 'view') });
-    const next = { ...job, plan, cards: plan.sections.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps)).map((e) => ({ ...e, stage: 'plan' }))] };
+    const next = { ...job, plan, cards: plan.sections.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps), deckUnit('plan')).map((e) => ({ ...e, stage: 'plan' }))] };
     return { ...next, issues: issuesFor(next, 'plan', undefined, problems) };
   },
   async cards(job, deps) {
@@ -105,7 +105,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
         cards: all,
         ...(nextFlows ? { flows: nextFlows } : {}),
         issues: issuesFor(current, 'cards', section.id, problems),
-        log: [...current.log, ...logAnswers('pages', answers, clock(deps)).map((e) => ({ ...e, stage: 'cards' }))],
+        log: [...current.log, ...logAnswers('pages', answers, clock(deps), deckUnit('cards', section.id)).map((e) => ({ ...e, stage: 'cards' }))],
       };
       await deps.save(current);
     }
@@ -161,7 +161,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
         const source = job.sources.find((s) => s.id === section.source)!;
         const result = await answerQuestions(deps.gateway, { section, source, items, cardOf: (item) => cards[item.topic - 1]?.card, image: (p) => deps.image(source.id, p, 'full') });
         ({ answers, problems } = result);
-        current = { ...current, log: [...current.log, ...logAnswers('pages', result.replies, clock(deps)).map((e) => ({ ...e, stage: 'answers' }))] };
+        current = { ...current, log: [...current.log, ...logAnswers('pages', result.replies, clock(deps), deckUnit('answers', section.id)).map((e) => ({ ...e, stage: 'answers' }))] };
       }
       const all = [...current.answers];
       all[i] = answers;
@@ -190,7 +190,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
         ...current,
         layers: all,
         issues: issuesFor(current, 'layers', section.id, problems),
-        log: [...current.log, ...logAnswers('pages', replies, clock(deps)).map((e) => ({ ...e, stage: 'layers' }))],
+        log: [...current.log, ...logAnswers('pages', replies, clock(deps), deckUnit('layers', section.id)).map((e) => ({ ...e, stage: 'layers' }))],
       };
       await deps.save(current);
     }

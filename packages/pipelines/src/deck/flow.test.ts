@@ -224,6 +224,7 @@ describe('deck fact-check with flowcharts', () => {
     for (const c of flowClaims) {
       expect(c.claim.citations).toEqual([{ locator: { kind: 'page', sourceId: 'aud', page: 2 } }]);
       expect(c.claim.outsideKnowledge).toBe(false);
+      expect(c.unit).toBe('S.cards');
     }
     expect(flowClaims.find((c) => c.claim.id === 'S-C1.fn.audiogram.snhl')!.claim.text).toBe('Sensorineural hearing loss (flowchart “Reading a pure-tone audiogram”, outcome box)');
     expect(flowClaims.find((c) => c.claim.id === 'S-C1.fnn.audiogram.snhl')!.claim.text).toBe('Inner ear or CN VIII affected. (flowchart “Reading a pure-tone audiogram”, note on box “Sensorineural hearing loss”)');
