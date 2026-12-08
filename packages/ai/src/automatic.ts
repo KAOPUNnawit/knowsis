@@ -58,13 +58,18 @@ export function automaticRoles(connected: ReadonlySet<ProviderId>, { localModels
   const other = writer && options('verifier').find((c) => familyOf(c) !== familyOf(writer));
   if (other) roles.verifier = other;
 
-  // The next option of another family; the verifier's is never the writer's family (ADR 0004). The gateway calls no Companion model.
   const fallbacks: Partial<Roles> = {};
-  for (const role of Role.options) {
-    const avoid = [roles[role], role === 'verifier' ? writer : undefined].flatMap((c) => (c ? [familyOf(c)] : []));
-    const next = options(role).find((c) => c.provider !== 'companion' && !avoid.includes(familyOf(c)));
+  /** The first option whose family is in none of `never`, and in none of `rather` while one is offered. The gateway calls no Companion model. */
+  const fallBack = (role: Role, never: Array<ModelChoice | undefined>, rather: Array<ModelChoice | undefined> = []) => {
+    const of = (choices: Array<ModelChoice | undefined>) => choices.flatMap((c) => (c ? [familyOf(c)] : []));
+    const open = options(role).filter((c) => c.provider !== 'companion' && !of(never).includes(familyOf(c)));
+    const next = open.find((c) => !of(rather).includes(familyOf(c))) ?? open[0];
     if (next) fallbacks[role] = next;
-  }
+  };
+  // Planner and writer text becomes Claims the verifier checks (ADR 0004). So after one refusal by any of the three, the
+  // family that wrote is not the family that checks whenever a third family is offered.
+  for (const role of Role.options) if (role !== 'verifier') fallBack(role, [roles[role]], role === 'planner' || role === 'writer' ? [roles.verifier] : []);
+  fallBack('verifier', [roles.verifier, roles.planner, writer], [fallbacks.planner, fallbacks.writer]);
 
   const missing = new Set(Role.options.filter((role) => !roles[role]));
   const check: Check =
