@@ -32,7 +32,7 @@ Check that #197, #198 and #199 show as merged. If one is still open, read its ch
    3. Run `gh variable set CI_RUNNER --body knowsis-pc`.
    4. Open a tiny PR and confirm both jobs run on the PC and pass.
 2. **Judge mode live, P0.1 in the plan.** Once the owner has added both keys, redeploy and open `https://knowsis.vercel.app/?judge=<code>`. Run all three samples through Handout and the deck builder, at desktop and at 390 px. This is the first run against real cloud models. Read every Flag and every printed page, and file what breaks.
-3. **Companion on this GPU** (#9): `uv run python scripts/setup_whisper_cpp.py --variant vulkan --model large-v3`, then `uv run knowsis-companion doctor`. Time a 10-minute Thai clip.
+3. **Companion on this GPU** (#9): `uv sync --extra asr --extra dev`, then `uv run python scripts/setup_whisper_cpp.py --variant vulkan --model large-v3`, then `uv run knowsis-companion doctor`. Time a 10-minute Thai clip.
 
 ## Later, on the RTX 3070 Ti PC
 

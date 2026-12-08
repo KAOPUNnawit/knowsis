@@ -74,12 +74,38 @@ def extract(archive: Path, target: Path) -> None:
             t.extractall(target, filter="data")
 
 
+def model_files(model: str) -> list[str]:
+    """The "repo::file" names a whisper.cpp model needs: its ggml file and the voice-activity model."""
+    sys.path.insert(0, str(ROOT / "src"))  # so plain `python scripts/...` works outside `uv run`
+    from knowsis_companion.models import VAD_MODEL, WHISPER_CPP
+
+    if model not in WHISPER_CPP:
+        raise SystemExit(f"Unknown model {model!r}. Known: {', '.join(WHISPER_CPP)}")
+    return [WHISPER_CPP[model].source, VAD_MODEL]
+
+
+def fetch_model(model: str) -> None:
+    files = model_files(model)
+    try:
+        from huggingface_hub import hf_hub_download
+    except ImportError:
+        raise SystemExit(
+            "Downloading a model needs huggingface_hub. Run `uv sync --extra asr`, then this command again."
+        ) from None
+    for spec in files:
+        repo, name = spec.split("::", 1)
+        print(f"Downloading {name} ...")
+        print("  ->", hf_hub_download(repo, name))
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--variant", choices=VARIANTS, default="vulkan")
     p.add_argument("--tag", help="release tag (default: newest release that has the build)")
     p.add_argument("--model", help="also pre-download this ggml model, e.g. large-v3 or large-v3-q5_0")
     a = p.parse_args()
+    if a.model:
+        model_files(a.model)  # an unknown model stops here, before the build is downloaded
 
     tag, url, size = find_asset(a.variant, a.tag)
     target = DEST / a.variant
@@ -102,15 +128,7 @@ def main() -> int:
     print(f"Installed: {cli}")
 
     if a.model:
-        sys.path.insert(0, str(ROOT))
-        from huggingface_hub import hf_hub_download
-
-        from lecture_notes.models import VAD_MODEL, WHISPER_CPP
-
-        for spec in (WHISPER_CPP[a.model].source, VAD_MODEL):
-            repo, name = spec.split("::", 1)
-            print(f"Downloading {name} ...")
-            print("  ->", hf_hub_download(repo, name))
+        fetch_model(a.model)
     return 0
 
 

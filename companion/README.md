@@ -5,7 +5,7 @@ The optional local helper for Knowsis Local: audio from any video, local speech-
 ```sh
 uv sync --extra dev                 # light install: audio and tests
 uv sync --extra asr --extra dev     # adds faster-whisper
-uv run python scripts/setup_whisper_cpp.py --variant vulkan --model large-v3   # AMD builds
+uv run python scripts/setup_whisper_cpp.py --variant vulkan --model large-v3   # AMD builds; --model needs the asr extra
 uv run knowsis-companion doctor
 uv run knowsis-companion transcribe lecture.mp4 --prompt "CVS physiology: excitability, threshold, hyperkalemia"
 ```
