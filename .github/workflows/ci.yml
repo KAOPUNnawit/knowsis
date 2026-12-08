@@ -18,10 +18,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+      # pnpm/action-setup rebuilds the folder pnpm would keep its store in, so a self-hosted runner keeps the store
+      # outside it and installs from disk; GitHub's machines start empty and restore the cache instead (docs/ci.md).
+      - if: runner.environment == 'self-hosted'
+        run: echo "pnpm_config_store_dir=$HOME/.pnpm-store" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm build
