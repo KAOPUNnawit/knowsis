@@ -2,6 +2,7 @@ import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate } from '@knowsis/core';
 import { renderSpotTest } from '@knowsis/engines';
 import { describe, expect, it } from 'vitest';
+import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { applySpotReview } from './factcheck.ts';
 import { type SpotDeps, type SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
@@ -213,5 +214,45 @@ describe('spot-test Pipeline: the fact-check', () => {
     const { d: again, gateway } = deps();
     await runSpot({ ...first, done: ['write'] }, again);
     expect(gateway.calls.map(claimIds)).toEqual([['s3.l0']]);
+  });
+});
+
+describe('a station a fallback writer wrote (#181)', () => {
+  // The real gateway writes each station's answer page, then the fact-check runs.
+  const reply = (body: string) => (checking(body) ? supportedIn(body) : GOOD[Number(/Station (\d+)\./.exec(body)![1])]);
+  const writing3 = (body: string) => body.includes('You write the answer page') && body.includes('Station 3.');
+  const run = (declines?: (body: string) => boolean) => {
+    const { gateway, sent } = bestCloud(reply, declines);
+    return { sent, done: runSpot(job(), { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async () => {} }) };
+  };
+  const S1 = ['s1.q0', 's1.q1', 's1.p0', 's1.r0', 's1.r1'];
+  const S3 = ['s3.q0', 's3.p0', 's3.l0'];
+  const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
+
+  it.fails('has the station Claude declined and Gemini wrote checked by Claude, and the other by the Preset’s verifier', async () => {
+    const { sent, done } = run(writing3);
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.message])).toEqual([['write', 'Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']]);
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual({
+      ...Object.fromEntries(S1.map((id) => [id, 'google:gemini-4-carbon'])),
+      ...Object.fromEntries(S3.map((id) => [id, 'anthropic:claude-opus-5-5'])),
+    });
+    expect(toGoogle(sent).filter((id) => S3.includes(id))).toEqual([]);
+  });
+
+  it.fails('flags each Claim of that station high, and keeps the publish gate closed, when Claude declines to check it too', async () => {
+    const { sent, done } = run((body) => writing3(body) || checking(body));
+    const job = await done;
+    const standIns = job.flags.filter((f) => f.message.endsWith('No model from another family could check this; a person must.'));
+    expect(standIns.map((f) => [f.claimId, f.severity])).toEqual(S3.map((id) => [id, 'high']));
+    expect(checkPublishGate(job.flags, job.reviews)).toEqual({ ok: false, blocking: [job.flags.find((f) => f.id === 'flag-key-3-5'), ...standIns] });
+    expect(toGoogle(sent).filter((id) => S3.includes(id))).toEqual([]);
+  });
+
+  it('sends the fact-check’s requests as before, all to the Preset’s verifier, when no fallback wrote any part', async () => {
+    const { sent, done } = run();
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback')).toEqual([]);
+    expect(sent.filter((s) => checking(s.body)).map((s) => [s.host, claimsIn(s.body)])).toEqual([[GOOGLE, S1], [GOOGLE, S3]]);
   });
 });
