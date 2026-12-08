@@ -141,7 +141,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
       read.push({ file, items: kept });
       report.read.push({ file: file.name, year: file.year, kind: file.kind, kept: kept.length });
       report.dropped.push(...dropped.map((d) => ({ file: file.name, number: d.number, reason: d.reason })));
-      log = [...log, ...logAnswers('papers', answers, clock(deps)).map((e) => ({ ...e, stage: 'papers' }))];
+      log = [...log, ...logAnswers('papers', answers, clock(deps), deckUnit('papers')).map((e) => ({ ...e, stage: 'papers' }))];
     }
     // A section's cards share its slides, so a paper and its key may place one item on neighbouring cards.
     const { pool, merged } = buildPool(read, (a, b) => cards[a - 1]?.section === cards[b - 1]?.section);
@@ -205,7 +205,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
       ...current,
       videoPlan: plan,
       issues: issuesFor(current, 'layers', undefined, problems),
-      log: [...current.log, ...logAnswers('pages', replies, clock(deps)).map((e) => ({ ...e, stage: 'layers' }))],
+      log: [...current.log, ...logAnswers('pages', replies, clock(deps), deckUnit('videos')).map((e) => ({ ...e, stage: 'layers' }))],
     };
   },
   factcheck: factcheckDeck,

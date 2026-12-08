@@ -141,8 +141,8 @@ export function logAnswers(stage: Stage, answers: Answer<unknown>[], now: Date, 
  * The model families that wrote a Claim's units, read from the Job's log, when a fallback wrote any of them; undefined
  * when only the Roles' own models did. A Claim names its own unit and every unit its text was written from, so a summary
  * names the pages it condensed. The fact-check asks a verifier of none of these families (ADR 0004).
- * Every answer outside the fact-check names its unit, so a fallback that names none was logged before units existed and
- * may have written any unit: then every family that answered outside the fact-check wrote every unit.
+ * Every answer outside the fact-check names its unit, so one that names none was logged before units existed and may
+ * have written any unit.
  */
 export function fallbackWriters(log: JobEvent[]): (units: readonly string[]) => string[] | undefined {
   const family = (logged: string) => {
@@ -151,9 +151,8 @@ export function fallbackWriters(log: JobEvent[]): (units: readonly string[]) => 
     return choice.success ? familyOf(choice.data) : 'unknown';
   };
   const writes = log.filter((e) => e.stage !== 'factcheck');
-  const unitless = writes.some((e) => e.kind === 'fallback' && e.unit === undefined);
   return (units) => {
-    const wrote = writes.filter((e) => unitless || (e.unit !== undefined && units.includes(e.unit)));
+    const wrote = writes.filter((e) => e.unit === undefined || units.includes(e.unit));
     if (!wrote.some((e) => e.kind === 'fallback')) return undefined;
     return [...new Set(wrote.flatMap((e) => (e.kind === 'call' && e.model ? [family(e.model)] : [])))];
   };

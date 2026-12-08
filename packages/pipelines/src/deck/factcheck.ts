@@ -28,10 +28,11 @@ export interface DeckClaim {
 }
 
 /**
- * The unit a deck writer's answers are logged under (#181): "plan" for the section plan, which writes every blurb, or one
- * section's cards (with its flowcharts), answers or layers, such as "R.layers".
+ * The unit a deck model's answers are logged under (#181): "plan" for the section plan, which writes every blurb, "papers"
+ * for the past papers read, "videos" for the recording plan, or one section's cards (with its flowcharts), answers or
+ * layers, such as "R.layers".
  */
-export const deckUnit = (...[stage, section]: ['plan'] | ['cards' | 'answers' | 'layers', string]) => (section ? `${section}.${stage}` : stage);
+export const deckUnit = (...[stage, section]: ['plan' | 'papers' | 'videos'] | ['cards' | 'answers' | 'layers', string]) => (section ? `${section}.${stage}` : stage);
 
 const OFFICIAL_KEY = 'This answer follows the official key. A fix that changes it moves the deck away from the key, so approve one only when the key itself is wrong.';
 

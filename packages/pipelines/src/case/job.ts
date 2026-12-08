@@ -71,7 +71,7 @@ const RUNNERS: Record<CaseStage, (job: CaseJob, deps: CaseDeps) => Promise<CaseJ
     if (!deps.gateway.browse) return job;
     const content = [{ type: 'text' as const, text: `The case:\n${job.text}\n\nThe course files already given (look beyond them): ${job.sources.map((s) => s.name).join('; ')}` }];
     const answer = await deps.gateway.browse({ role: 'writer', task: 'case.web', system: BROWSE, content });
-    return { ...job, opened: answer.data, log: logged(job, 'web', [answer], deps) };
+    return { ...job, opened: answer.data, log: logged(job, 'web', [answer], deps, 'web') };
   },
   async plan(job, deps) {
     const { plan, answers } = await planCase(deps.gateway, job, deps);
