@@ -141,6 +141,8 @@ export function logAnswers(stage: Stage, answers: Answer<unknown>[], now: Date, 
  * The model families that wrote a Claim's units, read from the Job's log, when a fallback wrote any of them; undefined
  * when only the Roles' own models did. A Claim names its own unit and every unit its text was written from, so a summary
  * names the pages it condensed. The fact-check asks a verifier of none of these families (ADR 0004).
+ * Every answer outside the fact-check names its unit, so a fallback that names none was logged before units existed and
+ * may have written any unit: then every family that answered outside the fact-check wrote every unit.
  */
 export function fallbackWriters(log: JobEvent[]): (units: readonly string[]) => string[] | undefined {
   const family = (logged: string) => {
@@ -148,8 +150,10 @@ export function fallbackWriters(log: JobEvent[]): (units: readonly string[]) => 
     const choice = ModelChoice.safeParse({ provider: logged.slice(0, at), model: logged.slice(at + 1) });
     return choice.success ? familyOf(choice.data) : 'unknown';
   };
+  const writes = log.filter((e) => e.stage !== 'factcheck');
+  const unitless = writes.some((e) => e.kind === 'fallback' && e.unit === undefined);
   return (units) => {
-    const wrote = log.filter((e) => e.unit !== undefined && units.includes(e.unit));
+    const wrote = writes.filter((e) => unitless || (e.unit !== undefined && units.includes(e.unit)));
     if (!wrote.some((e) => e.kind === 'fallback')) return undefined;
     return [...new Set(wrote.flatMap((e) => (e.kind === 'call' && e.model ? [family(e.model)] : [])))];
   };
@@ -214,7 +218,7 @@ const clock = (deps: HandoutDeps) => deps.now?.() ?? new Date();
 const RUNNERS: Partial<Record<Stage, Runner>> = {
   async inventory(job, deps) {
     const { numbering, answers } = await readNumbering(deps.gateway, job.source, (p) => deps.image(p, 'view'));
-    return { ...job, numbering, log: [...job.log, ...logAnswers('inventory', answers, clock(deps))] };
+    return { ...job, numbering, log: [...job.log, ...logAnswers('inventory', answers, clock(deps), 'numbers')] };
   },
 
   async plan(job, deps) {
@@ -274,7 +278,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     const spots = await placeStations(deps.gateway, { files: spotKeys, outline: topicOutline(plan.topics, job.source), topicCount: plan.topics.length });
     report.read.push(...spotKeys.map((file) => ({ file: file.name, year: spotLabel(file), kind: file.kind, kept: spots.placed.filter((s) => s.file === file.id).length })));
     report.dropped.push(...spots.dropped);
-    log = [...log, ...logAnswers('papers', spots.answers, clock(deps))];
+    log = [...log, ...logAnswers('papers', spots.answers, clock(deps), 'spots')];
     report.merged = merged + spots.merged;
     report.dropped.push(
       ...excluded.map((item) => ({
