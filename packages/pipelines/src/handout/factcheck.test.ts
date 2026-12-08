@@ -1,4 +1,4 @@
-import { type GenerateRequest, PRESETS, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
+import { type Connections, type GenerateRequest, PRESETS, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate } from '@knowsis/core';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -194,16 +194,18 @@ describe('a page a fallback writer wrote (#181)', () => {
     : body.includes('planning a follow-along lecture handout') ? plan
     : topicPage;
   const pagesToWrite: HandoutJob = { ...written(), done: ['inventory', 'plan', 'papers'], pages: [null], issues: [], flags: [] };
-  const run = (claudeDeclines: (body: string) => boolean, job = pagesToWrite, { layouts = [], dramas, until = 'factcheck' }: { layouts?: Measure[]; dramas?: DramaRow[]; until?: Stage } = {}) => {
+  const BOTH: Connections = { anthropic: { apiKey: 'sk-ant-test' }, google: { apiKey: 'AIza-test' } };
+  type Options = { layouts?: Measure[]; dramas?: DramaRow[]; until?: Stage; connections?: Connections; answer?: (body: string) => unknown };
+  const run = (claudeDeclines: (body: string) => boolean, job = pagesToWrite, { layouts = [], dramas, until = 'factcheck', connections = BOTH, answer = reply }: Options = {}) => {
     const sent: Array<{ host: string; body: string }> = [];
     const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const host = new URL(input instanceof Request ? input.url : String(input)).host;
       const body = String(init?.body);
       sent.push({ host, body });
-      const answer = host === GOOGLE ? geminiSays(reply(body)) : claudeDeclines(body) ? claudeRefuses : claudeSays(reply(body));
-      return new Response(JSON.stringify(answer), { headers: { 'content-type': 'application/json' } });
+      const data = host === GOOGLE ? geminiSays(answer(body)) : claudeDeclines(body) ? claudeRefuses : claudeSays(answer(body));
+      return new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
     };
-    const gateway = createGateway({ connections: { anthropic: { apiKey: 'sk-ant-test' }, google: { apiKey: 'AIza-test' } }, roles: best.roles, fallbacks: best.fallbacks, fetch });
+    const gateway = createGateway({ connections, roles: best.roles, fallbacks: best.fallbacks, fetch });
     const measure = async () => layouts.shift() ?? { overflow: [], diagramErrors: [] };
     const done = runHandout(job, { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, measure, ...(dramas ? { dramas } : {}) }, until);
     return { sent, done };
@@ -286,5 +288,35 @@ describe('a page a fallback writer wrote (#181)', () => {
     const job = await done;
     expect(checkedBy(job)).toEqual(all([...T1, ...SUM], 'none'));
     expect(sent).toEqual([]);
+  });
+
+  it('stops, and says which key to add, when the only model of another family has no Connection', async () => {
+    const built = await run(writing, pagesToWrite, { until: 'build' }).done;
+    const { sent, done } = run(() => false, built, { connections: { google: { apiKey: 'AIza-test' } } });
+    await expect(done).rejects.toMatchObject({ problem: 'missing-key', message: 'Add a Anthropic key in AI connections to use Claude Opus 5.5 · high effort.' });
+    expect(sent.flatMap((s) => claimsSent(s.body))).toEqual([]);
+  });
+
+  it.each([1, 11])('tells topic %i of eleven from every other topic, so only its Claims and the summary avoid the fallback’s family', async (n) => {
+    const topics = Array.from({ length: 11 }, (_, t) => ({ title: `The porphyrias, part ${t + 1}`, from: 2 + 2 * t, to: 3 + 2 * t }));
+    const texts = source.pages.slice(1, 3).map((p) => p.text);
+    const eleven: HandoutJob = {
+      ...pagesToWrite,
+      source: { ...source, pageCount: 24, pages: Array.from({ length: 24 }, (_, i) => ({ page: i + 1, text: i === 0 || i === 23 ? source.pages[i === 0 ? 0 : 3]!.text : texts[(i - 1) % 2]!, landscape: true })) },
+      numbering: decideNumbering(24, new Map(Array.from({ length: 24 }, (_, i) => [i + 1, null] as const))),
+      plan: { ...plan, topics, skipped: [{ page: 1, reason: 'Title' }, { page: 24, reason: 'References' }] },
+      pages: topics.map(() => null),
+    };
+    // Each topic's page cites only its own pages.
+    const pageOf = (body: string) => {
+      const { from, to } = topics[Number(/Write the page for topic (\d+),/.exec(body)![1]) - 1]!;
+      const [first, second] = topicPage.sections[0]!.bullets;
+      return { ...topicPage, sections: [{ heading: 'Porphyrias', bullets: [{ ...first!, pages: [from] }, { ...second!, pages: [to] }] }], checks: [{ ...topicPage.checks[0]!, pages: [to] }] };
+    };
+    const { done } = run((body) => body.includes(`Write the page for topic ${n},`), eleven, { answer: (body) => (writing(body) ? pageOf(body) : reply(body)) });
+    const job = await done;
+    const ids = (t: number) => T1.map((id) => id.replace('t1.', `t${t}.`));
+    const others = topics.flatMap((_, t) => (t + 1 === n ? [] : ids(t + 1)));
+    expect(checkedBy(job)).toEqual({ ...all(ids(n), CLAUDE), ...all(others, GEMINI), ...all(SUM, 'none') });
   });
 });
