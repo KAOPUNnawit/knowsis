@@ -147,8 +147,8 @@ describe('pages and build Stages', () => {
     topics: [{ title: 'Heme synthesis', from: 2, to: 3 }, { title: 'The porphyrias', from: 4, to: 5 }],
     skipped: [{ page: 1, reason: 'Title page' }, { page: 6, reason: 'References' }],
   };
-  const synthesis: TopicPage = { ...page, lookalike: null, checks: [], sections: [{ heading: 'Rate-limiting step', bullets: [{ text: '[[⟨ALA synthase⟩]] needs [[vitamin B6]].', contrast: null, pages: [3] }] }] };
-  const porphyrias: TopicPage = { ...page, checks: [], sections: [{ heading: 'AIP', bullets: [{ text: 'Deficiency of [[⟨PBG deaminase⟩]] → [[port-wine]] urine.', contrast: null, pages: [4, 5] }] }] };
+  const synthesis: TopicPage = { ...page, lookalike: null, checks: [{ stem: 'Which vitamin does ALA synthase need?', options: null, answer: 'Vitamin B6', explanation: 'It is the cofactor.', pages: [3] }], sections: [{ heading: 'Rate-limiting step', bullets: [{ text: '[[⟨ALA synthase⟩]] needs [[vitamin B6]].', contrast: null, pages: [3] }] }] };
+  const porphyrias: TopicPage = { ...page, checks: [{ ...page.checks[0]!, pages: [4] }], sections: [{ heading: 'AIP', bullets: [{ text: 'Deficiency of [[⟨PBG deaminase⟩]] → [[port-wine]] urine.', contrast: null, pages: [4, 5] }] }] };
   const summary = { pages: [{ title: 'Summary', sections: [{ heading: 'Heme', bullets: [{ text: '[[⟨ALA synthase⟩]] is rate limiting.', contrast: null, pages: [3] }] }], quiz: [
     { stem: 'Quiz: Which vitamin does ALA synthase need?', options: null, answer: 'Vitamin B6', explanation: 'It is the cofactor.', pages: [3] },
     { stem: 'Think: Why does fasting trigger an attack?', options: null, answer: 'Less glucose, more ALA synthase', explanation: 'Glucose suppresses it.', pages: [4] },
