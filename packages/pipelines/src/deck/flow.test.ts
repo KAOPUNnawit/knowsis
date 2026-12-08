@@ -1,6 +1,7 @@
 import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate, type Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
+import flowApp from '../../../engines/src/deck/flow-app.js?raw';
 import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { checkCards, writeCards } from './cards.ts';
@@ -349,6 +350,44 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
     expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'none'])));
     expect(toGoogle(sent).filter((id) => flow.includes(id))).toEqual([]);
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  /** The slide each card's flowchart cites, as the deck's flowchart widget finds it from the card's `@flow:` line. */
+  const shown = (job: DeckJob) => {
+    const doc = deckDoc(job, (s, p) => `img/${s}-${p}.jpg`);
+    const win: Record<string, unknown> = { PRINT: true, DECK_FLOWS: doc.flows };
+    new Function('window', flowApp)(win);
+    const chart = (win.FLOWS as { printHtml: (id: string) => string }).printHtml;
+    return Object.fromEntries(doc.sections.flatMap((s) => s.items.flatMap((item) => (item.t === 'c' ? item.lines : []).flatMap((line) => {
+      const id = /^@flow:(\w+)$/.exec(line)?.[1];
+      return id ? [[item.id, /<span>([^<]*)<\/span>/.exec(chart(id))?.[1]]] : [];
+    }))));
+  };
+  /** How many flowchart Claims the verifier got, by the section their label names, the page they cite and the pages of evidence sent with them. */
+  const flowChecks = (job: DeckJob, sent: Array<{ body: string }>) => {
+    const section = new Map(deckClaims(job).map((c) => [c.claim.id, c.label.split(',')[0]]));
+    const seen: Record<string, number> = {};
+    for (const { body } of sent.filter((s) => checking(s.body))) {
+      const evidence = [...body.matchAll(/Evidence: PDF page (\d+)/g)].map((m) => m[1]).join(' and ');
+      for (const [, id, page] of body.matchAll(/- claim ([\w.-]+\.f(?:n|nn|e|cv|ce)\.[\w.-]+) \(cites PDF page (\d+)\)/g)) {
+        const key = `${section.get(id!)}: cites page ${page}, sent with pages ${evidence}`;
+        seen[key] = (seen[key] ?? 0) + 1;
+      }
+    }
+    return seen;
+  };
+
+  it.each([
+    ['in plan order', ['S', 'T']],
+    ['when T is planned first', ['T', 'S']],
+  ])('keeps both flowcharts when sections S and T name theirs alike (%s), shows each on its own card and checks each against its own pages', async (_, order) => {
+    const sections = order.map((id) => (id === 'S' ? at('S', 1, 2) : at('T', 3, 3)));
+    const { sent, job } = await run(sections, () => false);
+    expect(job.flows!.map((f) => f.cite.page).sort()).toEqual([2, 3]);
+    expect(shown(job)).toEqual({ 'S-C1': 'Sound slides.pdf, p.2', 'T-C1': 'Sound slides.pdf, p.3' });
+    expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 18 });
+    expect(job.issues).toEqual([]);
+    expect(job.flags).toEqual([]);
   });
 
   // Section T draws its flowchart but places it on no card, and gives it the id of the one S's card places, so T's flowchart
