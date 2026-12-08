@@ -213,7 +213,8 @@ const printLock = computed(() => {
   if (!job.value?.done.includes('factcheck')) return 'Printing waits for the fact-check.';
   return checkPublishGate(job.value.flags, job.value.reviews).ok ? '' : 'Review the high-severity flags first';
 });
-const numbers = computed(() => (job.value && job.value.done.length === STAGES.length ? numbersLine(handoutNumbers(job.value)) : undefined));
+// Shown once the Studio has nothing left to run: the handout is built and fact-checked, and the person's Review comes next.
+const numbers = computed(() => (job.value && !next.value ? numbersLine(handoutNumbers(job.value)) : undefined));
 const report = computed(() => (job.value?.done.includes('factcheck') ? factcheckReport(job.value.verdicts, job.value.flags, job.value.reviews) : undefined));
 const issuesFor = (stage: Stage) => job.value?.issues.filter((i) => i.stage === stage) ?? [];
 
