@@ -3,22 +3,25 @@ import { CORS, connect, openMenu } from './fixtures.ts';
 
 const BUILT = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck'];
 const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
-const handout = (id: string, flags = 0, title = 'Heme') => ({
-  id, kind: 'handout', title, createdAt: new Date().toISOString(), done: BUILT, source,
+const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+const handout = (id: string, flags = 0, title = 'Heme', createdAt = at(0)) => ({
+  id, kind: 'handout', title, createdAt, done: BUILT, source,
   flags: Array.from({ length: flags }, (_, i) => ({ id: `f${i}`, origin: 'verifier', severity: 'medium', kind: 'unsupported', message: 'Slide 2 does not say this.' })),
 });
 const deck = (id: string) => ({ id, kind: 'deck', createdAt: new Date().toISOString(), course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [] });
 
-/** Stores Jobs, then moves to another screen, which is when the sidebar reads them. */
-async function seed(page: Page, jobs: Array<{ save: 'saveJob' | 'saveDeck'; job: object }>) {
+/** Stores Jobs with the files of their source, then opens the Gallery with the menu open. */
+async function seed(page: Page, jobs: Array<{ save: 'saveJob' | 'saveDeck' | 'saveLecture'; job: { id: string } }>) {
   await connect(page);
   await page.goto('#/library');
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await page.evaluate(async (all) => {
     const store = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
     const image = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
-    for (const key of ['pdf:x-1:f1', 'view:x-1:f1:1', 'full:x-1:f1:1']) await store.putFile(key, image);
-    for (const { save, job } of all) await store[save](job);
+    for (const { save, job } of all) {
+      for (const key of [`pdf:${job.id}:f1`, `view:${job.id}:f1:1`, `full:${job.id}:f1:1`]) await store.putFile(key, image);
+      await store[save](job);
+    }
   }, jobs);
   await page.goto('#/gallery');
   await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
@@ -48,6 +51,51 @@ test('the Job that is open is the current row, and no other row of its kind', as
   await openMenu(page);
   await expect(recent(page).getByRole('link', { name: /^Bilirubin, Handout/ })).toHaveAttribute('aria-current', 'page');
   await expect(recent(page).getByRole('link', { name: /^Heme, Handout/ })).not.toHaveAttribute('aria-current', 'page');
+});
+
+test('on the screen of one Job, another row of its kind opens that Job', async ({ page }) => {
+  await seed(page, [{ save: 'saveJob', job: handout('h-s1', 0, 'Heme', at(2)) }, { save: 'saveJob', job: handout('h-s2', 0, 'Bilirubin', at(1)) }]);
+  await recent(page).getByRole('link', { name: /^Heme, Handout/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme');
+  await openMenu(page);
+  await recent(page).getByRole('link', { name: /^Bilirubin, Handout/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bilirubin');
+});
+
+test('a Flag decided on the screen of its Job lowers the count at once', async ({ page }) => {
+  const flag = (id: string) => ({ id, origin: 'lecture-check', severity: 'medium', kind: 'unsupported', message: 'The handout does not say this.', suggestion: 'Say what slide 2 says.', locator: { kind: 'time', sourceId: 'lecture', start: 0, end: 5 } });
+  const segments = [{ start: 0, end: 5, text: 'Heme' }];
+  const lecture = { version: 1, source: { title: 'EP1', durationSec: 60, language: 'th' }, segments, chapters: [{ start: 0, title: 'Intro' }], summary: { overview: 'Heme.', bullets: [{ text: 'Iron', start: 0 }] }, quiz: [], flags: [flag('a'), flag('b')], provenance: { models: {}, createdAt: at(0) } };
+  await seed(page, [{ save: 'saveLecture', job: { id: 'l-1', kind: 'lecture', createdAt: at(0), source: 'file', url: 'a.mp4', title: 'CVS EP1', durationSec: 60, done: ['transcribe', 'analyze'], segments, lecture } }]);
+  await page.goto('#/lecture?job=l-1');
+  await expect(page.getByText('2 still to decide')).toBeVisible();
+  await page.getByRole('main').getByRole('button', { name: 'Dismiss' }).first().click();
+  await expect(page.getByText('1 still to decide')).toBeVisible();
+  await openMenu(page);
+  await expect(recent(page).getByRole('link', { name: 'CVS EP1, Lecture, 1 Flag to review' })).toContainText('Review 1');
+});
+
+test('the five newest Jobs are listed, newest first', async ({ page }) => {
+  const titles = ['Six', 'Five', 'Four', 'Three', 'Two', 'One'];
+  await seed(page, titles.map((title, i) => ({ save: 'saveJob' as const, job: handout(`h-n${i}`, 0, title, at(6 - i)) })));
+  await expect(recent(page).locator('.title')).toHaveText(['One', 'Two', 'Three', 'Four', 'Five']);
+});
+
+test('a Job imported from a ZIP is listed without leaving the Library', async ({ page, browser, viewport }) => {
+  await seed(page, [{ save: 'saveDeck', job: deck('d-z1') }]);
+  await page.goto('#/library');
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export ZIP of CVS I' }).click();
+  const zip = test.info().outputPath('deck.zip');
+  await (await saved).saveAs(zip);
+  const other = await (await browser.newContext({ viewport })).newPage();
+  await connect(other);
+  await other.goto('#/library');
+  await expect(other.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await other.getByLabel('Import ZIP').setInputFiles(zip);
+  await expect(other.getByText('Imported the deck "CVS I".')).toBeVisible();
+  await openMenu(other);
+  await expect(recent(other).getByRole('link', { name: /^CVS I, Deck/ })).toBeVisible();
 });
 
 test('a long title is cut short on its line and leaves the sidebar its width', async ({ page }) => {
