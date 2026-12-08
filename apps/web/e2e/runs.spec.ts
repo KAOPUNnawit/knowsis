@@ -33,7 +33,7 @@ async function seed(page: Page, kind: keyof typeof JOBS) {
 }
 
 for (const kind of Object.keys(JOBS) as Array<keyof typeof JOBS>) {
-  test(`a ${kind} left mid-run is still running when its screen opens again, and no second run starts`, async ({ page, context }) => {
+  test(`a ${kind} left mid-run is still running when its screen opens again, no second run starts, and the screen says why it stopped`, async ({ page, context }) => {
     let asked = 0;
     let answer!: () => void;
     const held = new Promise<void>((done) => (answer = done));
@@ -65,10 +65,16 @@ for (const kind of Object.keys(JOBS) as Array<keyof typeof JOBS>) {
     await expect(other.getByRole('alert')).toHaveText('This is already running in another tab of Knowsis.');
     expect(asked).toBe(1);
 
-    // The run left behind ends on the screen that came back to it.
+    // The run left behind ends on the screen that came back to it, which says why, as does a screen opened after the stop.
     answer();
     await expect(resume).toBeVisible();
     await expect(now).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveText('Anthropic returned an error (400).');
+    await page.goto('#/library');
+    await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+    await page.goto(`#/${JOBS[kind].screen}`);
+    await expect(page.getByRole('alert')).toHaveText('Anthropic returned an error (400).');
+    await expect(resume).toBeVisible();
     expect(asked).toBe(1);
   });
 }
