@@ -65,6 +65,21 @@ describe('seeded-error scoring', () => {
     expect(score.precision).toBe(0.5);
   });
 
+  it('does not count a Flag on a planted Claim as a find when no model judged that Claim (#266)', () => {
+    const verdict = (claimId: string, rationale: string, kind: 'contradicted' | 'uncertain' = 'contradicted') => ({ claimId, verdict: kind, model: 'google:gemini-4-carbon', rationale, quote: null, fix: null });
+    const verdicts = [
+      verdict('t1.s1.b1', 'The page names PBG deaminase.'),
+      verdict('t1.s1.b2', 'The verifier returned no verdict for this claim.', 'uncertain'),
+      verdict('t2.s1.b1', 'No model from another family could check this; a person must.', 'uncertain'),
+    ];
+    const score = scoreSeeded([verifierFlag('t1.s1.b1'), verifierFlag('t1.s1.b2', 'uncertain'), verifierFlag('t2.s1.b1', 'uncertain')], seeded, verdicts);
+    expect(score.rows.map((r) => r.found?.claimId)).toEqual(['t1.s1.b1', undefined]);
+    expect(score.recall).toBe(0.5);
+    // A stand-in's Flag is no model's Flag, so it is neither a find nor an extra Flag.
+    expect(score.extra).toEqual([]);
+    expect(score.precision).toBe(1);
+  });
+
   it('reports no precision when the verifier raised no Flags', () => {
     expect(scoreSeeded([], seeded).precision).toBeUndefined();
   });
