@@ -90,7 +90,7 @@ test('turns a YouTube lecture into a transcript, chapters, quiz and flags that s
   await page.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
   // On Windows the browser stores copied text with CRLF line endings, as Windows apps expect; a paste gives LF back.
-  expect((await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n')).toBe(text);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(process.platform === 'win32' ? text.replaceAll('\n', '\r\n') : text);
   expect(text).toContain('15:05 Ca²⁺ ทำให้ threshold potential สูงขึ้น');
   expect(text).toMatch(/^0:00 Intro$/m);
   expect(text).not.toMatch(/[<>]/);
