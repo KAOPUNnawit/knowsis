@@ -270,8 +270,13 @@ const KIND: Record<string, string> = {
   uncertain: 'The handout does not settle it',
 };
 const page = (f: Flag) => (f.evidence?.kind === 'page' ? ` · handout page ${f.evidence.page}` : '');
-// A Lecture has no Verdicts, and its Flags are those of its Lecture Format file.
-const numbers = computed(() => (job.value && LECTURE_STAGES.every((s) => job.value!.done.includes(s)) ? numbersLine(jobNumbers({ ...job.value, flags: flags.value })) : undefined));
+// A Lecture has no Verdicts, and its Flags are those of its Lecture Format file. The Companion transcribes outside the
+// Stages, so such a transcript has no time: the line then gives none, where the analysis alone would read far too short.
+const numbers = computed(() => {
+  const j = job.value;
+  if (!j || !LECTURE_STAGES.every((s) => j.done.includes(s))) return undefined;
+  return numbersLine(jobNumbers({ ...j, flags: flags.value, spent: j.spent.transcribe === undefined ? {} : j.spent }));
+});
 const resumable = computed(() => job.value && !job.value.done.includes('analyze') && !busy.value);
 </script>
 
