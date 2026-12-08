@@ -266,6 +266,16 @@ describe('deck fact-check', () => {
     },
   );
 
+  it('saves an answer typed alone on the line after "Answer:", with the reason on the next line, and keeps the key’s Thai reasons', () => {
+    const keyed = openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY);
+    const before = shown(keyed);
+    const kept = writeDeckClaim(keyed, 'R1.a', 'Answer: Glossopharyngeal nerve\ncarotid sinus nerve มาจาก CN IX. See slide 2.');
+    expect(storedR1(kept)).toMatchObject({ answer: 'Glossopharyngeal nerve', explanation: 'carotid sinus nerve มาจาก CN IX. See slide 2.', basis: 'key' });
+    expect([shown(kept).thai, shown(kept).say]).toEqual([before.thai, before.say]);
+    const fda = writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer: U.S. Food and Drug Administration\nSee slide 2.');
+    expect(storedR1(fda)).toMatchObject({ answer: 'U.S. Food and Drug Administration', explanation: 'See slide 2.' });
+  });
+
   it('refuses "B. because …" on an open item keyed B, rather than store "B. because the slide says so" off the key', () => {
     expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. because the slide says so. See slide 3.')).toThrow('starting with a capital letter');
   });

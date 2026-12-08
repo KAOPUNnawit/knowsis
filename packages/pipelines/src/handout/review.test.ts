@@ -171,6 +171,26 @@ describe('reviews', () => {
       },
     );
 
+    // The way out of such a refusal, typed in the Edit box: the answer alone on the line after "Answer:", with no full stop
+    // after it, and the reason on the next line. Every full stop in that line is the answer's.
+    it.each([
+      ['U.S. Food and Drug Administration', 'See slide 3.'],
+      ['Glossopharyngeal nerve', 'carotid sinus nerve มาจาก CN IX. See slide 2.'],
+      ['Glossopharyngeal nerve', '2 slides say so. See slide 2.'],
+    ])('saves "%s" typed alone on the line after "Answer:", with "%s" on the next line', (answer, reason) => {
+      const typed = (base: HandoutJob, claimId: string) =>
+        applyReview({ ...base, flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong.', claimId }] }, { flagId: 'f', decision: 'edit', editedText: `Answer: ${answer}\n${reason}`, reviewer: 'Tutor Ploy', at });
+      expect(key(typed(open('Glossopharyngeal nerve', 'Glossopharyngeal nerve'), 't1.ac.ac-1'))).toMatchObject({ answer, explanation: reason });
+      expect(typed(job(), 't1.check.1').pages[0]!.checks[0]).toMatchObject({ answer, explanation: reason });
+      expect(typed(asked(), 'sum1.quiz2').summaries[0]!.quiz[1]).toMatchObject({ answer, explanation: reason });
+    });
+
+    it('reads a line that holds a full stop ending the answer as before, and refuses one that ends in a full stop', () => {
+      const text = 'Answer: Glossopharyngeal nerve. It carries the carotid sinus afferents\nSee slide 2.';
+      expect(key(fixed('t1.ac.ac-1', text, open('West Nile virus')))).toMatchObject({ answer: 'Glossopharyngeal nerve', explanation: 'It carries the carotid sinus afferents\nSee slide 2.' });
+      expect(() => fixed('t1.ac.ac-1', 'Answer: Glossopharyngeal nerve. because slide 2 says so.\nSee slide 2.', open('West Nile virus'))).toThrow(/Answer:/);
+    });
+
     it('reads an open official key written with a full stop, "C.", as the key C', () => {
       const base = open('C.', 'C.');
       const stop: HandoutJob = { ...base, pages: [{ ...base.pages[0]!, acKey: [{ ...key(base)!, recallNote: 'Recalled as B.' }] }] };
