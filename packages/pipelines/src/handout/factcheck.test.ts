@@ -228,7 +228,7 @@ describe('a Claim the verifier returns no Verdict for (#245)', () => {
   it('counts a Claim left out twice as checked by no model, with a high Flag that keeps the publish gate closed', async () => {
     const { job, report } = await check((id) => LEFT_OUT.includes(id));
     expect(report).toMatchObject({ checked: 11, uncertain: 0, unchecked: 4 });
-    expect(handoutNumbers(job).checked).toBe(11);
+    expect(jobNumbers(job).checked).toBe(11);
     // t1.s1.b2 is the one Claim the verifier contradicts.
     const gate = checkPublishGate(job.flags, job.reviews);
     const blocking = gate.ok ? [] : gate.blocking.filter((f) => f.origin === 'verifier');
@@ -267,8 +267,8 @@ describe('a Claim the verifier returns no Verdict for (#245)', () => {
     const left = await check((id) => LEFT_OUT.includes(id));
     const calls = (job: HandoutJob) => job.log.filter((e) => e.stage === 'factcheck' && e.kind === 'call').length;
     expect([calls(whole.job), calls(left.job)]).toEqual([4, 8]);
-    expect(handoutNumbers(whole.job).cost.usd).toBeGreaterThan(0);
-    expect(handoutNumbers(left.job).cost.usd).toBeCloseTo(2 * handoutNumbers(whole.job).cost.usd);
+    expect(jobNumbers(whole.job).cost.usd).toBeGreaterThan(0);
+    expect(jobNumbers(left.job).cost.usd).toBeCloseTo(2 * jobNumbers(whole.job).cost.usd);
   });
 
   it('logs the first ask when the second fails, so a retry asks again only for the Claims it left out', async () => {
