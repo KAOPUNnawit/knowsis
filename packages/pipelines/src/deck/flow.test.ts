@@ -1,11 +1,12 @@
 import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate, type Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
+import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { checkCards, writeCards } from './cards.ts';
 import { applyDeckReview, deckClaims, deckRawText, flowRuleFlags } from './factcheck.ts';
 import { type DeckFlow, DeckFlow as DeckFlowSchema, type ModelDeckFlow, checkDeckFlow, cutoffInSlide, isSafeFlowId } from './flow.ts';
-import { type DeckJob, DeckJob as DeckJobSchema, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { type DeckDeps, type DeckJob, DeckJob as DeckJobSchema, deckDoc, newDeckJob, runDeck } from './job.ts';
 
 const SLIDE_TEXT = 'Pure-tone audiogram: Bone conduction normal when BC ≤ 25 dB HL. Air-bone gap ≥ 10 dB indicates mixed loss; < 10 dB indicates sensorineural loss.';
 
@@ -122,13 +123,14 @@ describe('checkDeckFlow (flowtest)', () => {
   });
 });
 
+const cardWithFlow = {
+  title: 'Pure-tone audiogram',
+  lines: ['> {{Bone conduction}} tests cochlea; {{air conduction}} tests whole path', '- Gap >= 10 dB → {{mixed}} loss', '---', '@flow:audiogram'],
+  figures: [{ page: 2, caption: 'Audiogram decision chart' }],
+};
+
 describe('deck cards and pipeline wiring with flowcharts', () => {
   const section = { id: 'S', short: 'Sound', title: 'Pure-tone audiometry', kind: 'Lecture' as const, blurb: 'Reading audiograms.', source: 'aud', from: 1, to: 2 };
-  const cardWithFlow = {
-    title: 'Pure-tone audiogram',
-    lines: ['> {{Bone conduction}} tests cochlea; {{air conduction}} tests whole path', '- Gap >= 10 dB → {{mixed}} loss', '---', '@flow:audiogram'],
-    figures: [{ page: 2, caption: 'Audiogram decision chart' }],
-  };
 
   it('accepts @flow:<id> when a matching valid flow exists, and sends broken flowcharts back for repair', async () => {
     expect(checkCards([cardWithFlow], section, [validModelFlow()], audioSource)).toEqual([]);
@@ -299,5 +301,37 @@ describe('deck fact-check with flowcharts', () => {
     const noFlow = baseJob();
     expect(flowRuleFlags(noFlow)).toEqual([]);
     expect(deckClaims(noFlow).some((c) => c.claim.id.includes('.f'))).toBe(false);
+  });
+});
+
+describe('deck flowcharts a fallback writer wrote (#181)', () => {
+  const at = (id: string, from: number, to: number) => ({ id, short: 'Sound', title: 'Pure-tone audiometry', kind: 'Lecture' as const, blurb: 'Reading audiograms.', source: 'aud', from, to });
+  // Page 3 repeats the audiogram slide, so a second section can draw the flowchart from a slide of its own.
+  const source: LectureSource = { ...audioSource, pageCount: 3, pages: [...audioSource.pages, { page: 3, text: SLIDE_TEXT, landscape: true }] };
+  const reply = (sections: Array<ReturnType<typeof at>>) => (body: string) =>
+    checking(body) ? supportedIn(body)
+    : body.includes('You plan a question-first peer-tutoring deck') ? { sections }
+    : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, figures: [{ page: 3, caption: 'Audiogram decision chart' }] }], flows: [{ ...validModelFlow(), page: 3 }] }
+    : { cards: [cardWithFlow], flows: [validModelFlow()] };
+  /** The plan and the cards through the real gateway, Claude declining what `declines` picks; then the fact-check, with no answers or layers. */
+  const run = async (sections: Array<ReturnType<typeof at>>, declines: (body: string) => boolean) => {
+    const { gateway, sent } = bestCloud(reply(sections), declines);
+    const deps: DeckDeps = { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} };
+    const carded = await runDeck(newDeckJob('f4', [source], { course: 'NS I', brand: 'Peer support 82' }), deps, 'cards');
+    const job = await runDeck({ ...carded, done: [...carded.done, 'papers', 'answers', 'layers'], answers: sections.map(() => []), layers: sections.map(() => null) }, deps);
+    return { sent, job, flow: deckClaims(job).map((c) => c.claim.id).filter((id) => id.includes('.audiogram.')) };
+  };
+  const checkedBy = (job: DeckJob, ids: string[]) => Object.fromEntries(job.verdicts.filter((v) => ids.includes(v.claimId)).map((v) => [v.claimId, v.model]));
+  const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
+
+  it.each([
+    ['plan', 'You plan a question-first peer-tutoring deck', 'plan'],
+    ['cards', 'You write the concept cards', 'S.cards'],
+  ])('has the flowchart written from the %s Gemini wrote checked by no model', async (_, prompt, unit) => {
+    const { sent, job, flow } = await run([at('S', 1, 2)], (body) => body.includes(prompt));
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual([unit]);
+    expect(flow).toHaveLength(18);
+    expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'none'])));
+    expect(toGoogle(sent).filter((id) => flow.includes(id))).toEqual([]);
   });
 });
