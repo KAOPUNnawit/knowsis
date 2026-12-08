@@ -444,6 +444,18 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
   });
 
+  it('leaves a section T line that places none of T’s flowcharts naming none, though T’s own flowchart moves', async () => {
+    // T draws "audiogram", whose id S has, and places it and "@flow:audiogram_2", which T never draws, through every repair.
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, lines: [...cardWithFlow.lines, '@flow:audiogram_2'], figures: [{ page: 3, caption: 'Audiogram decision chart' }] }], flows: [{ ...validModelFlow(), page: 3 }] }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { job } = await run([at('S', 1, 2), at('T', 3, 3)], () => false, { planned: true, answer });
+    expect(job.flows!.map((f) => [f.id, f.cite.page])).toEqual([['audiogram', 2], ['audiogram_3', 3]]);
+    expect(job.issues).toEqual([{ stage: 'cards', section: 'T', message: 'card 1 ("Pure-tone audiogram") places "@flow:audiogram_2", which matches no flowchart in this section.' }]);
+    expect(job.flags.filter((f) => f.severity === 'high').map((f) => f.message)).toEqual(['Card T-C1 places "@flow:audiogram_2", but no flowchart with id "audiogram_2" exists in this deck.']);
+  });
+
   it('names section T’s flowchart by the id it is stored under in the cards issue that lasts through every repair', async () => {
     // T's flowchart moves to "audiogram_2", and every reply keeps a cut-off its slide lacks.
     const lacking = { ...validModelFlow(), page: 3, edges: validModelFlow().edges.map((e, k) => (k === 2 ? { ...e, cutoff: '≥ 99 dB' } : e)) };
