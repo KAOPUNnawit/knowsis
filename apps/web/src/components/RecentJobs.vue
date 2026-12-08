@@ -40,7 +40,7 @@ function show(status: JobStatus): { note?: string; tone?: string; words: string 
     case 'waiting':
       return { note: 'Approve plan', tone: 'warn', words: 'Approve plan' };
     case 'review':
-      return { note: `Review ${status.open}`, tone: 'warn', words: `Review ${status.open} ${status.open === 1 ? 'Flag' : 'Flags'}` };
+      return { note: `Review ${status.open}`, tone: 'warn', words: `Review ${status.open} open ${status.open === 1 ? 'Flag' : 'Flags'}` };
     case 'paused':
       return { note: `${status.done} of ${status.of}`, words: `${status.done} of ${status.of} Stages done` };
     case 'done':
