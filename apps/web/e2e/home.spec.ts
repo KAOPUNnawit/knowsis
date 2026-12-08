@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { connect } from './fixtures.ts';
+import { connect, openMenu } from './fixtures.ts';
 
 type Example = { kind: string; title: string; url: string };
 const EXAMPLES = (JSON.parse(readFileSync(new URL('../../../data/gallery.json', import.meta.url), 'utf8')) as { examples: Example[] }).examples;
@@ -144,6 +144,7 @@ test('names the connected Preset, and continues the newest three Jobs', async ({
 test('keeps the Library, at its own address and in the sidebar', async ({ page }) => {
   await page.goto('#/');
   const nav = page.getByRole('navigation', { name: 'Main' });
+  await openMenu(page);
   await expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: 'Library' }).click();
   await expect(page).toHaveURL(/#\/library$/);

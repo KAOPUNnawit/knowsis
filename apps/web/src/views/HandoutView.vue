@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { type HandoutJob, STAGES, type Stage, handoutHtml, nextStage, rangeLabel } from '@knowsis/pipelines';
+import { type HandoutJob, STAGES, type Stage, handoutHtml, handoutNumbers, nextStage, rangeLabel } from '@knowsis/pipelines';
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import SampleDecks from '../components/SampleDecks.vue';
 import { preset } from '../ai.ts';
@@ -10,8 +10,10 @@ import { errorText } from '../errors.ts';
 import { fitPreview, printDocument } from '../files.ts';
 import { STAGE_TEXT, current, live, lockedNotice, pageUrls, queueHandouts, runBatch, runJob, startHandout, turns, unread } from '../handouts.ts';
 import { listJobs, loadJob, opened, saveJob } from '../jobs.ts';
+import { numbersLine } from '../numbers.ts';
 import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
+import { SAMPLES, loadSample } from '../samples.ts';
 
 const route = useRoute();
 const router = useRouter();
@@ -36,6 +38,41 @@ const nowProgress = computed(() => (busy.value ? progress.value : job.value ? jo
 
 onMounted(async () => {
   saved.value = opened(await listJobs(), route.query.job);
+  // Home's "Try a sample" names the sample in the address. It leaves the address first, so a reload starts nothing.
+  const sample = SAMPLES.find((s) => s.id === route.query.sample);
+  if (!sample) return;
+  await router.replace({ query: {} });
+  // One handout at a time in this tab, as on this screen: a sample tapped on Home during a run opens that run.
+  const inHand = Object.values(live).find((entry) => entry.step !== undefined);
+  if (inHand) {
+    saved.value = inHand.job;
+    notice.value = `“${inHand.job.title}” is still being made, so the ${sample.label} sample was not started.`;
+    // That holds for the run's turn. The screen that started the run is gone, so this one says why it stopped.
+    const stop = watch(
+      () => inHand.step,
+      (step) => {
+        if (step !== undefined) return;
+        stop();
+        notice.value = undefined;
+        error.value = inHand.error;
+      },
+    );
+    return;
+  }
+  busy.value = `Loading the ${sample.label} sample…`;
+  try {
+    await startSample(await loadSample(sample));
+  } catch (e) {
+    error.value = errorText(e, 'Loading the sample');
+    busy.value = undefined;
+  }
+});
+// An error is shown under a long form; on a phone that is below the first screen, so it is brought into view.
+const alert = ref<HTMLElement>();
+watch(error, async (text) => {
+  if (!text) return;
+  await nextTick();
+  alert.value?.scrollIntoView({ block: 'nearest' });
 });
 watch(turns, async () => {
   if (saved.value) saved.value = (await loadJob(saved.value.id)) ?? saved.value;
@@ -176,6 +213,8 @@ const printLock = computed(() => {
   if (!job.value?.done.includes('factcheck')) return 'Printing waits for the fact-check.';
   return checkPublishGate(job.value.flags, job.value.reviews).ok ? '' : 'Review the high-severity flags first';
 });
+// Shown once the Studio has nothing left to run: the handout is built and fact-checked, and the person's Review comes next.
+const numbers = computed(() => (job.value && !next.value ? numbersLine(handoutNumbers(job.value)) : undefined));
 const report = computed(() => (job.value?.done.includes('factcheck') ? factcheckReport(job.value.verdicts, job.value.flags, job.value.reviews) : undefined));
 const issuesFor = (stage: Stage) => job.value?.issues.filter((i) => i.stage === stage) ?? [];
 
@@ -198,6 +237,7 @@ const numberingLine = computed(() => {
           <template v-if="job">{{ job.source.pageCount }} pages, {{ preset.name }} preset. </template>
           Every bullet cites its slide; nothing is published until a person has reviewed the flags.
         </p>
+        <p v-if="numbers" class="lede">{{ numbers }}</p>
       </div>
       <div class="actions">
         <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">
@@ -210,6 +250,7 @@ const numberingLine = computed(() => {
       </div>
     </header>
 
+    <p v-if="busy && !job" class="inset" role="status">{{ busy }}</p>
     <section v-if="!job || starting" class="sheet pad start" aria-labelledby="start-h">
       <h2 id="start-h">Start from a lecture PDF</h2>
       <p class="muted">
@@ -245,7 +286,7 @@ const numberingLine = computed(() => {
     </section>
 
     <p v-if="notice" class="inset" role="status">{{ notice }}</p>
-    <p v-if="error" class="inset err" role="alert">{{ error }}</p>
+    <p v-if="error" ref="alert" class="inset err" role="alert">{{ error }}</p>
 
     <div v-if="job" class="cols">
       <section class="col-narrow sheet" aria-labelledby="stages-h">

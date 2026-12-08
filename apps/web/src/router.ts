@@ -3,6 +3,9 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 // Hash routes so the static build works on GitHub Pages without a server rewrite.
 export const router = createRouter({
   history: createWebHashHistory(),
+  // A new screen opens at its top. Back and Forward return to the place that was left, and a change of the address on
+  // one screen (another Job, a query taken away) leaves the page where it is.
+  scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: 0 }),
   routes: [
     { path: '/', name: 'home', component: () => import('./views/HomeView.vue') },
     { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue') },

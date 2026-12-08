@@ -10,6 +10,7 @@ import { GALLERY, KINDS, type Kind } from '../gallery.ts';
 import type { AnyJob } from '../job-zip.ts';
 import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs } from '../jobs.ts';
 import { judge, judging } from '../judge.ts';
+import { SAMPLES } from '../samples.ts';
 
 // The providers a Role runs on that are not connected. Judge mode runs every Role on Knowsis's account, and the
 // Companion is a helper on this computer, not a connection.
@@ -51,11 +52,15 @@ onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
     <!-- Nothing is said until the site has answered whether this is a judge's session, so a judge never sees "First step". -->
     <p class="status">
       <template v-if="judge.state === 'checking'" />
-      <template v-else-if="judging"><span class="v v-ok">Judge mode</span><span>The AI runs on Knowsis’s account. Start Handout ProMax or Peer Tutoring Studio and pick a sample.</span></template>
+      <template v-else-if="judging"><span class="v v-ok">Judge mode</span><span>The AI runs on Knowsis’s account. Tap a sample to watch a handout build.</span></template>
       <template v-else-if="!anyConnection"><span class="v v-warn">First step</span><span>No AI is connected yet. <RouterLink to="/connections">Connect an AI</RouterLink> with a key or a local model.</span></template>
       <template v-else-if="missing.length"><span class="v v-warn">One more step</span><span>Your models run on {{ missing.join(' and ') }}, which {{ missing.length > 1 ? 'are' : 'is' }} not connected. <RouterLink to="/connections">Connect {{ missing.length > 1 ? 'them' : 'it' }} or pick another Preset</RouterLink>.</span></template>
       <template v-else-if="stuck.length"><span class="v v-warn">One more step</span><span>Nothing you connected can fill the {{ stuck.length > 1 ? `${stuck.slice(0, -1).join(', ')} and ${stuck.at(-1)}` : stuck[0] }}. <RouterLink to="/connections">Connect another AI or test your local model</RouterLink>.</span></template>
       <template v-else><span class="v v-ok">Ready</span><span>{{ doing('writer') }}, {{ doing('verifier') }}.<template v-if="noTranscriber"> No transcriber yet: a Lecture link needs a Google Gemini key.</template></span></template>
+    </p>
+    <p v-if="judge.state !== 'checking' && anyConnection && !missing.length" class="try">
+      <span>Try a sample handout:</span>
+      <RouterLink v-for="s in SAMPLES" :key="s.id" class="btn" :to="{ path: '/handout', query: { sample: s.id } }" :aria-label="`Try the ${s.label} sample handout`">{{ s.label }}</RouterLink>
     </p>
   </header>
 

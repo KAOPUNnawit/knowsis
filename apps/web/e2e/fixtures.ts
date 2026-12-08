@@ -25,6 +25,13 @@ h1{font-size:30pt;margin:0 0 8mm}p{font-size:18pt}.n{position:absolute;right:10m
   return pdf;
 }
 
+/** On a phone the sidebar folds under a Menu button, and closes when a screen opens: this opens it. A wide screen has no button. */
+export async function openMenu(page: Page) {
+  await page.getByRole('complementary', { name: 'Knowsis' }).waitFor();
+  const menu = page.getByRole('button', { name: 'Menu' });
+  if ((await menu.isVisible()) && (await menu.getAttribute('aria-expanded')) === 'false') await menu.click();
+}
+
 /** Anthropic and Google keys, with the Best quality Preset: these screens' recorded replies are keyed to its models. Automatic has its own tests (automatic.spec.ts). */
 export async function connect(page: Page) {
   await page.addInitScript(() => {

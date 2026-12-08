@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
+import { openMenu } from './fixtures.ts';
 
 type Data = { collections: Array<{ id: string; title: string; holds: string; url: string | null }>; examples: Array<{ id: string; kind: string; title: string; url: string }> };
 const DATA = JSON.parse(readFileSync(new URL('../../../data/gallery.json', import.meta.url), 'utf8')) as Data;
@@ -91,7 +92,9 @@ test('a bad data file stops the Studio as it starts and names the field', async 
 test('the sidebar opens the Gallery', async ({ page }) => {
   await page.goto('#/');
   const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Gallery' });
+  await openMenu(page);
   await link.click();
-  await expect(link).toHaveAttribute('aria-current', 'page');
+  // On a phone the menu folds once the screen opens, so the current link is read from the page, not by its role.
+  await expect(page.locator('#side-menu nav a[aria-current="page"]')).toHaveText('Gallery');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gallery');
 });
