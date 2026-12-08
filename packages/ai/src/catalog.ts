@@ -88,11 +88,11 @@ export function familyOf(choice: ModelChoice): string {
   return FAMILY_PATTERNS.find(([pattern]) => pattern.test(id))?.[1] ?? 'unknown';
 }
 
-/** ADR 0004: the verifier must come from a different family than the writer. */
-export function familyWarning(roles: Roles): string | undefined {
+/** ADR 0004: whether one family writes and checks. A Role nothing fills, or a model of no known family, is not a match. */
+export function sharesFamily(roles: Partial<Roles>): boolean {
+  if (!roles.writer || !roles.verifier) return false;
   const writer = familyOf(roles.writer);
-  if (writer === 'unknown' || writer !== familyOf(roles.verifier)) return undefined;
-  return 'The writer and the verifier come from the same model family, so the check can miss the writer’s own blind spots. Pick a verifier from another family.';
+  return writer !== 'unknown' && writer === familyOf(roles.verifier);
 }
 
 export function describeChoice(choice: ModelChoice): string {

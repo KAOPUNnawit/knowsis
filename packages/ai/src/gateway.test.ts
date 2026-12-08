@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { type Connections, PRESETS, type Roles, familyOf, familyWarning } from './catalog.ts';
+import { type Connections, PRESETS, type Roles, familyOf, sharesFamily } from './catalog.ts';
 import { GatewayError, OpenedPage, createGateway, openedPages } from './gateway.ts';
 import { testConnection } from './probe.ts';
 import { recordedGateway } from './recorded.ts';
@@ -112,18 +112,42 @@ describe('Presets', () => {
   });
 
   it('pairs the writer and verifier from different families in every built-in Preset', () => {
-    for (const preset of PRESETS) expect(familyWarning(preset.roles), preset.id).toBeUndefined();
+    for (const preset of PRESETS) expect(sharesFamily(preset.roles), preset.id).toBe(false);
   });
 
-  it('warns when the writer and verifier share a family', () => {
+  it('sees when the writer and verifier share a family, and says nothing while either is unfilled or of no known family', () => {
     const roles: Roles = { ...best.roles, verifier: { provider: 'anthropic', model: 'claude-sonnet-5-5' } };
-    expect(familyWarning(roles)).toMatch(/same model family/);
+    expect(sharesFamily(roles)).toBe(true);
+    const { verifier: _v, ...noVerifier } = roles;
+    expect(sharesFamily(noVerifier)).toBe(false);
+    const odd = { provider: 'local', model: 'mystery:1b' } as const;
+    expect(sharesFamily({ writer: odd, verifier: odd })).toBe(false);
   });
 
   it('gives a family to model ids it has never seen', () => {
     expect(familyOf({ provider: 'local', model: 'qwen3.7:14b' })).toBe('qwen');
     expect(familyOf({ provider: 'openrouter', model: 'google/gemma-5-9b-it' })).toBe('gemma');
     expect(familyOf({ provider: 'local', model: 'gpt-oss:120b' })).toBe('gpt-oss');
+  });
+});
+
+describe('a Role nothing fills', () => {
+  const Topic = z.object({ title: z.string() });
+  const ask = (role: 'writer' | 'transcriber') => ({ role, task: 'test', schema: Topic, system: 's', content: [{ type: 'text' as const, text: 'x' }] });
+  const { fetch, seen } = fakeFetch(() => ({ json: claude('{"title":"Heme"}') }));
+  const gateway = createGateway({ connections: { anthropic: { apiKey: 'sk-ant-test' } }, roles: { writer: { provider: 'anthropic', model: 'claude-sonnet-5-5' } }, fetch });
+
+  it('still serves a Role that is filled', async () => {
+    expect((await gateway.generate(ask('writer'))).data).toEqual({ title: 'Heme' });
+  });
+
+  it('says in a plain sentence which Role is empty and what to connect, and sends nothing', async () => {
+    const before = seen.length;
+    const error = await gateway.generate(ask('transcriber')).catch((e) => e);
+    expect(error).toBeInstanceOf(GatewayError);
+    expect(error.problem).toBe('no-role');
+    expect(error.message).toBe('Nothing you connected can transcribe yet. Connect a Google Gemini key in AI connections, or pick a model for the transcriber there.');
+    expect(seen.length).toBe(before);
   });
 });
 

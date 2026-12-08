@@ -64,6 +64,7 @@ export type Problem =
   | 'no-credit'
   | 'rate-limit'
   | 'no-model'
+  | 'no-role'
   | 'not-running'
   | 'small-context'
   | 'offline'
@@ -77,16 +78,33 @@ export class GatewayError extends Error {
   constructor(
     readonly problem: Problem,
     message: string,
-    readonly provider: ProviderId,
+    readonly provider?: ProviderId,
   ) {
     super(message);
     this.name = 'GatewayError';
   }
 }
 
+/** What a Role does and what fills it, for the sentence a person reads when nothing connected can. */
+const UNFILLED: Record<Role, { does: string; connect: string }> = {
+  planner: { does: 'plan', connect: 'an AI key or a local model' },
+  writer: { does: 'write', connect: 'an AI key or a local model' },
+  verifier: { does: 'check claims', connect: 'a key from a second AI company, or a local model' },
+  transcriber: { does: 'transcribe', connect: 'a Google Gemini key' },
+  vision: { does: 'read page images', connect: 'a key for Claude, GPT or Gemini, or a local model that reads images' },
+  coder: { does: 'build Playground apps', connect: 'an AI key or a local model' },
+  fast: { does: 'do small jobs', connect: 'an AI key or a local model' },
+};
+
+function noRole(role: Role): GatewayError {
+  const { does, connect } = UNFILLED[role];
+  return new GatewayError('no-role', `Nothing you connected can ${does} yet. Connect ${connect} in AI connections, or pick a model for the ${role} there.`);
+}
+
 export interface GatewayOptions {
   connections: Connections;
-  roles: Roles;
+  /** A Role absent here is one nothing connected could fill. A request for it throws `no-role`; the other Roles run. */
+  roles: Partial<Roles>;
   fallbacks?: Partial<Roles>;
   fetch?: typeof globalThis.fetch;
 }
@@ -170,6 +188,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
   return {
     async browse(request) {
       const choice = roles[request.role];
+      if (!choice) throw noRole(request.role);
       const tools = webTools(choice);
       if (!tools) return { data: [], model: choice, usage: { input: 0, output: 0 } };
       try {
@@ -190,6 +209,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     },
     async generate(request) {
       const primary = roles[request.role];
+      if (!primary) throw noRole(request.role);
       try {
         return await call(primary, request);
       } catch (error) {
