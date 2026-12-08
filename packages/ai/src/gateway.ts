@@ -97,7 +97,12 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
   function sees(choice: ModelChoice, parts: Part[], signal?: AbortSignal): Promise<boolean | undefined> | boolean | undefined {
     if (findModel(choice)) return canRead(choice, 'image');
     if (choice.provider !== 'local' || !connections.local || !parts.some((p) => p.type === 'image' || p.type === 'pdf')) return undefined;
-    const asked = sight.get(choice.model) ?? ollamaSees(connections.local.baseURL, choice.model, fetch, signal);
+    // A lookup that was cancelled or got no answer is dropped, so the next request asks again.
+    const asked = sight.get(choice.model) ?? ollamaSees(connections.local.baseURL, choice.model, fetch, signal).catch((error: unknown) => {
+      sight.delete(choice.model);
+      if (signal?.aborted) throw error;
+      return undefined;
+    });
     sight.set(choice.model, asked);
     return asked;
   }
@@ -241,10 +246,11 @@ export async function ollamaContext(baseURL: string, model: string, fetch: typeo
   }
 }
 
-/** Whether Ollama says a model reads images. Other servers do not say. */
+/** Whether Ollama says a model reads images. Other servers do not say. Rejects when no answer came. */
 async function ollamaSees(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch, signal?: AbortSignal): Promise<boolean | undefined> {
+  const response = await fetch(new URL('/api/show', baseURL), { method: 'POST', body: JSON.stringify({ model }), ...(signal ? { signal } : {}) });
   try {
-    const { capabilities } = (await (await fetch(new URL('/api/show', baseURL), { method: 'POST', body: JSON.stringify({ model }), ...(signal ? { signal } : {}) })).json()) as { capabilities?: unknown };
+    const { capabilities } = (await response.json()) as { capabilities?: unknown };
     return Array.isArray(capabilities) ? capabilities.includes('vision') : undefined;
   } catch (error) {
     if (signal?.aborted) throw error;
