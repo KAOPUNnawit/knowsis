@@ -226,9 +226,16 @@ export const widenContext = (context = 0) => `For Ollama, quit it, set OLLAMA_CO
 
 /** How many tokens Ollama reads at a time with a model it has loaded. Other servers do not say. */
 export async function ollamaContext(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch): Promise<number | undefined> {
+  type Listed = { name: string; digest?: string; context_length?: number };
+  const list = async (path: string) => ((await (await fetch(new URL(path, baseURL))).json()) as { models: Listed[] }).models;
+  const named = (m: Listed) => m.name === model || m.name === `${model}:latest`;
   try {
-    const { models } = (await (await fetch(new URL('/api/ps', baseURL))).json()) as { models: Array<{ name: string; context_length?: number }> };
-    return models.find((m) => m.name === model || m.name === `${model}:latest`)?.context_length;
+    const running = await list('/api/ps');
+    const loaded = running.find(named);
+    if (loaded) return loaded.context_length;
+    // Ollama loads a model's weights once, under the name first asked for; another tag of them has the same digest.
+    const digest = (await list('/api/tags')).find(named)?.digest;
+    return digest ? running.find((m) => m.digest === digest)?.context_length : undefined;
   } catch {
     return undefined;
   }
