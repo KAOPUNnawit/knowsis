@@ -25,8 +25,10 @@ h1{font-size:30pt;margin:0 0 8mm}p{font-size:18pt}.n{position:absolute;right:10m
   return pdf;
 }
 
+/** Anthropic and Google keys, with the Best quality Preset: these screens' recorded replies are keyed to its models. Automatic has its own tests (automatic.spec.ts). */
 export async function connect(page: Page) {
   await page.addInitScript(() => {
+    if (!localStorage.getItem('synapse.ai')) localStorage.setItem('synapse.ai', JSON.stringify({ preset: 'best' }));
     if (!localStorage.getItem('synapse.connections')) {
       localStorage.setItem('synapse.connections', JSON.stringify({ anthropic: { apiKey: 'sk-ant-e2e' }, google: { apiKey: 'AIza-e2e' } }));
     }

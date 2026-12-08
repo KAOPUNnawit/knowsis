@@ -77,8 +77,11 @@ test('links the other tools and a strip of finished examples, and says what to d
 });
 
 test('says Ready only when every Role’s provider is connected', async ({ page }) => {
-  // The default Preset writes with Claude and checks with Gemini; only Gemini has a key here.
-  await page.addInitScript(() => localStorage.getItem('synapse.connections') ?? localStorage.setItem('synapse.connections', JSON.stringify({ google: { apiKey: 'AIza-e2e' } })));
+  // A named Preset writes with Claude and checks with Gemini; only Gemini has a key here. (Automatic never names an unconnected provider: automatic.spec.ts.)
+  await page.addInitScript(() => {
+    localStorage.getItem('synapse.connections') ?? localStorage.setItem('synapse.connections', JSON.stringify({ google: { apiKey: 'AIza-e2e' } }));
+    localStorage.getItem('synapse.ai') ?? localStorage.setItem('synapse.ai', JSON.stringify({ preset: 'best' }));
+  });
   await page.goto('#/');
   const status = page.locator('.hero .status');
   await expect(status).toContainText(/One more step\s*Your models run on Anthropic, which is not connected\./);

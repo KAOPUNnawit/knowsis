@@ -1,0 +1,133 @@
+import { type Page, expect, test } from '@playwright/test';
+
+const SAME_FAMILY = 'Checks use the same family as the writer. Add a second key for a stronger check.';
+const LOCAL = ['gpt-oss:20b', 'gemma4:12b', 'qwen3.6:27b'];
+
+type Stored = { connections?: object; ai?: object };
+/** Starts a person with these Connections and choices. Set once, so a reload keeps what the screen saved. */
+async function startWith(page: Page, { connections, ai }: Stored = {}) {
+  await page.addInitScript(
+    ([c, a]) => {
+      if (c && !localStorage.getItem('synapse.connections')) localStorage.setItem('synapse.connections', c);
+      if (a && !localStorage.getItem('synapse.ai')) localStorage.setItem('synapse.ai', a);
+    },
+    [connections && JSON.stringify(connections), ai && JSON.stringify(ai)] as const,
+  );
+}
+const ANTHROPIC = { anthropic: { apiKey: 'sk-ant-e2e' } };
+const GOOGLE = { google: { apiKey: 'AIza-e2e' } };
+const presets = (page: Page) => page.getByRole('group', { name: 'Preset' }).getByRole('button');
+const warning = (page: Page) => page.getByRole('status').filter({ hasText: 'same family as the writer' });
+const status = (page: Page) => page.locator('.hero .status');
+const sidebar = (page: Page) => page.locator('.side .model');
+
+test('no key: Automatic is the first Preset and pressed, every Role says nothing is connected, and the home page asks for a key', async ({ page }) => {
+  await startWith(page);
+  await page.goto('#/connections');
+  await expect(presets(page).first()).toHaveText('Automatic');
+  await expect(presets(page).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Writer model')).toHaveValue('');
+  await expect(page.getByLabel('Writer model').locator('option:checked')).toHaveText('Nothing connected fills this Role');
+  await expect(warning(page)).toHaveCount(0);
+  await page.goto('#/');
+  await expect(status(page)).toContainText('No AI is connected yet');
+});
+
+test('one key: one family writes and checks, with one warning, and the screens name the models', async ({ page }) => {
+  await startWith(page, { connections: ANTHROPIC });
+  await page.goto('#/connections');
+  await expect(page.getByLabel('Writer model')).toHaveValue('anthropic|claude-sonnet-5-5');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('anthropic|claude-sonnet-5-5');
+  await expect(page.getByLabel('Transcriber model')).toHaveValue('');
+  await expect(page.getByText('Same family as the writer', { exact: true })).toBeVisible();
+  await expect(page.getByText(SAME_FAMILY)).toHaveCount(1);
+  await expect(page.getByText('same model family')).toHaveCount(0);
+
+  await page.goto('#/');
+  await expect(status(page)).toContainText(/Ready\s*Claude Sonnet 5\.5 writes, Claude Sonnet 5\.5 checks\. No transcriber yet: a Lecture link needs a Google Gemini key\./);
+  await expect(status(page)).not.toContainText('not connected');
+  await expect(sidebar(page)).toContainText('Preset · Automatic');
+  await expect(sidebar(page)).toContainText('Claude Sonnet 5.5 writes');
+});
+
+test('two families: no warning, and a second key added later takes over without a stored result', async ({ page }) => {
+  await startWith(page, { connections: ANTHROPIC });
+  await page.goto('#/connections');
+  await expect(page.getByText(SAME_FAMILY)).toHaveCount(1);
+  await page.evaluate(() => {
+    localStorage.setItem('synapse.connections', JSON.stringify({ anthropic: { apiKey: 'sk-ant-e2e' }, google: { apiKey: 'AIza-e2e' } }));
+  });
+  await page.reload();
+  await expect(page.getByLabel('Writer model')).toHaveValue('anthropic|claude-sonnet-5-5');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('google|gemini-4-hydrogen');
+  await expect(page.getByLabel('Transcriber model')).toHaveValue('google|gemini-4-hydrogen');
+  await expect(page.getByText('Other family')).toBeVisible();
+  await expect(warning(page)).toHaveCount(0);
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem('synapse.ai'))) ?? '{}')).not.toHaveProperty('roles');
+
+  await page.goto('#/');
+  await expect(status(page)).toContainText(/Ready\s*Claude Sonnet 5\.5 writes, Gemini 4 Hydrogen checks\./);
+  await expect(status(page)).not.toContainText('No transcriber');
+});
+
+test('a local server only: the models it lists write and check, and the transcriber is named as missing', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } }, ai: { localModels: LOCAL } });
+  await page.goto('#/connections');
+  await expect(page.getByLabel('Writer model')).toHaveValue('local|gpt-oss:20b');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('local|gemma4:12b');
+  await expect(page.getByLabel('Transcriber model')).toHaveValue('');
+  await expect(warning(page)).toHaveCount(0);
+  await page.goto('#/');
+  await expect(status(page)).toContainText(/Ready\s*gpt-oss 20B writes, Gemma 4 12B checks\. No transcriber yet/);
+});
+
+test('a local server that lists no known model: the home page names the Roles nothing fills', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } } });
+  await page.goto('#/');
+  await expect(status(page)).toContainText(/One more step\s*Nothing you connected can fill the planner, writer, verifier and vision\./);
+  await expect(sidebar(page)).toContainText('Nothing connected can write yet');
+});
+
+test('a stored named Preset is kept, and behaves as before', async ({ page }) => {
+  await startWith(page, { connections: ANTHROPIC, ai: { preset: 'best' } });
+  await page.goto('#/connections');
+  await expect(page.getByRole('button', { name: 'Best quality' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(presets(page).first()).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByLabel('Writer model')).toHaveValue('anthropic|claude-opus-5-5');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('google|gemini-4-carbon');
+  await page.goto('#/');
+  await expect(status(page)).toContainText('Your models run on Google Gemini, which is not connected.');
+  await expect(sidebar(page)).toContainText('Preset · Best quality');
+});
+
+test('a per-Role pick applies on top of Automatic and survives a reload', async ({ page }) => {
+  await startWith(page, { connections: { ...ANTHROPIC, ...GOOGLE } });
+  await page.goto('#/connections');
+  await page.getByLabel('Verifier model').selectOption('anthropic|claude-opus-5-5');
+  await expect(page.getByText(SAME_FAMILY)).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByLabel('Verifier model')).toHaveValue('anthropic|claude-opus-5-5');
+  await expect(presets(page).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText(/1 role changed from Automatic/)).toBeVisible();
+});
+
+test('a Job that needs a Role nothing fills says which Role and what to connect, before sending anything', async ({ page }) => {
+  await startWith(page, { connections: ANTHROPIC });
+  await page.route('https://www.youtube.com/oembed**', (route) => route.fulfill({ json: { title: 'CVS EP.1', author_name: 'Academic' }, headers: { 'access-control-allow-origin': '*' } }));
+  await page.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `window.YT = { Player: function (el, opts) {
+  this.seekTo = function () {}; this.playVideo = function () {}; this.getDuration = function () { return 1500; }; this.destroy = function () {};
+  var self = this; setTimeout(function () { opts.events.onReady({ target: self }); }, 0);
+} };
+window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady();`,
+  }));
+  const sent: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => (sent.push(route.request().url()), route.abort()));
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
+  await expect(page.getByText('Nothing you connected can transcribe yet. Connect a Google Gemini key in AI connections, or pick a model for the transcriber there.')).toBeVisible();
+  expect(sent).toEqual([]);
+});
