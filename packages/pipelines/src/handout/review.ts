@@ -94,11 +94,13 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
       return `"${said[0]}." may be the letter ${said[0]} or an initial, as in "E. coli". For the letter, start the reason after it with a capital letter; write a name in full, or with no space after the initial ("E.coli").`;
     }
     // The answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line: every
-    // full stop in that line is the answer's, unless one ends it, as in "Vagus nerve. It carries …". A reason of several
-    // lines may follow the answer on the line of "Answer:", so only a line break right after "Answer:" sets it apart.
+    // full stop in that line is the answer's, unless one ends it, as in "Vagus nerve. It carries …", and the line is not
+    // an old answer whole ("Staph. Aureus"). A reason of several lines may follow the answer on the line of "Answer:", so
+    // only a line break right after "Answer:" sets it apart.
     const [line = '', ...next] = said.split('\n');
     const reason = next.join('\n').trim();
-    if (opener && reason && !/\.\s*$/.test(line) && ![...line.matchAll(/\./g)].some((m) => fullStop(line, m.index) === 'ends')) return { answer: line.trim(), explanation: reason };
+    const ends = [...line.matchAll(/\./g)].some((m) => fullStop(line, m.index) === 'ends');
+    if (opener && reason && !/\.\s*$/.test(line) && (!ends || olds.includes(line.trim()))) return { answer: line.trim(), explanation: reason };
     // The old answer stays whole when the fix repeats it, full stops and all, the longest first. The answer then ends at
     // the next full stop that is not part of it, and only if that one ends it: one that may also be part of it, or a line
     // break before it, leaves two readings, so the fix is refused.
