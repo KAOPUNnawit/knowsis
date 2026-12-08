@@ -7,6 +7,7 @@ import { WebUrl, logAnswers } from '../handout/job.ts';
 import { bareAnswer } from '../handout/pages.ts';
 import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../handout/papers.ts';
 import { LectureSource } from '../handout/source.ts';
+import { spentField, timeStage } from '../spent.ts';
 import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
 import { factcheckDeck } from './factcheck.ts';
 import { DeckFlow, toDeckDocFlow } from './flow.ts';
@@ -31,6 +32,8 @@ export const DeckJob = z.object({
   brand: z.string().min(1),
   sources: z.array(LectureSource).min(1),
   done: z.array(z.enum(DECK_STAGES)),
+  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
+  spent: spentField(DECK_STAGES),
   plan: SectionPlan.optional(),
   /** One entry per planned section; null until its cards are written, so a reload resumes mid-Stage. */
   cards: z.array(z.array(Card).nullable()).default([]),
@@ -233,8 +236,7 @@ export const nextDeckStage = (job: DeckJob) => DECK_STAGES.find((s) => !job.done
 export async function runDeck(job: DeckJob, deps: DeckDeps, until?: DeckStage): Promise<DeckJob> {
   let current = job;
   for (let stage = nextDeckStage(current); stage; stage = nextDeckStage(current)) {
-    current = await RUNNERS[stage](current, deps);
-    current = { ...current, done: [...current.done, stage] };
+    current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage](current, d))), done: [...current.done, stage] };
     await deps.save(current);
     if (stage === until) break;
   }

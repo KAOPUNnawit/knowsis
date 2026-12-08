@@ -146,6 +146,16 @@ describe('deck Job', () => {
     expect(job.cards[1]![0]!.id).toBe('L-C1');
   });
 
+  it('keeps the time of each Stage, and a Job saved before that still opens', async () => {
+    let t = Date.parse('2026-12-08T09:00:00Z');
+    let cardCalls = 0;
+    const gateway = recordedGateway({ 'deck.plan': () => ((t += 4000), goodPlan), 'deck.cards': () => ((t += 1000), [goodR, goodL][cardCalls++]) });
+    const job = await runDeck(newDeckJob('job5', sources, { course: 'CVS I', brand: 'Peer support 82' }), { ...deps(gateway), now: () => new Date(t) }, 'cards');
+    expect(job.spent).toEqual({ plan: 4000, cards: 2000 });
+    const { spent: _, ...before } = job;
+    expect(DeckJobSchema.parse(before).spent).toEqual({});
+  });
+
   it('becomes a deck the Engine draws, every figure a whole page with its file and page', async () => {
     const gateway = recordedGateway({ 'deck.plan': [goodPlan], 'deck.cards': [goodR, goodL] });
     const job = await runDeck(newDeckJob('job3', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway), 'answers');
