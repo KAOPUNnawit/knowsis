@@ -1,4 +1,4 @@
-import { type Connections, type GenerateRequest, PRESETS, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
+import { type Connections, type GenerateRequest, PRESETS, type Preset, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
 import { readFileSync } from 'node:fs';
@@ -219,8 +219,8 @@ describe('a page a fallback writer wrote (#181)', () => {
     : topicPage;
   const pagesToWrite: HandoutJob = { ...written(), done: ['inventory', 'plan', 'papers'], pages: [null], issues: [], flags: [] };
   const BOTH: Connections = { anthropic: { apiKey: 'sk-ant-test' }, google: { apiKey: 'AIza-test' } };
-  type Options = { layouts?: Measure[]; dramas?: DramaRow[]; until?: Stage; connections?: Connections; answer?: (body: string) => unknown };
-  const run = (claudeDeclines: (body: string) => boolean, job = pagesToWrite, { layouts = [], dramas, until = 'factcheck', connections = BOTH, answer = reply }: Options = {}) => {
+  type Options = { layouts?: Measure[]; dramas?: DramaRow[]; until?: Stage; connections?: Connections; answer?: (body: string) => unknown; preset?: Preset };
+  const run = (claudeDeclines: (body: string) => boolean, job = pagesToWrite, { layouts = [], dramas, until = 'factcheck', connections = BOTH, answer = reply, preset = best }: Options = {}) => {
     const sent: Array<{ host: string; body: string }> = [];
     const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const host = new URL(input instanceof Request ? input.url : String(input)).host;
@@ -229,7 +229,7 @@ describe('a page a fallback writer wrote (#181)', () => {
       const data = host === GOOGLE ? geminiSays(answer(body)) : claudeDeclines(body) ? claudeRefuses : claudeSays(answer(body));
       return new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
     };
-    const gateway = createGateway({ connections, roles: best.roles, fallbacks: best.fallbacks, fetch });
+    const gateway = createGateway({ connections, roles: preset.roles, fallbacks: preset.fallbacks, fetch });
     const measure = async () => layouts.shift() ?? { overflow: [], diagramErrors: [] };
     const done = runHandout(job, { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, measure, ...(dramas ? { dramas } : {}) }, until);
     return { sent, done };
@@ -365,6 +365,32 @@ describe('a page a fallback writer wrote (#181)', () => {
     expect(checkedBy(job)).toEqual({ ...all([...PAGE, ...SUM], 'none'), 't1.x': GPT });
     expect(standIns(job)).toEqual([...PAGE, ...SUM].sort());
     expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ checked: 1, unchecked: 7 });
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('has no model check a Claim Gemini wrote by fallback and then checked, under the OpenAI Preset, though GPT answered first, in a Job logged before units existed', async () => {
+    // The same handout as older code left it under the OpenAI Preset: GPT took the inventory and the plan, Gemini wrote
+    // topic 1's page when GPT declined, GPT wrote the summary, and Gemini, the Preset's verifier, checked the page's
+    // evidence Claims before the fact-check stopped. Both families wrote, so neither may check.
+    const openai = PRESETS.find((p) => p.id === 'openai')!;
+    const NEON = 'google:gemini-4-neon';
+    const HYDROGEN = 'google:gemini-4-hydrogen';
+    const built = await run(() => false, pagesToWrite, { until: 'build' }).done;
+    const at = built.log[0]!.at;
+    const log: HandoutJob['log'] = [
+      { at, stage: 'inventory', kind: 'call', message: 'GPT-6.2 Sol answered', model: GPT },
+      { at, stage: 'plan', kind: 'call', message: 'GPT-6.2 Sol · high effort answered', model: GPT },
+      { at, stage: 'pages', kind: 'fallback', message: 'GPT-6.2 Sol · high effort declined; Knowsis retried it on Gemini 4 Neon.', model: NEON },
+      { at, stage: 'pages', kind: 'call', message: 'Gemini 4 Neon answered', model: NEON },
+      { at, stage: 'pages', kind: 'call', message: 'GPT-6.2 Sol · high effort answered', model: GPT },
+      { at, stage: 'factcheck', kind: 'call', message: 'Gemini 4 Hydrogen answered', model: HYDROGEN },
+    ];
+    const verdicts = PAGE.map((claimId) => ({ claimId, verdict: 'supported' as const, model: HYDROGEN, rationale: 'The page states it.', quote: null, fix: null }));
+    const connections = { openai: { apiKey: 'sk-test' }, google: { apiKey: 'AIza-test' } };
+    const { sent, done } = run(() => false, { ...built, log, verdicts }, { preset: openai, connections });
+    const job = await done;
+    expect(sent).toEqual([]);
+    expect(checkedBy(job)).toEqual(all([...T1, ...SUM], 'none'));
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
   });
 
