@@ -230,8 +230,10 @@ test('a Job this tab is running carries a dot that pulses on any screen, until t
   expect(await pulses()).toBe(false);
   await expect(link).toHaveAccessibleName(/running/);
 
+  // The run ends in the provider's refusal, and its record keeps the reason until the deck runs again.
   answer();
-  await expect(link).toHaveText('CVS I0 of 6');
+  await expect(link).toHaveText('CVS IStopped');
+  await expect(link).toHaveAccessibleName(/^CVS I, Deck, Stopped: /);
   await expect(link.locator('.live')).toHaveCount(0);
 });
 
