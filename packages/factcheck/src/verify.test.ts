@@ -29,16 +29,11 @@ describe('blind verifier', () => {
     expect(textbook.content.filter((p) => p.type === 'image')).toHaveLength(0);
   });
 
-  // As for the writer: a title or a footer such as "MDCU 2026" is not text to check against.
-  it.each([
-    ['spot-test stations', ['', 'Neck vessels'], [true, true]],
-    ['a footer only', ['MDCU 2026'], [true]],
-    ['a title beside a page of text', ['Heme metabolism', 'ALA synthase is rate limiting in heme synthesis, and drugs that use cytochrome P450 induce it.'], [undefined, undefined]],
-  ])('needs the pictures of evidence with no text, such as %s', async (_, texts, needed) => {
+  it('needs the picture of evidence that has no text, such as a spot-test station', async () => {
     const gateway = recordedGateway({ 'factcheck.evidence': [{ verdicts: [] }] });
     const image = new Uint8Array([1]);
-    await verifyClaims(gateway, { groups: [{ claims, pages: texts.map((text, i) => ({ page: i + 1, text, image })) }], outside: [] });
-    expect(gateway.calls[0]!.content.flatMap((p) => (p.type === 'image' ? [p.needed] : []))).toEqual(needed);
+    await verifyClaims(gateway, { groups: [{ claims, pages: [{ page: 1, text: '', image }, { page: 2, text: 'Neck vessels', image }] }], outside: [] });
+    expect(gateway.calls[0]!.content.flatMap((p) => (p.type === 'image' ? [p.needed] : []))).toEqual([true, undefined]);
   });
 
   it('reads a Verdict whose id the verifier wrote as "claim t1.s1.b1" or in backticks', async () => {

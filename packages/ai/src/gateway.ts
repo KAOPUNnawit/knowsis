@@ -18,12 +18,6 @@ export type Part =
   /** A public YouTube video (or another video URL the model can fetch), optionally one window of it. */
   | { type: 'video'; url: string; start?: number; end?: number; audioOnly?: boolean };
 
-/** Whether a page's text layer says something. Fewer characters than this is a title, a footer such as "MDCU 2026", or nothing. */
-export const hasText = (text: string) => text.trim().length >= 80;
-
-/** A page's picture beside its text, in a request about the pages `among`. When none of them has text, the pictures are all there is to read. */
-export const pagePicture = (data: Uint8Array, among: Array<{ text: string }>): Part => ({ type: 'image', data, mediaType: 'image/jpeg', ...(among.some((p) => hasText(p.text)) ? {} : { needed: true as const }) });
-
 export interface GenerateRequest<T> {
   role: Role;
   /** Names the call, such as 'handout.plan', for logs and recorded replies. */
@@ -98,14 +92,21 @@ export interface GatewayOptions {
 }
 
 export function createGateway({ connections, roles, fallbacks = {}, fetch }: GatewayOptions): Gateway {
-  /** Whether a model reads images. One the catalogue does not know may see, unless its own server says it does not. */
-  async function sees(choice: ModelChoice): Promise<boolean> {
+  const sight = new Map<string, Promise<boolean | undefined>>();
+  /** Whether a model reads images: the catalogue says, or for a local model it does not know, Ollama; undefined when neither does. */
+  function sees(choice: ModelChoice, parts: Part[], signal?: AbortSignal): Promise<boolean | undefined> | boolean | undefined {
     if (findModel(choice)) return canRead(choice, 'image');
-    return choice.provider !== 'local' || ((await ollamaSees(connections.local!.baseURL, choice.model, fetch)) ?? true);
+    if (choice.provider !== 'local' || !connections.local || !parts.some((p) => p.type === 'image' || p.type === 'pdf')) return undefined;
+    const asked = sight.get(choice.model) ?? ollamaSees(connections.local.baseURL, choice.model, fetch, signal);
+    sight.set(choice.model, asked);
+    return asked;
   }
 
   async function call<T>(choice: ModelChoice, request: GenerateRequest<T>): Promise<Answer<T>> {
-    const content = toContent(request.content, choice, await sees(choice));
+    const content = toContent(request.content, choice, await sees(choice, request.content, request.signal));
+    // Asked at most once per request, however often the answer is read back.
+    let asked: Promise<boolean | undefined> | undefined;
+    const cuts = () => (asked ??= ollamaCuts(connections.local!.baseURL, choice.model, request.system, content, fetch, request.signal));
     let result;
     for (let attempt = 1; ; attempt++) {
       try {
@@ -125,7 +126,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
         break;
       } catch (error) {
         if (!NoObjectGeneratedError.isInstance(error)) throw explain(error, choice);
-        await refuseCut(choice, request.system, content, error.usage?.inputTokens);
+        await refuseCut(choice, request.system, content, error.usage?.inputTokens, cuts);
         if (error.finishReason === 'content-filter') {
           throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
         }
@@ -138,7 +139,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     if (result.finishReason === 'content-filter') {
       throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
     }
-    await refuseCut(choice, request.system, content, result.usage.inputTokens);
+    await refuseCut(choice, request.system, content, result.usage.inputTokens, cuts);
     const served = servedByProviderFallback(result.providerMetadata);
     return {
       data: result.output,
@@ -149,19 +150,20 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
   }
 
   /**
-   * Stops when a local server read only part of the prompt. Ollama cuts one longer than its context and answers as if
-   * nothing happened: what it keeps is half its context and a few tokens. Any server that counted clearly fewer tokens
-   * than the prompt has words did not read it all either. A whole prompt can be half the context too, so Ollama is asked.
+   * Stops when a local server read only part of the prompt, and answered as if nothing happened. Ollama cuts a one-part
+   * prompt longer than its context to half its context and a few tokens, and drops whole early parts of a longer one
+   * until the rest fits. So a prompt Ollama read as half its context or more may be whole or cut, and Ollama is asked;
+   * one too old to say is stopped at half, as before. Any server that counted clearly fewer tokens than the prompt has
+   * words did not read it all either.
    */
-  async function refuseCut(choice: ModelChoice, system: string, content: Exclude<UserContent, string>, tokens: number | undefined) {
+  async function refuseCut(choice: ModelChoice, system: string, content: Exclude<UserContent, string>, tokens: number | undefined, cuts: () => Promise<boolean | undefined>) {
     if (choice.provider !== 'local' || !tokens) return;
-    const baseURL = connections.local!.baseURL;
-    const context = await ollamaContext(baseURL, choice.model, fetch);
+    const context = await ollamaContext(connections.local!.baseURL, choice.model, fetch);
     const text = [system, ...content.flatMap((p) => (p.type === 'text' ? [p.text] : []))].join('\n');
     // The Thai rules split English too.
     const words = [...new Intl.Segmenter('th', { granularity: 'word' }).segment(text)].filter((s) => s.isWordLike).length;
-    const halved = context !== undefined && Math.abs(tokens - context / 2) <= 16;
-    if (words <= tokens * 1.25 && !(halved && (await ollamaCuts(baseURL, choice.model, system, content, fetch)))) return;
+    const cut = words > tokens * 1.25 || (context !== undefined && tokens >= context / 2 - 16 && ((await cuts()) ?? Math.abs(tokens - context / 2) <= 16));
+    if (!cut) return;
     throw new GatewayError('small-context', `${describeChoice(choice)} was given only part of this request, because the model server's context is too small. ${widenContext(context)}`, 'local');
   }
 
@@ -174,7 +176,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
         const result = await generateText({
           model: languageModel(choice, connections, fetch),
           system: request.system,
-          messages: [{ role: 'user', content: toContent(request.content, choice, await sees(choice)) }],
+          messages: [{ role: 'user', content: toContent(request.content, choice, await sees(choice, request.content, request.signal)) }],
           tools,
           providerOptions: providerOptions(choice),
           maxOutputTokens: 8_000,
@@ -233,25 +235,40 @@ export async function ollamaContext(baseURL: string, model: string, fetch: typeo
 }
 
 /** Whether Ollama says a model reads images. Other servers do not say. */
-async function ollamaSees(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch): Promise<boolean | undefined> {
+async function ollamaSees(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch, signal?: AbortSignal): Promise<boolean | undefined> {
   try {
-    const { capabilities } = (await (await fetch(new URL('/api/show', baseURL), { method: 'POST', body: JSON.stringify({ model }) })).json()) as { capabilities?: unknown };
+    const { capabilities } = (await (await fetch(new URL('/api/show', baseURL), { method: 'POST', body: JSON.stringify({ model }), ...(signal ? { signal } : {}) })).json()) as { capabilities?: unknown };
     return Array.isArray(capabilities) ? capabilities.includes('vision') : undefined;
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error;
     return undefined;
   }
 }
 
-/** Whether Ollama had to cut a prompt. Asked not to cut, it refuses one longer than its context and reads any other whole. */
-async function ollamaCuts(baseURL: string, model: string, system: string, content: Exclude<UserContent, string>, fetch: typeof globalThis.fetch = globalThis.fetch): Promise<boolean> {
-  const text = content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
-  const images = content.flatMap((p) => (p.type === 'file' && p.data instanceof Uint8Array ? [base64(p.data)] : []));
-  const messages = [{ role: 'system', content: system }, { role: 'user', content: text, ...(images.length ? { images } : {}) }];
+// Ollama 0.13.4 had `truncate` on /api/chat; an older one ignores it, and its 200 would say nothing.
+const knowsTruncate = (version: unknown) => {
+  const [major = 0, minor = 0, patch = 0] = String(version).split(/[.-]/).map(Number);
+  return major > 0 || minor > 13 || (minor === 13 && patch >= 4);
+};
+
+/**
+ * Whether Ollama had to cut a prompt: asked not to cut (`truncate: false`), it refuses one longer than its context and
+ * reads any other whole. Each part goes as its own message, as Ollama's OpenAI endpoint sends it, so a whole prompt
+ * comes from its cache. Undefined when this server cannot say.
+ */
+async function ollamaCuts(baseURL: string, model: string, system: string, content: Exclude<UserContent, string>, fetch: typeof globalThis.fetch = globalThis.fetch, signal?: AbortSignal): Promise<boolean | undefined> {
+  const parts = content.flatMap((p) => (p.type === 'text' ? [{ role: 'user', content: p.text }] : p.type === 'file' && p.data instanceof Uint8Array ? [{ role: 'user', content: '', images: [base64(p.data)] }] : []));
+  const init = signal ? { signal } : {};
   try {
-    const response = await fetch(new URL('/api/chat', baseURL), { method: 'POST', body: JSON.stringify({ model, messages, stream: false, truncate: false, options: { num_predict: 1 } }) });
-    return !response.ok;
-  } catch {
-    return true;
+    const { version } = (await (await fetch(new URL('/api/version', baseURL), init)).json()) as { version?: unknown };
+    if (!knowsTruncate(version)) return undefined;
+    const body = JSON.stringify({ model, messages: [{ role: 'system', content: system }, ...parts], stream: false, truncate: false, options: { num_predict: 1 } });
+    const response = await fetch(new URL('/api/chat', baseURL), { method: 'POST', body, ...init });
+    if (response.ok) return false;
+    return /exceeds the available context size/.test(await response.text()) ? true : undefined;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return undefined;
   }
 }
 
@@ -380,14 +397,15 @@ function providerOptions(choice: ModelChoice) {
 }
 
 // Models that cannot read a PDF (local servers among them) get each page's text, plus its image when they can see.
-export function toContent(parts: Part[], choice: ModelChoice, sees: boolean): Exclude<UserContent, string> {
+// A model the catalogue does not know, and whose server does not say (`sees` undefined), gets single images but PDF text only.
+export function toContent(parts: Part[], choice: ModelChoice, sees: boolean | undefined): Exclude<UserContent, string> {
   return parts.flatMap((part): Exclude<UserContent, string> => {
     switch (part.type) {
       case 'text':
         return [{ type: 'text', text: part.text }];
       case 'image':
-        if (!sees && part.needed) throw new GatewayError('unknown', `${describeChoice(choice)} cannot read images. Pick a model that can for this Role.`, choice.provider);
-        if (!sees) return [];
+        if (sees === false && part.needed) throw new GatewayError('unknown', `${describeChoice(choice)} cannot read images. Pick a model that can for this Role.`, choice.provider);
+        if (sees === false) return [];
         return [{ type: 'file', data: part.data, mediaType: part.mediaType }];
       case 'video': {
         if (!canRead(choice, 'youtube')) {
@@ -410,7 +428,7 @@ export function toContent(parts: Part[], choice: ModelChoice, sees: boolean): Ex
       }
       case 'pdf': {
         if (canRead(choice, 'pdf')) return [{ type: 'file', data: part.data, mediaType: 'application/pdf', filename: part.name }];
-        if (!sees && !part.pages.some((p) => hasText(p.text))) throw new GatewayError('unknown', `${part.name} is scanned, with no text, and ${describeChoice(choice)} cannot read images. Pick a model that can for this Role.`, choice.provider);
+        if (!sees && !part.pages.some((p) => p.text.trim())) throw new GatewayError('unknown', `${part.name} is scanned, with no text, and ${describeChoice(choice)} cannot read images. Pick a model that can for this Role.`, choice.provider);
         return part.pages.flatMap((p) => [
           { type: 'text' as const, text: `--- ${part.name}, PDF page ${p.page} ---\n${p.text.trim() || '(no text layer)'}` },
           ...(sees && p.image ? [{ type: 'file' as const, data: p.image, mediaType: 'image/jpeg' }] : []),

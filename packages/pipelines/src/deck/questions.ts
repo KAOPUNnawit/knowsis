@@ -1,8 +1,8 @@
-import { type Answer, type Gateway, type Part, pagePicture } from '@knowsis/ai';
+import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
 import { AcKey, checkAcKeys } from '../handout/pages.ts';
 import type { PoolItem } from '../handout/papers.ts';
-import type { LectureSource } from '../handout/source.ts';
+import { type LectureSource, pagePicture } from '../handout/source.ts';
 import type { ConceptCard } from './cards.ts';
 import type { Section } from './plan.ts';
 

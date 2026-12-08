@@ -312,7 +312,7 @@ describe('PDF input', () => {
     name: 'heme.pdf',
     pages: [
       { page: 1, text: 'Heme metabolism', image: new Uint8Array([1, 2, 3]) },
-      { page: 2, text: 'ALA synthase is rate limiting in heme synthesis, and drugs that use cytochrome P450 induce it.', image: new Uint8Array([4, 5, 6]) },
+      { page: 2, text: 'ALA synthase is rate limiting', image: new Uint8Array([4, 5, 6]) },
     ],
   };
   const ask = { ...request, role: 'planner' as const, content: [pdf] };
@@ -358,9 +358,9 @@ describe('PDF input', () => {
     expect(contentOf(chats()[1]!.body).map((p) => p.type)).toEqual(['text', 'image_url']);
   });
 
-  it.each([' ', 'MDCU 2026'])('stops a scanned PDF, whose text layer is only %j, at a model that cannot see its pages', async (footer) => {
+  it('stops a scanned PDF, which has no text, at a model that cannot see its pages', async () => {
     const { fetch, seen } = fakeFetch(() => ({ json: chatCompletion(json(topic), 'gpt-oss:20b') }));
-    const scan = { ...pdf, pages: pdf.pages.map((p) => ({ ...p, text: footer })) };
+    const scan = { ...pdf, pages: pdf.pages.map((p) => ({ ...p, text: ' ' })) };
     await expect(createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate({ ...ask, content: [scan] })).rejects.toThrow('is scanned, with no text, and gpt-oss 20B cannot read images');
     expect(seen).toEqual([]);
     await createGateway({ connections, roles: localRoles('gemma4:12b'), fetch }).generate({ ...ask, content: [scan] });
@@ -381,36 +381,85 @@ describe('PDF input', () => {
     await expect(blind.generate({ ...ask, content: [scan] })).rejects.toThrow('is scanned, with no text');
     await expect(blind.generate({ ...ask, content: [{ type: 'image', data: new Uint8Array([1]), mediaType: 'image/jpeg', needed: true }] })).rejects.toThrow('cannot read images');
     expect(chats()).toHaveLength(2);
+    // Asked once per model, and never for a request with no picture or PDF in it.
+    await blind.generate({ ...ask, content: [{ type: 'text', text: 'Heme' }] });
+    expect(seen.filter((r) => r.url.endsWith('/api/show')).map((r) => (r.body as { model: string }).model)).toEqual(['qwen2.5vl:7b', 'llama3.1:8b']);
   });
 
-  // Ollama keeps half its context and a few tokens of a prompt it cut: measured as 2,051 of 4,096 and 8,195 of 16,384.
-  // A whole prompt can be that long too. Asked not to cut (`truncate: false`), Ollama refuses only a prompt longer than its context.
+  // LM Studio, llama.cpp and vLLM have no /api/show: their unknown models keep the old rule.
+  it('sends a model whose server does not say whether it sees single images, but PDF pages as text', async () => {
+    const { fetch, seen } = fakeFetch((r) => (r.url.endsWith('/api/show') ? { status: 404, json: {} } : { json: chatCompletion(json(topic), 'local') }));
+    const chats = () => seen.filter((r) => r.url.endsWith('/chat/completions'));
+    const gateway = createGateway({ connections, roles: localRoles('openai/gpt-oss-20b'), fetch });
+    await gateway.generate(ask);
+    expect(contentOf(chats()[0]!.body).map((p) => p.type)).toEqual(['text', 'text']);
+    await gateway.generate({ ...ask, content: [{ type: 'text', text: 'Heme' }, { type: 'image', data: new Uint8Array([1]), mediaType: 'image/jpeg' }] });
+    expect(contentOf(chats()[1]!.body).map((p) => p.type)).toEqual(['text', 'image_url']);
+  });
+
+  it('asks for the local server first when a Role names a local model and none is set', async () => {
+    const { fetch } = fakeFetch(() => ({ json: chatCompletion(json(topic), 'local') }));
+    await expect(createGateway({ connections: { ...connections, local: undefined }, roles: localRoles('qwen2.5vl:7b'), fetch }).generate(ask)).rejects.toMatchObject({ problem: 'missing-key' });
+  });
+
+  // Ollama keeps half its context and a few tokens of a one-part prompt it cut: measured as 2,051 of 4,096 and 8,195 of
+  // 16,384. Of a prompt in many parts it drops whole early parts until the rest fits: 16,285 of 16,384 kept of 18,257.
+  // A whole prompt can be as long. Asked not to cut (`truncate: false`), Ollama refuses only a prompt longer than its context.
   const exceeds = { status: 400, json: { error: 'request (17010 tokens) exceeds the available context size (16384 tokens), try increasing it' } };
-  it.each([
-    [4096, 2051, 'cut', 'OLLAMA_CONTEXT_LENGTH=32768'],
-    [16_384, 8195, 'cut', 'OLLAMA_CONTEXT_LENGTH=32768'],
-    [32_768, 16_387, 'cut', 'OLLAMA_CONTEXT_LENGTH=65536'],
-    [16_384, 8195, 'whole', ''],
-    [32_768, 8195, 'whole', ''],
-    [16_384, 9000, 'whole', ''],
-  ])('asks Ollama its context, %i tokens: a prompt Ollama read as %i tokens was %s', async (context, tokens, read, widen) => {
-    const answer = (text: string) => {
-      const { fetch, seen } = fakeFetch((r) =>
-        r.url.endsWith('/api/ps')
-          ? { json: { models: [{ name: 'gpt-oss:20b', context_length: context }] } }
+  const ollama = (context: number, tokens: number, read: 'cut' | 'whole', text = json(topic), version = '0.40.21') => {
+    const { fetch, seen } = fakeFetch((r) =>
+      r.url.endsWith('/api/ps')
+        ? { json: { models: [{ name: 'gpt-oss:20b', context_length: context }] } }
+        : r.url.endsWith('/api/version')
+          ? { json: { version } }
           : r.url.endsWith('/api/chat')
             ? read === 'cut' ? exceeds : { json: { done: true } }
             : { json: chatCompletion(text, 'gpt-oss:20b', tokens) },
-      );
-      const asked = () => seen.find((r) => r.url.endsWith('/api/chat'))?.body;
-      return { asked, done: createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate(ask) };
-    };
-    if (read === 'whole') return expect((await answer(json(topic)).done).data).toEqual(topic);
-    const first = answer(json(topic));
+    );
+    const asked = () => seen.filter((r) => r.url.endsWith('/api/chat')).map((r) => r.body);
+    return { asked, done: createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate(ask) };
+  };
+  it.each([
+    [4096, 2051, 'cut', 'OLLAMA_CONTEXT_LENGTH=32768'],
+    [16_384, 8195, 'cut', 'OLLAMA_CONTEXT_LENGTH=32768'],
+    [16_384, 16_285, 'cut', 'OLLAMA_CONTEXT_LENGTH=32768'],
+    [32_768, 16_387, 'cut', 'OLLAMA_CONTEXT_LENGTH=65536'],
+    [16_384, 8195, 'whole', ''],
+    [16_384, 12_000, 'whole', ''],
+    [32_768, 8195, 'whole', ''],
+  ] as const)('asks Ollama its context, %i tokens: a prompt Ollama read as %i tokens was %s', async (context, tokens, read, widen) => {
+    if (read === 'whole') return expect((await ollama(context, tokens, read).done).data).toEqual(topic);
+    const first = ollama(context, tokens, read);
     await expect(first.done).rejects.toMatchObject({ problem: 'small-context', message: expect.stringContaining(widen) });
-    expect(first.asked()).toMatchObject({ model: 'gpt-oss:20b', truncate: false });
+    // Each part as its own message, as Ollama's OpenAI endpoint sends them, so a whole prompt comes from its cache.
+    expect(first.asked()).toMatchObject([{ model: 'gpt-oss:20b', truncate: false, messages: [{ role: 'system' }, { role: 'user', content: expect.stringContaining('PDF page 1') }, { role: 'user', content: expect.stringContaining('PDF page 2') }] }]);
     // An answer that also came out in the wrong shape blames the context, not the model.
-    await expect(answer('{"title":').done).rejects.toMatchObject({ problem: 'small-context' });
+    await expect(ollama(context, tokens, read, '{"title":').done).rejects.toMatchObject({ problem: 'small-context' });
+  });
+
+  it('asks Ollama once per request, and an Ollama too old to say is stopped only at half its context', async () => {
+    const twice = ollama(16_384, 9000, 'whole', '{"title":');
+    await expect(twice.done).rejects.toMatchObject({ problem: 'bad-output' });
+    expect(twice.asked()).toHaveLength(1);
+    const old = (tokens: number) => ollama(16_384, tokens, 'whole', json(topic), '0.12.0');
+    await expect(old(8195).done).rejects.toMatchObject({ problem: 'small-context' });
+    const above = old(9000);
+    expect((await above.done).data).toEqual(topic);
+    expect(above.asked()).toEqual([]);
+  });
+
+  it('stops asking Ollama when the request is cancelled', async () => {
+    const controller = new AbortController();
+    const { fetch: base } = fakeFetch((r) => (r.url.endsWith('/api/ps') ? { json: { models: [{ name: 'gpt-oss:20b', context_length: 16_384 }] } } : r.url.endsWith('/api/version') ? { json: { version: '0.40.21' } } : { json: chatCompletion(json(topic), 'gpt-oss:20b', 9000) }));
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/chat')) {
+        controller.abort();
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }
+      return base(input, init);
+    }) as typeof globalThis.fetch;
+    const done = createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate({ ...ask, signal: controller.signal });
+    await expect(done).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it.each([

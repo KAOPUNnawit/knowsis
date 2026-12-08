@@ -1,6 +1,6 @@
-import { type Answer, type Gateway, type Part, pagePicture } from '@knowsis/ai';
+import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
-import type { LectureSource } from '../handout/source.ts';
+import { type LectureSource, pagePicture } from '../handout/source.ts';
 import { DeckFlow, ModelDeckFlow, checkDeckFlow, toDeckFlow } from './flow.ts';
 import type { Section } from './plan.ts';
 

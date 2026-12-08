@@ -1,4 +1,4 @@
-import { type Answer, type Gateway, type Part, pagePicture } from '@knowsis/ai';
+import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { type Claim, type Flag, Locator, type Review, Verdict, VerdictKind } from '@knowsis/core';
 import { z } from 'zod';
 
@@ -136,10 +136,10 @@ export async function verifyClaims(
   const verdicts: CheckedVerdict[] = [];
   const answers: Answer<unknown>[] = [];
   for (const [i, { claims, group }] of requests.entries()) {
-    const evidence: Part[] = (group?.pages ?? []).flatMap((p, _, pages): Part[] => [
+    const evidence: Part[] = (group?.pages ?? []).flatMap((p): Part[] => [
       { type: 'text', text: `Evidence: ${p.label ?? `PDF page ${p.page}`}. Text layer: ${p.text || '(none)'}` },
-      // Pages with no text are only their pictures, such as spot-test stations.
-      ...(p.image ? [pagePicture(p.image, pages)] : []),
+      // A page with no text is only its picture, such as a spot-test station's.
+      ...(p.image ? [{ type: 'image' as const, data: p.image, mediaType: 'image/jpeg' as const, ...(p.text.trim() ? {} : { needed: true as const }) }] : []),
     ]);
     if (group?.text) evidence.push({ type: 'text', text: `Evidence:\n${group.text}` });
     const kind = group ? 'evidence' : 'outside';
