@@ -72,6 +72,8 @@ test('a sample tapped on Home while another sample loads starts nothing more', a
   await page.goBack();
   await page.getByRole('link', { name: 'Try the Physics sample handout' }).click();
   await expect.soft(page.getByRole('status').filter({ hasText: 'not started' })).toHaveText('Another handout is still loading, so the Physics sample was not started.');
+  // Nor can this screen's form start one meanwhile.
+  await expect(page.getByRole('button', { name: 'Biology' })).toBeDisabled();
   release();
 
   // The Medicine sample's run reaches the planner, which has no credit, and stops.
