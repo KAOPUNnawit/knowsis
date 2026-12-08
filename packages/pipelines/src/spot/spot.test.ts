@@ -4,7 +4,7 @@ import { renderSpotTest } from '@knowsis/engines';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
 import { applySpotReview } from './factcheck.ts';
-import { type SpotDeps, type SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
+import { type SpotDeps, SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
 import type { SpotStation } from './station.ts';
 import { type WrittenStation, candidatePages } from './write.ts';
 
@@ -65,6 +65,19 @@ describe('spot-test Pipeline: the explanations', () => {
       'Station 2: Page 3 of the key could not be read for certain, so this station is left out.',
       'Station 4: The key marks no single answer to one of its questions, so this station is left out.',
     ]);
+  });
+
+  it('keeps the time of each Stage, and a Job saved before that still opens', async () => {
+    let t = Date.parse('2026-12-08T09:00:00Z');
+    const { d, gateway } = deps();
+    const ticking: SpotDeps = { ...d, gateway: { ...gateway, generate: async (r: never) => ((t += 1000), gateway.generate(r)) }, now: () => new Date(t) };
+    const done = await runSpot(job(), ticking);
+    const asked = (task: string) => gateway.calls.filter((c) => c.task === task).length;
+    expect(done.spent).toEqual({ write: 1000 * asked('spot.write'), factcheck: 1000 * asked('factcheck.evidence') });
+    expect(asked('spot.write')).toBeGreaterThan(0);
+    expect(asked('factcheck.evidence')).toBeGreaterThan(0);
+    const { spent: _, ...before } = done;
+    expect(SpotJob.parse(before).spent).toEqual({});
   });
 
   it('refuses a key with no station it can print', () => {

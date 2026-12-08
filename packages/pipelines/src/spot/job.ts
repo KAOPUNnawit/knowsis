@@ -5,6 +5,7 @@ import type { SpotTestDoc } from '@knowsis/engines';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
 import { LectureSource } from '../handout/source.ts';
+import { spentField, timeStage } from '../spent.ts';
 import { SpotStation } from './station.ts';
 import { factcheckSpot, keyNote, spotFlags } from './factcheck.ts';
 import { type PageRef, WrittenStation, writeStation } from './write.ts';
@@ -30,6 +31,8 @@ export const SpotJob = z.object({
   /** The lecture handouts. */
   sources: z.array(LectureSource),
   done: z.array(z.enum(SPOT_STAGES)),
+  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
+  spent: spentField(SPOT_STAGES),
   /** One entry per station; null until written, so a reload resumes mid-Stage. */
   written: z.array(WrittenStation.nullable()),
   verdicts: z.array(CheckedVerdict).default([]),
@@ -108,8 +111,7 @@ export const nextSpotStage = (job: SpotJob) => SPOT_STAGES.find((s) => !job.done
 export async function runSpot(job: SpotJob, deps: SpotDeps, until?: SpotStage): Promise<SpotJob> {
   let current = job;
   for (let stage = nextSpotStage(current); stage; stage = nextSpotStage(current)) {
-    current = await RUNNERS[stage](current, deps);
-    current = { ...current, done: [...current.done, stage] };
+    current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage](current, d))), done: [...current.done, stage] };
     await deps.save(current);
     if (stage === until) break;
   }
