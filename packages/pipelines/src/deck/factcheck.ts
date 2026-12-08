@@ -46,9 +46,10 @@ const CONTEXT = /\s*\((?:card |question [^:]*: |section |flowchart )["“'‘][\
 // The marks a deck text can carry. The verifier sees the text without them, so a fix gets each back where its word survives.
 const MARKS = [['{{', '}}'], ['<b>', '</b>'], ['<i>', '</i>'], ['<sub>', '</sub>'], ['<sup>', '</sup>']] as const;
 const FLOW_REF = /^@flow:(\w+)$/;
+const namesFlow = (card: { lines: string[] }, flow: DeckFlow) => card.lines.some((l) => FLOW_REF.exec(l.trim())?.[1] === flow.id);
 function flowOwner(job: DeckJob, flow: DeckFlow): { section: number; cardId?: string } {
   for (const [i, cards] of job.cards.entries()) {
-    const hit = (cards ?? []).find((c) => c.lines.some((l) => FLOW_REF.exec(l.trim())?.[1] === flow.id));
+    const hit = (cards ?? []).find((c) => namesFlow(c, flow));
     if (hit) return { section: i, cardId: hit.id };
   }
   const byPage = (job.plan?.sections ?? []).findIndex((s) => s.source === flow.cite.sourceId && flow.cite.page >= s.from && flow.cite.page <= s.to);
@@ -163,8 +164,11 @@ export function deckClaims(job: DeckJob): DeckClaim[] {
     const head = cardId ?? flow.id;
     const cite = [{ locator: flow.cite }];
     const nodeById = new Map(flow.nodes.map((n) => [n.id, n]));
-    // A section's cards writer writes its flowcharts.
-    const push = (id: string, text: string, label: string) => out.push({ claim: { id, text, citations: cite, outsideKnowledge: false }, label, section: sIdx, units: [deckUnit('plan'), deckUnit('cards', secId)] });
+    // A section's cards writer writes its flowcharts, and a later section's flowchart replaces one of the same id, so the
+    // cards writer of every section whose cards name it may have written it.
+    const naming = (job.plan?.sections ?? []).filter((_, i) => job.cards[i]?.some((c) => namesFlow(c, flow))).map((s) => deckUnit('cards', s.id));
+    const units = [deckUnit('plan'), ...new Set([deckUnit('cards', secId), ...naming])];
+    const push = (id: string, text: string, label: string) => out.push({ claim: { id, text, citations: cite, outsideKnowledge: false }, label, section: sIdx, units });
     for (const n of flow.nodes) {
       push(`${head}.fn.${flow.id}.${n.id}`, `${n.label} (flowchart “${flow.title}”, ${n.kind} box)`, `Section ${secId}, flowchart “${flow.title}”, box “${n.label}”`);
       if (n.note) push(`${head}.fnn.${flow.id}.${n.id}`, `${n.note} (flowchart “${flow.title}”, note on box “${n.label}”)`, `Section ${secId}, flowchart “${flow.title}”, note on box “${n.label}”`);
