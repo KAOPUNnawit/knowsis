@@ -52,16 +52,15 @@ const LEAD = /(?:^|\s)(?:e\.g|i\.e|approx|vs)$/;
 
 /**
  * What the full stop at `at` does in an open answer. It is part of the answer with no reason after it, after a title
- * ("St.") or a `LEAD`, after an initial before a lower-case word ("E. coli"), and before a lone letter that ends a sentence
- * ("Hep. B. …"). After a dotted abbreviation ("U.S. Food …", "p.o. See …"), or before any other lower-case word or a
- * number, it may end the answer or be part of it. Otherwise it ends the answer, and a reason follows.
+ * ("St.") or a `LEAD`, and after an initial before a lower-case word ("E. coli"). After a dotted abbreviation ("U.S. Food
+ * …", "p.o. See …"), or before any other lower-case word, a number or a lone capital letter that ends a sentence or the
+ * text ("Hep. B. See …", "Vagus nerve. X. See …"), it may end the answer or be part of it. Otherwise it ends the answer.
  */
 function fullStop(said: string, at: number): 'part' | 'either' | 'ends' {
   const before = said.slice(0, at);
   const after = said.slice(at + 1);
-  if (!/^\s+\S/u.test(after) || TITLE.test(before) || LEAD.test(before)) return 'part';
-  if (/^\s+\p{Lu}\.(?!\s+\p{Ll})/u.test(after) || (/(?:^|\s)\p{Lu}$/u.test(before) && /^\s+\p{Ll}/u.test(after))) return 'part';
-  return /\.\p{L}$/u.test(before) || /^\s+[\p{Ll}\p{N}]/u.test(after) ? 'either' : 'ends';
+  if (!/^\s+\S/u.test(after) || TITLE.test(before) || LEAD.test(before) || (/(?:^|\s)\p{Lu}$/u.test(before) && /^\s+\p{Ll}/u.test(after))) return 'part';
+  return /\.\p{L}$/u.test(before) || /^\s+(?:[\p{Ll}\p{N}]|\p{Lu}(?:\.(?!\s+\p{Ll})|$))/u.test(after) ? 'either' : 'ends';
 }
 
 /** The first full stop of `said` from `from` on that is not part of the answer, and what it does. */
