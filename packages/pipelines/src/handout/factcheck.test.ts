@@ -279,6 +279,16 @@ describe('a page a fallback writer wrote (#181)', () => {
     expect(sent.filter((s) => s.body.includes('You check'))).toEqual([]);
   });
 
+  it('has no model check a page Gemini wrote from the topic plan Claude wrote, as in a whole run of the Best Preset', async () => {
+    const { sent, done } = run(writing, { ...pagesToWrite, done: ['inventory'], pages: [] });
+    const job = await done;
+    expect(job.log.filter((e) => e.kind !== 'note').map((e) => [e.unit, e.kind, e.model])).toEqual([
+      ['plan', 'call', CLAUDE], ['t1', 'fallback', GEMINI], ['t1', 'call', GEMINI], ['sum', 'call', CLAUDE],
+    ]);
+    expect(checkedBy(job)).toEqual(all([...T1, ...SUM], 'none'));
+    expect(sent.filter((s) => s.body.includes('You check'))).toEqual([]);
+  });
+
   it('flags each Claim of that page high, and keeps the publish gate closed, when Claude declines to check it too', async () => {
     const { sent, done } = run(writingAndChecking);
     const job = await done;
