@@ -94,6 +94,14 @@ describe('automaticRoles: every combination of connected providers', () => {
     }
   });
 
+  it.each(COMBINATIONS.map((s) => [name(s), s] as const))("%s: the verifier's fallback is not a writing fallback's family while a family outside the writing Roles and their fallbacks is offered", (_n, connected) => {
+    const { roles, fallbacks } = auto(connected);
+    const writing = [fallbacks.planner, fallbacks.writer].flatMap((c) => (c ? [familyOf(c)] : []));
+    const taken = new Set([roles.verifier, roles.writer, roles.planner].flatMap((c) => (c ? [familyOf(c)] : [])).concat(writing));
+    if (!offered(connected, 'verifier').some((m) => m.provider !== 'companion' && !taken.has(m.family))) return;
+    expect(writing).not.toContain(familyOf(fallbacks.verifier!));
+  });
+
   it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: the transcriber is Gemini, else the Companion', (_n, connected) => {
     const { transcriber } = auto(connected).roles;
     if (connected.has('google')) expect(transcriber?.provider).toBe('google');
@@ -147,6 +155,12 @@ describe('automaticRoles: named cases', () => {
       expect(familyOf(r.fallbacks.writer!)).toBe('gemini');
       expect(familyOf(r.fallbacks.planner!)).toBe('gemini');
     }
+  });
+
+  it('OpenRouter and a model on your computer: Gemini writes what Claude refuses, so the verifier falls back to gemma, not Gemini', () => {
+    const r = choose('openrouter', 'local');
+    expect(familyOf(r.fallbacks.writer!)).toBe('gemini');
+    expect(r.fallbacks.verifier).toEqual({ provider: 'local', model: 'gemma4:12b' });
   });
 
   it('Claude only: nothing to fall back to', () => {
