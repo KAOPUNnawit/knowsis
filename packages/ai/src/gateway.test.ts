@@ -478,6 +478,26 @@ describe('PDF input', () => {
     expect(above.asked()).toEqual([]);
   });
 
+  // Measured on Ollama 0.40.21 at its default context of 4,096: the inventory Stage's request for ten slide pictures
+  // reads whole as 2,825 tokens, but Ollama kept 1,480 of them, well under half its context, and said nothing.
+  it.each([
+    [2825, 'cut'],
+    [1480, 'whole'],
+  ] as const)('asks Ollama about a prompt with pictures under half its context: read whole as %i tokens, the request was %s', async (whole, read) => {
+    const { fetch } = fakeFetch((r) =>
+      r.url.endsWith('/api/ps')
+        ? { json: { models: [{ name: 'gemma4:12b', context_length: 4096 }] } }
+        : r.url.endsWith('/api/version')
+          ? { json: { version: '0.40.21' } }
+          : r.url.endsWith('/api/chat')
+            ? { json: { done: true, prompt_eval_count: whole } }
+            : { json: chatCompletion(json(topic), 'gemma4:12b', 1480) },
+    );
+    const done = createGateway({ connections, roles: localRoles('gemma4:12b'), fetch }).generate(ask);
+    if (read === 'whole') return expect((await done).data).toEqual(topic);
+    await expect(done).rejects.toMatchObject({ problem: 'small-context', message: expect.stringContaining('OLLAMA_CONTEXT_LENGTH=32768') });
+  });
+
   it('stops asking Ollama when the request is cancelled', async () => {
     const controller = new AbortController();
     const { fetch: base } = fakeFetch((r) => (r.url.endsWith('/api/ps') ? { json: { models: [{ name: 'gpt-oss:20b', context_length: 16_384 }] } } : r.url.endsWith('/api/version') ? { json: { version: '0.40.21' } } : { json: chatCompletion(json(topic), 'gpt-oss:20b', 9000) }));
