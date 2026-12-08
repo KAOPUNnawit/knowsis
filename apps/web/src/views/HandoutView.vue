@@ -21,10 +21,10 @@ const saved = ref<HandoutJob>();
 const job = computed(() => (saved.value ? current(saved.value) : undefined));
 /** The shown Job's run in this tab, whichever screen started it. */
 const active = computed(() => (saved.value ? live[saved.value.id] : undefined));
-/** A lecture this tab is reading into a new Job. */
-const reading = computed(() => Object.values(live).find((run) => run.step !== undefined && !run.job));
 const subject = ref('');
 const starting = ref(false);
+/** A lecture this tab is reading into a new Job. Having no Job yet, it shows with the form, on a screen that shows no Job or whose form is open. */
+const reading = computed(() => (!job.value || starting.value ? Object.values(live).find((run) => run.step !== undefined && !run.job) : undefined));
 const lectures = ref<File[]>([]);
 const paperFiles = ref<File[]>([]);
 /** This screen's own failure; a run that stops keeps why on the run. */
