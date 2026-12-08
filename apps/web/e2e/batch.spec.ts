@@ -102,7 +102,7 @@ test('a second tab does not run a batch the first tab holds', async ({ page, con
   await connect(page);
   let calls = 0;
   for (const host of ['https://generativelanguage.googleapis.com/**', 'https://api.anthropic.com/**']) await page.route(host, (route) => (calls++, route.abort()));
-  await page.goto('#/');
+  await page.goto('#/library');
   await page.evaluate(async () => {
     const { saveJob } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
     await saveJob({
@@ -113,7 +113,7 @@ test('a second tab does not run a batch the first tab holds', async ({ page, con
   });
 
   const other = await context.newPage();
-  await other.goto('#/');
+  await other.goto('#/library');
   await other.getByRole('button', { name: 'Resume the batch' }).click();
   await expect(other.getByRole('status')).toHaveText('This batch is running in another tab of Knowsis.');
   expect(calls).toBe(0);
@@ -178,7 +178,7 @@ test('same tab: opening a running batch Job never starts a second runner', async
   const sawNotice = await page.getByRole('status').isVisible();
   release();
 
-  await page.evaluate(() => (location.hash = '#/'));
+  await page.evaluate(() => (location.hash = '#/library'));
   await expect(row(page, 'lecture-02')).toContainText('Waiting for you to approve the topic plan', { timeout: 120_000 });
   await settle(calls);
 
@@ -199,7 +199,7 @@ test('same tab: Continue on a waiting plan while the batch runner plans others p
   await row(page, 'lecture-01').getByRole('link', { name: 'Open' }).click();
   await page.getByRole('button', { name: /^Continue:/ }).click();
   await expect(page.getByRole('link', { name: /^Review \d+ flags?$/ })).toBeVisible({ timeout: 150_000 });
-  await page.evaluate(() => (location.hash = '#/'));
+  await page.evaluate(() => (location.hash = '#/library'));
   await expect(row(page, 'lecture-03')).toContainText('Waiting for you to approve the topic plan', { timeout: 150_000 });
   await settle(calls);
 
@@ -220,7 +220,7 @@ test('two tabs: Continue in a second tab on a running batch Job makes zero model
   await page.getByRole('button', { name: 'Queue 2 handouts' }).click();
   await expect(row(page, 'lecture-01')).toContainText('Running:', { timeout: 60_000 });
 
-  await other.goto('#/');
+  await other.goto('#/library');
   await row(other, 'lecture-01').getByRole('link', { name: 'Open' }).click();
   await other.getByRole('button', { name: /^Continue:/ }).click();
   await expect(other.getByRole('status')).toHaveText('This handout is already running in another tab of Knowsis.');
@@ -244,7 +244,7 @@ test('two tabs: stale Approve plan after Review makes zero calls and keeps the R
 
   const other = await context.newPage();
   const b = await delayedModels(other, 200);
-  await other.goto('#/');
+  await other.goto('#/library');
   await expect(other.getByRole('button', { name: 'Approve the topic plan of lecture-01' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Approve the topic plan of lecture-01' }).click();
@@ -255,7 +255,7 @@ test('two tabs: stale Approve plan after Review makes zero calls and keeps the R
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('r');
   await expect(page.locator('.flag').filter({ hasText: 'Rejected' })).toHaveCount(1);
-  await page.goto('#/');
+  await page.goto('#/library');
   await expect(row(page, 'lecture-01')).toContainText('Waiting for you to publish it');
 
   await other.getByRole('button', { name: 'Approve the topic plan of lecture-01' }).click();

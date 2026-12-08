@@ -239,14 +239,14 @@ test('starts a second lecture once one has finished, and keeps the first in the 
   await expect(page.getByLabel('YouTube link')).toHaveCount(0);
 
   // The first lecture is still stored and opens from the Library.
-  await page.goto('#/');
+  await page.goto('#/library');
   await page.locator('.row', { hasText: 'CVS EP.1 Physiology' }).getByRole('link', { name: 'Open' }).click();
   await expect(heading).toHaveText('CVS EP.1 สรีรวิทยา');
   await expect(page.locator('.tx-line')).toContainText(['hypercalcemia ก็จะ block excitability']);
 });
 
 test('two flags on one transcript line can each be decided', async ({ page }) => {
-  await page.goto('#/');
+  await page.goto('#/library');
   // A second address before the first screen has opened can be lost.
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await page.evaluate(async () => {
@@ -291,7 +291,7 @@ test('checks a session against a handout: each Flag shows its handout page, and 
     sent.push(raw);
     return route.fulfill({ json: geminiJson({ verdicts: verdicts.filter((v) => raw.includes(`claim ${v.claim}`)) }), headers: CORS });
   });
-  await page.goto('#/');
+  await page.goto('#/library');
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await page.evaluate(async () => {
     const { putFile, saveJob, saveLecture } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');

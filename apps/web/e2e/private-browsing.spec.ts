@@ -41,7 +41,7 @@ test('starts a deck in a private window', async ({ page }) => {
 
 test('still opens the files that earlier versions stored as Blobs', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', 'Private Browsing cannot hold a Blob, so no earlier version stored one there.');
-  await page.goto('#/');
+  await page.goto('#/library');
   const read = await page.evaluate(async () => {
     const jobs = '/knowsis/src/jobs.ts';
     const { putFile, fileBytes, fileUrl } = await import(/* @vite-ignore */ jobs);

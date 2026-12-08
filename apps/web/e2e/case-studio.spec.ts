@@ -228,7 +228,7 @@ test('builds a case, previews student and tutor views, reviews a flag to unlock 
   await expect(page.getByRole('button', { name: 'Hand-in PDF' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled();
 
-  await page.goto('#/');
+  await page.goto('#/library');
   await expect(page.locator('.row', { hasText: 'Acute limb ischemia' })).toContainText('Case · 5 of 5 Stages done · 1 of 1 flags reviewed');
   const dl = page.waitForEvent('download', (d) => d.suggestedFilename().endsWith('.knowsis.zip'));
   await page.getByRole('button', { name: 'Export ZIP of Acute limb ischemia' }).click();

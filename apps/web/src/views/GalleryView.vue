@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import ExampleCard from '../components/ExampleCard.vue';
 import { GALLERY, KINDS, type Kind } from '../gallery.ts';
 
 // A collection is shown once the owner has given its Drive folder; the page never has a dead button.
@@ -43,21 +44,11 @@ const shown = computed(() => GALLERY.examples.filter((e) => !kind.value || e.kin
     <p class="muted">Made by Knowsis’s author with the prompts and Engines the Studio runs.</p>
     <ul class="shots">
       <li v-for="e in shown" :key="e.id">
-        <a class="shot" :href="e.url" target="_blank" rel="noopener">
-          <img :src="`${base}gallery/${e.id}.jpg`" alt="" width="640" height="400" loading="lazy" />
-          <span class="tag">{{ KINDS[e.kind].one }}</span>
-          <h3>{{ e.title }}</h3>
-          <p>{{ e.line }}</p>
-          <span class="sr">(opens in a new tab)</span>
-        </a>
+        <ExampleCard :example="e" />
       </li>
     </ul>
   </section>
 </template>
-
-<script lang="ts">
-const base = import.meta.env.BASE_URL;
-</script>
 
 <style scoped>
 /* A collection holds two lines, so its leaf is shorter than a course's. */

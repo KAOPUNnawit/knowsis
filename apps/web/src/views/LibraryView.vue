@@ -4,11 +4,9 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { download } from '../files.ts';
 import { approveJobPlan, current, lockedNotice, runBatch, running, stateLine, turns, unread } from '../handouts.ts';
-import { exportJob, importJob, listAllJobs } from '../jobs.ts';
+import { JOB_KIND as KIND, JOB_SCREEN as SCREEN, exportJob, importJob, jobTitle as title, listAllJobs } from '../jobs.ts';
 import { type AnyJob, zipName } from '../job-zip.ts';
 
-const KIND = { handout: 'Handout', deck: 'Deck', lecture: 'Lecture', case: 'Case', spot: 'Spot test' } as const;
-const SCREEN = { handout: '/handout', deck: '/tutoring', lecture: '/lecture', case: '/case', spot: '/spot' } as const;
 const STAGE_COUNT = { handout: STAGES.length, deck: DECK_STAGES.length, lecture: LECTURE_STAGES.length, case: CASE_STAGES.length, spot: SPOT_STAGES.length } as const;
 
 const jobs = ref<AnyJob[]>([]);
@@ -38,7 +36,6 @@ async function approve(job: HandoutJob & { batch: string }) {
   else if (res === 'locked') notice.value = { text: lockedNotice(job.id), failed: false };
 }
 
-const title = (job: AnyJob) => (job.kind === 'deck' ? job.course : job.kind === 'case' ? (job.plan?.title ?? job.course) : job.title);
 const progress = (job: AnyJob) => {
   if (job.kind === 'handout') job = current(job);
   const flags = (job.kind === 'handout' || job.kind === 'case' || job.kind === 'spot') && job.flags.length ? ` · ${job.reviews.length} of ${job.flags.length} flags reviewed` : '';

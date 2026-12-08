@@ -513,7 +513,7 @@ test('a repository name the person typed is offered again by the next Publish, a
   await dialog.getByRole('button', { name: 'Close' }).click();
 
   // Offering a new name here would publish a second repository, and the link the person shared would keep the old site.
-  await page.goto('#/');
+  await page.goto('#/library');
   await page.goto('#/playground');
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(dialog.getByLabel('Repository for this site')).toHaveValue('cardiac');
