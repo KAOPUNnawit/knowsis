@@ -425,14 +425,17 @@ describe('a slide a fallback writer wrote (#181)', () => {
   };
   const F6 = ['f6.say', 'f6.why.0', 'f6.why.1', 'f6.o.3'];
   const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
+  /** Which model checked each Claim, "none" for a stand-in, beside what `model` says of each slide's group. */
+  const checkedBy = (job: CaseJob) => Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]));
+  const expected = (job: CaseJob, model: (group: string) => string) => Object.fromEntries(caseClaims(job).map((c) => [c.claim.id, model(c.group)]));
+  const CLAUDE = 'anthropic:claude-opus-5-5';
+  const GEMINI = 'google:gemini-4-carbon';
 
-  it('has the slide Claude declined and Gemini wrote checked by Claude, and every other part by the Preset’s verifier', async () => {
+  it('has the slide Gemini wrote from Claude’s plan and flowchart checked by no model, and every other part by the Preset’s verifier', async () => {
     const { sent, job } = await run(writingF6);
     expect(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.message])).toEqual([['slides', 'Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']]);
     expect(caseClaims(job).filter((c) => c.group === 'f6').map((c) => c.claim.id)).toEqual(F6);
-    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual(
-      Object.fromEntries(caseClaims(job).map((c) => [c.claim.id, F6.includes(c.claim.id) ? 'anthropic:claude-opus-5-5' : 'google:gemini-4-carbon'])),
-    );
+    expect(checkedBy(job)).toEqual(expected(job, (group) => (group === 'f6' ? 'none' : GEMINI)));
     expect(toGoogle(sent).filter((id) => F6.includes(id))).toEqual([]);
   });
 
@@ -443,15 +446,24 @@ describe('a slide a fallback writer wrote (#181)', () => {
     expect(toGoogle(sent).filter((id) => F6.includes(id))).toEqual([]);
   });
 
+  const replies = (body: string) => (body.includes('You plan a graded') ? plan : body.includes('You write the mechanism flowchart') ? { flow: FIXTURE.flow, cites: [page('phys')] } : reply(body));
   it.each([
-    ['plan', 'You plan a graded', ['cover.say']],
-    ['flow', 'You write the mechanism flowchart', FIXTURE.flow.edges.map((_, k) => `flow.e${k}`)],
-  ])('has what Gemini wrote in the %s Stage when Claude declined checked by Claude, and nothing else', async (stage, prompt, ids) => {
-    const replies = (body: string) => (body.includes('You plan a graded') ? plan : body.includes('You write the mechanism flowchart') ? { flow: FIXTURE.flow, cites: [page('phys')] } : reply(body));
+    ['plan', 'You plan a graded', (group: string) => (group === 'cover' ? CLAUDE : 'none')],
+    ['flow', 'You write the mechanism flowchart', (group: string) => (group === 'cover' ? GEMINI : 'none')],
+  ])('has what Gemini wrote in the %s Stage checked by Claude only where Claude wrote none of its text', async (stage, prompt, model) => {
     const { gateway } = bestCloud(replies, (body) => body.includes(prompt));
     const job = await runCase({ ...start(), done: ['web'] }, deps(gateway));
     expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.stage)).toEqual([stage]);
-    expect(job.verdicts.filter((v) => v.model === 'anthropic:claude-opus-5-5').map((v) => v.claimId)).toEqual(ids);
+    expect(checkedBy(job)).toEqual(expected(job, model));
+  });
+
+  it('has no model check any Claim of a case logged before units existed, when a fallback wrote any of it', async () => {
+    const { job: checked } = await run(writingF6);
+    const before: CaseJob = { ...checked, done: checked.done.filter((s) => s !== 'factcheck'), verdicts: [], log: checked.log.filter((e) => e.stage !== 'factcheck').map(({ unit: _, ...e }) => e) };
+    const { gateway, sent } = bestCloud(reply);
+    const job = await runCase(before, deps(gateway));
+    expect(checkedBy(job)).toEqual(expected(job, () => 'none'));
+    expect(sent).toEqual([]);
   });
 
   it('sends the fact-check’s requests as before, one per slide, all to the Preset’s verifier, when no fallback wrote any part', async () => {
