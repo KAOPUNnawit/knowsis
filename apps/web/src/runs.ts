@@ -1,4 +1,5 @@
-import { type Ref, reactive, watch } from 'vue';
+import { type Ref, computed, reactive, watch } from 'vue';
+import { errorText } from './errors.ts';
 
 const held = new Set<string>();
 
@@ -16,28 +17,52 @@ export async function tryLock<T>(name: string, run: () => Promise<T>): Promise<{
   }
 }
 
-/** The decks, lectures, cases and spot tests this tab is running, by Job id. */
-const runs = reactive<Record<string, { job: unknown; step: string; fraction: number }>>({});
+/**
+ * A deck, lecture, case or spot test this tab is making or has made, by Job id: its kind, its Job (unset while a new Job's files
+ * are read), what it is doing and how far (`step` is unset once the turn ends), and why its last turn stopped (a new turn starts
+ * without it). Gone after a restart.
+ */
+const runs = reactive<Record<string, { kind: string; job?: unknown; step?: string | undefined; fraction: number; error?: string }>>({});
 
-/** Keeps a screen on the run of the Job it shows, so one opened again mid-run finds the run it left. */
-export function followRun<J extends { id: string }>(job: Ref<J | undefined>, busy: Ref<string | undefined>, progress: Ref<number>) {
+/** A new Job's run from its first step, while its files are read, so a screen opened meanwhile finds it with `inHand`. */
+export function newRun(id: string, kind: string, step: string) {
+  runs[id] = { kind, step, fraction: 0 };
+  return runs[id]!;
+}
+/** The id of a new Job of this kind whose files this tab is still reading. */
+export const inHand = (kind: string) => Object.keys(runs).find((id) => runs[id]!.kind === kind && runs[id]!.step !== undefined && !runs[id]!.job);
+
+/**
+ * Keeps a screen on the run of the Job it shows, whichever screen started it: its step, its Job as it runs, and why it stopped.
+ * `read` names a new Job the screen shows while its files are read, and then that Job.
+ */
+export function followRun<J extends { id: string }>(
+  job: Ref<J | undefined>,
+  busy: Ref<string | undefined>,
+  progress: Ref<number>,
+  error: Ref<string | undefined>,
+  read: () => string | undefined = () => undefined,
+) {
+  const run = computed(() => {
+    const id = read() ?? job.value?.id;
+    return id === undefined ? undefined : runs[id];
+  });
   watch(
-    () => {
-      const run = job.value && runs[job.value.id];
-      return run && { ...run };
-    },
-    (run) => {
+    [run, () => run.value?.step, () => run.value?.fraction, () => run.value?.job],
+    ([run]) => {
       busy.value = run?.step;
       if (!run) return;
       progress.value = run.fraction;
-      job.value = run.job as J;
+      // A run that has ended keeps its last Job, which may have changed since, so the screen keeps the Job it loaded.
+      if (run.step === undefined) error.value = run.error ?? error.value;
+      else if (run.job) job.value = run.job as J;
     },
     { flush: 'sync' },
   );
 }
 
-/** Runs a Job under its Web Lock from its last saved state, so neither a second click nor another tab repeats a Stage. */
-export async function runOnce<J extends { id: string }>(
+/** Runs a Job under its Web Lock from its last saved state, so neither a second click nor another tab repeats a Stage. Why a turn stopped stays on its run. */
+export async function runOnce<J extends { id: string; kind: string }>(
   id: string,
   store: { list: () => Promise<J[]>; save: (job: J) => Promise<void> },
   run: (job: J, report: { save: (job: J) => Promise<void>; progress: (step: string, fraction: number) => void }) => Promise<J>,
@@ -45,7 +70,7 @@ export async function runOnce<J extends { id: string }>(
   const attempt = await tryLock(`knowsis-job-${id}`, async () => {
     const job = (await store.list()).find((j) => j.id === id);
     if (!job) throw new Error('This is no longer saved in this browser.');
-    runs[id] = { job, step: 'Starting…', fraction: 0 };
+    runs[id] = { kind: job.kind, job, step: 'Starting…', fraction: 0 };
     try {
       runs[id].job = await run(job, {
         save: async (j) => {
@@ -54,8 +79,10 @@ export async function runOnce<J extends { id: string }>(
         },
         progress: (step, fraction) => Object.assign(runs[id]!, { step, fraction }),
       });
+    } catch (e) {
+      runs[id]!.error = errorText(e, 'The run');
     } finally {
-      delete runs[id];
+      runs[id]!.step = undefined;
     }
   });
   if (attempt.locked) throw new Error('This is already running in another tab of Knowsis.');
