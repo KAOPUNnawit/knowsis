@@ -5,7 +5,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { Role } from '@knowsis/core';
 import { APICallError, NoObjectGeneratedError, Output, generateText, type LanguageModel, type UserContent } from 'ai';
 import { z } from 'zod';
-import { type Connections, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice, findModel } from './catalog.ts';
+import { type Connections, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice, familyOf, findModel } from './catalog.ts';
 
 /** A PDF page as text plus an optional image, for models that cannot read PDF files. */
 export type PdfPage = { page: number; text: string; image?: Uint8Array };
@@ -26,6 +26,12 @@ export interface GenerateRequest<T> {
   system: string;
   content: Part[];
   signal?: AbortSignal;
+  /**
+   * Model families the answer must not come from, such as the family that wrote the text a verifier checks (ADR 0004).
+   * The first model of another family among the Role's model, its fallback, the writer, the writer's fallback and the
+   * planner answers, and the next one is its fallback.
+   */
+  avoid?: readonly string[];
 }
 
 export interface Answer<T> {
@@ -69,6 +75,7 @@ export type Problem =
   | 'offline'
   | 'provider-down'
   | 'refused'
+  | 'same-family'
   | 'bad-output'
   | 'too-large'
   | 'unknown';
@@ -189,11 +196,12 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
       }
     },
     async generate(request) {
-      const primary = roles[request.role];
+      const { role, avoid } = request;
+      const [primary, fallback] = avoid?.length ? otherFamilies(avoid, [roles[role], fallbacks[role], roles.writer, fallbacks.writer, roles.planner]) : [roles[role], fallbacks[role]];
+      if (!primary) throw new GatewayError('same-family', `No model in this Preset comes from a family other than ${avoid?.join(' or ')}.`, roles[role].provider);
       try {
         return await call(primary, request);
       } catch (error) {
-        const fallback = fallbacks[request.role];
         if (!(error instanceof GatewayError && error.problem === 'refused') || !fallback) throw error;
         const answer = await call(fallback, request);
         return { ...answer, fellBack: { from: primary, by: 'knowsis' } };
@@ -201,6 +209,10 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     },
   };
 }
+
+/** The models of none of these families, in order, each model once. */
+const otherFamilies = (avoid: readonly string[], choices: Array<ModelChoice | undefined>): ModelChoice[] =>
+  choices.filter((c, i): c is ModelChoice => !!c && !avoid.includes(familyOf(c)) && choices.findIndex((d) => d?.provider === c.provider && d.model === c.model) === i);
 
 /** A quota that a short wait does not bring back: the day's, one the key never had, or an account with no money in it. */
 const SPENT = /per[-_ ]?day|limit: 0\b|insufficient_quota|billing_not_active|spending cap|credit balance|credits are depleted/;
