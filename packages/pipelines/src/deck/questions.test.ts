@@ -235,6 +235,13 @@ describe('deck questions', () => {
     expect(checkAnswers([{ id: 'ac-1', answer: 'B', explanation: 'CN IX.', basis: 'handout', recallNote: null, core: true }], [item])).toEqual([
       'AC item ac-1 has an official key (A); keep that answer with basis "key", and add a recall note if the lecture disagrees.',
     ]);
+    // An official key that marks several letters is kept as it is, and only the key may have several.
+    const several = { ...item, keyAnswer: 'AB' };
+    expect(checkAnswers([{ id: 'ac-1', answer: 'AB', explanation: 'Both nerves.', basis: 'key', recallNote: null, core: true }], [several])).toEqual([]);
+    expect(checkAnswers([{ id: 'ac-1', answer: 'A', explanation: 'CN X.', basis: 'key', recallNote: null, core: true }], [several])).toHaveLength(1);
+    expect(checkAnswers([{ id: 'ac-1', answer: 'AB', explanation: 'Both nerves.', basis: 'handout', recallNote: null, core: true }], [{ ...item, keyAnswer: null }])).toEqual([
+      'AC item ac-1 has 3 options, so its answer must be one letter from A to C.',
+    ]);
     const job: DeckJob = {
       ...newDeckJob('q2', [reg], { course: 'CVS I', brand: 'b' }),
       done: ['plan', 'cards', 'papers', 'answers'],

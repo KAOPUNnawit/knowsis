@@ -77,7 +77,9 @@ export function checkAcKeys(keys: AcKey[], items: PoolItem[]): string[] {
     if (line.basis === 'textbook' && !/\(not in the handout\)\s*\.?$/.test(line.explanation.trim())) {
       problems.push(`AC item ${item.id} is answered from textbook knowledge; end its explanation with "(not in the handout)".`);
     }
-    if (item.options && line.basis !== 'uncertain' && !new RegExp(`^[A-${'ABCDEFGH'[item.options.length - 1]}]$`).test(line.answer.trim())) {
+    // An official key may mark several letters ("AC"); a line that keeps it is the one answer allowed more than one.
+    const keeps = !!item.keyAnswer && line.answer.trim() === item.keyAnswer;
+    if (item.options && line.basis !== 'uncertain' && !keeps && !new RegExp(`^[A-${'ABCDEFGH'[item.options.length - 1]}]$`).test(line.answer.trim())) {
       problems.push(`AC item ${item.id} has ${item.options.length} options, so its answer must be one letter from A to ${'ABCDEFGH'[item.options.length - 1]}.`);
     }
     if (words(line.explanation) > 30) problems.push(`The explanation for AC item ${item.id} is longer than 25 words.`);
