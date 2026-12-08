@@ -144,9 +144,10 @@ test('on a phone the menu opens over the screen, so opening and closing it leave
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const top = () => page.evaluate(() => Math.round(scrollY));
   await page.evaluate(() => scrollTo(0, 600));
-  const left = await top();
+  // As the fonts land the browser keeps the screen still by moving scrollY, so the place is read once they are in.
   release();
   await page.evaluate(() => document.fonts.ready);
+  const left = await top();
   expect(left).toBeGreaterThan(400);
   const bar = page.getByRole('complementary', { name: 'Knowsis' });
   const menu = bar.getByRole('button', { name: 'Menu' });
