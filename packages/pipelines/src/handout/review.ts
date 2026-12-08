@@ -91,7 +91,7 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     const olds = old.map(bareAnswer);
     // On an item answered by a letter, a lone letter that opens the fix may be that letter or an initial: "C. because …",
     // "C. I.V. …" or "C. X. …" could go on as "E. coli", "J.K. Rowling" or "J. R. Smith", so it has no reading. No name
-    // goes on from an initial with a number, so before one it is the item's own letter.
+    // goes on from an initial with a number, so the item's own letter before one is that letter.
     if (olds.some((o) => /^\p{Lu}$/u.test(o)) && /^\p{Lu}\.\s/u.test(said) && fullStop(said, 1) !== 'ends') {
       if (olds.includes(said[0]!) && /^.\.\s+\p{N}/u.test(said)) return { answer: said[0]!, explanation: said.slice(2).trim() };
       return `"${said[0]}." may be the letter ${said[0]} or an initial, as in "E. coli". For the letter, put it on a line of its own under "Answer:", with no full stop after it, and the reason on the next line; write a name in full, or with no space after the initial ("E.coli").`;
