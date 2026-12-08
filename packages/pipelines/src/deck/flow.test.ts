@@ -406,6 +406,19 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
     expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 36 });
   });
 
+  it('names section T’s flowchart by the id it is stored under in the cards issue that lasts through every repair', async () => {
+    // T's flowchart moves to "audiogram_2", and every reply keeps a cut-off its slide lacks.
+    const lacking = { ...validModelFlow(), page: 3, edges: validModelFlow().edges.map((e, k) => (k === 2 ? { ...e, cutoff: '≥ 99 dB' } : e)) };
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, figures: [{ page: 3, caption: 'Audiogram decision chart' }] }], flows: [lacking] }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { job } = await run([at('S', 1, 2), at('T', 3, 3)], () => false, { planned: true, answer });
+    const lacks = 'Flowchart "audiogram_2": cut-off "≥ 99 dB" on edge "q2 -> mix" does not appear in cited slide p.3 text.';
+    expect(job.issues).toEqual([{ stage: 'cards', section: 'T', message: lacks }]);
+    expect(job.flags.map((f) => [f.severity, f.message])).toEqual([['medium', `Section T: ${lacks}`], ['high', lacks]]);
+  });
+
   // Section T draws its flowchart but places it on no card, and gives it the id of the one S's card places; the deck keeps
   // both (#267). The plan is in place, so the cards' writers alone decide who may check either flowchart.
   const unplaced = { placesT: false, planned: true };
