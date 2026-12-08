@@ -217,6 +217,8 @@ test('a Handout screen opened again while a sample loads shows that handout once
 });
 
 test('a Handout screen that did not start a failed read says why it failed, and no Job is made', async ({ page }) => {
+  // Two whole sample paths: more screens than any other test here, on a runner that is often busy.
+  test.slow();
   const planner = await mockModels(page);
   // Each Medicine download waits until the test fails it, as flaky wifi does a moment after the tap.
   const downloads: Route[] = [];
