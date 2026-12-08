@@ -4,15 +4,16 @@ import { computed, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import ExampleCard from '../components/ExampleCard.vue';
 import PillarArt from '../components/PillarArt.vue';
-import { ai, anyConnection, preset, roles } from '../ai.ts';
+import { ai, anyConnection, roles } from '../ai.ts';
 import { GALLERY, KINDS, type Kind } from '../gallery.ts';
 import type { AnyJob } from '../job-zip.ts';
 import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs } from '../jobs.ts';
 import { judge, judging } from '../judge.ts';
 
-// The providers the writer and the verifier run on that are not connected. Judge mode runs both on Knowsis's account.
+// The providers a Role runs on that are not connected. Judge mode runs every Role on Knowsis's account, and the
+// Companion is a helper on this computer, not a connection.
 const missing = computed(() => {
-  const unmet = [roles.value.writer, roles.value.verifier].filter((c) => !judging.value && !ai.connections[c.provider as keyof Connections]);
+  const unmet = Object.values(roles.value).filter((c) => !judging.value && c.provider !== 'companion' && !ai.connections[c.provider as keyof Connections]);
   return [...new Set(unmet.map((c) => PROVIDERS[c.provider]))];
 });
 
@@ -45,7 +46,7 @@ onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
       <template v-if="judge.state === 'checking'" />
       <template v-else-if="judging"><span class="v v-ok">Judge mode</span><span>The AI runs on Knowsis’s account. Start Handout ProMax or Peer Tutoring Studio and pick a sample.</span></template>
       <template v-else-if="!anyConnection"><span class="v v-warn">First step</span><span>No AI is connected yet. <RouterLink to="/connections">Connect an AI</RouterLink> with a key or a local model.</span></template>
-      <template v-else-if="missing.length"><span class="v v-warn">One more step</span><span>The {{ preset.name }} Preset runs on {{ missing.join(' and ') }}, which {{ missing.length > 1 ? 'are' : 'is' }} not connected. <RouterLink to="/connections">Connect it or pick another Preset</RouterLink>.</span></template>
+      <template v-else-if="missing.length"><span class="v v-warn">One more step</span><span>Your models run on {{ missing.join(' and ') }}, which {{ missing.length > 1 ? 'are' : 'is' }} not connected. <RouterLink to="/connections">Connect {{ missing.length > 1 ? 'them' : 'it' }} or pick another Preset</RouterLink>.</span></template>
       <template v-else><span class="v v-ok">Ready</span><span>{{ describeChoice(roles.writer) }} writes, {{ describeChoice(roles.verifier) }} checks.</span></template>
     </p>
   </header>
@@ -99,7 +100,8 @@ onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
 </template>
 
 <style scoped>
-/* The four examples sit four, two or one to a line, never three and one: under 864 px a card's least width is half the line. */
-.shots { grid-template-columns: repeat(auto-fit, minmax(max(204px, min(50% - 8px, (864px - 100%) * 999)), 1fr)); }
+/* The four examples sit four, two or one to a line, never three and one: under 864 px a card's least width is half the
+   line. The large factor makes the switch happen within a hundredth of a pixel. */
+.shots { grid-template-columns: repeat(auto-fit, minmax(max(204px, min(50% - 8px, (864px - 100%) * 99999)), 1fr)); }
 .section-h { align-items: center; }
 </style>
