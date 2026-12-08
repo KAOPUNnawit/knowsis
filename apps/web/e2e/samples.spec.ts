@@ -51,3 +51,50 @@ test('each sample starts a deck with its PDF, named after the sample', async ({ 
     expect(planner.slice(before).some((body) => body.includes(base64(sample.file)))).toBe(true);
   }
 });
+
+/** The forms that offer samples: their screen, the saved Jobs they make, and how the screen shows the Medicine sample's Job. */
+const FORMS = [
+  { form: 'Handout', screen: 'handout', list: 'listJobs', made: (page: Page) => expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle', { timeout: 30_000 }) },
+  { form: 'deck', screen: 'tutoring', list: 'listDecks', made: (page: Page) => expect(page.locator('.section-h', { hasText: 'Files' })).toContainText('Sample · The cardiac cycle', { timeout: 30_000 }) },
+] as const;
+
+for (const { form, screen, list, made } of FORMS) {
+  test(`a sample tapped on the ${form} form is the run in hand until its Job is made, so a second tap starts no second Job`, async ({ page }) => {
+    await mockModels(page);
+    // The sample's PDF, and then its read, wait until the test lets each go on.
+    let fetched = () => {};
+    const fetching = new Promise<void>((done) => (fetched = done));
+    await page.route(/samples\/cardiac-cycle\.pdf/, async (route) => {
+      await fetching;
+      await route.fallback();
+    });
+    await page.goto(`#/${screen}`);
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      const held = new Promise<void>((done) => ((window as unknown as { releaseRead: () => void }).releaseRead = done));
+      File.prototype.arrayBuffer = async function (this: File) {
+        await held;
+        return read.call(this);
+      };
+    });
+    await page.getByRole('button', { name: 'Medicine' }).click();
+
+    // Opened again, the screen shows the sample in hand and takes no second tap, while it loads and while it is read.
+    const again = async (step: string) => {
+      await page.goto('#/library');
+      await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+      await page.goto(`#/${screen}`);
+      await expect(page.getByRole('status').filter({ hasText: step })).toHaveText(step);
+      await expect(page.getByRole('button', { name: 'Physics' })).toBeDisabled();
+    };
+    await again('Loading the Medicine sample…');
+    fetched();
+    await again('Reading cardiac-cycle.pdf');
+    await page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
+
+    await made(page);
+    await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
+    const saved = await page.evaluate(async (list) => (await (await import(/* @vite-ignore */ '/knowsis/src/jobs.ts'))[list]()).length, list);
+    expect(saved).toBe(1);
+  });
+}
