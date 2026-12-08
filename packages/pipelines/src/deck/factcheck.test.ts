@@ -368,6 +368,11 @@ describe('deck fact-check', () => {
     const one = writeDeckClaim(several, 'R1.a', 'Answer: B. Only CN IX.')!;
     expect(stored(one)).toMatchObject({ answer: 'B', recallNote: 'The official key says AB.' });
     expect(stored(writeDeckClaim(one, 'R1.a', 'Answer: AB. Both are marked.')!)).toMatchObject({ answer: 'AB', basis: 'key', recallNote: null });
+    // A key written with a full stop is the same key.
+    const stop = { ...keyed, pool: keyed.pool.map((item) => (item.id === 'ac-1' ? { ...item, keyAnswer: 'A.' } : item)) };
+    const offStop = writeDeckClaim(stop, 'R1.a', 'Answer: B. Only CN IX.')!;
+    expect(stored(offStop)).toMatchObject({ basis: 'handout', recallNote: 'The official key says A.' });
+    expect(stored(writeDeckClaim(offStop, 'R1.a', 'Answer: A. The vagus carries it.')!)).toMatchObject({ basis: 'key', recallNote: null });
   });
 
   it('writing every claim’s own text back changes nothing in the deck', () => {

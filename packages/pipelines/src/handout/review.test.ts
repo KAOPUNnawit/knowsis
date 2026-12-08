@@ -132,13 +132,18 @@ describe('reviews', () => {
       const key = (job: HandoutJob) => job.pages[0]!.acKey[0];
       expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', open('West Nile virus')))).toMatchObject({ answer: 'St. Louis encephalitis', explanation: 'A mosquito spreads it.' });
       expect(key(fixed('t1.ac.ac-1', 'Answer: Dr. Snow. He mapped the pump.', open('Koch')))).toMatchObject({ answer: 'Dr. Snow', explanation: 'He mapped the pump.' });
-      // An open item keyed by a letter, whose options the paper lost.
-      expect(key(fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('B')))).toMatchObject({ answer: 'C', explanation: 'because the slide says so.' });
-      expect(key(fixed('t1.ac.ac-1', 'Answer: C. because the slide says so. See slide 3.', open('B', 'B')))).toMatchObject({ answer: 'C', basis: 'handout', recallNote: 'The official key says B.' });
-      // An open official key moved off and back is the key again, whole.
+      expect(key(fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('C')))).toMatchObject({ answer: 'C. difficile toxin', explanation: 'It causes colitis.' });
+      // An open item keyed by a letter, whose options the paper lost: "C. because …" could be C or an initial, so it is refused.
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('B'))).toThrow('"Answer: <short answer>. <Why, starting with a capital letter>"');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: S. aureus.', open('B'))).toThrow('starting with a capital letter');
+      expect(key(fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so. See slide 3.', open('B', 'B')))).toMatchObject({ answer: 'C', basis: 'handout', recallNote: 'The official key says B.' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer: E. coli. Gram negative rod.', open('B', 'E')))).toMatchObject({ answer: 'E. coli', basis: 'handout', recallNote: 'The official key says E.' });
+      // An open official key moved off and back is the key again, whole; so is one stored cut short before this fix.
       const keyed = open('St. Louis encephalitis', 'St. Louis encephalitis');
       const off = fixed('t1.ac.ac-1', 'Answer: West Nile virus. The slide says so.', keyed);
       expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', off))).toMatchObject({ answer: 'St. Louis encephalitis', basis: 'key', recallNote: null });
+      const cut: HandoutJob = { ...keyed, pages: [{ ...keyed.pages[0]!, acKey: [{ id: 'ac-1', answer: 'St', explanation: 'Louis encephalitis. Old reason.', basis: 'handout', recallNote: 'The official key says St. Louis encephalitis.' }] }] };
+      expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', cut))).toMatchObject({ answer: 'St. Louis encephalitis', basis: 'key', recallNote: null });
     });
 
     it('keeps a short answer whole when it starts with an initial, as in S. aureus', () => {

@@ -50,22 +50,20 @@ const TITLE = /(?:^|\s)(?:St|Dr|Mt|Mr|Mrs|Ms|Prof)$/;
 
 /**
  * Where an open answer ends: at the first full stop with a reason after it that ends no abbreviation, such as "St.",
- * "Dr." or the initial in "S. aureus"; when every such stop ends one, as in "C. because the slide says so", the first.
- * An item keyed by letters, whose options the paper lost, answers with its letters.
+ * "Dr." or the initial in "S. aureus". "C. because …" could be the answer C or an initial, so it has no reading.
  */
-function openAnswer(said: string, old: string[]): string | undefined {
-  const letters = old.some((o) => /^[A-H]+$/.test(o)) ? /^([A-H]+)\.\s+\S/.exec(said)?.[1] : undefined;
-  if (letters) return letters;
+function openAnswer(said: string): string | undefined {
   const stops = [...said.matchAll(/\.(?=\s+\S)/g)].map((m) => m.index);
   const abbreviation = (at: number) => TITLE.test(said.slice(0, at)) || (/^\p{Lu}$/u.test(said.slice(0, at)) && /^\.\s+\p{Ll}/u.test(said.slice(at)));
-  const at = stops.find((i) => !abbreviation(i)) ?? stops[0];
+  const at = stops.find((i) => !abbreviation(i));
   return at === undefined ? undefined : said.slice(0, at);
 }
 
 /**
  * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>", or with
  * an old answer (`old`, as it may be written, the official key among them) whole, such as a key of several marked
- * letters; an open one gives the words up to the full stop that ends the answer (`openAnswer`), or an old answer whole.
+ * letters; an open one gives the words up to the full stop that ends the answer (`openAnswer`) or an old answer whole,
+ * whichever is longer.
  * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason.
  */
 export function readAnswer(who: string, text: string, options: string[] | null, old: string[]): { answer: string; explanation: string } {
@@ -78,13 +76,15 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     }
     const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
     // The old answer stays whole when the fix repeats it, full stops and all.
-    const answer = old.find((whole) => said.startsWith(`${whole}.`)) ?? openAnswer(said, old);
+    // The longest reading wins, so an answer stored cut short ("St") is mended by the fix that repeats it whole.
+    const readings = [...old.filter((whole) => said.startsWith(`${whole}.`)), openAnswer(said) ?? ''];
+    const answer = readings.reduce((a, b) => (b.length > a.length ? b : a), '');
     const explanation = said.slice(answer?.length ?? 0).replace(/^[\s.]*/, '').trim();
     return answer && explanation ? { answer, explanation } : undefined;
   };
   const said = read();
   const several = [...new Set(old)].filter((o) => /^[A-H]{2,}$/.test(o)).map((o) => ` or ${o}`).join('');
-  if (!said) throw new Error(`${who}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}${several}>` : '<short answer>'}. <why>", with "Answer:" written once, to change its answer.`);
+  if (!said) throw new Error(`${who}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}${several}>` : '<short answer>'}. <${options ? 'why' : 'Why, starting with a capital letter'}>", with "Answer:" written once, to change its answer.`);
   return said;
 }
 
