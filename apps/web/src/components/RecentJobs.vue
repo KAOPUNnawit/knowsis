@@ -65,8 +65,10 @@ const rows = computed(() =>
     <nav class="nav" aria-labelledby="recent-h">
       <!-- The router calls every Job of a screen its current page, as it leaves the address's ?job out; only the open Job is. -->
       <RouterLink v-for="row in rows" :key="row.id" :to="row.to" :aria-label="row.name" :aria-current="row.open ? 'page' : undefined">
-        <span class="what"><span class="title">{{ row.title }}</span><span class="kind">{{ row.kind }}</span></span>
-        <span class="tag" :class="row.tone">{{ row.chip }}</span>
+        <span class="what">
+          <span class="title">{{ row.title }}</span>
+          <span class="kind">{{ row.kind }}<span class="tag" :class="row.tone">{{ row.chip }}</span></span>
+        </span>
       </RouterLink>
     </nav>
   </div>

@@ -80,12 +80,11 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .nav a:hover { background: var(--inset); }
 .nav a[aria-current="page"] { background: var(--sheet); box-shadow: inset 0 0 0 1px var(--rule); font-weight: 600; }
 .nav .count { font: 500 12px var(--f-mono); color: var(--ink-2); }
-/* Recent Jobs: a row is the title over its kind, then the chip; a long title truncates on one line. */
+/* Recent Jobs: a row is the title on a line of its own, cut short when long, over its kind and the chip. */
 .recent { display: flex; flex-direction: column; gap: 6px; }
-.nav .what { display: flex; flex-direction: column; min-width: 0; }
+.nav .what { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 5px 0; }
 .nav .what .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nav .what .kind { font-size: 12.5px; font-weight: 400; color: var(--ink-2); }
-.nav a .tag { flex: none; }
+.nav .what .kind { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 400; color: var(--ink-2); }
 .nav .course { display: flex; align-items: center; gap: 10px; }
 .sw { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); flex: none; }
 .nav-label { padding: 0 10px; font: 500 11.5px var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
