@@ -27,6 +27,11 @@ const NO_VERDICT = 'The verifier returned no verdict for this claim.';
 const NO_OTHER_FAMILY = 'No model from another family could check this; a person must.';
 /** A stand-in is no model's judgement of its Claim: it makes a high Flag and counts as not checked. */
 export const isStandIn = (verdict: CheckedVerdict) => verdict.rationale === NO_VERDICT || verdict.rationale === NO_OTHER_FAMILY;
+/**
+ * No model of another family than its writers' could check this Claim, so a retry asks for it again (ADR 0004). A
+ * retry never asks again for a Claim the verifier left out twice.
+ */
+export const noOtherFamily = (verdict: CheckedVerdict) => verdict.rationale === NO_OTHER_FAMILY;
 
 // Field names avoid "reasoning": Claude declines to put its reasoning in structured output.
 const Verdicts = z.object({

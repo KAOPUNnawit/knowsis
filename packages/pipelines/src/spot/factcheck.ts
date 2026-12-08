@@ -1,6 +1,6 @@
 import type { Answer } from '@knowsis/ai';
 import type { Claim, Flag, Review } from '@knowsis/core';
-import { type CheckedVerdict, type ClaimGroup, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { type CheckedVerdict, type ClaimGroup, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { logAnswers } from '../handout/job.ts';
 import { reviewedText } from '../handout/review.ts';
 import type { SpotDeps, SpotJob } from './job.ts';
@@ -79,7 +79,7 @@ export function spotFlags(job: SpotJob): Flag[] {
  */
 export async function factcheckSpot(job: SpotJob, deps: SpotDeps): Promise<SpotJob> {
   const claims = spotClaims(job);
-  const kept = job.verdicts.filter((v) => !isStandIn(v) && claims.some((c) => c.claim.id === v.claimId));
+  const kept = job.verdicts.filter((v) => claims.some((c) => c.claim.id === v.claimId));
   const todo = claims.filter((c) => !kept.some((v) => v.claimId === c.claim.id));
   const groups: ClaimGroup[] = [];
   for (const i of new Set(todo.map((c) => c.station))) {

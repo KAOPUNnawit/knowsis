@@ -2,7 +2,7 @@ import type { Answer, Gateway } from '@knowsis/ai';
 import { ModelChoice, describeChoice, familyOf, listCost } from '@knowsis/ai/catalog';
 import { Flag, JobEvent, MDCU_MEDICINE, Review, SpecialtyProfile } from '@knowsis/core';
 import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
-import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, noOtherFamily, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
 import { handoutClaims, issueFlag } from './claims.ts';
@@ -164,11 +164,12 @@ const familyNamed = (named: string) => {
 
 /**
  * Whether a Verdict an earlier run made stands on a Claim no model of `families` may check. Older code let any family
- * check what a fallback wrote, so a Verdict by those families, or by a model the Job cannot name, does not; nor a stand-in.
+ * check what a fallback wrote, so a Verdict by those families, or by a model the Job cannot name, does not; nor a
+ * stand-in for a Claim no model of another family could check.
  */
 export function stillStands(verdict: CheckedVerdict, families: readonly string[] | undefined): boolean {
   const family = familyNamed(verdict.model);
-  return !isStandIn(verdict) && (!families?.length || (family !== undefined && !families.includes(family)));
+  return !noOtherFamily(verdict) && (!families?.length || (family !== undefined && !families.includes(family)));
 }
 
 const withIssues = (job: HandoutJob, stage: Stage, issues: Issue[]): HandoutJob => ({
@@ -407,7 +408,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
 };
 
 // Each finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet; a
-// Verdict that no longer stands, such as a stand-in, counts as none.
+// Verdict that no longer stands counts as none.
 RUNNERS.factcheck = async (job, deps) => {
   const { plan } = job;
   if (!plan) throw new Error('The fact-check needs written pages.');

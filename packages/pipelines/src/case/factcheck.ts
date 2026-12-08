@@ -1,6 +1,6 @@
 import type { Answer } from '@knowsis/ai';
 import { type CaseSlide, type Claim, type Flag, type Review } from '@knowsis/core';
-import { type CheckedVerdict, type ClaimGroup, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { type CheckedVerdict, type ClaimGroup, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { logAnswers } from '../handout/job.ts';
 import { keepMarks, reviewedText } from '../handout/review.ts';
 import { evidence, lookup, validRefs } from './doc.ts';
@@ -115,7 +115,7 @@ export function caseClaims(job: CaseJob): CaseClaim[] {
  */
 export async function factcheckCase(job: CaseJob, deps: CaseDeps): Promise<CaseJob> {
   const claims = caseClaims(job);
-  const kept = job.verdicts.filter((v) => !isStandIn(v) && claims.some((c) => c.claim.id === v.claimId));
+  const kept = job.verdicts.filter((v) => claims.some((c) => c.claim.id === v.claimId));
   const todo = claims.filter((c) => c.refs.length && !kept.some((v) => v.claimId === c.claim.id));
   const groups: ClaimGroup[] = [];
   for (const group of new Set(todo.map((c) => c.group))) {
