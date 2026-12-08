@@ -249,6 +249,15 @@ describe('a station a fallback writer wrote (#181)', () => {
     expect(toGoogle(sent).filter((id) => S3.includes(id))).toEqual([]);
   });
 
+  it('has no model check any Claim of a spot test logged before units existed, when a fallback wrote any of it', async () => {
+    const checked = await run(writing3).done;
+    const before: SpotJob = { ...checked, done: checked.done.filter((s) => s !== 'factcheck'), verdicts: [], log: checked.log.filter((e) => e.stage !== 'factcheck').map(({ unit: _, ...e }) => e) };
+    const { gateway, sent } = bestCloud(reply);
+    const job = await runSpot(before, { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async () => {} });
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual(Object.fromEntries([...S1, ...S3].map((id) => [id, 'none'])));
+    expect(sent).toEqual([]);
+  });
+
   it('sends the fact-check’s requests as before, all to the Preset’s verifier, when no fallback wrote any part', async () => {
     const { sent, done } = run();
     const job = await done;
