@@ -574,6 +574,23 @@ describe('deck Claims a fallback writer wrote (#181)', () => {
     expect(sent).toEqual([]);
   });
 
+  // The deck as older code left a fact-check it began: Gemini checked every Claim, whoever wrote it.
+  const olderCheck = (job: DeckJob): DeckJob => ({
+    ...job,
+    done: job.done.filter((s) => s !== 'factcheck'),
+    verdicts: job.verdicts.map((v) => ({ ...v, verdict: 'supported', model: GEMINI, rationale: 'The page states it.', quote: null, fix: null })),
+  });
+  it.each([
+    ['layers', writingLayers, { ...all(LAYERS, 'none'), ...all(OTHERS, GEMINI) }, []],
+    ['plan', (body: string) => body.includes('You plan a question-first peer-tutoring deck'), { ...all([...LAYERS, ...LINES, ...ANSWERS], 'none'), 'R.p': CLAUDE }, [['api.anthropic.com', ['R.p']]]],
+  ])('asks again for each Claim written from the %s Gemini wrote that an older fact-check had Gemini check, and keeps its Verdicts on the rest', async (_, declines, checked, asked) => {
+    const { job: done } = await whole(declines);
+    const { gateway, sent } = bestCloud(wholeReply);
+    const job = await runDeck(olderCheck(done), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
+    expect(sent.map((s) => [s.host, claimsIn(s.body)])).toEqual(asked);
+    expect(checkedBy(job)).toEqual(checked);
+  });
+
   it('names the units each Claim’s text came from: its own, and those its writer read', () => {
     const units = deckClaims(layered()).reduce<Record<string, string[]>>((all, c) => ({ ...all, [c.units.join(' ')]: [...(all[c.units.join(' ')] ?? []), c.claim.id] }), {});
     expect(units).toEqual({

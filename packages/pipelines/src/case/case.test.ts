@@ -466,6 +466,23 @@ describe('a slide a fallback writer wrote (#181)', () => {
     expect(sent).toEqual([]);
   });
 
+  // The case as older code left a fact-check it began: Gemini checked every Claim, whoever wrote it.
+  const olderCheck = (job: CaseJob): CaseJob => ({
+    ...job,
+    done: job.done.filter((s) => s !== 'factcheck'),
+    verdicts: job.verdicts.map((v) => ({ ...v, verdict: 'supported', model: GEMINI, rationale: 'The page states it.', quote: null, fix: null })),
+  });
+  it.each([
+    ['slide f6', async () => (await run(writingF6)).job, (group: string) => (group === 'f6' ? 'none' : GEMINI), []],
+    ['plan', () => runCase({ ...start(), done: ['web'] }, deps(bestCloud(replies, (body) => body.includes('You plan a graded')).gateway)), (group: string) => (group === 'cover' ? CLAUDE : 'none'), ['cover']],
+  ])('asks again for each Claim written from the %s Gemini wrote that an older fact-check had Gemini check, and keeps its Verdicts on the rest', async (_, checkOnce, model, asked) => {
+    const done = await checkOnce();
+    const { gateway, sent } = bestCloud(replies);
+    const job = await runCase(olderCheck(done), deps(gateway));
+    expect(sent.map((s) => [s.host, claimsIn(s.body)])).toEqual(asked.map((group) => ['api.anthropic.com', caseClaims(job).filter((c) => c.group === group).map((c) => c.claim.id)]));
+    expect(checkedBy(job)).toEqual(expected(job, model));
+  });
+
   it('sends the fact-check’s requests as before, one per slide, all to the Preset’s verifier, when no fallback wrote any part', async () => {
     const { sent, job } = await run();
     expect(job.log.filter((e) => e.kind === 'fallback')).toEqual([]);

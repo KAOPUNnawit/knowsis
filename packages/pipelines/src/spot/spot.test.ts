@@ -258,6 +258,19 @@ describe('a station a fallback writer wrote (#181)', () => {
     expect(sent).toEqual([]);
   });
 
+  it('asks Claude again for the station Gemini wrote when an older fact-check had Gemini check it, and keeps its Verdicts on the other', async () => {
+    const checked = await run(writing3).done;
+    // As older code left a fact-check it began: Gemini checked every Claim, whoever wrote it.
+    const older: SpotJob = { ...checked, done: checked.done.filter((s) => s !== 'factcheck'), verdicts: checked.verdicts.map((v) => ({ ...v, model: 'google:gemini-4-carbon' })) };
+    const { gateway, sent } = bestCloud(reply);
+    const job = await runSpot(older, { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async () => {} });
+    expect(sent.map((s) => [s.host, claimsIn(s.body)])).toEqual([['api.anthropic.com', S3]]);
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual({
+      ...Object.fromEntries(S1.map((id) => [id, 'google:gemini-4-carbon'])),
+      ...Object.fromEntries(S3.map((id) => [id, 'anthropic:claude-opus-5-5'])),
+    });
+  });
+
   it('sends the fact-check’s requests as before, all to the Preset’s verifier, when no fallback wrote any part', async () => {
     const { sent, done } = run();
     const job = await done;
