@@ -2,7 +2,7 @@ import type { Flag, Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
 import { type HandoutJob, handoutHtml, jobClaims, newHandoutJob } from './job.ts';
 import { decideNumbering } from './numbering.ts';
-import type { TopicPage } from './pages.ts';
+import { checkAcKeys, type TopicPage } from './pages.ts';
 import { applyReview, keepTargets, openFlags, rawTextAt, reviewReport } from './review.ts';
 
 const page: TopicPage = {
@@ -72,6 +72,12 @@ describe('reviews', () => {
     });
     const fixed = (claimId: string, suggestion: string, base = asked()) =>
       applyReview({ ...base, flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong.', claimId, suggestion }] }, review('f', 'approve'));
+    /** The AC item as an open question, its options lost, with `answer` on the page and `keyAnswer` as the official key. */
+    const open = (answer: string, keyAnswer: string | null = null): HandoutJob => {
+      const base = asked();
+      return { ...base, pool: [{ ...base.pool[0]!, options: null, keyAnswer }], pages: [{ ...base.pages[0]!, acKey: [{ id: 'ac-1', answer, explanation: 'Old reason.', basis: keyAnswer ? 'key' : 'handout', recallNote: null }] }] };
+    };
+    const key = (job: HandoutJob) => job.pages[0]!.acKey[0];
 
     it('moves the printed letter and its reason together, and drops the note about the old one', () => {
       const next = fixed('t1.ac.ac-1', 'Answer: C. UROD is deficient; give .5 of the dose.');
@@ -125,20 +131,18 @@ describe('reviews', () => {
     });
 
     it('reads an open answer to the full stop that ends it, past titles such as St. and Dr.', () => {
-      const open = (answer: string, keyAnswer: string | null = null): HandoutJob => {
-        const base = asked();
-        return { ...base, pool: [{ ...base.pool[0]!, options: null, keyAnswer }], pages: [{ ...base.pages[0]!, acKey: [{ id: 'ac-1', answer, explanation: 'Old reason.', basis: keyAnswer ? 'key' : 'handout', recallNote: null }] }] };
-      };
-      const key = (job: HandoutJob) => job.pages[0]!.acKey[0];
       expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', open('West Nile virus')))).toMatchObject({ answer: 'St. Louis encephalitis', explanation: 'A mosquito spreads it.' });
       expect(key(fixed('t1.ac.ac-1', 'Answer: Dr. Snow. He mapped the pump.', open('Koch')))).toMatchObject({ answer: 'Dr. Snow', explanation: 'He mapped the pump.' });
-      expect(key(fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('C')))).toMatchObject({ answer: 'C. difficile toxin', explanation: 'It causes colitis.' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('Koch')))).toMatchObject({ answer: 'C. difficile toxin', explanation: 'It causes colitis.' });
       // An open item keyed by a letter, whose options the paper lost: "C. because …" could be C or an initial, so it is refused.
       expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('B'))).toThrow('"Answer: <short answer>. <Why, starting with a capital letter>"');
       expect(() => fixed('t1.ac.ac-1', 'Answer: S. aureus.', open('B'))).toThrow('starting with a capital letter');
       expect(key(fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so. See slide 3.', open('B', 'B')))).toMatchObject({ answer: 'C', basis: 'handout', recallNote: 'The official key says B.' });
-      expect(key(fixed('t1.ac.ac-1', 'Answer: E. coli. Gram negative rod.', open('B', 'E')))).toMatchObject({ answer: 'E. coli', basis: 'handout', recallNote: 'The official key says E.' });
-      // With no reason, "E. coli." is not the old letter E with "coli." as its reason.
+      // So is one with a second sentence, which would otherwise store "C. because the slide says so" off the key C, and an initial
+      // on such an item: "E. coli" and "C. difficile toxin" read the same way as "C. because".
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so. See slide 3.', open('C', 'C'))).toThrow('starting with a capital letter');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli. Gram negative rod.', open('B', 'E'))).toThrow('starting with a capital letter');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('C'))).toThrow('starting with a capital letter');
       expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli.', open('B', 'E'))).toThrow('starting with a capital letter');
       expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('C', 'C'))).toThrow('starting with a capital letter');
       // An open official key moved off and back is the key again, whole; so is one stored cut short before this fix.
@@ -147,6 +151,25 @@ describe('reviews', () => {
       expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', off))).toMatchObject({ answer: 'St. Louis encephalitis', basis: 'key', recallNote: null });
       const cut: HandoutJob = { ...keyed, pages: [{ ...keyed.pages[0]!, acKey: [{ id: 'ac-1', answer: 'St', explanation: 'Louis encephalitis. Old reason.', basis: 'handout', recallNote: 'The official key says St. Louis encephalitis.' }] }] };
       expect(key(fixed('t1.ac.ac-1', 'Answer: St. Louis encephalitis. A mosquito spreads it.', cut))).toMatchObject({ answer: 'St. Louis encephalitis', basis: 'key', recallNote: null });
+    });
+
+    it.each(['U.S. Food and Drug Administration', 'approx. 5 mg', 'e.g. aspirin', 'Hep. B'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
+      expect(key(fixed('t1.ac.ac-1', `Answer: ${answer}. See slide 3.`, open('West Nile virus')))).toMatchObject({ answer, explanation: 'See slide 3.' });
+      expect(fixed('t1.check.1', `Answer: ${answer}. See slide 3.`, job()).pages[0]!.checks[0]).toMatchObject({ answer, explanation: 'See slide 3.' });
+      // With no reason after it, the abbreviation's full stop is not where the answer ends.
+      expect(() => fixed('t1.ac.ac-1', `Answer: ${answer}.`, open('West Nile virus'))).toThrow('starting with a capital letter');
+    });
+
+    it('reads an open official key written with a full stop, "C.", as the key C', () => {
+      const base = open('C.', 'C.');
+      const stop: HandoutJob = { ...base, pages: [{ ...base.pages[0]!, acKey: [{ ...key(base)!, recallNote: 'Recalled as B.' }] }] };
+      const kept = fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so. See slide 3.', stop);
+      expect(key(kept)).toMatchObject({ answer: 'C', basis: 'key', recallNote: 'Recalled as B.' });
+      expect(jobClaims(kept).find((c) => c.claim.id === 't1.ac.ac-1')?.note).toContain('official key');
+      expect(checkAcKeys(kept.pages[0]!.acKey, kept.pool)).toEqual([]);
+      const off = fixed('t1.ac.ac-1', 'Answer: B. Because the slide says so.', stop);
+      expect(key(off)).toMatchObject({ answer: 'B', basis: 'handout', recallNote: 'The official key says C.' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so.', off))).toMatchObject({ answer: 'C', basis: 'key', recallNote: null });
     });
 
     it('keeps a short answer whole when it starts with an initial, as in S. aureus', () => {
