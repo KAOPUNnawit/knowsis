@@ -4,6 +4,7 @@ import { renderCase } from '@knowsis/engines';
 import { factcheckReport } from '@knowsis/factcheck';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE } from '../../../engines/src/case/case.fixture.ts';
+import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { caseDoc as build } from './doc.ts';
 import { applyCaseReview, caseClaims, caseRawText } from './factcheck.ts';
@@ -87,6 +88,16 @@ describe('case Pipeline', () => {
     for (const view of ['student', 'tutor'] as const) expect(renderCase(doc, view)).toContain('Cardiac Biochemistry.pdf');
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(true);
     expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ checked: claims.length, supported: claims.length, flags: 0, openHigh: 0 });
+  });
+
+  it('keeps the time of each Stage, and a Job saved before that still opens', async () => {
+    let t = Date.parse('2026-12-08T09:00:00Z');
+    const inner = gatewayWith({}, [web]);
+    const gateway = { ...inner, browse: async (r: never) => ((t += 2000), inner.browse!(r)), generate: async (r: never) => ((t += 3000), inner.generate(r)) } as CaseDeps['gateway'];
+    const job = await runCase(start(), { ...deps(gateway), now: () => new Date(t) }, 'plan');
+    expect(job.spent).toEqual({ web: 2000, plan: 3000 });
+    const { spent: _, ...before } = job;
+    expect(CaseJob.parse(before).spent).toEqual({});
   });
 
   it('holds a cited web page to the record of pages a tool opened, and lists only those on the Sources and References slides', async () => {
@@ -437,5 +448,114 @@ describe('case Pipeline', () => {
     expect(ok.published?.url).toBe(ADDRESS);
     const bad = CaseJob.parse({ ...base, published: { url: 'javascript:alert(1)', at: '2026-12-07T00:00:00.000Z' } });
     expect(bad.published).toBeUndefined();
+  });
+});
+
+describe('a slide a fallback writer wrote (#181)', () => {
+  // The plan and the flowchart are written; the real gateway writes each slide, then the fact-check runs.
+  const reply = (body: string) => (checking(body) ? supportedIn(body) : written(/Write slide ([\w-]+),/.exec(body)![1]!));
+  const writingF6 = (body: string) => body.includes('Write slide f6,');
+  const run = async (declines?: (body: string) => boolean) => {
+    const flowed = await runCase(start(), deps(gatewayWith()), 'flow');
+    const { gateway, sent } = bestCloud(reply, declines);
+    return { sent, job: await runCase(flowed, deps(gateway)) };
+  };
+  const F6 = ['f6.say', 'f6.why.0', 'f6.why.1', 'f6.o.3'];
+  const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
+  /** Which model checked each Claim, "none" for a stand-in, beside what `model` says of each slide's group. */
+  const checkedBy = (job: CaseJob) => Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]));
+  const expected = (job: CaseJob, model: (group: string) => string) => Object.fromEntries(caseClaims(job).map((c) => [c.claim.id, model(c.group)]));
+  const CLAUDE = 'anthropic:claude-opus-5-5';
+  const GEMINI = 'google:gemini-4-carbon';
+
+  it('has the slide Gemini wrote from Claude’s plan and flowchart checked by no model, and every other part by the Preset’s verifier', async () => {
+    const { sent, job } = await run(writingF6);
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.message])).toEqual([['slides', 'Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']]);
+    expect(caseClaims(job).filter((c) => c.group === 'f6').map((c) => c.claim.id)).toEqual(F6);
+    expect(checkedBy(job)).toEqual(expected(job, (group) => (group === 'f6' ? 'none' : GEMINI)));
+    expect(toGoogle(sent).filter((id) => F6.includes(id))).toEqual([]);
+  });
+
+  it('flags each Claim of that slide high, and keeps the publish gate closed, when Claude declines to check it too', async () => {
+    const { sent, job } = await run((body) => writingF6(body) || checking(body));
+    expect(job.flags.map((f) => [f.claimId, f.severity, f.message.endsWith('No model from another family could check this; a person must.')])).toEqual(F6.map((id) => [id, 'high', true]));
+    expect(checkPublishGate(job.flags, job.reviews)).toEqual({ ok: false, blocking: job.flags });
+    expect(toGoogle(sent).filter((id) => F6.includes(id))).toEqual([]);
+  });
+
+  const replies = (body: string) => (body.includes('You plan a graded') ? plan : body.includes('You write the mechanism flowchart') ? { flow: FIXTURE.flow, cites: [page('phys')] } : reply(body));
+  it.each([
+    ['plan', 'You plan a graded', (group: string) => (group === 'cover' ? CLAUDE : 'none')],
+    ['flow', 'You write the mechanism flowchart', (group: string) => (group === 'cover' ? GEMINI : 'none')],
+  ])('has what Gemini wrote in the %s Stage checked by Claude only where Claude wrote none of its text', async (stage, prompt, model) => {
+    const { gateway } = bestCloud(replies, (body) => body.includes(prompt));
+    const job = await runCase({ ...start(), done: ['web'] }, deps(gateway));
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.stage)).toEqual([stage]);
+    expect(checkedBy(job)).toEqual(expected(job, model));
+  });
+
+  it('sends back a plan that names a slide “cover”, the plan’s own cover, so the slide Gemini wrote is checked by no model', async () => {
+    // The planner names the bonus slide qekg "cover", then gives it back its own id when told the id is reserved.
+    const covered = { ...plan, slides: plan.slides.map((s) => (s.id === 'qekg' ? { ...s, id: 'cover' } : s)) };
+    const planning = (body: string) =>
+      body.includes('You plan a graded') ? (body.includes('Your last answer broke these rules') ? plan : covered)
+      : /Write slide cover,/.test(body) ? written('qekg')
+      : replies(body);
+    // Claude declines that slide under either id, so Gemini writes it.
+    const { gateway, sent } = bestCloud(planning, (body) => /Write slide (cover|qekg),/.test(body));
+    const job = await runCase({ ...start(), done: ['web'] }, deps(gateway));
+    const slide = job.log.find((e) => e.kind === 'fallback')!.unit!;
+    expect(checkedBy(job)).toEqual(expected(job, (group) => (group === slide ? 'none' : GEMINI)));
+    expect(toGoogle(sent).filter((id) => id.startsWith(`${slide}.`))).toEqual([]);
+    expect(sent.filter((s) => s.body.includes('You plan a graded')).map((s) => s.body.includes('The slide id cover repeats or is reserved'))).toEqual([false, true]);
+  });
+
+  it('has the slide “cover” Gemini wrote checked by no model in a case older code saved after a plan that names a slide “cover”', async () => {
+    // Older code let the planner name the bonus slide qekg "cover", and a case it saved after the plan Stage can be continued.
+    const covered = { ...plan, slides: plan.slides.map((s) => (s.id === 'qekg' ? { ...s, id: 'cover' } : s)) };
+    const saved = CaseJob.parse({ ...start(), done: ['web', 'plan'], plan: covered, slides: covered.slides.map(() => null) });
+    const writing = (body: string) => (/Write slide cover,/.test(body) ? written('qekg') : replies(body));
+    const { gateway, sent } = bestCloud(writing, (body) => /Write slide cover,/.test(body));
+    const job = await runCase(saved, deps(gateway));
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual(['cover']);
+    expect(checkedBy(job)).toEqual(expected(job, (group) => (group === 'cover' ? 'none' : GEMINI)));
+    expect(toGoogle(sent).filter((id) => id.startsWith('cover.'))).toEqual([]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('has no model check any Claim of a case logged before units existed, when a fallback wrote any of it', async () => {
+    const { job: checked } = await run(writingF6);
+    const before: CaseJob = { ...checked, done: checked.done.filter((s) => s !== 'factcheck'), verdicts: [], log: checked.log.filter((e) => e.stage !== 'factcheck').map(({ unit: _, ...e }) => e) };
+    const { gateway, sent } = bestCloud(reply);
+    const job = await runCase(before, deps(gateway));
+    expect(checkedBy(job)).toEqual(expected(job, () => 'none'));
+    expect(sent).toEqual([]);
+  });
+
+  // The case as older code left a fact-check it began: Gemini checked every Claim, whoever wrote it.
+  const olderCheck = (job: CaseJob): CaseJob => ({
+    ...job,
+    done: job.done.filter((s) => s !== 'factcheck'),
+    verdicts: job.verdicts.map((v) => ({ ...v, verdict: 'supported', model: GEMINI, rationale: 'The page states it.', quote: null, fix: null })),
+  });
+  it.each([
+    ['slide f6', async () => (await run(writingF6)).job, (group: string) => (group === 'f6' ? 'none' : GEMINI), []],
+    ['plan', () => runCase({ ...start(), done: ['web'] }, deps(bestCloud(replies, (body) => body.includes('You plan a graded')).gateway)), (group: string) => (group === 'cover' ? CLAUDE : 'none'), ['cover']],
+  ])('asks again for each Claim written from the %s Gemini wrote that an older fact-check had Gemini check, and keeps its Verdicts on the rest', async (_, checkOnce, model, asked) => {
+    const done = await checkOnce();
+    const { gateway, sent } = bestCloud(replies);
+    const job = await runCase(olderCheck(done), deps(gateway));
+    expect(sent.map((s) => [s.host, claimsIn(s.body)])).toEqual(asked.map((group) => ['api.anthropic.com', caseClaims(job).filter((c) => c.group === group).map((c) => c.claim.id)]));
+    expect(checkedBy(job)).toEqual(expected(job, model));
+  });
+
+  it('sends the fact-check’s requests as before, one per slide, all to the Preset’s verifier, when no fallback wrote any part', async () => {
+    const { sent, job } = await run();
+    expect(job.log.filter((e) => e.kind === 'fallback')).toEqual([]);
+    const groups = [...new Set(caseClaims(job).map((c) => c.group))];
+    expect(groups).toEqual(['cover', 'flow', 'tap', 'q2', 'f2', 'f3', 'f5', 'f6', 'f7', 'l1', 'end', 'qekg', 'recall']);
+    expect(sent.filter((s) => checking(s.body)).map((s) => [s.host, claimsIn(s.body)])).toEqual(
+      groups.map((group) => [GOOGLE, caseClaims(job).filter((c) => c.group === group).map((c) => c.claim.id)]),
+    );
   });
 });

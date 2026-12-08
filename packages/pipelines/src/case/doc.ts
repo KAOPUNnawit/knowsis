@@ -2,8 +2,8 @@ import { CaseDoc, type CaseSlide, type Locator } from '@knowsis/core';
 import type { CaseDeps, CaseJob } from './job.ts';
 import type { Ref } from './write.ts';
 
-/** Ids the Engine and the code-built slides use; a planned slide may not take one. */
-export const RESERVED = ['start', 'sources', 'refs', 'flow'];
+/** Ids the Engine, the code-built slides and the fact-check (`cover`: the plan's cover SAY line) use; a planned slide may not take one. */
+export const RESERVED = ['start', 'sources', 'refs', 'flow', 'cover'];
 /** The seconds the code-built Sources (30) and References (5) slides take of the talk. */
 export const BUILT_T = 35;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';

@@ -4,6 +4,7 @@ import { CheckedVerdict, standInFlagsHigh } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { WebUrl, logAnswers } from '../handout/job.ts';
 import { LectureSource } from '../handout/source.ts';
+import { spentField, timeStage } from '../spent.ts';
 import { factcheckCase } from './factcheck.ts';
 import { CasePlan, WrittenFlow, WrittenSlide, planCase, writeFlow, writeSlide } from './write.ts';
 
@@ -27,6 +28,8 @@ export const CaseJob = z.object({
   /** The course files. The id "case" is the case's own. */
   sources: z.array(LectureSource).min(1),
   done: z.array(z.enum(CASE_STAGES)),
+  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
+  spent: spentField(CASE_STAGES),
   /** The web pages a provider's fetch tool returned text for. A slide may cite a web page only if it is here. */
   opened: z.array(OpenedPage).default([]),
   plan: CasePlan.optional(),
@@ -58,7 +61,8 @@ export function newCaseJob(id: string, sources: LectureSource[], { now, ...input
   return CaseJob.parse({ id, kind: 'case', createdAt: (now ?? new Date()).toISOString(), ...input, sources, done: [] });
 }
 
-const logged = (job: CaseJob, stage: CaseStage, answers: Parameters<typeof logAnswers>[1], deps: CaseDeps) => [...job.log, ...logAnswers('plan', answers, deps.now?.() ?? new Date()).map((e) => ({ ...e, stage }))];
+/** A Stage's answers as log lines, each naming the unit it became: "web", "plan", "flow" or a slide's id, so the fact-check knows who wrote it. */
+const logged = (job: CaseJob, stage: CaseStage, answers: Parameters<typeof logAnswers>[1], deps: CaseDeps, unit: string) => [...job.log, ...logAnswers('plan', answers, deps.now?.() ?? new Date(), unit).map((e) => ({ ...e, stage }))];
 /** A slide's issues replace those of its last try. */
 const issuesOf = (job: CaseJob, slide: string, problems: Array<{ severity: 'high' | 'medium'; message: string }>) => [...job.issues.filter((i) => i.slide !== slide), ...problems.map((p) => ({ slide, ...p }))];
 
@@ -70,15 +74,15 @@ const RUNNERS: Record<CaseStage, (job: CaseJob, deps: CaseDeps) => Promise<CaseJ
     if (!deps.gateway.browse) return job;
     const content = [{ type: 'text' as const, text: `The case:\n${job.text}\n\nThe course files already given (look beyond them): ${job.sources.map((s) => s.name).join('; ')}` }];
     const answer = await deps.gateway.browse({ role: 'writer', task: 'case.web', system: BROWSE, content });
-    return { ...job, opened: answer.data, log: logged(job, 'web', [answer], deps) };
+    return { ...job, opened: answer.data, log: logged(job, 'web', [answer], deps, 'web') };
   },
   async plan(job, deps) {
     const { plan, answers } = await planCase(deps.gateway, job, deps);
-    return { ...job, plan, slides: plan.slides.map(() => null), log: logged(job, 'plan', answers, deps) };
+    return { ...job, plan, slides: plan.slides.map(() => null), log: logged(job, 'plan', answers, deps, 'plan') };
   },
   async flow(job, deps) {
     const { written, problems, answers } = await writeFlow(deps.gateway, job, deps);
-    return { ...job, flow: written, issues: issuesOf(job, 'flow', problems), log: logged(job, 'flow', answers, deps) };
+    return { ...job, flow: written, issues: issuesOf(job, 'flow', problems), log: logged(job, 'flow', answers, deps, 'flow') };
   },
   async slides(job, deps) {
     let current = job;
@@ -86,7 +90,7 @@ const RUNNERS: Record<CaseStage, (job: CaseJob, deps: CaseDeps) => Promise<CaseJ
       if (current.slides[i]) continue;
       deps.progress?.(`Writing slide ${planned.id}, ${i + 1} of ${job.plan!.slides.length}`, i / job.plan!.slides.length);
       const { written, problems, answers } = await writeSlide(deps.gateway, current, i, deps);
-      current = { ...current, slides: current.slides.map((s, k) => (k === i ? written : s)), issues: issuesOf(current, planned.id, problems), log: logged(current, 'slides', answers, deps) };
+      current = { ...current, slides: current.slides.map((s, k) => (k === i ? written : s)), issues: issuesOf(current, planned.id, problems), log: logged(current, 'slides', answers, deps, planned.id) };
       await deps.save(current);
     }
     return current;
@@ -100,8 +104,7 @@ export const nextCaseStage = (job: CaseJob) => CASE_STAGES.find((s) => !job.done
 export async function runCase(job: CaseJob, deps: CaseDeps, until?: CaseStage): Promise<CaseJob> {
   let current = job;
   for (let stage = nextCaseStage(current); stage; stage = nextCaseStage(current)) {
-    current = await RUNNERS[stage](current, deps);
-    current = { ...current, done: [...current.done, stage] };
+    current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage](current, d))), done: [...current.done, stage] };
     await deps.save(current);
     if (stage === until) break;
   }

@@ -1,7 +1,7 @@
-import type { handoutNumbers } from '@knowsis/pipelines';
+import type { jobNumbers } from '@knowsis/pipelines';
 
 /** The one line a finished handout shows: what it took, in the words of the issue. */
-export function numbersLine({ ms, checked, flags, cost }: ReturnType<typeof handoutNumbers>): string {
+export function numbersLine({ ms, checked, flags, cost }: ReturnType<typeof jobNumbers>): string {
   const price = cost.usd < 0.01 ? 'under $0.01' : `about $${cost.usd.toFixed(2)}`;
   return [
     ms === undefined ? undefined : ms < 60_000 ? 'Made in under a minute' : `Made in ${Math.round(ms / 60_000)} min`,

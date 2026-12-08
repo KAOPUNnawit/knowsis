@@ -4,10 +4,12 @@ import { CheckedVerdict, standInFlagsHigh } from '@knowsis/factcheck';
 import { type DeckDoc, type DeckFigure, type DeckItem, deckPdfFile } from '@knowsis/engines';
 import { z } from 'zod';
 import { WebUrl, logAnswers } from '../handout/job.ts';
+import { bareAnswer } from '../handout/pages.ts';
 import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../handout/papers.ts';
 import { LectureSource } from '../handout/source.ts';
+import { spentField, timeStage } from '../spent.ts';
 import { type ConceptCard, ConceptCards, writeCards } from './cards.ts';
-import { factcheckDeck } from './factcheck.ts';
+import { deckUnit, factcheckDeck } from './factcheck.ts';
 import { DeckFlow, toDeckDocFlow } from './flow.ts';
 import { SectionPlan, planSections } from './plan.ts';
 import { type LayerQuestion, SectionLayers, VideoPlan, planVideos, writeLayers } from './layers.ts';
@@ -30,6 +32,8 @@ export const DeckJob = z.object({
   brand: z.string().min(1),
   sources: z.array(LectureSource).min(1),
   done: z.array(z.enum(DECK_STAGES)),
+  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
+  spent: spentField(DECK_STAGES),
   plan: SectionPlan.optional(),
   /** One entry per planned section; null until its cards are written, so a reload resumes mid-Stage. */
   cards: z.array(z.array(Card).nullable()).default([]),
@@ -83,7 +87,7 @@ const issuesFor = (job: DeckJob, stage: DeckStage, section: string | undefined, 
 const RUNNERS: Record<DeckStage, Runner> = {
   async plan(job, deps) {
     const { plan, problems, answers } = await planSections(deps.gateway, { sources: job.sources, pdf: deps.pdf, image: (s, p) => deps.image(s, p, 'view') });
-    const next = { ...job, plan, cards: plan.sections.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps)).map((e) => ({ ...e, stage: 'plan' }))] };
+    const next = { ...job, plan, cards: plan.sections.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps), deckUnit('plan')).map((e) => ({ ...e, stage: 'plan' }))] };
     return { ...next, issues: issuesFor(next, 'plan', undefined, problems) };
   },
   async cards(job, deps) {
@@ -104,7 +108,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
         cards: all,
         ...(nextFlows ? { flows: nextFlows } : {}),
         issues: issuesFor(current, 'cards', section.id, problems),
-        log: [...current.log, ...logAnswers('pages', answers, clock(deps)).map((e) => ({ ...e, stage: 'cards' }))],
+        log: [...current.log, ...logAnswers('pages', answers, clock(deps), deckUnit('cards', section.id)).map((e) => ({ ...e, stage: 'cards' }))],
       };
       await deps.save(current);
     }
@@ -140,7 +144,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
       read.push({ file, items: kept });
       report.read.push({ file: file.name, year: file.year, kind: file.kind, kept: kept.length });
       report.dropped.push(...dropped.map((d) => ({ file: file.name, number: d.number, reason: d.reason })));
-      log = [...log, ...logAnswers('papers', answers, clock(deps)).map((e) => ({ ...e, stage: 'papers' }))];
+      log = [...log, ...logAnswers('papers', answers, clock(deps), deckUnit('papers')).map((e) => ({ ...e, stage: 'papers' }))];
     }
     // A section's cards share its slides, so a paper and its key may place one item on neighbouring cards.
     const { pool, merged } = buildPool(read, (a, b) => cards[a - 1]?.section === cards[b - 1]?.section);
@@ -160,7 +164,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
         const source = job.sources.find((s) => s.id === section.source)!;
         const result = await answerQuestions(deps.gateway, { section, source, items, cardOf: (item) => cards[item.topic - 1]?.card, image: (p) => deps.image(source.id, p, 'full') });
         ({ answers, problems } = result);
-        current = { ...current, log: [...current.log, ...logAnswers('pages', result.replies, clock(deps)).map((e) => ({ ...e, stage: 'answers' }))] };
+        current = { ...current, log: [...current.log, ...logAnswers('pages', result.replies, clock(deps), deckUnit('answers', section.id)).map((e) => ({ ...e, stage: 'answers' }))] };
       }
       const all = [...current.answers];
       all[i] = answers;
@@ -189,7 +193,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
         ...current,
         layers: all,
         issues: issuesFor(current, 'layers', section.id, problems),
-        log: [...current.log, ...logAnswers('pages', replies, clock(deps)).map((e) => ({ ...e, stage: 'layers' }))],
+        log: [...current.log, ...logAnswers('pages', replies, clock(deps), deckUnit('layers', section.id)).map((e) => ({ ...e, stage: 'layers' }))],
       };
       await deps.save(current);
     }
@@ -204,7 +208,7 @@ const RUNNERS: Record<DeckStage, Runner> = {
       ...current,
       videoPlan: plan,
       issues: issuesFor(current, 'layers', undefined, problems),
-      log: [...current.log, ...logAnswers('pages', replies, clock(deps)).map((e) => ({ ...e, stage: 'layers' }))],
+      log: [...current.log, ...logAnswers('pages', replies, clock(deps), deckUnit('videos')).map((e) => ({ ...e, stage: 'layers' }))],
     };
   },
   factcheck: factcheckDeck,
@@ -223,7 +227,7 @@ function question(item: PoolItem, answer: DeckAnswer | undefined, id: string): D
   const options = item.options ? ` ${item.options.map((o, i) => `${'ABCDEFGH'[i]}. ${o}`).join(' · ')}` : '';
   if (!answer || answer.basis === 'uncertain') return { t: 'open', id, src, core, q: `${q}${options}`, ans: `Answer uncertain.${answer?.recallNote ? ` ${answer.recallNote}` : ''}` };
   // The recall note rides in the Engine's flag line, which Thai answer bullets do not replace.
-  return { t: 'open', id, src, core, q: `${q}${options}`, ans: `${answer.answer}. ${answer.explanation}`, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
+  return { t: 'open', id, src, core, q: `${q}${options}`, ans: `${bareAnswer(answer.answer)}. ${answer.explanation}`, ...(answer.recallNote ? { flag: answer.recallNote } : {}) };
 }
 
 export const nextDeckStage = (job: DeckJob) => DECK_STAGES.find((s) => !job.done.includes(s));
@@ -232,8 +236,7 @@ export const nextDeckStage = (job: DeckJob) => DECK_STAGES.find((s) => !job.done
 export async function runDeck(job: DeckJob, deps: DeckDeps, until?: DeckStage): Promise<DeckJob> {
   let current = job;
   for (let stage = nextDeckStage(current); stage; stage = nextDeckStage(current)) {
-    current = await RUNNERS[stage](current, deps);
-    current = { ...current, done: [...current.done, stage] };
+    current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage](current, d))), done: [...current.done, stage] };
     await deps.save(current);
     if (stage === until) break;
   }

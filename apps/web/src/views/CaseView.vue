@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { checkPublishGate } from '@knowsis/core';
-import { CASE_STAGES, type CaseJob, type CaseStage, type LectureSource, newCaseJob, nextCaseStage, runCase } from '@knowsis/pipelines';
+import { CASE_STAGES, type CaseJob, type CaseStage, type LectureSource, jobNumbers, newCaseJob, nextCaseStage, runCase } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import PublishDialog from '../components/PublishDialog.vue';
@@ -9,6 +9,7 @@ import { casePdfHtml, caseRepoName, caseSiteFiles, caseUrl, checkCasePdfSize } f
 import { errorText } from '../errors.ts';
 import { download, printCasePdf } from '../files.ts';
 import { fileBytes, listCases, opened, putFile, saveCase } from '../jobs.ts';
+import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 import { followRun, runOnce } from '../runs.ts';
@@ -35,6 +36,8 @@ followRun(job, busy, progress);
 const running = computed(() => Boolean(busy.value));
 const printing = ref(false);
 const next = computed(() => (job.value ? nextCaseStage(job.value) : undefined));
+// Shown once the Studio has nothing left to run: the Review of its Flags comes next.
+const numbers = computed(() => (job.value && !next.value ? numbersLine(jobNumbers(job.value)) : undefined));
 const writtenSlides = computed(() => (job.value?.slides ?? []).filter(Boolean).length);
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
 const gateLock = (verb: 'Printing' | 'Publishing') => {
@@ -228,6 +231,7 @@ function downloadZip() {
       <p class="crumbs"><span>Case presentation</span></p>
       <h1>{{ job?.plan?.title ?? 'Case presentation' }}</h1>
       <p class="lede">Turn a case and your course files into an interactive slide deck with a tutor view, per-slide QR codes and a checked sources list.</p>
+      <p v-if="numbers" class="lede">{{ numbers }}</p>
       <p v-if="job?.published" class="lede live" role="status">
         Published at <a :href="job.published.url" target="_blank" rel="noopener">{{ job.published.url }}</a> (<a :href="tutorLiveUrl" target="_blank" rel="noopener">tutor view</a>)<template v-if="stillBuilding">; GitHub Pages is still building, so the link works in a few minutes</template>.
       </p>
