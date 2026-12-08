@@ -13,6 +13,7 @@ const COMBINATIONS = subsets(ProviderId.options);
 const name = (s: ReadonlySet<Provider>) => `{${[...s].join(', ') || 'nothing'}}`;
 const choose = (...p: Provider[]) => automaticRoles(new Set(p));
 const model = (a: ReturnType<typeof choose>, role: Role) => a.roles[role]?.model;
+const missing = (a: ReturnType<typeof choose>) => (a.complete ? new Set() : a.missing);
 
 describe('automaticRoles: every combination of connected providers', () => {
   it('covers 2^n combinations of the provider list', () => {
@@ -26,11 +27,11 @@ describe('automaticRoles: every combination of connected providers', () => {
     }
   });
 
-  it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: missing names exactly the unfilled Roles, and the warning matches the families', (_n, connected) => {
+  it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: missing names each unfilled Role once, and the warning matches the families', (_n, connected) => {
     const result = automaticRoles(connected);
     const unfilled = Role.options.filter((r) => !result.roles[r]);
     expect(result.complete).toBe(unfilled.length === 0);
-    if (!result.complete) expect(result.missing).toEqual(unfilled);
+    expect(missing(result)).toEqual(new Set(unfilled));
     const { writer, verifier } = result.roles;
     const same = !!writer && !!verifier && familyOf(writer) === familyOf(verifier);
     expect(result.sameFamily).toBe(same);
@@ -73,7 +74,7 @@ describe('automaticRoles: named cases', () => {
     const r = choose();
     expect(r.complete).toBe(false);
     expect(r.roles).toEqual({});
-    if (!r.complete) expect(r.missing).toEqual(Role.options);
+    expect(missing(r)).toEqual(new Set(Role.options));
   });
 
   it('Claude only: Claude writes and checks, with the warning; nothing hears audio', () => {
@@ -83,7 +84,7 @@ describe('automaticRoles: named cases', () => {
     expect(model(r, 'verifier')).toBe('claude-sonnet-5-5');
     expect(r.sameFamily).toBe(true);
     expect(r.roles.transcriber).toBeUndefined();
-    expect(r.complete ? [] : r.missing).toEqual(['transcriber']);
+    expect(missing(r)).toEqual(new Set(['transcriber']));
   });
 
   it('Claude and Gemini: Gemini checks, no warning, Gemini transcribes', () => {
@@ -117,7 +118,7 @@ describe('automaticRoles: named cases', () => {
   it('the Companion alone only transcribes', () => {
     const r = choose('companion');
     expect(model(r, 'transcriber')).toBe('whisper-large-v3');
-    expect(r.complete ? [] : r.missing).toEqual(['planner', 'writer', 'verifier', 'vision', 'coder', 'fast']);
+    expect(missing(r)).toEqual(new Set(['planner', 'writer', 'verifier', 'vision', 'coder', 'fast']));
   });
 
   it('a model on your computer alone: open models of two families, no warning, no transcriber', () => {
@@ -125,7 +126,7 @@ describe('automaticRoles: named cases', () => {
     expect(model(r, 'writer')).toBe('gpt-oss:20b');
     expect(model(r, 'verifier')).toBe('gemma4:12b');
     expect(r.sameFamily).toBe(false);
-    expect(r.complete ? [] : r.missing).toEqual(['transcriber']);
+    expect(missing(r)).toEqual(new Set(['transcriber']));
   });
 
   it('every provider: cloud preference wins, the check is another family', () => {
