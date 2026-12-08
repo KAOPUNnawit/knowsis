@@ -1,3 +1,4 @@
+import type { VerifierFamily } from '@knowsis/ai/catalog';
 import type { SpecialtyProfile } from '@knowsis/core';
 import { type HandoutJob, type LectureSource, PLAN_WAIT, type Stage, approvePlan, newHandoutJob, nextStage, runHandout, waitingFor } from '@knowsis/pipelines';
 import { reactive, ref } from 'vue';
@@ -12,13 +13,19 @@ import { renderPdf } from './pdf.ts';
 import { tryLock } from './runs.ts';
 import { type Sample, loadSample } from './samples.ts';
 
+/** The Fact-check Stage's line, by what Knowsis knows of the verifier's family, as Connections shows it. */
+export const FACTCHECK_TEXT: Record<VerifierFamily, string> = {
+  other: 'A model from another family checks every claim blind',
+  same: 'A model from the writer’s own family checks every claim blind',
+  unknown: 'The verifier checks every claim blind',
+};
 export const STAGE_TEXT: Record<Stage, [string, string]> = {
   inventory: ['Inventory and numbering', 'Printed slide numbers read from page images'],
   plan: ['Topic plan', 'Topics in the lecturer’s order, skipped pages with reasons'],
   papers: ['Past-paper pool', 'Items on this lecture, repeats merged across years'],
   pages: ['Pages', 'Cited bullets, tape targets, items and a hook'],
   build: ['Build and check', 'Page fit, diagrams and equations'],
-  factcheck: ['Fact-check', 'A model from another family checks every claim blind'],
+  factcheck: ['Fact-check', FACTCHECK_TEXT.unknown],
   review: ['Review', 'You approve, edit or reject each flag'],
   export: ['Export', 'GoodNotes PDF and study page'],
 };

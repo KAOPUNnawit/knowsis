@@ -104,11 +104,20 @@ export function familyOf(choice: ModelChoice): string {
   return FAMILY_PATTERNS.find(([pattern]) => pattern.test(id))?.[1] ?? 'unknown';
 }
 
-/** ADR 0004: the verifier must come from a different family than the writer. */
-export function familyWarning(roles: Roles): string | undefined {
+/** ADR 0004: what Knowsis knows of the verifier's family against the writer's. */
+export type VerifierFamily = 'other' | 'same' | 'unknown';
+
+/**
+ * `other` or `same` only when both Roles are filled and both families are known; else `unknown`. One model on both Roles
+ * is `same` whatever its family, since it would check its own writing.
+ */
+export function verifierFamily(roles: Partial<Roles>): VerifierFamily {
+  if (!roles.writer || !roles.verifier) return 'unknown';
+  if (roles.writer.provider === roles.verifier.provider && roles.writer.model === roles.verifier.model) return 'same';
   const writer = familyOf(roles.writer);
-  if (writer === 'unknown' || writer !== familyOf(roles.verifier)) return undefined;
-  return 'The writer and the verifier come from the same model family, so the check can miss the writer’s own blind spots. Pick a verifier from another family.';
+  const verifier = familyOf(roles.verifier);
+  if (writer === 'unknown' || verifier === 'unknown') return 'unknown';
+  return writer === verifier ? 'same' : 'other';
 }
 
 export function describeChoice(choice: ModelChoice): string {
