@@ -457,6 +457,22 @@ describe('a slide a fallback writer wrote (#181)', () => {
     expect(checkedBy(job)).toEqual(expected(job, model));
   });
 
+  it('sends back a plan that names a slide “cover”, the plan’s own cover, so the slide Gemini wrote is checked by no model', async () => {
+    // The planner names the bonus slide qekg "cover", then gives it back its own id when told the id is reserved.
+    const covered = { ...plan, slides: plan.slides.map((s) => (s.id === 'qekg' ? { ...s, id: 'cover' } : s)) };
+    const planning = (body: string) =>
+      body.includes('You plan a graded') ? (body.includes('Your last answer broke these rules') ? plan : covered)
+      : /Write slide cover,/.test(body) ? written('qekg')
+      : replies(body);
+    // Claude declines that slide under either id, so Gemini writes it.
+    const { gateway, sent } = bestCloud(planning, (body) => /Write slide (cover|qekg),/.test(body));
+    const job = await runCase({ ...start(), done: ['web'] }, deps(gateway));
+    const slide = job.log.find((e) => e.kind === 'fallback')!.unit!;
+    expect(checkedBy(job)).toEqual(expected(job, (group) => (group === slide ? 'none' : GEMINI)));
+    expect(toGoogle(sent).filter((id) => id.startsWith(`${slide}.`))).toEqual([]);
+    expect(sent.filter((s) => s.body.includes('You plan a graded')).map((s) => s.body.includes('The slide id cover repeats or is reserved'))).toEqual([false, true]);
+  });
+
   it('has no model check any Claim of a case logged before units existed, when a fallback wrote any of it', async () => {
     const { job: checked } = await run(writingF6);
     const before: CaseJob = { ...checked, done: checked.done.filter((s) => s !== 'factcheck'), verdicts: [], log: checked.log.filter((e) => e.stage !== 'factcheck').map(({ unit: _, ...e }) => e) };
