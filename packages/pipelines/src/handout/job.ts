@@ -1,5 +1,5 @@
 import type { Answer, Gateway } from '@knowsis/ai';
-import { ModelChoice, describeChoice, familyOf } from '@knowsis/ai/catalog';
+import { ModelChoice, describeChoice, familyOf, listCost } from '@knowsis/ai/catalog';
 import { Flag, JobEvent, MDCU_MEDICINE, Review, SpecialtyProfile } from '@knowsis/core';
 import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
 import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
@@ -42,6 +42,8 @@ export const HandoutJob = z.object({
   profile: SpecialtyProfile.default(MDCU_MEDICINE),
   source: LectureSource,
   done: z.array(z.enum(STAGES)),
+  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
+  spent: z.partialRecord(z.enum(STAGES), z.number().int().nonnegative()).default({}),
   numbering: Numbering.optional(),
   plan: TopicPlan.optional(),
   /** Past papers and answer keys the person uploaded, with their text layers. */
@@ -450,6 +452,13 @@ export function nextStage(job: HandoutJob): Stage | undefined {
   return STAGES.find((stage) => !job.done.includes(stage) && RUNNERS[stage]);
 }
 
+/** What a finished Job took: time in Stages, claims checked, Flags raised, and the model calls at list prices. */
+export function handoutNumbers(job: HandoutJob): { ms: number | undefined; checked: number; flags: number; cost: { usd: number; unpriced: string[] } } {
+  const times = Object.values(job.spent);
+  const { checked, flags } = factcheckReport(job.verdicts, job.flags, job.reviews);
+  return { ms: times.length ? times.reduce((a, b) => a + b, 0) : undefined, checked, flags, cost: listCost(job.log) };
+}
+
 const PLAN_APPROVED = 'Topic plan approved by the tutor.';
 /** What `waitingFor` says of a Job whose topic plan nobody has approved yet. */
 export const PLAN_WAIT = 'approve the topic plan';
@@ -480,8 +489,12 @@ export function waitingFor(job: HandoutJob): string | undefined {
 export async function runHandout(job: HandoutJob, deps: HandoutDeps, until?: Stage): Promise<HandoutJob> {
   let current = job;
   for (let stage = nextStage(current); stage; stage = nextStage(current)) {
-    current = await RUNNERS[stage]!(current, deps);
-    current = { ...current, done: [...current.done, stage] };
+    const began = clock(deps).getTime();
+    const had = current.spent[stage] ?? 0;
+    // Every save in a Stage carries the Stage's time so far, so a turn that ends partway keeps what it ran up to its last save.
+    const timed = (j: HandoutJob): HandoutJob => ({ ...j, spent: { ...j.spent, [stage]: had + Math.max(0, clock(deps).getTime() - began) } });
+    current = await RUNNERS[stage]!(current, { ...deps, save: (j) => deps.save(timed(j)) });
+    current = timed({ ...current, done: [...current.done, stage] });
     await deps.save(current);
     if (stage === until) break;
   }
