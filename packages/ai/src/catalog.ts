@@ -107,9 +107,13 @@ export function familyOf(choice: ModelChoice): string {
 /** ADR 0004: what Knowsis knows of the verifier's family against the writer's. */
 export type VerifierFamily = 'other' | 'same' | 'unknown';
 
-/** `other` or `same` only when both Roles are filled and both families are known; else `unknown`. */
+/**
+ * `other` or `same` only when both Roles are filled and both families are known; else `unknown`. One model on both Roles
+ * is `same` whatever its family, since it would check its own writing.
+ */
 export function verifierFamily(roles: Partial<Roles>): VerifierFamily {
   if (!roles.writer || !roles.verifier) return 'unknown';
+  if (roles.writer.provider === roles.verifier.provider && roles.writer.model === roles.verifier.model) return 'same';
   const writer = familyOf(roles.writer);
   const verifier = familyOf(roles.verifier);
   if (writer === 'unknown' || verifier === 'unknown') return 'unknown';
