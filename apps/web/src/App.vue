@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, ref, watch } from 'vue';
+import { defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
 import { anyConnection, doing, preset } from './ai.ts';
 import { detectCompanion, local } from './companion.ts';
@@ -11,7 +11,7 @@ const RecentJobs = defineAsyncComponent(() => import('./components/RecentJobs.vu
 void detectCompanion();
 void checkJudge();
 
-// Flags still waiting for a Review across saved handouts, refreshed on every screen change.
+// Flags still waiting for a Review across saved handouts, counted again on every screen change and every Job this tab stores.
 const route = useRoute();
 const waiting = ref(0);
 // On a phone the sidebar is a bar with a Menu button. The menu closes when a link is chosen, on Escape, on a tap on the
@@ -47,15 +47,13 @@ function closeOnLeaving(event: FocusEvent) {
 useRouter().afterEach((_to, from) => {
   if (from !== START_LOCATION) menuOpen.value = false;
 });
-watch(
-  () => route.fullPath,
-  async () => {
-    const { listJobs } = await import('./jobs.ts');
-    const jobs = await listJobs();
-    waiting.value = jobs.reduce((n, j) => n + j.flags.filter((f) => !j.reviews.some((r) => r.flagId === f.id)).length, 0);
-  },
-  { immediate: true },
-);
+// The Jobs' code stays out of the first download, so its count of stores is watched once it has loaded.
+const jobStore = shallowRef<typeof import('./jobs.ts')>();
+void import('./jobs.ts').then((store) => (jobStore.value = store));
+watch([() => route.fullPath, () => jobStore.value?.stored.value], async () => {
+  const saved = (await jobStore.value?.listJobs()) ?? [];
+  waiting.value = saved.reduce((n, j) => n + j.flags.filter((f) => !j.reviews.some((r) => r.flagId === f.id)).length, 0);
+});
 
 const main = [
   { to: '/', label: 'Home' },
