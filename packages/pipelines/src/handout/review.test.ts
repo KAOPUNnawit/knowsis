@@ -120,7 +120,7 @@ describe('reviews', () => {
       };
       const moved = fixed('t1.ac.ac-1', 'Answer: C. Only UROD is deficient in PCT.', both);
       expect(moved.pages[0]!.acKey[0]).toMatchObject({ answer: 'C', basis: 'handout', recallNote: 'The official key says AC.' });
-      expect(reviewReport(moved, { writer: 'w', verifier: 'v' })).toContain('Answer: C. Only UROD is deficient in PCT. Recall note: The official key says AC. |');
+      expect(reviewReport(moved, { writer: 'w', label: (model) => model })).toContain('Answer: C. Only UROD is deficient in PCT. Recall note: The official key says AC. |');
       expect(fixed('t1.ac.ac-1', 'Answer: AC. Both are marked on the key.', moved).pages[0]!.acKey[0]).toMatchObject({ answer: 'AC', basis: 'key', recallNote: null });
     });
 
@@ -196,11 +196,26 @@ describe('reviews', () => {
 
   it('reports every Flag with its decision, reviewer and the text on the page now', () => {
     const next = applyReview(applyReview(job(), review('flag-t1.s1.b1', 'approve')), review('flag-rule-build-1', 'reject'));
-    const md = reviewReport(next, { writer: 'Claude Opus 5.5', verifier: 'Gemini 4 Carbon' });
+    const md = reviewReport(next, { writer: 'Claude Opus 5.5', label: (model) => model });
     expect(md).toContain('# Fact-check report: Heme metabolism');
     expect(md).toContain('Publish gate: open.');
     expect(md).toMatch(/\| 1 \| high \| contradicted \| Topic 1, “Porphyrias” \| Slide 3 names UROD\. \| Approved the fix \| Tutor Ploy \| 2026-12-05 10:00 \| Porphyria cutanea tarda: deficiency of ⟨uroporphyrinogen decarboxylase⟩/);
     expect(md).toContain('| 2 | medium | uncertain | Topic 1, lookalike | Hard to check. | Not reviewed |');
     expect(md).toContain('| 3 | low | layout | rule | Topic 1 is still too long for one A4 page. | Rejected the flag | Tutor Ploy |');
+  });
+
+  it('names every model that checked a Claim, and counts a Claim no model could check apart from those checked (#181)', () => {
+    const LABELS: Record<string, string> = { 'anthropic:claude-opus-5-5': 'Claude Opus 5.5', 'google:gemini-4-carbon': 'Gemini 4 Carbon' };
+    // Claude checked the line a fallback wrote; no model could check the lookalike.
+    const verdicts: HandoutJob['verdicts'] = [
+      { claimId: 't1.s1.b1', verdict: 'contradicted', model: 'anthropic:claude-opus-5-5', rationale: 'Slide 3 names UROD.', quote: null, fix: null },
+      { claimId: 't1.s1.b2', verdict: 'supported', model: 'google:gemini-4-carbon', rationale: 'The page states it.', quote: null, fix: null },
+      { claimId: 't1.x', verdict: 'uncertain', model: 'none', rationale: 'No model from another family could check this; a person must.', quote: null, fix: null },
+    ];
+    const md = reviewReport({ ...job(), verdicts }, { writer: 'Claude Opus 5.5', label: (model) => LABELS[model] ?? model });
+    expect(md).toContain('Writer: Claude Opus 5.5. Verifier: Claude Opus 5.5, Gemini 4 Carbon.');
+    expect(md).toContain('Claims checked: 2. Supported 1, contradicted 1, unsupported 0, uncertain 0.');
+    expect(md).toContain('Not checked by any model: 1. No model of a family other than the writers’ could check it, so it has a high Flag for a person to review.');
+    expect(reviewReport(job(), { writer: 'Claude Opus 5.5', label: (model) => model })).not.toContain('Not checked by any model');
   });
 });
