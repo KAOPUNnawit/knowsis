@@ -128,8 +128,8 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
   async function call<T>(choice: ModelChoice, request: GenerateRequest<T>): Promise<Answer<T>> {
     const content = toContent(request.content, choice, await sees(choice, request.content, request.signal));
     // Asked at most once per request, however often the answer is read back.
-    let asked: Promise<boolean | undefined> | undefined;
-    const cuts = () => (asked ??= ollamaCuts(connections.local!.baseURL, choice.model, request.system, content, fetch, request.signal));
+    let asked: Promise<number | undefined> | undefined;
+    const whole = () => (asked ??= ollamaWhole(connections.local!.baseURL, choice.model, request.system, content, fetch, request.signal));
     let result;
     for (let attempt = 1; ; attempt++) {
       try {
@@ -149,7 +149,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
         break;
       } catch (error) {
         if (!NoObjectGeneratedError.isInstance(error)) throw explain(error, choice);
-        await refuseCut(choice, request.system, content, error.usage?.inputTokens, cuts);
+        await refuseCut(choice, request.system, content, error.usage?.inputTokens, whole);
         if (error.finishReason === 'content-filter') {
           throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
         }
@@ -162,7 +162,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     if (result.finishReason === 'content-filter') {
       throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
     }
-    await refuseCut(choice, request.system, content, result.usage.inputTokens, cuts);
+    await refuseCut(choice, request.system, content, result.usage.inputTokens, whole);
     const served = servedByProviderFallback(result.providerMetadata);
     return {
       data: result.output,
@@ -175,17 +175,22 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
   /**
    * Stops when a local server read only part of the prompt, and answered as if nothing happened. Ollama cuts a one-part
    * prompt longer than its context to half its context and a few tokens, and drops whole early parts of a longer one
-   * until the rest fits. So a prompt Ollama read as half its context or more may be whole or cut, and Ollama is asked;
-   * one too old to say is stopped at half, as before. Any server that counted clearly fewer tokens than the prompt has
-   * words did not read it all either.
+   * until the rest fits. It also drops early pictures from a prompt that would fit whole, and keeps far less than half
+   * its context. So a prompt with pictures, or one Ollama read as half its context or more, may be whole or cut, and
+   * Ollama is asked how long the whole prompt is; one too old to say is stopped at half, as before. Any server that
+   * counted clearly fewer tokens than the prompt has words did not read it all either.
    */
-  async function refuseCut(choice: ModelChoice, system: string, content: Exclude<UserContent, string>, tokens: number | undefined, cuts: () => Promise<boolean | undefined>) {
+  async function refuseCut(choice: ModelChoice, system: string, content: Exclude<UserContent, string>, tokens: number | undefined, whole: () => Promise<number | undefined>) {
     if (choice.provider !== 'local' || !tokens) return;
     const context = await ollamaContext(connections.local!.baseURL, choice.model, fetch);
     const text = [system, ...content.flatMap((p) => (p.type === 'text' ? [p.text] : []))].join('\n');
     // The Thai rules split English too.
     const words = [...new Intl.Segmenter('th', { granularity: 'word' }).segment(text)].filter((s) => s.isWordLike).length;
-    const cut = words > tokens * 1.25 || (context !== undefined && tokens >= context / 2 - 16 && ((await cuts()) ?? Math.abs(tokens - context / 2) <= 16));
+    let cut = words > tokens * 1.25;
+    if (!cut && context !== undefined && (content.some((p) => p.type === 'file') || tokens >= context / 2 - 16)) {
+      const read = await whole();
+      cut = read === undefined ? Math.abs(tokens - context / 2) <= 16 : read > tokens;
+    }
     if (!cut) return;
     throw new GatewayError('small-context', `${describeChoice(choice)} was given only part of this request, because the model server's context is too small. ${widenContext(context)}`, 'local');
   }
@@ -285,11 +290,11 @@ const knowsTruncate = (version: unknown) => {
 };
 
 /**
- * Whether Ollama had to cut a prompt: asked not to cut (`truncate: false`), it refuses one longer than its context and
- * reads any other whole. Each part goes as its own message, as Ollama's OpenAI endpoint sends it, so a whole prompt
- * comes from its cache. Undefined when this server cannot say.
+ * How many tokens Ollama reads a prompt as when asked not to cut it (`truncate: false`): Infinity when it refuses one
+ * longer than its context. Each part goes as its own message, as Ollama's OpenAI endpoint sends it, so a whole prompt
+ * counts the same and comes from its cache. Undefined when this server cannot say.
  */
-async function ollamaCuts(baseURL: string, model: string, system: string, content: Exclude<UserContent, string>, fetch: typeof globalThis.fetch = globalThis.fetch, signal?: AbortSignal): Promise<boolean | undefined> {
+async function ollamaWhole(baseURL: string, model: string, system: string, content: Exclude<UserContent, string>, fetch: typeof globalThis.fetch = globalThis.fetch, signal?: AbortSignal): Promise<number | undefined> {
   const parts = content.flatMap((p) => (p.type === 'text' ? [{ role: 'user', content: p.text }] : p.type === 'file' && p.data instanceof Uint8Array ? [{ role: 'user', content: '', images: [base64(p.data)] }] : []));
   const init = signal ? { signal } : {};
   try {
@@ -297,8 +302,9 @@ async function ollamaCuts(baseURL: string, model: string, system: string, conten
     if (!knowsTruncate(version)) return undefined;
     const body = JSON.stringify({ model, messages: [{ role: 'system', content: system }, ...parts], stream: false, truncate: false, options: { num_predict: 1 } });
     const response = await fetch(new URL('/api/chat', baseURL), { method: 'POST', body, ...init });
-    if (response.ok) return false;
-    return /exceeds the available context size/.test(await response.text()) ? true : undefined;
+    // A reply with no count reads as whole: 0 is never more than the request read.
+    if (response.ok) return ((await response.json()) as { prompt_eval_count?: number }).prompt_eval_count ?? 0;
+    return /exceeds the available context size/.test(await response.text()) ? Infinity : undefined;
   } catch (error) {
     if (signal?.aborted) throw error;
     return undefined;
