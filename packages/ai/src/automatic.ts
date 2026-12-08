@@ -1,5 +1,5 @@
 import { Role } from '@knowsis/core';
-import { type ModelChoice, type ModelInfo, PRESETS, type ProviderId, type Roles, canRead, familyOf } from './catalog.ts';
+import { MODELS, type ModelChoice, type ModelInfo, PRESETS, ProviderId, type Roles, canRead, familyOf } from './catalog.ts';
 
 /** ADR 0004: shown when the verifier shares the writer's family. */
 export const SAME_FAMILY_WARNING = 'Checks use the same family as the writer. Add a second key for a stronger check.';
@@ -10,8 +10,12 @@ type Check = { sameFamily: false } | { sameFamily: true; warning: typeof SAME_FA
 export type Automatic = Check &
   ({ complete: true; roles: Roles } | { complete: false; roles: Partial<Roles>; missing: ReadonlySet<Role> });
 
-/** Claude, then GPT, then Gemini, then what runs on the computer. A Record, so a new provider must be ranked. */
-const RANK: Record<ProviderId, number> = { anthropic: 0, openai: 1, google: 2, local: 3, companion: 4, openrouter: 5 };
+/** Claude, then GPT, then Gemini, then any other family (3), such as a model on the computer. */
+const FAMILY_RANK: Record<string, number> = { claude: 0, gpt: 1, gemini: 2 };
+/** Within one family, a direct key before a gateway service. A Record, so a new provider must be ranked. */
+const PROVIDER_RANK: Record<ProviderId, number> = { anthropic: 0, openai: 0, google: 0, local: 0, companion: 0, openrouter: 1 };
+const byRank = (a: ModelChoice, b: ModelChoice) =>
+  (FAMILY_RANK[familyOf(a)] ?? 3) - (FAMILY_RANK[familyOf(b)] ?? 3) || PROVIDER_RANK[a.provider] - PROVIDER_RANK[b.provider];
 
 /** What a model must read to fill a Role. */
 const NEEDS: Partial<Record<Role, ModelInfo['inputs'][number]>> = { transcriber: 'audio', vision: 'image' };
@@ -24,16 +28,17 @@ function presetChoice(role: Role, provider: ProviderId): ModelChoice | undefined
   return ORDERED_PRESETS.flatMap((p) => [p.roles[role], p.fallbacks[role]]).find((c) => c?.provider === provider);
 }
 
-/** A provider's model for a Role: the Presets' pick, else its writer, if it can do what the Role needs. */
-function candidate(role: Role, provider: ProviderId): ModelChoice | undefined {
-  const choice = presetChoice(role, provider) ?? presetChoice('writer', provider);
+/** A provider's models that can do what a Role needs: the Presets' pick and writer first, then its catalog. The Companion only transcribes. */
+function candidates(role: Role, provider: ProviderId): ModelChoice[] {
+  if (provider === 'companion' && role !== 'transcriber') return [];
+  const catalog = MODELS.filter((m) => m.provider === provider).map((m) => ({ provider, model: m.id }));
   const need = NEEDS[role];
-  return choice && (!need || canRead(choice, need)) ? choice : undefined;
+  return [presetChoice(role, provider), presetChoice('writer', provider), ...catalog].filter((c): c is ModelChoice => !!c && (!need || canRead(c, need)));
 }
 
 export function automaticRoles(connected: ReadonlySet<ProviderId>): Automatic {
-  const ranked = [...connected].sort((a, b) => RANK[a] - RANK[b]);
-  const options = (role: Role) => ranked.flatMap((p) => candidate(role, p) ?? []);
+  const providers = ProviderId.options.filter((p) => connected.has(p));
+  const options = (role: Role) => providers.flatMap((p) => candidates(role, p)).sort(byRank);
 
   const roles: Partial<Roles> = {};
   for (const role of Role.options) {
