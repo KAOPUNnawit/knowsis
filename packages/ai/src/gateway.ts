@@ -5,7 +5,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { Role } from '@knowsis/core';
 import { APICallError, NoObjectGeneratedError, Output, generateText, type LanguageModel, type UserContent } from 'ai';
 import { z } from 'zod';
-import { type Connections, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice, findModel } from './catalog.ts';
+import { type Connections, MODELS, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice, findModel } from './catalog.ts';
 
 /** A PDF page as text plus an optional image, for models that cannot read PDF files. */
 export type PdfPage = { page: number; text: string; image?: Uint8Array };
@@ -85,20 +85,24 @@ export class GatewayError extends Error {
   }
 }
 
+const ANY = 'add an AI key or a local model';
+const SEES = 'add an AI key or a local model that reads images';
+/** The providers whose models watch a YouTube link. No local model does, so there is none to pick by hand. */
+const WATCHES = [...new Set(MODELS.filter((m) => m.inputs.includes('youtube')).map((m) => PROVIDERS[m.provider]))].join(' or ');
 /** What a Role does and what fills it, for the sentence a person reads when nothing connected can. */
-const UNFILLED: Record<Role, { does: string; connect: string }> = {
-  planner: { does: 'plan', connect: 'an AI key or a local model' },
-  writer: { does: 'write', connect: 'an AI key or a local model' },
-  verifier: { does: 'check claims', connect: 'a key from a second AI company, or a local model' },
-  transcriber: { does: 'transcribe', connect: 'a Google Gemini key' },
-  vision: { does: 'read page images', connect: 'a key for Claude, GPT or Gemini, or a local model that reads images' },
-  coder: { does: 'build Playground apps', connect: 'an AI key or a local model' },
-  fast: { does: 'do small jobs', connect: 'an AI key or a local model' },
+const UNFILLED: Record<Role, { does: string; fix: string }> = {
+  planner: { does: 'plan', fix: `${ANY}, or pick a planner model` },
+  writer: { does: 'write', fix: `${ANY}, or pick a writer model` },
+  verifier: { does: 'check claims', fix: `${SEES}, or pick a verifier model` },
+  transcriber: { does: 'transcribe a Lecture link', fix: `add a ${WATCHES} key` },
+  vision: { does: 'read page images', fix: `${SEES}, or pick a vision model` },
+  coder: { does: 'build Playground apps', fix: `${ANY}, or pick a coder model` },
+  fast: { does: 'do small jobs', fix: `${ANY}, or pick a fast model` },
 };
 
 function noRole(role: Role): GatewayError {
-  const { does, connect } = UNFILLED[role];
-  return new GatewayError('no-role', `Nothing you connected can ${does} yet. Connect ${connect} in AI connections, or pick a model for the ${role} there.`);
+  const { does, fix } = UNFILLED[role];
+  return new GatewayError('no-role', `Nothing you connected can ${does} yet. In AI connections, ${fix}.`);
 }
 
 export interface GatewayOptions {
