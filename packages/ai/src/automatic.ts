@@ -6,8 +6,11 @@ export const SAME_FAMILY_WARNING = 'Checks use the same family as the writer. Ad
 
 type Check = { sameFamily: false } | { sameFamily: true; warning: typeof SAME_FAMILY_WARNING };
 
-/** Automatic's answer. A Role nothing connected can fill is named in `missing`, never defaulted. */
-export type Automatic = Check &
+/**
+ * Automatic's answer. A Role nothing connected can fill is named in `missing`, never defaulted. `fallbacks` answer a
+ * refused request, as a Preset's do, so `roles` and `fallbacks` go to `createGateway` as they are.
+ */
+export type Automatic = Check & { fallbacks: Partial<Roles> } &
   ({ complete: true; roles: Roles } | { complete: false; roles: Partial<Roles>; missing: ReadonlySet<Role> });
 
 /** Claude, then GPT, then Gemini, then any other family (3), such as a model on the computer. */
@@ -49,10 +52,19 @@ export function automaticRoles(connected: ReadonlySet<ProviderId>): Automatic {
   const other = writer && options('verifier').find((c) => familyOf(c) !== familyOf(writer));
   if (other) roles.verifier = other;
 
+  // The next option of another family; the verifier's is never the writer's family (ADR 0004). The gateway calls no Companion model.
+  const fallbacks: Partial<Roles> = {};
+  for (const role of Role.options) {
+    const avoid = [roles[role], role === 'verifier' ? writer : undefined].flatMap((c) => (c ? [familyOf(c)] : []));
+    const next = options(role).find((c) => c.provider !== 'companion' && !avoid.includes(familyOf(c)));
+    if (next) fallbacks[role] = next;
+  }
+
   const missing = new Set(Role.options.filter((role) => !roles[role]));
   const check: Check =
     writer && roles.verifier && familyOf(writer) === familyOf(roles.verifier)
       ? { sameFamily: true, warning: SAME_FAMILY_WARNING }
       : { sameFamily: false };
-  return missing.size ? { ...check, complete: false, roles, missing } : { ...check, complete: true, roles: roles as Roles };
+  const result = { ...check, fallbacks };
+  return missing.size ? { ...result, complete: false, roles, missing } : { ...result, complete: true, roles: roles as Roles };
 }
