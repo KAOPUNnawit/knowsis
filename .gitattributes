@@ -1,0 +1,20 @@
+# Every text file is checked out with LF on every machine. The engine tests pin file hashes, and the engines
+# copy these files into Material, so a Windows checkout with CRLF changes both.
+* text=auto eol=lf
+
+# Never text, whatever the first bytes look like: a PDF without a NUL byte would otherwise have its line ends rewritten.
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff2 binary
+*.zip binary
+*.apkg binary
+*.pptx binary
+*.docx binary
+
+# Windows command scripts run only with CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
