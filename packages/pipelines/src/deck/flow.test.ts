@@ -334,4 +334,15 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
     expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'none'])));
     expect(toGoogle(sent).filter((id) => flow.includes(id))).toEqual([]);
   });
+
+  it('has the flowchart Gemini wrote for section T checked by no model, though section S’s card names that flowchart’s id first', async () => {
+    // Both card writers name their flowchart "audiogram"; Claude declines section T's cards, so Gemini writes them and T's flowchart.
+    const { sent, job, flow } = await run([at('S', 1, 2), at('T', 3, 3)], (body) => body.includes('You write the concept cards') && body.includes('Section T, Lecture'));
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual(['T.cards']);
+    expect(job.flows!.map((f) => [f.id, f.cite.page])).toEqual([['audiogram', 3]]);
+    expect(flow).toHaveLength(18);
+    expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'none'])));
+    expect(toGoogle(sent).filter((id) => flow.includes(id))).toEqual([]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
 });
