@@ -1,4 +1,4 @@
-import { type Connections, type GenerateRequest, PRESETS, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
+import { type Connections, type Gateway, type GenerateRequest, PRESETS, type RecordedGateway, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
 import { readFileSync } from 'node:fs';
@@ -190,6 +190,64 @@ ${ANSWER_FORM}`,
     const verifier = `${preset.roles.verifier.provider}:${preset.roles.verifier.model}`;
     expect(new Set(job.verdicts.map((v) => v.model))).toEqual(new Set([verifier]));
     expect(familyOf(preset.roles.verifier)).not.toBe(familyOf(preset.roles.writer));
+  });
+});
+
+describe('a Claim the verifier returns no Verdict for (#245)', () => {
+  // Three topics of the same page: fifteen Claims, none stating anything the page does not. The verifier leaves out one
+  // Claim of each topic's request and one of the outside-knowledge request.
+  const three = (): HandoutJob => ({ ...written(), plan: { ...plan, topics: [plan.topics[0]!, plan.topics[0]!, plan.topics[0]!] }, pages: [page, page, page] });
+  const LEFT_OUT = ['t1.s1.b1', 't2.s1.b2', 't3.check.1', 't2.x'];
+  const ids = (req: GenerateRequest<unknown>) => [...JSON.stringify(req.content).matchAll(/- claim ([\w.-]+)/g)].map((m) => m[1]!);
+  const leaving = (out: (id: string) => boolean) => (req: GenerateRequest<unknown>) => ({ verdicts: verdictsFor(req).verdicts.filter((v) => !out(v.claim)) });
+  /** Leaves out each Claim of LEFT_OUT the first time it is sent, and answers it the second. */
+  const leftOutOnce = () => {
+    const sent = new Set<string>();
+    return (id: string) => LEFT_OUT.includes(id) && !sent.has(id) && Boolean(sent.add(id));
+  };
+  // Every answer costs the same tokens, so the Job's numbers price each ask the same.
+  const priced = (gateway: RecordedGateway): Gateway => ({ ...gateway, generate: async (req) => ({ ...(await gateway.generate(req)), usage: { input: 10_000, output: 1_000 } }) });
+  const check = async (out: (id: string) => boolean, job = three()) => {
+    const gateway = recordedGateway({ 'factcheck.evidence': leaving(out), 'factcheck.outside': leaving(out) });
+    const done = await runHandout(job, { gateway: priced(gateway), pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {} }, 'factcheck');
+    return { asked: gateway.calls.map(ids), job: done, report: factcheckReport(done.verdicts, done.flags, done.reviews) };
+  };
+
+  it('asks again once for each request, with only the Claims the verifier left out', async () => {
+    const { asked } = await check((id) => LEFT_OUT.includes(id));
+    expect(jobClaims(three())).toHaveLength(15);
+    expect(asked).toEqual([
+      ['t1.s1.b1', 't1.s1.b2', 't1.check.1'], ['t1.s1.b1'],
+      ['t2.s1.b1', 't2.s1.b2', 't2.check.1'], ['t2.s1.b2'],
+      ['t3.s1.b1', 't3.s1.b2', 't3.check.1'], ['t3.check.1'],
+      ['t1.x', 't1.u', 't2.x', 't2.u', 't3.x', 't3.u'], ['t2.x'],
+    ]);
+  });
+
+  it('keeps the Verdicts the second ask gave, the same as a run where the verifier left nothing out', async () => {
+    const { job, report } = await check(leftOutOnce());
+    const whole = await check(() => false);
+    expect(job.verdicts).toEqual(whole.job.verdicts);
+    expect(job.flags).toEqual(whole.job.flags);
+    expect(report).toMatchObject({ checked: 15, unchecked: 0 });
+  });
+
+  it('counts a Claim left out twice as checked by no model, with a high Flag that keeps the publish gate closed', async () => {
+    const { job, report } = await check((id) => LEFT_OUT.includes(id));
+    expect(report).toMatchObject({ checked: 11, uncertain: 0, unchecked: 4 });
+    expect(handoutNumbers(job).checked).toBe(11);
+    // t1.s1.b2 is the one Claim the verifier contradicts.
+    const blocking = checkPublishGate(job.flags, job.reviews).blocking.filter((f) => f.origin === 'verifier');
+    expect(blocking.map((f) => f.claimId).sort()).toEqual([...LEFT_OUT, 't1.s1.b2'].sort());
+  });
+
+  it('counts the second ask in the Job’s numbers', async () => {
+    const whole = await check(() => false);
+    const left = await check((id) => LEFT_OUT.includes(id));
+    const calls = (job: HandoutJob) => job.log.filter((e) => e.stage === 'factcheck' && e.kind === 'call').length;
+    expect([calls(whole.job), calls(left.job)]).toEqual([4, 8]);
+    expect(handoutNumbers(whole.job).cost.usd).toBeGreaterThan(0);
+    expect(handoutNumbers(left.job).cost.usd).toBeCloseTo(2 * handoutNumbers(whole.job).cost.usd);
   });
 });
 

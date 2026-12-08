@@ -148,8 +148,65 @@ describe('a Claim a fallback wrote (ADR 0004)', () => {
   });
 });
 
+describe('a Claim the verifier returns no Verdict for (#245)', () => {
+  // Fifteen Claims that repeat the two above, so none states anything new; the verifier leaves out four of them.
+  const fifteen: Claim[] = Array.from({ length: 15 }, (_, i) => ({ ...claims[i % 2]!, id: `t1.s${i + 1}` }));
+  const LEFT_OUT = ['t1.s3', 't1.s7', 't1.s11', 't1.s15'];
+  const ids = (req: GenerateRequest<unknown>) => [...JSON.stringify(req.content).matchAll(/- claim ([\w.-]+)/g)].map((m) => m[1]!);
+  /** A verifier that answers `verdict` for every Claim it is sent, except those `skips` names on that ask (1 or 2). */
+  const verifier = (skips: (id: string, ask: number) => boolean, verdict = 'supported', rationale = 'The page states it.') => {
+    let ask = 0;
+    return (req: GenerateRequest<unknown>) => {
+      ask += 1;
+      return { verdicts: ids(req).filter((id) => !skips(id, ask)).map((claim) => ({ claim, verdict, rationale: `${rationale} (ask ${ask})`, quote: null, fix: null })) };
+    };
+  };
+  const run = async (reply: ReturnType<typeof verifier>) => {
+    const gateway = recordedGateway({ 'factcheck.evidence': reply });
+    const finished: Array<{ verdicts: CheckedVerdict[]; answers: Answer<unknown>[] }> = [];
+    const result = await verifyClaims(gateway, { groups: [{ claims: fifteen, pages }], outside: [] }, (_, __, f) => void finished.push(f as (typeof finished)[number]));
+    const flags = result.verdicts.flatMap((v) => verdictFlag(v, fifteen.find((c) => c.id === v.claimId)!, 'Topic 1') ?? []);
+    return { gateway, finished, flags, ...result, report: factcheckReport(result.verdicts, flags, []) };
+  };
+
+  it('is asked for again once, with only the other Claims the verifier left out', async () => {
+    const { gateway } = await run(verifier((id) => LEFT_OUT.includes(id)));
+    expect(gateway.calls.map(ids)).toEqual([fifteen.map((c) => c.id), LEFT_OUT]);
+  });
+
+  it('counts as checked, with the Verdict the verifier gave, when the second ask answers it', async () => {
+    const { verdicts, report } = await run(verifier((id, ask) => ask === 1 && LEFT_OUT.includes(id)));
+    expect(verdicts.filter((v) => LEFT_OUT.includes(v.claimId)).map((v) => [v.claimId, v.verdict, v.rationale])).toEqual(
+      LEFT_OUT.map((id) => [id, 'supported', 'The page states it. (ask 2)']),
+    );
+    expect(report).toMatchObject({ checked: 15, supported: 15, uncertain: 0, unchecked: 0, flags: 0 });
+  });
+
+  it('counts as checked by no model, with a high Flag, when the verifier leaves it out again', async () => {
+    const { flags, report } = await run(verifier((id) => LEFT_OUT.includes(id)));
+    expect(report).toMatchObject({ checked: 11, supported: 11, uncertain: 0, unchecked: 4, flags: 4, openHigh: 4, model: 'google:gemini-4-carbon' });
+    expect(flags.map((f) => [f.claimId, f.severity, f.message])).toEqual(LEFT_OUT.map((id) => [id, 'high', 'Topic 1: The verifier returned no verdict for this claim.']));
+  });
+
+  it('leaves an uncertain Verdict the verifier gave as it was: asked once, checked, with a medium Flag', async () => {
+    const { gateway, verdicts, flags, report } = await run((req) => ({
+      verdicts: ids(req).map((claim) => ({ claim, verdict: LEFT_OUT.includes(claim) ? 'uncertain' : 'supported', rationale: 'The slide is blurred.', quote: null, fix: null })),
+    }));
+    expect(gateway.calls).toHaveLength(1);
+    expect(verdicts.filter((v) => v.verdict === 'uncertain').map((v) => v.claimId)).toEqual(LEFT_OUT);
+    expect(flags.map((f) => f.severity)).toEqual(['medium', 'medium', 'medium', 'medium']);
+    expect(report).toMatchObject({ checked: 15, supported: 11, uncertain: 4, unchecked: 0, openHigh: 0 });
+  });
+
+  it('hands the caller the second ask’s answer with the first’s, so its cost is counted', async () => {
+    const { finished, answers } = await run(verifier((id) => LEFT_OUT.includes(id)));
+    expect(finished.map((f) => f.answers.length)).toEqual([2]);
+    expect(answers).toHaveLength(2);
+  });
+});
+
 describe('Flags', () => {
-  const verdict = (v: CheckedVerdict['verdict'], fix: string | null = null): CheckedVerdict => ({ claimId: 't1.s1.b2', verdict: v, model: 'google:gemini-4-carbon', rationale: 'Page 34 names ALA dehydratase.', quote: 'Lead inhibits ALA dehydratase', fix });
+  const verdict =(v: CheckedVerdict['verdict'], fix: string | null = null): CheckedVerdict => ({ claimId: 't1.s1.b2', verdict: v, model: 'google:gemini-4-carbon', rationale: 'Page 34 names ALA dehydratase.', quote: 'Lead inhibits ALA dehydratase', fix });
 
   it.each([
     ['contradicted', 'high'],
