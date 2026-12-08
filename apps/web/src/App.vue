@@ -31,6 +31,7 @@ const main = [
   { to: '/spot', label: 'Spot test' },
   { to: '/playground', label: 'Playground' },
   { to: '/review', label: 'Review' },
+  { to: '/gallery', label: 'Gallery' },
 ];
 </script>
 
