@@ -339,26 +339,35 @@ describe('a page a fallback writer wrote (#181)', () => {
     expect(sent.flatMap((s) => claimsSent(s.body))).toEqual([]);
   });
 
+  const topics = Array.from({ length: 11 }, (_, t) => ({ title: `The porphyrias, part ${t + 1}`, from: 2 + 2 * t, to: 3 + 2 * t }));
+  const texts = source.pages.slice(1, 3).map((p) => p.text);
+  const eleven: HandoutJob = {
+    ...pagesToWrite,
+    source: { ...source, pageCount: 24, pages: Array.from({ length: 24 }, (_, i) => ({ page: i + 1, text: i === 0 || i === 23 ? source.pages[i === 0 ? 0 : 3]!.text : texts[(i - 1) % 2]!, landscape: true })) },
+    numbering: decideNumbering(24, new Map(Array.from({ length: 24 }, (_, i) => [i + 1, null] as const))),
+    plan: { ...plan, topics, skipped: [{ page: 1, reason: 'Title' }, { page: 24, reason: 'References' }] },
+    pages: topics.map(() => null),
+  };
+  // Each topic's page cites only its own pages.
+  const pageOf = (body: string) => {
+    const { from, to } = topics[Number(/Write the page for topic (\d+),/.exec(body)![1]) - 1]!;
+    const [first, second] = topicPage.sections[0]!.bullets;
+    return { ...topicPage, sections: [{ heading: 'Porphyrias', bullets: [{ ...first!, pages: [from] }, { ...second!, pages: [to] }] }], checks: [{ ...topicPage.checks[0]!, pages: [to] }] };
+  };
+  const elevenReply = (body: string) => (writing(body) ? pageOf(body) : reply(body));
+  const ids = (t: number) => T1.map((id) => id.replace('t1.', `t${t}.`));
+  const allTopicsBut = (n: number) => topics.flatMap((_, t) => (t + 1 === n ? [] : ids(t + 1)));
+
   it.each([1, 11])('tells topic %i of eleven from every other topic, so only its Claims and the summary avoid the fallback’s family', async (n) => {
-    const topics = Array.from({ length: 11 }, (_, t) => ({ title: `The porphyrias, part ${t + 1}`, from: 2 + 2 * t, to: 3 + 2 * t }));
-    const texts = source.pages.slice(1, 3).map((p) => p.text);
-    const eleven: HandoutJob = {
-      ...pagesToWrite,
-      source: { ...source, pageCount: 24, pages: Array.from({ length: 24 }, (_, i) => ({ page: i + 1, text: i === 0 || i === 23 ? source.pages[i === 0 ? 0 : 3]!.text : texts[(i - 1) % 2]!, landscape: true })) },
-      numbering: decideNumbering(24, new Map(Array.from({ length: 24 }, (_, i) => [i + 1, null] as const))),
-      plan: { ...plan, topics, skipped: [{ page: 1, reason: 'Title' }, { page: 24, reason: 'References' }] },
-      pages: topics.map(() => null),
-    };
-    // Each topic's page cites only its own pages.
-    const pageOf = (body: string) => {
-      const { from, to } = topics[Number(/Write the page for topic (\d+),/.exec(body)![1]) - 1]!;
-      const [first, second] = topicPage.sections[0]!.bullets;
-      return { ...topicPage, sections: [{ heading: 'Porphyrias', bullets: [{ ...first!, pages: [from] }, { ...second!, pages: [to] }] }], checks: [{ ...topicPage.checks[0]!, pages: [to] }] };
-    };
-    const { done } = run((body) => body.includes(`Write the page for topic ${n},`), eleven, { answer: (body) => (writing(body) ? pageOf(body) : reply(body)) });
+    const { done } = run((body) => body.includes(`Write the page for topic ${n},`), eleven, { answer: elevenReply });
     const job = await done;
-    const ids = (t: number) => T1.map((id) => id.replace('t1.', `t${t}.`));
-    const others = topics.flatMap((_, t) => (t + 1 === n ? [] : ids(t + 1)));
-    expect(checkedBy(job)).toEqual({ ...all(ids(n), CLAUDE), ...all(others, GEMINI), ...all(SUM, 'none') });
+    expect(checkedBy(job)).toEqual({ ...all(ids(n), CLAUDE), ...all(allTopicsBut(n), GEMINI), ...all(SUM, 'none') });
+  });
+
+  it('has no model check topic 1 of eleven when Gemini shortened the page Claude wrote, nor the summary, and every other topic by the Preset’s verifier', async () => {
+    const { done } = run((body) => body.includes('even at the smallest type'), eleven, { answer: elevenReply, layouts: [{ overflow: [1], diagramErrors: [] }] });
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.unit])).toEqual([['build', 't1']]);
+    expect(checkedBy(job)).toEqual({ ...all([...ids(1), ...SUM], 'none'), ...all(allTopicsBut(1), GEMINI) });
   });
 });
