@@ -21,6 +21,8 @@ async function seed(page: Page, jobs: Array<{ save: 'saveJob' | 'saveDeck'; job:
     for (const { save, job } of all) await store[save](job);
   }, jobs);
   await page.goto('#/gallery');
+  await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
+  await openMenu(page);
 }
 
 const recent = (page: Page) => page.getByRole('navigation', { name: 'Recent' });
@@ -42,7 +44,8 @@ test('a Job with no open Flags reads Done', async ({ page }) => {
 test('with no Jobs there is no Recent section', async ({ page }) => {
   await connect(page);
   await page.goto('#/gallery');
-  await expect(page.getByRole('complementary', { name: 'Knowsis' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
+  await openMenu(page);
   await expect(page.getByText('Recent', { exact: true })).toHaveCount(0);
   await expect(recent(page)).toHaveCount(0);
 });
@@ -50,6 +53,8 @@ test('with no Jobs there is no Recent section', async ({ page }) => {
 test('on a phone the Recent Jobs are in the folded menu', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await seed(page, [{ save: 'saveJob', job: handout('h-m1', 2) }]);
+  // Folded, the Recent Jobs are out of sight until the Menu opens.
+  await page.getByRole('button', { name: 'Menu' }).click();
   await expect(recent(page)).toBeHidden();
   await openMenu(page);
   const link = recent(page).getByRole('link', { name: 'Heme, Handout, 2 Flags to review' });
@@ -68,7 +73,7 @@ test('a Job this tab is running shows Running on any screen, and its chip change
     await held;
     await route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'No.' } }, headers: CORS });
   });
-  await seed(page, [{ save: 'saveDeck', job: deck('d-run') }]);
+  await seed(page, [{ save: 'saveDeck', job: deck('x-1') }]);
   const link = recent(page).getByRole('link', { name: /^CVS I, Deck/ });
   await expect(link).toContainText('0 of 6');
 
@@ -76,6 +81,7 @@ test('a Job this tab is running shows Running on any screen, and its chip change
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect.poll(() => asked).toBe(1);
   await page.goto('#/library');
+  await openMenu(page);
   await expect(link).toContainText('Running');
   await expect(link).toHaveAccessibleName(/running/);
 

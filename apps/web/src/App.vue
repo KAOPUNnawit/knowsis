@@ -5,6 +5,7 @@ import { anyConnection, doing, preset } from './ai.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
+import RecentJobs from './components/RecentJobs.vue';
 
 void detectCompanion();
 void checkJudge();
@@ -78,6 +79,7 @@ const main = [
             {{ item.label }}<span v-if="item.to === '/review' && waiting" class="count">{{ waiting }}</span>
           </RouterLink>
         </nav>
+        <RecentJobs />
         <div class="model">
           <template v-if="anyConnection">
             <span class="eyebrow">Preset · {{ preset.name }}</span>
