@@ -129,7 +129,7 @@ window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady();`,
   await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
   await page.getByRole('button', { name: 'Check link' }).click();
   await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
-  await expect(page.getByText('Nothing you connected can transcribe yet. Connect a Google Gemini key in AI connections, or pick a model for the transcriber there.')).toBeVisible();
+  await expect(page.getByText('Nothing you connected can transcribe a Lecture link yet. In AI connections, add a Google Gemini key.')).toBeVisible();
   expect(sent).toEqual([]);
 });
 

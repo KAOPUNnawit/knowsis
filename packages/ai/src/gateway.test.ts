@@ -133,7 +133,7 @@ describe('Presets', () => {
 
 describe('a Role nothing fills', () => {
   const Topic = z.object({ title: z.string() });
-  const ask = (role: 'writer' | 'transcriber') => ({ role, task: 'test', schema: Topic, system: 's', content: [{ type: 'text' as const, text: 'x' }] });
+  const ask = (role: 'writer' | 'transcriber' | 'verifier' | 'vision') => ({ role, task: 'test', schema: Topic, system: 's', content: [{ type: 'text' as const, text: 'x' }] });
   const { fetch, seen } = fakeFetch(() => ({ json: claude('{"title":"Heme"}') }));
   const gateway = createGateway({ connections: { anthropic: { apiKey: 'sk-ant-test' } }, roles: { writer: { provider: 'anthropic', model: 'claude-sonnet-5-5' } }, fetch });
 
@@ -146,8 +146,16 @@ describe('a Role nothing fills', () => {
     const error = await gateway.generate(ask('transcriber')).catch((e) => e);
     expect(error).toBeInstanceOf(GatewayError);
     expect(error.problem).toBe('no-role');
-    expect(error.message).toBe('Nothing you connected can transcribe yet. Connect a Google Gemini key in AI connections, or pick a model for the transcriber there.');
+    // Only Gemini models watch a YouTube link, and none runs on a local server, so there is no other model to pick.
+    expect(error.message).toBe('Nothing you connected can transcribe a Lecture link yet. In AI connections, add a Google Gemini key.');
     expect(seen.length).toBe(before);
+  });
+
+  it('asks for any one key, or a local model that reads images, when nothing can check claims or read page images', async () => {
+    for (const [role, does] of [['verifier', 'check claims'], ['vision', 'read page images']] as const) {
+      const error = await gateway.generate(ask(role)).catch((e) => e);
+      expect(error.message).toBe(`Nothing you connected can ${does} yet. In AI connections, add an AI key or a local model that reads images, or pick a ${role} model.`);
+    }
   });
 
   it('will not browse for a Role that is empty, and sends nothing', async () => {
