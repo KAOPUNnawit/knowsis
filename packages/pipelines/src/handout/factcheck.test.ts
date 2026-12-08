@@ -1,4 +1,4 @@
-import { type GenerateRequest, PRESETS, familyOf, recordedGateway } from '@knowsis/ai';
+import { type GenerateRequest, PRESETS, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
 import { HandoutJob, jobClaims, newHandoutJob, runHandout } from './job.ts';
 import { decideNumbering } from './numbering.ts';
@@ -32,8 +32,9 @@ const written = (): HandoutJob => ({
   issues: [{ stage: 'build', topic: 1, message: 'Topic 1 is still too long for one A4 page.' }],
   flags: [{ id: 'flag-answer-ac-9', origin: 'rule', severity: 'medium', kind: 'answer-uncertain', message: 'Uncertain.' }],
 });
-const verdictsFor = (req: GenerateRequest<unknown>) => {
-  const ids = [...JSON.stringify(req.content).matchAll(/claim ([\w.-]+)/g)].map((m) => m[1]!);
+const verdictsFor = (req: GenerateRequest<unknown>) => verdictsIn(JSON.stringify(req.content));
+const verdictsIn = (sent: string) => {
+  const ids = [...sent.matchAll(/claim ([\w.-]+)/g)].map((m) => m[1]!);
   return {
     verdicts: ids.map((id) => ({
       claim: id,
@@ -154,5 +155,56 @@ ${ANSWER_FORM}`,
     const verifier = `${preset.roles.verifier.provider}:${preset.roles.verifier.model}`;
     expect(new Set(job.verdicts.map((v) => v.model))).toEqual(new Set([verifier]));
     expect(familyOf(preset.roles.verifier)).not.toBe(familyOf(preset.roles.writer));
+  });
+});
+
+describe('a page a fallback writer wrote (#181)', () => {
+  const best = PRESETS.find((p) => p.id === 'best')!;
+  const GOOGLE = 'generativelanguage.googleapis.com';
+  // Replies as each provider's API sends them, so the real gateway picks every model and falls back on a refusal.
+  const claudeSays = (data: unknown) => ({
+    id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: JSON.stringify(data) }],
+    stop_reason: 'end_turn', stop_details: null, usage: { input_tokens: 10, output_tokens: 5 },
+  });
+  const claudeRefuses = { ...claudeSays(''), content: [], stop_reason: 'refusal', stop_details: { type: 'refusal', category: 'bio', explanation: 'Declined.' } };
+  const geminiSays = (data: unknown) => ({
+    candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(data) }] }, finishReason: 'STOP' }],
+    usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+  });
+  const topicPage: TopicPage = { ...page, usmle: null };
+  const summary = { pages: [{ title: 'Summary', sections: topicPage.sections, quiz: [topicPage.checks[0]!, topicPage.checks[0]!] }] };
+  // Each request's own data: the verifier's are Verdicts on the claims it was sent.
+  const reply = (body: string) => (body.includes('You check') ? verdictsIn(body) : body.includes('Write the Summary pages') ? summary : topicPage);
+  const run = (claudeDeclines: (body: string) => boolean) => {
+    const sent: Array<{ host: string; body: string }> = [];
+    const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const host = new URL(input instanceof Request ? input.url : String(input)).host;
+      const body = String(init?.body);
+      sent.push({ host, body });
+      const answer = host === GOOGLE ? geminiSays(reply(body)) : claudeDeclines(body) ? claudeRefuses : claudeSays(reply(body));
+      return new Response(JSON.stringify(answer), { headers: { 'content-type': 'application/json' } });
+    };
+    const gateway = createGateway({ connections: { anthropic: { apiKey: 'sk-ant-test' }, google: { apiKey: 'AIza-test' } }, roles: best.roles, fallbacks: best.fallbacks, fetch });
+    const job: HandoutJob = { ...written(), done: ['inventory', 'plan', 'papers'], pages: [null], issues: [], flags: [] };
+    const done = runHandout(job, { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, measure: async () => ({ overflow: [], diagramErrors: [] }) }, 'factcheck');
+    return { sent, done };
+  };
+  const writing = (body: string) => body.includes('Write the page for topic');
+
+  it.fails('has a page that Claude declined and Gemini wrote checked by Claude, and every other part by the Preset’s verifier', async () => {
+    const { sent, done } = run(writing);
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.message)).toEqual(['Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']);
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual({
+      't1.s1.b1': 'anthropic:claude-opus-5-5',
+      't1.s1.b2': 'anthropic:claude-opus-5-5',
+      't1.check.1': 'anthropic:claude-opus-5-5',
+      't1.x': 'anthropic:claude-opus-5-5',
+      'sum1.s1.b1': 'google:gemini-4-carbon',
+      'sum1.s1.b2': 'google:gemini-4-carbon',
+      'sum1.quiz1': 'google:gemini-4-carbon',
+      'sum1.quiz2': 'google:gemini-4-carbon',
+    });
+    expect(sent.filter((s) => s.host === GOOGLE && /claim t1\./.test(s.body))).toEqual([]);
   });
 });
