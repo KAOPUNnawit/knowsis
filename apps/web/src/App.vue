@@ -12,6 +12,18 @@ void checkJudge();
 // Flags still waiting for a Review across saved handouts, refreshed on every screen change.
 const route = useRoute();
 const waiting = ref(0);
+// On a phone the sidebar is a bar with a Menu button. Choosing a link closes the menu; a screen that finishes loading does
+// not, so a menu opened while the first screen loads stays open.
+const menuOpen = ref(false);
+const menuButton = ref<HTMLButtonElement>();
+function closeMenu() {
+  if (!menuOpen.value) return;
+  menuOpen.value = false;
+  menuButton.value?.focus();
+}
+function closeOnLink(event: MouseEvent) {
+  if ((event.target as Element).closest('a')) menuOpen.value = false;
+}
 watch(
   () => route.fullPath,
   async () => {
@@ -38,13 +50,15 @@ const main = [
 
 <template>
   <div class="app">
-    <aside class="side" aria-label="Knowsis">
+    <aside class="side" aria-label="Knowsis" @keydown.esc="closeMenu" @click="closeOnLink">
       <div class="brand">
         <svg width="24" height="24" viewBox="36 21 88 88" fill="currentColor" aria-hidden="true">
           <path d="M39,33.9 C52,32.4 64,35 73.2,40.2 C66.2,44.6 63,49.8 63,56 C63,63.6 66.6,70.6 73,76 L73,82.9 C65,78.4 52,76.3 39,76.9 Z M121,33.9 C108,32.4 96,35 86.8,40.2 C93.8,44.6 97,49.8 97,56 C97,63.6 93.4,70.6 87,76 L87,82.9 C95,78.4 108,76.3 121,76.9 Z M80,37.6 C80.6,48 83.4,54.4 92.6,55.6 C83.4,56.8 80.6,63 80,72.6 C79.4,63 76.6,56.8 67.4,55.6 C76.6,54.4 79.4,48 80,37.6 Z M54.6,88.3 Q80,92.2 105.4,88.3 Q80,101.7 54.6,88.3 Z" />
         </svg>
         Knowsis
+        <button ref="menuButton" class="btn menu" type="button" :aria-expanded="menuOpen" aria-controls="side-menu" @click="menuOpen = !menuOpen">Menu</button>
       </div>
+      <div id="side-menu" class="side-menu" :class="{ open: menuOpen }">
       <RouterLink class="btn btn-primary" to="/handout">New material</RouterLink>
       <nav class="nav" aria-label="Main">
         <RouterLink v-for="item in main" :key="item.to" :to="item.to">
@@ -65,8 +79,9 @@ const main = [
         <span v-else class="mode" :class="{ on: local.version }">{{ local.version ? `Knowsis Local · Companion ${local.version}` : 'Knowsis Web' }}</span>
         <RouterLink to="/connections">AI connections</RouterLink>
       </div>
+      </div>
     </aside>
-    <main class="main">
+    <main class="main" @click="menuOpen = false">
       <div class="wrap">
         <!-- The Review screen loads its handout once, so another handout mounts it again. -->
         <RouterView :key="route.name === 'review' ? route.fullPath : ''" />

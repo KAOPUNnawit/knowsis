@@ -1,5 +1,5 @@
 import { type Page, type Request, expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect } from './fixtures.ts';
+import { CORS, claudeJson, connect, openMenu } from './fixtures.ts';
 
 // The dev server has no Vercel Functions, so these routes stand in for /api/session and the Claude proxy.
 async function fakeSite(page: Page) {
@@ -33,8 +33,10 @@ test('a judge link signs in, runs the AI on Knowsis’s account, and sign-out br
   const { proxied, direct } = await fakeSite(page);
 
   await page.goto('?judge=pitch-2026#/connections');
+  await openMenu(page);
   await expect(page.getByRole('status').filter({ hasText: 'Judge mode: AI runs on Knowsis’s account' })).toBeVisible();
   expect(page.url()).not.toContain('pitch-2026');
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Balanced' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Balanced' })).toBeDisabled();
   await expect(page.getByLabel('Writer model')).toBeDisabled();
@@ -50,6 +52,7 @@ test('a judge link signs in, runs the AI on Knowsis’s account, and sign-out br
 
   await page.goto('#/connections');
   await page.getByRole('button', { name: 'Sign out' }).click();
+  await openMenu(page);
   await expect(page.getByText('Knowsis Web')).toBeVisible();
   await expect(page.getByLabel('Judge code')).toBeVisible();
   await send(page);
