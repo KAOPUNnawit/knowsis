@@ -212,6 +212,15 @@ export function verdictFlag(verdict: CheckedVerdict, claim: Claim, label: string
   };
 }
 
+/**
+ * The Job with every stand-in's Flag high, as `verdictFlag` makes it, whatever severity was saved: code before #245
+ * saved a medium one for a Claim the verifier left out. Each kind of Job runs this as it is parsed.
+ */
+export function standInFlagsHigh<J extends { verdicts: CheckedVerdict[]; flags: Flag[] }>(job: J): J {
+  const standIns = new Set(job.verdicts.filter(isStandIn).map((v) => v.claimId));
+  return { ...job, flags: job.flags.map((f) => (f.origin === 'verifier' && standIns.has(f.claimId ?? '') ? { ...f, severity: 'high' as const } : f)) };
+}
+
 // A dose is a number with a dosing unit; outside-knowledge lines may carry none.
 export const DOSE = /\b\d+(\.\d+)?\s?(mg|mcg|µg|ug|ng|g|mL|mEq|mmol|IU|units?)(\/(kg|day|d|h|dose|m2))?\b/i;
 

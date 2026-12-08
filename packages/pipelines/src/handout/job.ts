@@ -2,7 +2,7 @@ import type { Answer, Gateway } from '@knowsis/ai';
 import { ModelChoice, describeChoice, familyOf, listCost } from '@knowsis/ai/catalog';
 import { Flag, JobEvent, MDCU_MEDICINE, Review, SpecialtyProfile } from '@knowsis/core';
 import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
-import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, noOtherFamily, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, noOtherFamily, standInFlagsHigh, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
 import { handoutClaims, issueFlag } from './claims.ts';
@@ -66,7 +66,7 @@ export const HandoutJob = z.object({
   reviews: z.array(Review).default([]),
   /** Where the study page went live, and the block's Drive folder if given: the cover's QR codes. */
   published: z.object({ url: WebUrl, drive: WebUrl.optional().catch(undefined), at: z.iso.datetime() }).optional(),
-});
+}).overwrite(standInFlagsHigh);
 export type HandoutJob = z.infer<typeof HandoutJob>;
 
 /** A Job with the page images its fact-check reads (1024 px JPEG, base64, by PDF page), as the Review screen downloads it. */
