@@ -497,7 +497,7 @@ describe('deck fact-check', () => {
   });
 });
 
-describe('layers a fallback writer wrote (#181)', () => {
+describe('deck Claims a fallback writer wrote (#181)', () => {
   // The answers are settled: the layers Stage writes section R's layers and the recording plan, then the fact-check runs.
   const toLayer = (): DeckJob => ({ ...layered(), done: ['plan', 'cards', 'papers', 'answers'], layers: [] });
   const videos = { videos: [{ label: 'Video 1', sections: ['R'], covers: 'Regulation of blood pressure.', minutes: '40–50 min' }] };
@@ -507,21 +507,53 @@ describe('layers a fallback writer wrote (#181)', () => {
     const { gateway, sent } = bestCloud(reply, declines);
     return { sent, done: runDeck(toLayer(), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} }) };
   };
+  // The whole deck through the real gateway: the plan and the cards, the fixture's past papers in place of reading them, then the rest.
+  const wholeReply = (body: string) =>
+    body.includes('You plan a question-first peer-tutoring deck') ? layered().plan
+    : body.includes('You write the concept cards') ? { cards: [{ title: card.title, lines: card.lines, figures: card.figures }] }
+    : body.includes('You answer the past-paper (AC) items') ? { answers: layered().answers[0] }
+    : reply(body);
+  const whole = async (declines?: (body: string) => boolean) => {
+    const { gateway, sent } = bestCloud(wholeReply, declines);
+    const deps = { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} };
+    const carded = await runDeck(newDeckJob('f1', [reg], { course: 'CVS I', brand: 'Peer support 82' }), deps, 'cards');
+    return { sent, job: await runDeck({ ...carded, done: [...carded.done, 'papers'], pool: layered().pool, answers: [null] }, deps) };
+  };
   // The layers' Claims, in the order the fact-check sends them; R2 is unsettled, so its Thai bullet is dropped.
   const LAYERS = ['R-C1.k1', 'R-C1.x1', 'R-C1.s', 'R1.b1', 'R1.s', 'R.big', 'R.t1', 'R.o', 'R.u1', 'R-C1.n1', 'R-C1.n2', 'R-C1.n3', 'R-C1.d'];
+  const LINES = ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7'];
+  const ANSWERS = ['R1.a', 'R1.r'];
   // The card lines, the answer and its recall note, and the plan's blurb.
-  const OTHERS = ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7', 'R1.a', 'R1.r', 'R.p'];
+  const OTHERS = [...LINES, ...ANSWERS, 'R.p'];
   const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
+  const checkedBy = (job: DeckJob) => Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]));
+  const all = (ids: string[], model: string) => Object.fromEntries(ids.map((id) => [id, model]));
+  const CLAUDE = 'anthropic:claude-opus-5-5';
+  const GEMINI = 'google:gemini-4-carbon';
 
-  it('has the layers Claude declined and Gemini wrote checked by Claude, and the cards, answers and plan by the Preset’s verifier', async () => {
-    const { sent, done } = run(writingLayers);
-    const job = await done;
+  it('has the layers Gemini wrote from Claude’s plan, cards and answers checked by no model, and those parts by the Preset’s verifier', async () => {
+    const { sent, job } = await whole(writingLayers);
     expect(new Set(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.message].join(': ')))).toEqual(new Set(['layers: Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']));
-    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual({
-      ...Object.fromEntries(LAYERS.map((id) => [id, 'anthropic:claude-opus-5-5'])),
-      ...Object.fromEntries(OTHERS.map((id) => [id, 'google:gemini-4-carbon'])),
-    });
+    expect(checkedBy(job)).toEqual({ ...all(LAYERS, 'none'), ...all(OTHERS, GEMINI) });
     expect(toGoogle(sent).filter((id) => LAYERS.includes(id))).toEqual([]);
+  });
+
+  it('has the answers Gemini wrote from Claude’s cards checked by no model, nor the layers written from them', async () => {
+    const { job } = await whole((body) => body.includes('You answer the past-paper (AC) items'));
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual(['R.answers']);
+    expect(checkedBy(job)).toEqual({ ...all([...ANSWERS, ...LAYERS], 'none'), ...all([...LINES, 'R.p'], GEMINI) });
+  });
+
+  it('has the cards Gemini wrote from Claude’s plan checked by no model, nor anything written from them, and the plan’s blurb by the Preset’s verifier', async () => {
+    const { job } = await whole((body) => body.includes('You write the concept cards'));
+    expect(new Set(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit))).toEqual(new Set(['R.cards']));
+    expect(checkedBy(job)).toEqual({ ...all([...LAYERS, ...LINES, ...ANSWERS], 'none'), 'R.p': GEMINI });
+  });
+
+  it('has the blurb of a plan Gemini wrote checked by Claude, and everything written from that plan by no model', async () => {
+    const { job } = await whole((body) => body.includes('You plan a question-first peer-tutoring deck'));
+    expect(new Set(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit))).toEqual(new Set(['plan']));
+    expect(checkedBy(job)).toEqual({ ...all([...LAYERS, ...LINES, ...ANSWERS], 'none'), 'R.p': CLAUDE });
   });
 
   it('flags each Claim of those layers high, and keeps the publish gate closed, when Claude declines to check them too', async () => {
@@ -533,12 +565,21 @@ describe('layers a fallback writer wrote (#181)', () => {
     expect(toGoogle(sent).filter((id) => LAYERS.includes(id))).toEqual([]);
   });
 
-  it('names the unit each Claim came from: the plan, or its section’s cards, answers or layers', () => {
-    const units = deckClaims(layered()).reduce<Record<string, string[]>>((all, c) => ({ ...all, [c.unit]: [...(all[c.unit] ?? []), c.claim.id] }), {});
+  it('has no model check any Claim of a deck logged before units existed, when a fallback wrote any of it', async () => {
+    const { job: done } = await whole(writingLayers);
+    const before: DeckJob = { ...done, done: done.done.filter((s) => s !== 'factcheck'), verdicts: [], log: done.log.filter((e) => e.stage !== 'factcheck').map(({ unit: _, ...e }) => e) };
+    const { gateway, sent } = bestCloud(wholeReply);
+    const job = await runDeck(before, { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
+    expect(checkedBy(job)).toEqual(all([...LAYERS, ...OTHERS], 'none'));
+    expect(sent).toEqual([]);
+  });
+
+  it('names the units each Claim’s text came from: its own, and those its writer read', () => {
+    const units = deckClaims(layered()).reduce<Record<string, string[]>>((all, c) => ({ ...all, [c.units.join(' ')]: [...(all[c.units.join(' ')] ?? []), c.claim.id] }), {});
     expect(units).toEqual({
-      'R.cards': ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7'],
-      'R.layers': ['R-C1.k1', 'R-C1.x1', 'R-C1.n1', 'R-C1.n2', 'R-C1.n3', 'R-C1.s', 'R-C1.d', 'R1.b1', 'R1.s', 'R2.b1', 'R.big', 'R.t1', 'R.o', 'R.u1'],
-      'R.answers': ['R1.a', 'R1.r'],
+      'plan R.cards': ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7'],
+      'plan R.cards papers R.answers R.layers': ['R-C1.k1', 'R-C1.x1', 'R-C1.n1', 'R-C1.n2', 'R-C1.n3', 'R-C1.s', 'R-C1.d', 'R1.b1', 'R1.s', 'R2.b1', 'R.big', 'R.t1', 'R.o', 'R.u1'],
+      'plan R.cards papers R.answers': ['R1.a', 'R1.r'],
       plan: ['R.p'],
     });
   });
@@ -551,5 +592,12 @@ describe('layers a fallback writer wrote (#181)', () => {
       [GOOGLE, ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7', 'R-C1.k1', 'R-C1.x1', 'R-C1.s', 'R1.a', 'R1.b1', 'R1.s', 'R1.r', 'R.p', 'R.big', 'R.t1', 'R.o', 'R.u1']],
       [GOOGLE, ['R-C1.n1', 'R-C1.n2', 'R-C1.n3', 'R-C1.d']],
     ]);
+  });
+
+  it('sends every request of a whole deck to the Preset’s own models, with nothing to avoid, when no fallback wrote any part', async () => {
+    const { sent, job } = await whole();
+    expect(job.log.filter((e) => e.kind === 'fallback')).toEqual([]);
+    expect(checkedBy(job)).toEqual(all([...LAYERS, ...OTHERS], GEMINI));
+    expect(new Set(sent.map((s) => s.host))).toEqual(new Set(['api.anthropic.com', GOOGLE]));
   });
 });
