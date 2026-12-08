@@ -315,7 +315,8 @@ describe('deck fact-check', () => {
 
   it('refuses "B. because …" or an initial on an open item keyed B, says what to type, and saves what is typed so', () => {
     expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. because the slide says so. See slide 3.')).toThrow('Question R1: "B." may be the letter B or an initial');
-    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. Because the slide says so. See slide 3.'))).toMatchObject({ answer: 'B', basis: 'key' });
+    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer:\nB\nbecause the slide says so. See slide 3.'))).toMatchObject({ answer: 'B', basis: 'key' });
+    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. 2 doses are given.'))).toMatchObject({ answer: 'B', explanation: '2 doses are given.', basis: 'key' });
     // An initial on such an item is refused the same way; written with no space after it, the name is saved.
     const vagus = 'The vagus carries the aortic arch afferents.';
     expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', `Answer: N. vagus. ${vagus}`)).toThrow('"N." may be the letter N or an initial, as in "E. coli"');

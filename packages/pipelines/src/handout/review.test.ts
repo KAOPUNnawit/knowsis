@@ -142,8 +142,12 @@ describe('reviews', () => {
       // on such an item: "E. coli" and "C. difficile toxin" read the same way as "C. because".
       expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so. See slide 3.', open('C', 'C'))).toThrow('"C." may be the letter C or an initial');
       expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli. Gram negative rod.', open('B', 'E'))).toThrow(
-        'This question: "E." may be the letter E or an initial, as in "E. coli". For the letter, start the reason after it with a capital letter; write a name in full, or with no space after the initial ("E.coli").',
+        'This question: "E." may be the letter E or an initial, as in "E. coli". For the letter, put it on a line of its own under "Answer:", with no full stop after it, and the reason on the next line; write a name in full, or with no space after the initial ("E.coli").',
       );
+      // No name goes on from an initial with a number, so before one the letter is read; before "I.V." it may be an initial.
+      expect(key(fixed('t1.ac.ac-1', 'Answer: B. 2 doses are given.', open('B', 'B')))).toMatchObject({ answer: 'B', explanation: '2 doses are given.', basis: 'key' });
+      expect(() => fixed('t1.ac.ac-1', 'Answer: B. I.V. is faster.', open('B', 'B'))).toThrow('"B." may be the letter B or an initial');
+      expect(key(fixed('t1.ac.ac-1', 'Answer:\nB\nI.V. is faster.', open('B', 'B')))).toMatchObject({ answer: 'B', explanation: 'I.V. is faster.', basis: 'key' });
       expect(key(fixed('t1.ac.ac-1', 'Answer: E.coli. Gram negative rod.', open('B', 'E')))).toMatchObject({ answer: 'E.coli', explanation: 'Gram negative rod.', recallNote: 'The official key says E.' });
       expect(() => fixed('t1.ac.ac-1', 'Answer: C. difficile toxin. It causes colitis.', open('C'))).toThrow('"C." may be the letter C or an initial');
       expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli.', open('B', 'E'))).toThrow('"E." may be the letter E or an initial');

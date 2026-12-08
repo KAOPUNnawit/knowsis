@@ -72,8 +72,9 @@ export const offKeyNote = (official: string) => `The official key says ${bareAns
  * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>", or with
  * an old answer (`old`, as it may be written, the official key among them) whole, such as a key of several marked
  * letters; an open one gives the words, or an old answer whole, up to the first full stop that is not part of the answer
- * (`fullStop`), if that one ends it and no line break comes first, or the answer on a line of its own under "Answer:";
- * never with a full stop of its own at the end ("C." is the answer C).
+ * (`fullStop`), if that one ends it and no line break comes first, or the answer on a line of its own under "Answer:",
+ * or an item's own letter and a full stop before a number; never with a full stop of its own at the end ("C." is the
+ * answer C).
  * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason; the error
  * says what to type for the shape it refused.
  */
@@ -88,10 +89,12 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     const [, opener = '', rest = ''] = /(?:^|\s)Answer:([^\S\n]*\n)?([\s\S]*)$/i.exec(text) ?? [];
     const said = rest.trim();
     const olds = old.map(bareAnswer);
-    // On an item answered by a letter, a lone letter that opens the fix is that letter: "C. because …" could be C or an
-    // initial, as in "E. coli", so it has no reading.
+    // On an item answered by a letter, a lone letter that opens the fix may be that letter or an initial: "C. because …",
+    // "C. I.V. …" or "C. X. …" could go on as "E. coli", "J.K. Rowling" or "J. R. Smith", so it has no reading. No name
+    // goes on from an initial with a number, so before one it is the item's own letter.
     if (olds.some((o) => /^\p{Lu}$/u.test(o)) && /^\p{Lu}\.\s/u.test(said) && fullStop(said, 1) !== 'ends') {
-      return `"${said[0]}." may be the letter ${said[0]} or an initial, as in "E. coli". For the letter, start the reason after it with a capital letter; write a name in full, or with no space after the initial ("E.coli").`;
+      if (olds.includes(said[0]!) && /^.\.\s+\p{N}/u.test(said)) return { answer: said[0]!, explanation: said.slice(2).trim() };
+      return `"${said[0]}." may be the letter ${said[0]} or an initial, as in "E. coli". For the letter, put it on a line of its own under "Answer:", with no full stop after it, and the reason on the next line; write a name in full, or with no space after the initial ("E.coli").`;
     }
     // The answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line: every
     // full stop in that line is the answer's, unless one ends it, as in "Vagus nerve. It carries …", and the line is not
