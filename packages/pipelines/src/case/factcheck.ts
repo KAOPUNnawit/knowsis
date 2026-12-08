@@ -1,7 +1,7 @@
 import type { Answer } from '@knowsis/ai';
 import { type CaseSlide, type Claim, type Flag, type Review } from '@knowsis/core';
-import { type CheckedVerdict, type ClaimGroup, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
-import { fallbackWriters, logAnswers } from '../handout/job.ts';
+import { type CheckedVerdict, type ClaimGroup, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { fallbackWriters, logAnswers, stillStands } from '../handout/job.ts';
 import { keepMarks, reviewedText } from '../handout/review.ts';
 import { evidence, lookup, validRefs } from './doc.ts';
 import type { CaseDeps, CaseJob } from './job.ts';
@@ -115,18 +115,18 @@ export function caseClaims(job: CaseJob): CaseClaim[] {
  */
 export async function factcheckCase(job: CaseJob, deps: CaseDeps): Promise<CaseJob> {
   const claims = caseClaims(job);
-  const kept = job.verdicts.filter((v) => !isStandIn(v) && claims.some((c) => c.claim.id === v.claimId));
+  const byId = new Map(claims.map((c) => [c.claim.id, c]));
+  // The units a Claim's text came from: the plan writes the cover and names the flowchart in each arrow; each slide is
+  // written from the plan and the flowchart.
+  const unitsOf = (group: string) => (group === 'cover' ? ['plan'] : group === 'flow' ? ['plan', 'flow'] : ['plan', 'flow', group]);
+  const writers = fallbackWriters(job.log);
+  const kept = job.verdicts.filter((v) => byId.has(v.claimId) && stillStands(v, writers(unitsOf(byId.get(v.claimId)!.group))));
   const todo = claims.filter((c) => c.refs.length && !kept.some((v) => v.claimId === c.claim.id));
   const groups: ClaimGroup[] = [];
   for (const group of new Set(todo.map((c) => c.group))) {
     const mine = todo.filter((c) => c.group === group);
     groups.push({ claims: mine.map((c) => c.claim), pages: await evidence(job, mine[0]!.refs, deps.image) });
   }
-  const byId = new Map(claims.map((c) => [c.claim.id, c]));
-  // The units a Claim's text came from: the plan writes the cover and names the flowchart in each arrow; each slide is
-  // written from the plan and the flowchart.
-  const unitsOf = (group: string) => (group === 'cover' ? ['plan'] : group === 'flow' ? ['plan', 'flow'] : ['plan', 'flow', group]);
-  const writers = fallbackWriters(job.log);
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): CaseJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });

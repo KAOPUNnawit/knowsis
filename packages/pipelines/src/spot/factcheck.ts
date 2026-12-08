@@ -1,7 +1,7 @@
 import type { Answer } from '@knowsis/ai';
 import type { Claim, Flag, Review } from '@knowsis/core';
-import { type CheckedVerdict, type ClaimGroup, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
-import { fallbackWriters, logAnswers } from '../handout/job.ts';
+import { type CheckedVerdict, type ClaimGroup, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { fallbackWriters, logAnswers, stillStands } from '../handout/job.ts';
 import { reviewedText } from '../handout/review.ts';
 import type { SpotDeps, SpotJob } from './job.ts';
 import { answerText, keyed } from './write.ts';
@@ -79,7 +79,11 @@ export function spotFlags(job: SpotJob): Flag[] {
  */
 export async function factcheckSpot(job: SpotJob, deps: SpotDeps): Promise<SpotJob> {
   const claims = spotClaims(job);
-  const kept = job.verdicts.filter((v) => !isStandIn(v) && claims.some((c) => c.claim.id === v.claimId));
+  const byId = new Map(claims.map((c) => [c.claim.id, c]));
+  const writers = fallbackWriters(job.log);
+  // A station's writer wrote all of its Claims; the write Stage logs it as "s" and the station's number.
+  const avoid = (claim: Claim) => writers([`s${job.stations[byId.get(claim.id)!.station]!.number}`]);
+  const kept = job.verdicts.filter((v) => byId.has(v.claimId) && stillStands(v, avoid(byId.get(v.claimId)!.claim)));
   const todo = claims.filter((c) => !kept.some((v) => v.claimId === c.claim.id));
   const groups: ClaimGroup[] = [];
   for (const i of new Set(todo.map((c) => c.station))) {
@@ -91,13 +95,9 @@ export async function factcheckSpot(job: SpotJob, deps: SpotDeps): Promise<SpotJ
     }
     groups.push({ claims: todo.filter((c) => c.station === i).map((c) => c.claim), pages });
   }
-  const byId = new Map(claims.map((c) => [c.claim.id, c]));
-  const writers = fallbackWriters(job.log);
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): SpotJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
-  // A station's writer wrote all of its Claims; the write Stage logs it as "s" and the station's number.
-  const avoid = (claim: Claim) => writers([`s${job.stations[byId.get(claim.id)!.station]!.number}`]);
   await verifyClaims(deps.gateway, { groups, outside: [], rules: 'spot', avoid }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
     if (finished.answer) paid.push(finished.answer);

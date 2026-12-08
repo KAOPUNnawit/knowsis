@@ -1,7 +1,7 @@
 import { type Claim, type Flag, type Review } from '@knowsis/core';
 import type { Answer } from '@knowsis/ai';
-import { type CheckedVerdict, type ClaimGroup, doseFlag, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
-import { fallbackWriters, logAnswers } from '../handout/job.ts';
+import { type CheckedVerdict, type ClaimGroup, doseFlag, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { fallbackWriters, logAnswers, stillStands } from '../handout/job.ts';
 import { bareAnswer } from '../handout/pages.ts';
 import { keepMarks, offKeyNote, readAnswer, reviewedText } from '../handout/review.ts';
 import { PLACEMENT, PREFIX, leakedBlanks } from './cards.ts';
@@ -192,12 +192,14 @@ const issueFlag = (issue: DeckJob['issues'][number], index: number): Flag => ({
 
 /**
  * The fact-check Stage: each section's Claims go to the verifier with only that section's slides (ADR 0004). Each
- * finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet; a stand-in
- * for a Claim the verifier skipped counts as none. A Claim whose unit a fallback wrote goes to none of the families that wrote it.
+ * finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet; a Verdict
+ * that no longer stands, such as a stand-in, counts as none. A Claim whose unit a fallback wrote goes to none of the families that wrote it.
  */
 export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJob> {
   const claims = deckClaims(job);
-  const kept = job.verdicts.filter((v) => !isStandIn(v) && claims.some((c) => c.claim.id === v.claimId));
+  const byId = new Map(claims.map((c) => [c.claim.id, c]));
+  const writers = fallbackWriters(job.log);
+  const kept = job.verdicts.filter((v) => byId.has(v.claimId) && stillStands(v, writers(byId.get(v.claimId)!.units)));
   const todo = claims.filter((c) => !kept.some((v) => v.claimId === c.claim.id));
   const groups: ClaimGroup[] = [];
   for (const [i, section] of (job.plan?.sections ?? []).entries()) {
@@ -210,8 +212,6 @@ export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJ
     groups.push({ claims: mine, pages });
   }
   const outside = todo.filter((c) => c.claim.outsideKnowledge).map((c) => c.claim);
-  const byId = new Map(claims.map((c) => [c.claim.id, c]));
-  const writers = fallbackWriters(job.log);
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): DeckJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
