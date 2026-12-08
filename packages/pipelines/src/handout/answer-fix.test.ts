@@ -71,7 +71,7 @@ const deck = (answer: string, keyAnswer: string | null, explanation: string): De
   issues: [],
 });
 
-type Stored = { answer: string; basis: string; recallNote: string | null; thai?: string[] };
+type Stored = { answer: string; explanation: string; basis: string; recallNote: string | null; thai?: string[] };
 /** A write path as the Studio drives it: the item as stored, the Edit box's text, and a save of new text. */
 interface WritePath<J> {
   name: string;
@@ -103,17 +103,17 @@ const save = <J>(p: WritePath<J>, job: J, text: string): J | undefined => {
 };
 const show = (s: Stored) => `${JSON.stringify(s.answer)} basis ${s.basis}${s.recallNote ? `, note ${JSON.stringify(s.recallNote)}` : ''}${s.thai?.length === 0 ? ', Thai bullets gone' : ''}`;
 
-/** Every fix "Answer: <key>. <reason>" on an item keyed so that stores anything but the key. */
-function keyMoved<J>(p: WritePath<J>): string[] {
+/** Every fix `form(key, reason)` on an item keyed so that stores anything but the key, or, if `refusable` is false, is refused. */
+function keyMoved<J>(p: WritePath<J>, form: (key: string, reason: string) => string, refusable: boolean): string[] {
   const wrong: string[] = [];
   for (const key of KEYS) {
     for (const written of [key, `${key}.`]) {
       const job = p.job(key, written, 'Old reason.');
       for (const reason of REASONS) {
-        const fix = `Answer: ${key}. ${reason}`;
+        const fix = form(key, reason);
         const after = save(p, job, fix);
         const s = after && p.stored(after);
-        if (s && (s.answer !== key || s.basis !== 'key' || s.recallNote !== null || s.thai?.length === 0)) wrong.push(`${p.name}, key ${JSON.stringify(written)}: ${JSON.stringify(fix)} -> ${show(s)}`);
+        if (s ? s.answer !== key || s.basis !== 'key' || s.recallNote !== null || s.thai?.length === 0 : !refusable) wrong.push(`${p.name}, key ${JSON.stringify(written)}: ${JSON.stringify(fix)} -> ${s ? show(s) : 'refused'}`);
       }
     }
   }
@@ -121,7 +121,8 @@ function keyMoved<J>(p: WritePath<J>): string[] {
 }
 
 /**
- * Every stored answer whose Edit box, saved unchanged, stores another; and how many of those saves are refused. The
+ * Every stored answer whose Edit box, saved unchanged or typed again as its refusal says, stores another or is refused
+ * again; and how many unchanged saves are refused. The
  * answer is stored as the writer left it on the key, or by a fix in one line on an item with or without a key, or by
  * a fix with the answer on its own line, which reads the same with or without one.
  */
@@ -139,10 +140,17 @@ function boxMoved<J>(p: WritePath<J>): { moved: string[]; refused: number; saved
       ];
       for (const [how, job] of forms) {
         if (!job) continue;
-        const after = save(p, job, p.box(job));
+        const before = p.stored(job);
+        // A refused box has a way out, the one its message names: the answer on a line of its own, the reason after it.
+        const unchanged = save(p, job, p.box(job));
+        const after = unchanged ?? save(p, job, `Answer:
+${before.answer}
+${before.explanation}`);
         saved++;
-        if (!after) refused++;
-        else if (show(p.stored(after)) !== show(p.stored(job))) moved.push(`${p.name}, ${how}, ${JSON.stringify(reason)}: ${show(p.stored(job))} -> box ${JSON.stringify(p.box(job))} -> ${show(p.stored(after))}`);
+        if (!unchanged) refused++;
+        if (!after || show(p.stored(after)) !== show(before)) {
+          moved.push(`${p.name}, ${how}, ${JSON.stringify(reason)}: ${show(before)} -> box ${JSON.stringify(p.box(job))}${unchanged ? '' : ' refused, typed on its own line'} -> ${after ? show(p.stored(after)) : 'refused'}`);
+        }
       }
     }
   }
@@ -154,12 +162,22 @@ describe('an answer fix on an open item', () => {
   // Tested directly where a wrong answer costs most: whatever reason follows the official key repeated whole, the fix
   // keeps the key, as written in the key file with or without a closing full stop, or is refused.
   it('stores the official key repeated whole, then any reason, as the key on the handout and in the deck, or refuses it (property)', () => {
-    expect([...keyMoved(HANDOUT), ...keyMoved(DECK)]).toEqual([]);
+    const fix = (key: string, reason: string) => `Answer: ${key}. ${reason}`;
+    expect([...keyMoved(HANDOUT, fix, true), ...keyMoved(DECK, fix, true)]).toEqual([]);
+  }, 30_000);
+
+  // The way out a refusal names, typed with the key: it is always the key, so a refusal never leaves the key unreachable.
+  it('stores the official key typed on a line of its own, then any reason on the next, as the key on the handout and in the deck (property)', () => {
+    const fix = (key: string, reason: string) => `Answer:
+${key}
+${reason}`;
+    expect([...keyMoved(HANDOUT, fix, false), ...keyMoved(DECK, fix, false)]).toEqual([]);
   }, 30_000);
 
   // A saved Job opened again: the Edit box shows the answer stored, as the writer left it or as a fix stored it, and
-  // saving it unchanged never moves the answer. It may be refused, which only costs the person a retype.
-  it('saves the Edit box of any stored answer unchanged without moving it, on the handout and in the deck (property)', () => {
+  // saving it unchanged never moves the answer. It may be refused, which costs the person a retype in the form the
+  // refusal names, and that keeps the answer.
+  it('saves the Edit box of any stored answer unchanged, or retyped as its refusal says, without moving it, on the handout and in the deck (property)', () => {
     expect([...boxMoved(HANDOUT).moved, ...boxMoved(DECK).moved]).toEqual([]);
   }, 30_000);
 });
