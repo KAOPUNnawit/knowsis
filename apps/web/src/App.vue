@@ -19,7 +19,7 @@ const waiting = ref(0);
 // finishing its load does not close it, so a menu opened meanwhile stays open.
 const menuOpen = ref(false);
 const reopened = ref(0);
-// A screen opened again is a new mount with no navigation, so the router's scroll rule never runs.
+// A screen opened again is a new mount at the address in view, where the router's scroll rule keeps the place.
 function reopen() {
   reopened.value++;
   scrollTo(0, 0);

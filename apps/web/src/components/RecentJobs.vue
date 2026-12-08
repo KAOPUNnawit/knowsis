@@ -11,10 +11,15 @@ const LIMIT = 5;
 const route = useRoute();
 const router = useRouter();
 const emit = defineEmits<{ reopen: [] }>();
-/** The router does nothing for a row whose address is the one in view, so the screen is asked to open it again, unless it already shows that Job or the link opens elsewhere. */
+/**
+ * Heard before the link itself hears the click. The row of the Job on screen goes nowhere: its address may differ from
+ * the one in view, and going there would load the screen again. Any other row whose address is the one in view asks the
+ * screen to open its Job again, as the router does nothing for it. A click that opens the link elsewhere is left alone.
+ */
 function reopen(event: MouseEvent, row: { open: boolean; to: { path: string; query: { job: string } } }) {
-  if (row.open || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  if (router.resolve(row.to).fullPath === route.fullPath) emit('reopen');
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (row.open) event.preventDefault();
+  else if (router.resolve(row.to).fullPath === route.fullPath) emit('reopen');
 }
 const jobs = ref<AnyJob[]>([]);
 
@@ -64,7 +69,7 @@ const rows = computed(() =>
   <div v-if="rows.length" class="recent">
     <nav class="nav" aria-label="Recent">
       <!-- The router calls every Job of a screen its current page, as it leaves the address's ?job out; only the Job the screen shows is. -->
-      <RouterLink v-for="row in rows" :key="row.id" :to="row.to" :aria-label="row.name" :aria-current="row.open ? 'page' : undefined" @click="reopen($event, row)">
+      <RouterLink v-for="row in rows" :key="row.id" :to="row.to" :aria-label="row.name" :aria-current="row.open ? 'page' : undefined" @click.capture="reopen($event, row)">
         <span class="title">{{ row.title }}</span>
         <span v-if="row.running" class="live" aria-hidden="true" />
         <span v-else-if="row.note" class="note" :class="row.tone">{{ row.note }}</span>

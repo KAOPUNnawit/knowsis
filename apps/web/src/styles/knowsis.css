@@ -94,7 +94,8 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .nav .course { display: flex; align-items: center; gap: 10px; }
 .sw { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); flex: none; }
 .nav-label { padding: 0 10px; font: 500 11.5px var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
-.model { margin-top: auto; display: flex; flex-direction: column; gap: 3px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); font-size: 13.5px; }
+/* A model's name can be one long word, which breaks where the box ends. */
+.model { margin-top: auto; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); font-size: 13.5px; }
 
 /* Controls */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--rule-2); border-radius: 8px; background: var(--sheet); color: var(--ink); font: 600 14px var(--f-body); text-decoration: none; white-space: nowrap; cursor: pointer; }

@@ -2,7 +2,7 @@ import { factcheckReport } from '@knowsis/factcheck';
 import { CASE_STAGES, DECK_STAGES, LECTURE_STAGES, PLAN_WAIT, SPOT_STAGES, STAGES, nextStage, waitingFor } from '@knowsis/pipelines';
 import type { AnyJob } from './job-zip.ts';
 
-/** What a Job is doing now, in the order the sidebar and the Library read it. */
+/** What a Job is doing now: the first of these that holds, in this order. */
 export type JobStatus =
   | { state: 'running'; step: string; fraction?: number }
   | { state: 'stopped'; reason: string }
