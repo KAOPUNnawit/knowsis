@@ -264,7 +264,7 @@ describe('deck fact-check', () => {
   });
 
   it('saves "Hep. B" typed alone on the line after "Answer:"', () => {
-    expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer: Hep. B\nSee slide 2.'))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 2.' });
+    expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer:\nHep. B\nSee slide 2.'))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 2.' });
   });
 
   it.each(['Amoxicillin p.o. See slide 2. It is on the list.', 'U.S. Food and Drug Administration. See slide 2.'])('refuses "Answer: %s" (shape probe), whose dotted abbreviation may end the answer or be part of it', (fix) => {
@@ -286,13 +286,21 @@ describe('deck fact-check', () => {
     },
   );
 
+  it.each(['carotid sinus nerve มาจาก CN IX', '2 slides say so'])(
+    'refuses "Answer: Glossopharyngeal nerve. %s", a line break and "See slide 2." (shape probe) on R1 keyed so, rather than store its first line as the answer',
+    (reason) => {
+      const fix = `Answer: Glossopharyngeal nerve. ${reason}\nSee slide 2.`;
+      expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY), 'R1.a', fix)).toThrow(/Answer:/);
+    },
+  );
+
   it('saves an answer typed alone on the line after "Answer:", with the reason on the next line, and keeps the key’s Thai reasons', () => {
     const keyed = openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY);
     const before = shown(keyed);
-    const kept = writeDeckClaim(keyed, 'R1.a', 'Answer: Glossopharyngeal nerve\ncarotid sinus nerve มาจาก CN IX. See slide 2.');
+    const kept = writeDeckClaim(keyed, 'R1.a', 'Answer:\nGlossopharyngeal nerve\ncarotid sinus nerve มาจาก CN IX. See slide 2.');
     expect(storedR1(kept)).toMatchObject({ answer: 'Glossopharyngeal nerve', explanation: 'carotid sinus nerve มาจาก CN IX. See slide 2.', basis: 'key' });
     expect([shown(kept).thai, shown(kept).say]).toEqual([before.thai, before.say]);
-    const fda = writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer: U.S. Food and Drug Administration\nSee slide 2.');
+    const fda = writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer:\nU.S. Food and Drug Administration\nSee slide 2.');
     expect(storedR1(fda)).toMatchObject({ answer: 'U.S. Food and Drug Administration', explanation: 'See slide 2.' });
   });
 
@@ -314,7 +322,7 @@ describe('deck fact-check', () => {
     expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer: ${answer}. ${reason}`)).toThrow(
       `Question R1: the full stop after "${answer}" may end the answer or be part of it. Write the answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line.`,
     );
-    expect(storedR1(writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer: ${answer}\n${reason}`))).toMatchObject({ answer, explanation: reason });
+    expect(storedR1(writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer:\n${answer}\n${reason}`))).toMatchObject({ answer, explanation: reason });
   });
 
   it('saves the Edit box of an answer stored with the key’s full stop unchanged as the answer without it, and keeps its Thai reasons', () => {

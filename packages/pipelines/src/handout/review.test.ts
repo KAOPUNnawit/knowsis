@@ -182,8 +182,8 @@ describe('reviews', () => {
     });
 
     it('saves "Hep. B" typed alone on its line, or repeated whole as the key', () => {
-      expect(key(fixed('t1.ac.ac-1', 'Answer: Hep. B\nSee slide 3.', open('West Nile virus')))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
-      expect(fixed('t1.check.1', 'Answer: Hep. B\nSee slide 3.', job()).pages[0]!.checks[0]).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
+      expect(key(fixed('t1.ac.ac-1', 'Answer:\nHep. B\nSee slide 3.', open('West Nile virus')))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
+      expect(fixed('t1.check.1', 'Answer:\nHep. B\nSee slide 3.', job()).pages[0]!.checks[0]).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
       expect(key(fixed('t1.ac.ac-1', 'Answer: Hep. B. See slide 3.', open('Hep. B', 'Hep. B')))).toMatchObject({ answer: 'Hep. B', basis: 'key' });
     });
 
@@ -213,7 +213,7 @@ describe('reviews', () => {
       ['Glossopharyngeal nerve', '2 slides say so. See slide 2.'],
     ])('saves "%s" typed alone on the line after "Answer:", with "%s" on the next line', (answer, reason) => {
       const typed = (base: HandoutJob, claimId: string) =>
-        applyReview({ ...base, flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong.', claimId }] }, { flagId: 'f', decision: 'edit', editedText: `Answer: ${answer}\n${reason}`, reviewer: 'Tutor Ploy', at });
+        applyReview({ ...base, flags: [{ id: 'f', origin: 'verifier', severity: 'high', kind: 'contradicted', message: 'Wrong.', claimId }] }, { flagId: 'f', decision: 'edit', editedText: `Answer:\n${answer}\n${reason}`, reviewer: 'Tutor Ploy', at });
       expect(key(typed(open('Glossopharyngeal nerve', 'Glossopharyngeal nerve'), 't1.ac.ac-1'))).toMatchObject({ answer, explanation: reason });
       expect(typed(job(), 't1.check.1').pages[0]!.checks[0]).toMatchObject({ answer, explanation: reason });
       expect(typed(asked(), 'sum1.quiz2').summaries[0]!.quiz[1]).toMatchObject({ answer, explanation: reason });
@@ -231,15 +231,27 @@ describe('reviews', () => {
         `This question: the full stop after "${answer}" may end the answer or be part of it. Write the answer alone on the line after "Answer:", with no full stop after it, and the reason on the next line.`,
       );
       expect(() => fixed('t1.check.1', `Answer: ${answer}. ${reason}`, job())).toThrow(`the full stop after "${answer}"`);
-      expect(key(fixed('t1.ac.ac-1', `Answer: ${answer}\n${reason}`, open('West Nile virus')))).toMatchObject({ answer, explanation: reason });
-      expect(fixed('t1.check.1', `Answer: ${answer}\n${reason}`, job()).pages[0]!.checks[0]).toMatchObject({ answer, explanation: reason });
+      expect(key(fixed('t1.ac.ac-1', `Answer:\n${answer}\n${reason}`, open('West Nile virus')))).toMatchObject({ answer, explanation: reason });
+      expect(fixed('t1.check.1', `Answer:\n${answer}\n${reason}`, job()).pages[0]!.checks[0]).toMatchObject({ answer, explanation: reason });
     });
 
     it('reads a line that holds a full stop ending the answer as before, and refuses one that ends in a full stop', () => {
-      const text = 'Answer: Glossopharyngeal nerve. It carries the carotid sinus afferents\nSee slide 2.';
+      const text = 'Answer:\nGlossopharyngeal nerve. It carries the carotid sinus afferents\nSee slide 2.';
       expect(key(fixed('t1.ac.ac-1', text, open('West Nile virus')))).toMatchObject({ answer: 'Glossopharyngeal nerve', explanation: 'It carries the carotid sinus afferents\nSee slide 2.' });
-      expect(() => fixed('t1.ac.ac-1', 'Answer: Glossopharyngeal nerve. because slide 2 says so.\nSee slide 2.', open('West Nile virus'))).toThrow(/Answer:/);
+      expect(() => fixed('t1.ac.ac-1', 'Answer:\nGlossopharyngeal nerve. because slide 2 says so.\nSee slide 2.', open('West Nile virus'))).toThrow(/Answer:/);
     });
+
+    // Shape probes: the answer and a reason on the line of "Answer:", then a line break, as a reason of several lines may be
+    // written. Only a line break right after "Answer:" sets the answer apart.
+    it.each(['carotid sinus nerve มาจาก CN IX', '2 slides say so'])(
+      'refuses "Answer: Glossopharyngeal nerve. %s", a line break and "See slide 2." (shape probe), rather than store its first line as the answer',
+      (reason) => {
+        const fix = `Answer: Glossopharyngeal nerve. ${reason}\nSee slide 2.`;
+        expect(() => fixed('t1.ac.ac-1', fix, open('Glossopharyngeal nerve', 'Glossopharyngeal nerve'))).toThrow(/Answer:/);
+        expect(() => fixed('t1.check.1', fix, job())).toThrow(/Answer:/);
+        expect(() => fixed('sum1.quiz2', fix)).toThrow(/Answer:/);
+      },
+    );
 
     it('reads an open official key written with a full stop, "C.", as the key C', () => {
       const base = open('C.', 'C.');
