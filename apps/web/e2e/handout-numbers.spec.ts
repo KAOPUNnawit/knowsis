@@ -15,12 +15,15 @@ const finished = (id: string, spent?: Record<string, number>, done = BUILT) => (
 async function openStored(page: Page, job: ReturnType<typeof finished>) {
   await connect(page);
   await page.goto('#/library');
+  // The Studio is up, so its router hears the next change of address.
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await page.evaluate(async (stored) => {
     const { saveJob } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
     await saveJob(stored as never);
   }, job);
   await page.goto(`#/handout?job=${job.id}`);
-  await page.reload();
+  // The Handout screen has read the stored Job once its title is the heading.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme');
 }
 
 test('a built and fact-checked handout says what it took, before its Review', async ({ page }) => {
