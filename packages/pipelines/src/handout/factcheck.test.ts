@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Measure } from './build.ts';
 import { type DramaRow, parseDramas } from './hooks.ts';
-import { HandoutJob, type Stage, handoutNumbers, jobClaims, newHandoutJob, runHandout, waitingFor } from './job.ts';
+import { jobNumbers } from '../spent.ts';
+import { HandoutJob, type Stage, jobClaims, newHandoutJob, runHandout, waitingFor } from './job.ts';
 import { decideNumbering } from './numbering.ts';
 import type { TopicPage } from './pages.ts';
 import type { TopicPlan } from './plan.ts';
@@ -297,7 +298,7 @@ describe('a page a fallback writer wrote (#181)', () => {
     expect(job.flags.every((f) => f.severity === 'high')).toBe(true);
     expect(checkPublishGate(job.flags, job.reviews)).toEqual({ ok: false, blocking: job.flags });
     expect(waitingFor(job)).toBe('review 8 flags');
-    expect(handoutNumbers(job)).toMatchObject({ checked: 0, flags: 8 });
+    expect(jobNumbers(job)).toMatchObject({ checked: 0, flags: 8 });
     expect(sent.filter((s) => s.host === GOOGLE && /claim (t1|sum1)\./.test(s.body))).toEqual([]);
 
     // A fact-check that runs again asks for the page's Claims again, and only for them; no model may check the summary.

@@ -1,3 +1,4 @@
+export * from './spent.ts';
 export * from './handout/build.ts';
 export * from './handout/claims.ts';
 export * from './handout/hooks.ts';

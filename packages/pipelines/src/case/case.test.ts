@@ -87,6 +87,16 @@ describe('case Pipeline', () => {
     expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ checked: claims.length, supported: claims.length, flags: 0, openHigh: 0 });
   });
 
+  it('keeps the time of each Stage, and a Job saved before that still opens', async () => {
+    let t = Date.parse('2026-12-08T09:00:00Z');
+    const inner = gatewayWith({}, [web]);
+    const gateway = { ...inner, browse: async (r: never) => ((t += 2000), inner.browse!(r)), generate: async (r: never) => ((t += 3000), inner.generate(r)) } as CaseDeps['gateway'];
+    const job = await runCase(start(), { ...deps(gateway), now: () => new Date(t) }, 'plan');
+    expect(job.spent).toEqual({ web: 2000, plan: 3000 });
+    const { spent: _, ...before } = job;
+    expect(CaseJob.parse(before).spent).toEqual({});
+  });
+
   it('holds a cited web page to the record of pages a tool opened, and lists only those on the Sources and References slides', async () => {
     const gateway = gatewayWith({ q2: (w) => ({ ...w, cites: [page(WEB)] }) }, [web], [{ ...plan, slides: plan.slides.map((s) => (s.id === 'q2' ? { ...s, pages: [page(WEB)] } : s)) }]);
     const job = await run(gateway);
