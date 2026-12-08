@@ -23,49 +23,45 @@ watch(
   { immediate: true },
 );
 
-/** What the chip says, how it looks, and what a screen reader says of it. */
-function show(status: JobStatus): { chip: string; tone: string; words: string } {
+/** What a row says at its right end, how that reads, and what a screen reader says of the Job. A running Job gets the dot. */
+function show(status: JobStatus): { note?: string; tone?: string; words: string } {
   switch (status.state) {
-    case 'running': {
-      if (status.fraction === undefined) return { chip: 'Running', tone: 'tag', words: 'running' };
-      const percent = Math.round(status.fraction * 100);
-      return { chip: `Running ${percent}%`, tone: 'tag', words: `running, ${percent} percent` };
-    }
+    case 'running':
+      return { words: status.fraction === undefined ? 'running' : `running, ${Math.round(status.fraction * 100)} percent` };
     case 'stopped':
-      return { chip: 'Stopped', tone: 'v-bad', words: `stopped, ${status.reason}` };
+      return { note: 'Stopped', tone: 'bad', words: `stopped, ${status.reason}` };
     case 'waiting':
-      return { chip: 'Approve plan', tone: 'v-warn', words: 'waiting for you to approve the topic plan' };
+      return { note: 'Approve plan', tone: 'warn', words: 'waiting for you to approve the topic plan' };
     case 'review':
-      return { chip: `Review ${status.open}`, tone: 'v-warn', words: `${status.open} ${status.open === 1 ? 'Flag' : 'Flags'} to review` };
+      return { note: `Review ${status.open}`, tone: 'warn', words: `${status.open} ${status.open === 1 ? 'Flag' : 'Flags'} to review` };
     case 'paused':
-      return { chip: `${status.done} of ${status.of} done`, tone: 'tag', words: `paused, ${status.done} of ${status.of} Stages done` };
+      return { note: `${status.done} of ${status.of}`, words: `paused, ${status.done} of ${status.of} Stages done` };
     case 'done':
-      return { chip: 'Done', tone: 'v-ok', words: 'done' };
+      return { words: 'done' };
   }
 }
 
-// A handout mid-run shows the Job the runner has, as the Library does; the chip follows the run without a new read.
+// A handout mid-run shows the Job the runner has, as the Library does; the row follows the run without a new read.
 const rows = computed(() =>
   jobs.value.map((saved) => {
     const job = saved.kind === 'handout' ? current(saved) : saved;
-    const status = show(jobStatus(job, saved.kind === 'handout' ? live[saved.id] : tabRuns[saved.id]));
+    const state = jobStatus(job, saved.kind === 'handout' ? live[saved.id] : tabRuns[saved.id]);
+    const status = show(state);
     const title = jobTitle(job);
     const open = route.path === JOB_SCREEN[saved.kind] && route.query.job === saved.id;
-    return { id: saved.id, open, to: { path: JOB_SCREEN[saved.kind], query: { job: saved.id } }, title, kind: JOB_KIND[saved.kind], ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };
+    return { id: saved.id, open, to: { path: JOB_SCREEN[saved.kind], query: { job: saved.id } }, title, running: state.state === 'running', ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };
   }),
 );
 </script>
 
 <template>
   <div v-if="rows.length" class="recent">
-    <p id="recent-h" class="nav-label">Recent</p>
-    <nav class="nav" aria-labelledby="recent-h">
+    <nav class="nav" aria-label="Recent">
       <!-- The router calls every Job of a screen its current page, as it leaves the address's ?job out; only the open Job is. -->
       <RouterLink v-for="row in rows" :key="row.id" :to="row.to" :aria-label="row.name" :aria-current="row.open ? 'page' : undefined">
-        <span class="what">
-          <span class="title">{{ row.title }}</span>
-          <span class="kind">{{ row.kind }}<span class="tag" :class="row.tone">{{ row.chip }}</span></span>
-        </span>
+        <span class="title">{{ row.title }}</span>
+        <span v-if="row.running" class="live" aria-hidden="true" />
+        <span v-else-if="row.note" class="note" :class="row.tone">{{ row.note }}</span>
       </RouterLink>
     </nav>
   </div>
