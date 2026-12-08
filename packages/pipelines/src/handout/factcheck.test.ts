@@ -1,6 +1,8 @@
 import { type GenerateRequest, PRESETS, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
+import { checkPublishGate } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
-import { HandoutJob, jobClaims, newHandoutJob, runHandout } from './job.ts';
+import type { Measure } from './build.ts';
+import { HandoutJob, jobClaims, newHandoutJob, runHandout, waitingFor } from './job.ts';
 import { decideNumbering } from './numbering.ts';
 import type { TopicPage } from './pages.ts';
 import type { TopicPlan } from './plan.ts';
@@ -175,7 +177,8 @@ describe('a page a fallback writer wrote (#181)', () => {
   const summary = { pages: [{ title: 'Summary', sections: topicPage.sections, quiz: [topicPage.checks[0]!, topicPage.checks[0]!] }] };
   // Each request's own data: the verifier's are Verdicts on the claims it was sent.
   const reply = (body: string) => (body.includes('You check') ? verdictsIn(body) : body.includes('Write the Summary pages') ? summary : topicPage);
-  const run = (claudeDeclines: (body: string) => boolean) => {
+  const pagesToWrite: HandoutJob = { ...written(), done: ['inventory', 'plan', 'papers'], pages: [null], issues: [], flags: [] };
+  const run = (claudeDeclines: (body: string) => boolean, job = pagesToWrite, layouts: Measure[] = []) => {
     const sent: Array<{ host: string; body: string }> = [];
     const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const host = new URL(input instanceof Request ? input.url : String(input)).host;
@@ -185,13 +188,17 @@ describe('a page a fallback writer wrote (#181)', () => {
       return new Response(JSON.stringify(answer), { headers: { 'content-type': 'application/json' } });
     };
     const gateway = createGateway({ connections: { anthropic: { apiKey: 'sk-ant-test' }, google: { apiKey: 'AIza-test' } }, roles: best.roles, fallbacks: best.fallbacks, fetch });
-    const job: HandoutJob = { ...written(), done: ['inventory', 'plan', 'papers'], pages: [null], issues: [], flags: [] };
-    const done = runHandout(job, { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, measure: async () => ({ overflow: [], diagramErrors: [] }) }, 'factcheck');
+    const measure = async () => layouts.shift() ?? { overflow: [], diagramErrors: [] };
+    const done = runHandout(job, { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, measure }, 'factcheck');
     return { sent, done };
   };
   const writing = (body: string) => body.includes('Write the page for topic');
+  const writingAndChecking = (body: string) => writing(body) || body.includes('You check');
+  const claimsSent = (body: string) => [...body.matchAll(/- claim ([\w.-]+)/g)].map((m) => m[1]);
+  const T1 = ['t1.s1.b1', 't1.s1.b2', 't1.check.1', 't1.x'];
+  const standIns = (job: HandoutJob) => job.flags.map((f) => [f.claimId, f.severity, f.message.endsWith('No model from another family could check this; a person must.')]);
 
-  it.fails('has a page that Claude declined and Gemini wrote checked by Claude, and every other part by the Preset’s verifier', async () => {
+  it('has a page that Claude declined and Gemini wrote checked by Claude, and every other part by the Preset’s verifier', async () => {
     const { sent, done } = run(writing);
     const job = await done;
     expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.message)).toEqual(['Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']);
@@ -206,5 +213,28 @@ describe('a page a fallback writer wrote (#181)', () => {
       'sum1.quiz2': 'google:gemini-4-carbon',
     });
     expect(sent.filter((s) => s.host === GOOGLE && /claim t1\./.test(s.body))).toEqual([]);
+  });
+
+  it('flags each Claim of that page high, and keeps the publish gate closed, when Claude declines to check it too', async () => {
+    const { sent, done } = run(writingAndChecking);
+    const job = await done;
+    expect(standIns(job)).toEqual(T1.map((id) => [id, 'high', true]));
+    expect(checkPublishGate(job.flags, job.reviews)).toEqual({ ok: false, blocking: job.flags });
+    expect(waitingFor(job)).toBe('review 4 flags');
+    expect(sent.filter((s) => s.host === GOOGLE && /claim t1\./.test(s.body))).toEqual([]);
+
+    // A fact-check that runs again asks for those Claims again, and only for them.
+    const again = run(writing, { ...job, done: job.done.filter((s) => s !== 'factcheck') });
+    const rechecked = await again.done;
+    expect(again.sent.map((s) => [s.host, claimsSent(s.body)])).toEqual([['api.anthropic.com', ['t1.s1.b1', 't1.s1.b2', 't1.check.1']], ['api.anthropic.com', ['t1.x']]]);
+    expect(standIns(rechecked)).toEqual([['t1.s1.b2', 'high', false]]);
+  });
+
+  it('has no model check a page Gemini wrote and Claude then shortened, and flags each of its Claims high', async () => {
+    const { sent, done } = run(writing, pagesToWrite, [{ overflow: [1], diagramErrors: [] }]);
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'note').map((e) => e.message)).toEqual(['Topic 1 ran long; the writer shortened it.']);
+    expect(sent.filter((s) => /claim t1\./.test(s.body))).toEqual([]);
+    expect(standIns(job)).toEqual(T1.map((id) => [id, 'high', true]));
   });
 });
