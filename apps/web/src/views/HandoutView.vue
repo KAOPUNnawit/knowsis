@@ -46,6 +46,16 @@ onMounted(async () => {
   if (inHand) {
     saved.value = inHand.job;
     notice.value = `“${inHand.job.title}” is still being made, so the ${sample.label} sample was not started.`;
+    // That holds for the run's turn. The screen that started the run is gone, so this one says why it stopped.
+    const stop = watch(
+      () => inHand.step,
+      (step) => {
+        if (step !== undefined) return;
+        stop();
+        notice.value = undefined;
+        error.value = inHand.error;
+      },
+    );
     return;
   }
   busy.value = `Loading the ${sample.label} sample…`;

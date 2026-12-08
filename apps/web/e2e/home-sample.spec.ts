@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, type Route, expect, test } from '@playwright/test';
 import { CORS, connect, geminiJson } from './fixtures.ts';
 
 const base64 = (file: string) => readFileSync(new URL(`../public/samples/${file}`, import.meta.url)).toString('base64');
@@ -46,20 +46,27 @@ test('one tap on Home starts the Medicine sample handout, and a reload starts no
 
 test('a sample tapped while another is being made opens that one and starts nothing more', async ({ page }) => {
   await mockModels(page);
-  // The planner never answers, so the first sample stays in its plan Stage.
-  let asked = 0;
-  await page.route('https://api.anthropic.com/**', () => void asked++);
+  // The planner is kept waiting, so the first sample stays in its plan Stage.
+  const waiting: Route[] = [];
+  const hold = (route: Route) => void waiting.push(route);
+  await page.route('https://api.anthropic.com/**', hold);
   await page.goto('#/');
   await page.getByRole('link', { name: 'Try the Medicine sample handout' }).click();
   await expect(page.locator('.row', { hasText: 'cardiac-cycle.pdf' })).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => asked).toBe(1);
+  await expect.poll(() => waiting.length).toBe(1);
   await page.goBack();
   await page.getByRole('link', { name: 'Try the Physics sample handout' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'still being made' })).toHaveText('“cardiac-cycle” is still being made, so the Physics sample was not started.');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('cardiac-cycle');
   await expect(page).toHaveURL(/#\/handout$/);
   expect(await handouts(page)).toBe(1);
-  expect(asked).toBe(1);
+  expect(waiting.length).toBe(1);
+
+  // The planner answers that the account has no credit, so the run stops: the notice gives way to the reason.
+  await page.unroute('https://api.anthropic.com/**', hold);
+  await waiting[0]!.fallback();
+  await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
+  await expect(page.getByRole('status').filter({ hasText: 'still being made' })).toHaveCount(0);
 });
 
 test('says the sample is loading, and shows why when it does not load, on the first screen of a phone', async ({ page }) => {
