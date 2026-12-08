@@ -308,16 +308,21 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
   const at = (id: string, from: number, to: number) => ({ id, short: 'Sound', title: 'Pure-tone audiometry', kind: 'Lecture' as const, blurb: 'Reading audiograms.', source: 'aud', from, to });
   // Page 3 repeats the audiogram slide, so a second section can draw the flowchart from a slide of its own.
   const source: LectureSource = { ...audioSource, pageCount: 3, pages: [...audioSource.pages, { page: 3, text: SLIDE_TEXT, landscape: true }] };
-  const reply = (sections: Array<ReturnType<typeof at>>) => (body: string) =>
+  // Section T's cards writer draws the flowchart from page 3; `placesT` says whether T's card places it.
+  const reply = (sections: Array<ReturnType<typeof at>>, placesT = true) => (body: string) =>
     checking(body) ? supportedIn(body)
     : body.includes('You plan a question-first peer-tutoring deck') ? { sections }
-    : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, figures: [{ page: 3, caption: 'Audiogram decision chart' }] }], flows: [{ ...validModelFlow(), page: 3 }] }
+    : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, lines: placesT ? cardWithFlow.lines : cardWithFlow.lines.slice(0, 2), figures: [{ page: 3, caption: 'Audiogram decision chart' }] }], flows: [{ ...validModelFlow(), page: 3 }] }
     : { cards: [cardWithFlow], flows: [validModelFlow()] };
-  /** The plan and the cards through the real gateway, Claude declining what `declines` picks; then the fact-check, with no answers or layers. */
-  const run = async (sections: Array<ReturnType<typeof at>>, declines: (body: string) => boolean) => {
-    const { gateway, sent } = bestCloud(reply(sections), declines);
+  /**
+   * The plan and the cards through the real gateway, Claude declining what `declines` picks; then the fact-check, with no
+   * answers or layers. A `planned` deck starts with its plan in place and no plan writer logged.
+   */
+  const run = async (sections: Array<ReturnType<typeof at>>, declines: (body: string) => boolean, { placesT = true, planned = false } = {}) => {
+    const { gateway, sent } = bestCloud(reply(sections, placesT), declines);
     const deps: DeckDeps = { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} };
-    const carded = await runDeck(newDeckJob('f4', [source], { course: 'NS I', brand: 'Peer support 82' }), deps, 'cards');
+    const fresh = newDeckJob('f4', [source], { course: 'NS I', brand: 'Peer support 82' });
+    const carded = await runDeck(planned ? { ...fresh, done: ['plan'], plan: { sections }, cards: sections.map(() => null) } : fresh, deps, 'cards');
     const job = await runDeck({ ...carded, done: [...carded.done, 'papers', 'answers', 'layers'], answers: sections.map(() => []), layers: sections.map(() => null) }, deps);
     return { sent, job, flow: deckClaims(job).map((c) => c.claim.id).filter((id) => id.includes('.audiogram.')) };
   };
@@ -344,5 +349,31 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
     expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'none'])));
     expect(toGoogle(sent).filter((id) => flow.includes(id))).toEqual([]);
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  // Section T draws its flowchart but places it on no card, and gives it the id of the one S's card places, so T's flowchart
+  // replaces S's (#267). The plan is in place, so the cards' writers alone decide who may check the flowchart.
+  const unplaced = { placesT: false, planned: true };
+  it.each([
+    ['T', (body: string) => body.includes('Section T, Lecture'), 'T.cards'],
+    ['S', (body: string) => !body.includes('Section T, Lecture'), 'S.cards'],
+  ])('has the flowchart section T placed on no card checked by no model, and flagged high, when Gemini wrote section %s’s cards', async (_, section, unit) => {
+    const { sent, job, flow } = await run([at('S', 1, 2), at('T', 3, 3)], (body) => body.includes('You write the concept cards') && section(body), unplaced);
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual([unit]);
+    expect(job.flows!.map((f) => [f.id, f.cite.page])).toEqual([['audiogram', 3]]);
+    expect(flow).toHaveLength(18);
+    expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'none'])));
+    expect(Object.fromEntries(job.flags.filter((f) => flow.includes(f.claimId!)).map((f) => [f.claimId, f.severity]))).toEqual(Object.fromEntries(flow.map((id) => [id, 'high'])));
+    expect(sent.flatMap((s) => claimsIn(s.body)).filter((id) => flow.includes(id))).toEqual([]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('sends the flowchart section T placed on no card to the Preset’s verifier, as before, when no fallback wrote any part', async () => {
+    const { sent, job, flow } = await run([at('S', 1, 2), at('T', 3, 3)], () => false, unplaced);
+    expect(job.log.filter((e) => e.kind === 'fallback')).toEqual([]);
+    expect(job.flows!.map((f) => [f.id, f.cite.page])).toEqual([['audiogram', 3]]);
+    expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'google:gemini-4-carbon'])));
+    expect(toGoogle(sent).filter((id) => flow.includes(id))).toEqual(flow);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(true);
   });
 });
