@@ -271,6 +271,22 @@ describe('a station a fallback writer wrote (#181)', () => {
     });
   });
 
+  it('has no model check a Claim an older fact-check had Gemini check in a spot test logged before units existed, though Claude wrote first', async () => {
+    const checked = await run(writing3).done;
+    // As older code left it: no log line names a unit, so Claude, which wrote station 1 first, and Gemini, which wrote
+    // station 3, each wrote every station; and Gemini checked every Claim.
+    const older: SpotJob = {
+      ...checked,
+      done: checked.done.filter((s) => s !== 'factcheck'),
+      log: checked.log.map(({ unit: _, ...e }) => e),
+      verdicts: checked.verdicts.map((v) => ({ ...v, model: 'google:gemini-4-carbon' })),
+    };
+    const { gateway, sent } = bestCloud(reply);
+    const job = await runSpot(older, { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async () => {} });
+    expect(sent).toEqual([]);
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual(Object.fromEntries([...S1, ...S3].map((id) => [id, 'none'])));
+  });
+
   it('sends the fact-check’s requests as before, all to the Preset’s verifier, when no fallback wrote any part', async () => {
     const { sent, done } = run();
     const job = await done;
