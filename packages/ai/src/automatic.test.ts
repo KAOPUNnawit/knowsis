@@ -1,7 +1,9 @@
 import { Role } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { MODELS, type ModelInfo, ProviderId, familyOf, findModel } from './catalog.ts';
 import { SAME_FAMILY_WARNING, automaticRoles } from './automatic.ts';
+import { createGateway } from './gateway.ts';
 
 type Provider = ProviderId;
 
@@ -71,6 +73,19 @@ describe('automaticRoles: every combination of connected providers', () => {
     else expect('warning' in result).toBe(false);
   });
 
+  it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: each Role falls back to another family whenever one is offered', (_n, connected) => {
+    const { roles, fallbacks } = automaticRoles(connected);
+    for (const role of Role.options) {
+      // The verifier's fallback is never the writer's family either (ADR 0004), and the gateway calls no Companion model.
+      const avoid = new Set([roles[role], role === 'verifier' ? roles.writer : undefined].flatMap((c) => (c ? [familyOf(c)] : [])));
+      const others = roles[role] ? offered(connected, role).filter((m) => m.provider !== 'companion' && !avoid.has(m.family)) : [];
+      const fallback = fallbacks[role];
+      expect(!!fallback, role).toBe(others.length > 0);
+      if (!fallback) continue;
+      expect(others.some((m) => m.provider === fallback.provider && m.id === fallback.model), role).toBe(true);
+    }
+  });
+
   it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: the transcriber is Gemini, else the Companion', (_n, connected) => {
     const { transcriber } = automaticRoles(connected).roles;
     if (connected.has('google')) expect(transcriber?.provider).toBe('google');
@@ -104,6 +119,22 @@ describe('automaticRoles: named cases', () => {
     expect(model(r, 'transcriber')).toBe('gemini-4-hydrogen');
     expect(r.sameFamily).toBe(false);
     expect(r.complete).toBe(true);
+  });
+
+  it('Claude and Gemini: Gemini answers what Claude refuses, as in Balanced; the verifier has no fallback', () => {
+    const r = choose('anthropic', 'google');
+    expect(r.fallbacks.writer).toEqual({ provider: 'google', model: 'gemini-4-neon' });
+    expect(r.fallbacks.planner).toEqual({ provider: 'google', model: 'gemini-4-neon' });
+    expect(r.fallbacks.verifier).toBeUndefined();
+  });
+
+  it('Claude, GPT and Gemini: the verifier falls back to the third family', () => {
+    const r = choose('anthropic', 'openai', 'google');
+    expect(familyOf(r.fallbacks.verifier!)).toBe('gemini');
+  });
+
+  it('Claude only: nothing to fall back to', () => {
+    expect(choose('anthropic').fallbacks).toEqual({});
   });
 
   it('Claude and GPT: GPT checks Claude', () => {
@@ -175,5 +206,33 @@ describe('automaticRoles: named cases', () => {
     expect(r.roles.writer?.provider).toBe('anthropic');
     expect(r.roles.verifier?.provider).toBe('openai');
     expect(r.complete).toBe(true);
+  });
+});
+
+describe('automaticRoles: the result drives the gateway as it is', () => {
+  const Topic = z.object({ title: z.string() });
+  const ask = (role: Role) => ({ role, task: 'test', schema: Topic, system: 'Plan the topic.', content: [{ type: 'text' as const, text: 'Slides 1–3' }] });
+  const claudeRefusal = { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [], stop_reason: 'refusal', stop_details: { type: 'refusal', category: 'bio', explanation: 'Declined.' }, usage: { input_tokens: 10, output_tokens: 5 } };
+  const geminiAnswer = { candidates: [{ content: { role: 'model', parts: [{ text: '{"title":"Heme"}' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 } };
+
+  it('Claude and Gemini: a request Claude refuses is answered by the fallback, and the verifier is Gemini', async () => {
+    const r = choose('anthropic', 'google');
+    if (!r.complete) throw new Error('expected every Role filled');
+    const hosts: string[] = [];
+    const fetch = (async (input: RequestInfo | URL) => {
+      const host = new URL(input instanceof Request ? input.url : String(input)).host;
+      hosts.push(host);
+      return new Response(JSON.stringify(host === 'api.anthropic.com' ? claudeRefusal : geminiAnswer), { headers: { 'content-type': 'application/json' } });
+    }) as typeof globalThis.fetch;
+    const gateway = createGateway({ connections: { anthropic: { apiKey: 'sk-ant-test' }, google: { apiKey: 'AIza-test' } }, roles: r.roles, fallbacks: r.fallbacks, fetch });
+
+    const written = await gateway.generate(ask('writer'));
+    expect(written.data).toEqual({ title: 'Heme' });
+    expect(written.model).toEqual(r.fallbacks.writer);
+    expect(written.fellBack).toEqual({ from: r.roles.writer, by: 'knowsis' });
+    expect(hosts).toEqual(['api.anthropic.com', 'generativelanguage.googleapis.com']);
+
+    expect((await gateway.generate(ask('verifier'))).model).toEqual(r.roles.verifier);
+    expect(hosts.at(-1)).toBe('generativelanguage.googleapis.com');
   });
 });
