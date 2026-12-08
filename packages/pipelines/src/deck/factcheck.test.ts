@@ -294,6 +294,15 @@ describe('deck fact-check', () => {
     },
   );
 
+  it.each([
+    ['Glossopharyngeal nerve', 'carotid sinus nerve มาจาก CN IX. See slide 2.', 'line break'],
+    ['Hep. B', 'See slide 2.', 'full stop'],
+  ])('refuses "Answer: %s", a line break and "%s" (shape probe), and names the %s that may end the answer', (answer, reason, mark) => {
+    expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY), 'R1.a', `Answer: ${answer}\n${reason}`)).toThrow(
+      `Question R1: the ${mark} after "${answer.split('.')[0]}" may end the answer`,
+    );
+  });
+
   it('saves an answer typed on a line of its own under "Answer:", with the reason on the next line, and keeps the key’s Thai reasons', () => {
     const keyed = openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY);
     const before = shown(keyed);

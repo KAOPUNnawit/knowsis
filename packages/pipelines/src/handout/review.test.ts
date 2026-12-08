@@ -253,6 +253,18 @@ describe('reviews', () => {
       },
     );
 
+    // Shape probes: the answer on the line of "Answer:" and the reason on the next. The line break may end the answer, so
+    // the answer is not read past it, nor cut at a full stop before a lone letter that ends the line ("Hep. B").
+    it.each([
+      ['Glossopharyngeal nerve', 'carotid sinus nerve มาจาก CN IX. See slide 2.', 'line break'],
+      ['Hep. B', 'See slide 3.', 'full stop'],
+    ])('refuses "Answer: %s", a line break and "%s" (shape probe), and names the %s that may end the answer', (answer, reason, mark) => {
+      const fix = `Answer: ${answer}\n${reason}`;
+      expect(() => fixed('t1.ac.ac-1', fix, open('West Nile virus'))).toThrow(`This question: the ${mark} after "${answer.split('.')[0]}" may end the answer`);
+      expect(() => fixed('t1.check.1', fix, job())).toThrow(`the ${mark} after`);
+      expect(() => fixed('sum1.quiz2', fix)).toThrow(`the ${mark} after`);
+    });
+
     it('reads an open official key written with a full stop, "C.", as the key C', () => {
       const base = open('C.', 'C.');
       const stop: HandoutJob = { ...base, pages: [{ ...base.pages[0]!, acKey: [{ ...key(base)!, recallNote: 'Recalled as B.' }] }] };
