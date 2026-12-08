@@ -131,6 +131,9 @@ window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady();`,
   await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
   await expect(page.getByText('Nothing you connected can transcribe a Lecture link yet. In AI connections, add a Google Gemini key.')).toBeVisible();
   expect(sent).toEqual([]);
+  // Nothing was transcribed, and no model would have, so the header does not say it was.
+  await expect(page.locator('.head .lede')).toContainText('Thai with English terms');
+  await expect(page.locator('.head .lede')).not.toContainText('transcribed');
 });
 
 test('two keys: a plan Claude declines goes to Gemini, Automatic’s fallback, the log says so, and the handout goes on', async ({ page, browser }) => {
