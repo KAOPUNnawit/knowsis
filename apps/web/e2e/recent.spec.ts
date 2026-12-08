@@ -32,11 +32,13 @@ const recent = (page: Page) => page.getByRole('navigation', { name: 'Recent' });
 
 test('a finished handout with one open Flag reads Review 1, and its link opens that Job', async ({ page }) => {
   await seed(page, [{ save: 'saveJob', job: handout('h-r1', 1) }]);
-  const link = recent(page).getByRole('link', { name: 'Heme, Handout, Review 1 Flag' });
+  const link = recent(page).getByRole('link', { name: 'Heme, Handout, Review 1 open Flag' });
   await expect(link).toContainText('Review 1');
   await link.click();
   await expect(page).toHaveURL(/#\/handout\?job=h-r1$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme');
+  // The screen's own link to the Review is the only one by these words: the row's name does not hold them.
+  await expect(page.getByRole('link', { name: 'Review 1 flag' })).toHaveCount(1);
 });
 
 test('a finished Job with no open Flags shows its title and nothing more', async ({ page }) => {
@@ -84,7 +86,7 @@ test('a Flag decided on the screen of its Job lowers the count at once', async (
   await page.getByRole('main').getByRole('button', { name: 'Dismiss' }).first().click();
   await expect(page.getByText('1 still to decide')).toBeVisible();
   await openMenu(page);
-  await expect(recent(page).getByRole('link', { name: 'CVS EP1, Lecture, Review 1 Flag' })).toContainText('Review 1');
+  await expect(recent(page).getByRole('link', { name: 'CVS EP1, Lecture, Review 1 open Flag' })).toContainText('Review 1');
 });
 
 test('the five newest Jobs are listed, newest first', async ({ page }) => {
@@ -181,7 +183,7 @@ test('on a phone the Recent Jobs are in the folded menu', async ({ page }) => {
   await page.getByRole('button', { name: 'Menu' }).click();
   await expect(recent(page)).toBeHidden();
   await openMenu(page);
-  const link = recent(page).getByRole('link', { name: 'Heme, Handout, Review 2 Flags' });
+  const link = recent(page).getByRole('link', { name: 'Heme, Handout, Review 2 open Flags' });
   await expect(link).toContainText('Review 2');
   await link.click();
   await expect(page).toHaveURL(/#\/handout\?job=h-m1$/);
