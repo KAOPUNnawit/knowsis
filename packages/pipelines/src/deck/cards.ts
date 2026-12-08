@@ -108,12 +108,12 @@ Write about 5 to 12 cards. Each explains one idea that its questions test. Keep 
 
 /**
  * One section's concept cards from its pages; code checks the card rules and sends broken ones back, at most twice. The
- * cards and flowcharts come back with the ids the deck stores them under (`ownFlowIds`, against the flowcharts `stored`),
- * and the problems are the rules they still break, naming each flowchart by that id.
+ * cards and flowcharts come back with the ids the deck stores them under (`ownFlowIds`, against the other sections in
+ * `deck`), and the problems are the rules they still break, naming each flowchart by that id.
  */
 export async function writeCards(
   gateway: Gateway,
-  input: { section: Section; source: LectureSource; image: (page: number) => Promise<Uint8Array>; stored?: Array<{ id: string }> },
+  input: { section: Section; source: LectureSource; image: (page: number) => Promise<Uint8Array>; deck?: Parameters<typeof ownFlowIds>[2] },
 ): Promise<{ cards: ConceptCard[]; flows: DeckFlow[]; problems: string[]; answers: Answer<z.infer<typeof ConceptCards>>[] }> {
   const { section, source } = input;
   const base: Part[] = [];
@@ -137,7 +137,7 @@ export async function writeCards(
     problems = checkCards(cards, section, rawFlows, source);
     if (problems.length === 0) break;
   }
-  const own = ownFlowIds(cards, rawFlows, input.stored ?? []);
+  const own = ownFlowIds(cards, rawFlows, input.deck ?? { cards: [] });
   const flows = own.flows
     .map((f) => DeckFlow.safeParse(toDeckFlow(f, source.id)))
     .flatMap((r) => (r.success ? [r.data] : []));
