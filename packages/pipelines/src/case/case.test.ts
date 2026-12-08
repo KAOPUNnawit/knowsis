@@ -426,7 +426,7 @@ describe('a slide a fallback writer wrote (#181)', () => {
   const F6 = ['f6.say', 'f6.why.0', 'f6.why.1', 'f6.o.3'];
   const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
 
-  it.fails('has the slide Claude declined and Gemini wrote checked by Claude, and every other part by the Preset’s verifier', async () => {
+  it('has the slide Claude declined and Gemini wrote checked by Claude, and every other part by the Preset’s verifier', async () => {
     const { sent, job } = await run(writingF6);
     expect(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.message])).toEqual([['slides', 'Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']]);
     expect(caseClaims(job).filter((c) => c.group === 'f6').map((c) => c.claim.id)).toEqual(F6);
@@ -436,11 +436,22 @@ describe('a slide a fallback writer wrote (#181)', () => {
     expect(toGoogle(sent).filter((id) => F6.includes(id))).toEqual([]);
   });
 
-  it.fails('flags each Claim of that slide high, and keeps the publish gate closed, when Claude declines to check it too', async () => {
+  it('flags each Claim of that slide high, and keeps the publish gate closed, when Claude declines to check it too', async () => {
     const { sent, job } = await run((body) => writingF6(body) || checking(body));
     expect(job.flags.map((f) => [f.claimId, f.severity, f.message.endsWith('No model from another family could check this; a person must.')])).toEqual(F6.map((id) => [id, 'high', true]));
     expect(checkPublishGate(job.flags, job.reviews)).toEqual({ ok: false, blocking: job.flags });
     expect(toGoogle(sent).filter((id) => F6.includes(id))).toEqual([]);
+  });
+
+  it.each([
+    ['plan', 'You plan a graded', ['cover.say']],
+    ['flow', 'You write the mechanism flowchart', FIXTURE.flow.edges.map((_, k) => `flow.e${k}`)],
+  ])('has what Gemini wrote in the %s Stage when Claude declined checked by Claude, and nothing else', async (stage, prompt, ids) => {
+    const replies = (body: string) => (body.includes('You plan a graded') ? plan : body.includes('You write the mechanism flowchart') ? { flow: FIXTURE.flow, cites: [page('phys')] } : reply(body));
+    const { gateway } = bestCloud(replies, (body) => body.includes(prompt));
+    const job = await runCase({ ...start(), done: ['web'] }, deps(gateway));
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.stage)).toEqual([stage]);
+    expect(job.verdicts.filter((v) => v.model === 'anthropic:claude-opus-5-5').map((v) => v.claimId)).toEqual(ids);
   });
 
   it('sends the fact-check’s requests as before, one per slide, all to the Preset’s verifier, when no fallback wrote any part', async () => {

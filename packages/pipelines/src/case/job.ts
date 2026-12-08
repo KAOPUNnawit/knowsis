@@ -58,7 +58,8 @@ export function newCaseJob(id: string, sources: LectureSource[], { now, ...input
   return CaseJob.parse({ id, kind: 'case', createdAt: (now ?? new Date()).toISOString(), ...input, sources, done: [] });
 }
 
-const logged = (job: CaseJob, stage: CaseStage, answers: Parameters<typeof logAnswers>[1], deps: CaseDeps) => [...job.log, ...logAnswers('plan', answers, deps.now?.() ?? new Date()).map((e) => ({ ...e, stage }))];
+/** A Stage's answers as log lines, each naming the CaseClaim group it became, so the fact-check knows who wrote that group. */
+const logged = (job: CaseJob, stage: CaseStage, answers: Parameters<typeof logAnswers>[1], deps: CaseDeps, group?: string) => [...job.log, ...logAnswers('plan', answers, deps.now?.() ?? new Date(), group).map((e) => ({ ...e, stage }))];
 /** A slide's issues replace those of its last try. */
 const issuesOf = (job: CaseJob, slide: string, problems: Array<{ severity: 'high' | 'medium'; message: string }>) => [...job.issues.filter((i) => i.slide !== slide), ...problems.map((p) => ({ slide, ...p }))];
 
@@ -74,11 +75,12 @@ const RUNNERS: Record<CaseStage, (job: CaseJob, deps: CaseDeps) => Promise<CaseJ
   },
   async plan(job, deps) {
     const { plan, answers } = await planCase(deps.gateway, job, deps);
-    return { ...job, plan, slides: plan.slides.map(() => null), log: logged(job, 'plan', answers, deps) };
+    // Of the plan, only the cover's SAY line is a Claim.
+    return { ...job, plan, slides: plan.slides.map(() => null), log: logged(job, 'plan', answers, deps, 'cover') };
   },
   async flow(job, deps) {
     const { written, problems, answers } = await writeFlow(deps.gateway, job, deps);
-    return { ...job, flow: written, issues: issuesOf(job, 'flow', problems), log: logged(job, 'flow', answers, deps) };
+    return { ...job, flow: written, issues: issuesOf(job, 'flow', problems), log: logged(job, 'flow', answers, deps, 'flow') };
   },
   async slides(job, deps) {
     let current = job;
@@ -86,7 +88,7 @@ const RUNNERS: Record<CaseStage, (job: CaseJob, deps: CaseDeps) => Promise<CaseJ
       if (current.slides[i]) continue;
       deps.progress?.(`Writing slide ${planned.id}, ${i + 1} of ${job.plan!.slides.length}`, i / job.plan!.slides.length);
       const { written, problems, answers } = await writeSlide(deps.gateway, current, i, deps);
-      current = { ...current, slides: current.slides.map((s, k) => (k === i ? written : s)), issues: issuesOf(current, planned.id, problems), log: logged(current, 'slides', answers, deps) };
+      current = { ...current, slides: current.slides.map((s, k) => (k === i ? written : s)), issues: issuesOf(current, planned.id, problems), log: logged(current, 'slides', answers, deps, planned.id) };
       await deps.save(current);
     }
     return current;

@@ -1,7 +1,7 @@
 import type { Answer } from '@knowsis/ai';
 import { type CaseSlide, type Claim, type Flag, type Review } from '@knowsis/core';
 import { type CheckedVerdict, type ClaimGroup, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
-import { logAnswers } from '../handout/job.ts';
+import { fallbackWriters, logAnswers } from '../handout/job.ts';
 import { keepMarks, reviewedText } from '../handout/review.ts';
 import { evidence, lookup, validRefs } from './doc.ts';
 import type { CaseDeps, CaseJob } from './job.ts';
@@ -14,7 +14,7 @@ import { type Ref, plain } from './write.ts';
 export interface CaseClaim {
   claim: Claim;
   label: string;
-  /** What the claim is checked against: its slide's id, or "flow". */
+  /** What the claim is checked against, and the writer's answer it came from: its slide's id, "flow", or "cover" for the plan's SAY line. */
   group: string;
   /** The pages it cites that exist. */
   refs: Ref[];
@@ -122,16 +122,17 @@ export async function factcheckCase(job: CaseJob, deps: CaseDeps): Promise<CaseJ
     const mine = todo.filter((c) => c.group === group);
     groups.push({ claims: mine.map((c) => c.claim), pages: await evidence(job, mine[0]!.refs, deps.image) });
   }
+  const byId = new Map(claims.map((c) => [c.claim.id, c]));
+  const writers = fallbackWriters(job.log);
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): CaseJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
-  await verifyClaims(deps.gateway, { groups, outside: [], rules: 'case' }, async (done, total, finished) => {
+  await verifyClaims(deps.gateway, { groups, outside: [], rules: 'case', avoid: (claim) => writers(byId.get(claim.id)!.group) }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
     if (finished.answer) paid.push(finished.answer);
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
     await deps.save(checked());
   });
-  const byId = new Map(claims.map((c) => [c.claim.id, c]));
   const rules = job.issues.map((issue, n): Flag => ({
     id: `flag-rule-${issue.slide}-${n + 1}`,
     origin: 'rule',
