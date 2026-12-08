@@ -406,6 +406,26 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
     expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 36 });
   });
 
+  it.each([
+    ['alone', [at('S', 1, 3)], [2, 3], { 'S-C1': 'Sound slides.pdf, p.2' }, [['audiogram', 2], ['audiogram_2', 3]], { 'Section S: cites page 2, sent with pages 1 and 2 and 3': 18, 'Section S: cites page 3, sent with pages 1 and 2 and 3': 18 }, 'Section S: Flowchart "audiogram_2" was drawn under the same id as flowchart "audiogram" in this section, so it has an id of its own and no card shows it.'],
+    ['after section S drew that id', [at('S', 1, 2), at('T', 3, 3)], [3, 3], { 'S-C1': 'Sound slides.pdf, p.2', 'T-C1': 'Sound slides.pdf, p.3' }, [['audiogram', 2], ['audiogram_2', 3], ['audiogram_3', 3]], { 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 36 }, 'Section T: Flowchart "audiogram_3" was drawn under the same id as flowchart "audiogram_2" in this section, so it has an id of its own and no card shows it.'],
+  ] as const)('stores two flowcharts the last section draws under one id in every reply apart, so no two flowcharts or Claims share an id (%s)', async (_, sections, pages, cards, stored, checks, flag) => {
+    // The last section's writer draws the audiogram flowchart twice, from the pages given, and places "@flow:audiogram" once.
+    const last = sections.at(-1)!.id;
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes(`Section ${last}, Lecture`) ? { cards: [{ ...cardWithFlow, figures: [{ page: pages[0], caption: 'Audiogram decision chart' }] }], flows: pages.map((page) => ({ ...validModelFlow(), page })) }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { sent, job } = await run([...sections], () => false, { planned: true, answer });
+    expect(job.flows!.map((f) => [f.id, f.cite.page])).toEqual(stored);
+    expect(shown(job)).toEqual(cards);
+    const ids = deckClaims(job).map((c) => c.claim.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(flowChecks(job, sent)).toEqual(checks);
+    expect(job.flags.map((f) => [f.severity, f.message])).toEqual([['medium', flag]]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(true);
+  });
+
   it('names section T’s flowchart by the id it is stored under in the cards issue that lasts through every repair', async () => {
     // T's flowchart moves to "audiogram_2", and every reply keeps a cut-off its slide lacks.
     const lacking = { ...validModelFlow(), page: 3, edges: validModelFlow().edges.map((e, k) => (k === 2 ? { ...e, cutoff: '≥ 99 dB' } : e)) };
