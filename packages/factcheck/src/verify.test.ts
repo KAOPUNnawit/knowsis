@@ -122,7 +122,8 @@ describe('a Claim a fallback wrote (ADR 0004)', () => {
     expect(answers).toHaveLength(1);
     const flag = verdictFlag(verdicts[1]!, claims[1]!, 'Topic 1');
     expect(flag).toMatchObject({ severity: 'high', kind: 'uncertain', message: 'Topic 1: No model from another family could check this; a person must.' });
-    expect(factcheckReport(verdicts, [flag!], [])).toMatchObject({ openHigh: 1, model: 'google:gemini-4-carbon' });
+    // The stand-in is no check: the report counts it apart and names no model for it.
+    expect(factcheckReport(verdicts, [flag!], [])).toMatchObject({ checked: 1, supported: 1, uncertain: 0, unchecked: 1, openHigh: 1, model: 'google:gemini-4-carbon' });
   });
 
   it('still stops on a refusal of a Claim no fallback wrote', async () => {
@@ -167,7 +168,7 @@ describe('Flags', () => {
     const flags = verdicts.flatMap((v, i) => verdictFlag({ ...v, claimId: `c${i}` }, { ...claims[1]!, id: `c${i}` }, 'Topic 1') ?? []);
     const reviews: Review[] = [{ flagId: flags[1]!.id, decision: 'approve', reviewer: 'tutor', at: '2026-12-05T09:00:00.000Z' }];
     expect(factcheckReport(verdicts, flags, reviews)).toEqual({
-      checked: 3, supported: 1, contradicted: 1, unsupported: 0, uncertain: 1, flags: 2, open: 1, openHigh: 1, model: 'google:gemini-4-carbon',
+      checked: 3, supported: 1, contradicted: 1, unsupported: 0, uncertain: 1, unchecked: 0, flags: 2, open: 1, openHigh: 1, model: 'google:gemini-4-carbon',
     });
   });
 });
