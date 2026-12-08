@@ -52,9 +52,9 @@ const LEAD = /(?:^|\s)(?:e\.g|i\.e|approx|vs)$/;
 
 /**
  * What the full stop at `at` does in an open answer. It is part of the answer with no reason after it, after a title
- * ("St.") or a `LEAD`, and after an initial before a lower-case word ("E. coli"). After a dotted abbreviation ("U.S. Food
- * …", "p.o. See …"), or before any other lower-case word, a number or a lone capital letter that ends a sentence, a line
- * or the text ("Hep. B. See …", "Vagus nerve. X. See …"), it may end the answer or be part of it. Otherwise it ends the answer.
+ * ("St.") or a `LEAD`, and after an initial before a lower-case word ("E. coli"). It may end the answer or be part of it
+ * after a dotted abbreviation ("U.S. Food …", "p.o. See …"), and before any other lower-case word, a number, or a lone
+ * capital that ends a sentence, a line or the text ("Hep. B. See …", "Vagus nerve. X. See …"). Otherwise it ends it.
  */
 function fullStop(said: string, at: number): 'part' | 'either' | 'ends' {
   const before = said.slice(0, at);
