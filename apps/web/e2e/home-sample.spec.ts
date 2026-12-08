@@ -117,3 +117,21 @@ test('Home offers no samples until the Preset’s AI is connected, and offers th
   await expect(page.locator('.hero .status')).toContainText('Judge mode');
   await expect(page.locator('.hero .try').getByRole('link')).toHaveCount(3);
 });
+
+test('on Automatic, one key is enough for the samples, and a Role a handout needs that nothing fills hides them', async ({ page }) => {
+  await page.goto('#/');
+  // No transcriber with an Anthropic key alone, and a handout never asks for one.
+  await page.evaluate(() => localStorage.setItem('synapse.connections', JSON.stringify({ anthropic: { apiKey: 'sk-ant-e2e' } })));
+  await page.reload();
+  await expect(page.locator('.hero .status')).toContainText(/Ready.*No transcriber yet/);
+  await expect(page.locator('.hero .try').getByRole('link')).toHaveCount(3);
+
+  // gpt-oss reads no images, so a local server that lists only it fills neither the verifier nor the vision.
+  await page.evaluate(() => {
+    localStorage.setItem('synapse.connections', JSON.stringify({ local: { baseURL: 'http://localhost:11434/v1' } }));
+    localStorage.setItem('synapse.ai', JSON.stringify({ localModels: ['gpt-oss:20b'] }));
+  });
+  await page.reload();
+  await expect(page.locator('.hero .status')).toContainText('Nothing you connected can fill the verifier and vision.');
+  await expect(page.locator('.hero .try')).toHaveCount(0);
+});
