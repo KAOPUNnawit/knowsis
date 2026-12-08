@@ -259,6 +259,13 @@ describe('deck fact-check', () => {
     expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${answer}. See slide 2.`))).toMatchObject({ answer, explanation: 'See slide 2.' });
   });
 
+  it.each(['carotid sinus nerve มาจาก CN IX. See slide 2.', 'because slide 2 says so. See slide 2.', '2 slides say so. See slide 2.'])(
+    'refuses "Answer: Glossopharyngeal nerve. %s" (shape probe) on R1 keyed so, rather than store it glued and off the key',
+    (reason) => {
+      expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY), 'R1.a', `Answer: Glossopharyngeal nerve. ${reason}`)).toThrow(/Answer:/);
+    },
+  );
+
   it('refuses "B. because …" on an open item keyed B, rather than store "B. because the slide says so" off the key', () => {
     expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. because the slide says so. See slide 3.')).toThrow('starting with a capital letter');
   });

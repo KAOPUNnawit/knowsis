@@ -160,6 +160,17 @@ describe('reviews', () => {
       expect(() => fixed('t1.ac.ac-1', `Answer: ${answer}.`, open('West Nile virus'))).toThrow('starting with a capital letter');
     });
 
+    // Shape probes with the repo's answer and Thai bullet: a reason of two sentences, the first starting with a lower-case
+    // word or a number. Its first full stop may end the answer or belong to it, as in "approx. 5 mg".
+    it.each(['carotid sinus nerve มาจาก CN IX. See slide 2.', 'because slide 2 says so. See slide 2.', '2 slides say so. See slide 2.'])(
+      'refuses "Answer: <answer>. %s" (shape probe) rather than store the answer glued to its reason',
+      (reason) => {
+        expect(() => fixed('t1.ac.ac-1', `Answer: Glossopharyngeal nerve. ${reason}`, open('Glossopharyngeal nerve', 'Glossopharyngeal nerve'))).toThrow(/Answer:/);
+        expect(() => fixed('t1.check.1', `Answer: UROD. ${reason}`, job())).toThrow(/Answer:/);
+        expect(() => fixed('sum1.quiz2', `Answer: ALA synthase. ${reason}`)).toThrow(/Answer:/);
+      },
+    );
+
     it('reads an open official key written with a full stop, "C.", as the key C', () => {
       const base = open('C.', 'C.');
       const stop: HandoutJob = { ...base, pages: [{ ...base.pages[0]!, acKey: [{ ...key(base)!, recallNote: 'Recalled as B.' }] }] };
