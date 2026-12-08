@@ -240,6 +240,7 @@ const numberingLine = computed(() => {
         <button v-if="built && !preview" class="btn" type="button" @click="showPreview">Preview pages</button>
         <button v-if="preview" class="btn" type="button" :disabled="Boolean(printLock)" :title="printLock" @click="printHandout">Print to PDF</button>
         <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New handout</button>
+        <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
       </div>
     </header>
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { type HandoutJob, PLAN_WAIT, waitingFor } from '@knowsis/pipelines';
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { RouterLink } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { download } from '../files.ts';
 import { approveJobPlan, current, lockedNotice, runBatch, running, stateLine, turns, unread } from '../handouts.ts';
 import { JOB_KIND as KIND, JOB_SCREEN as SCREEN, type Undo, deleteJob, exportJob, importJob, jobTitle as title, listAllJobs } from '../jobs.ts';
@@ -69,7 +69,29 @@ async function say(text: string, failed = false) {
   noticeEl.value?.scrollIntoView({ block: 'nearest' });
 }
 
-async function ask(job: AnyJob) {
+const route = useRoute();
+const router = useRouter();
+/** True while the dialog asks about a Job whose own screen sent the person here: leaving it unanswered goes back there. */
+let fromScreen = false;
+// A Job screen's Delete arrives as ?delete=<id>. The id leaves the address, so a reload asks nothing, and the question is a row's.
+watch([() => route.query.delete, jobs], async ([id]) => {
+  const job = jobs.value.find((j) => j.id === id);
+  if (!job) return;
+  await router.replace({ query: {} });
+  await ask(job, true);
+});
+
+function unanswered() {
+  const job = asking.value;
+  if (!fromScreen || !job) return;
+  fromScreen = false;
+  // The router keeps the screen the person came from; an address opened by hand has none.
+  if (window.history.state?.back) router.back();
+  else void router.replace({ path: SCREEN[job.kind], query: { job: job.id } });
+}
+
+async function ask(job: AnyJob, screen = false) {
+  fromScreen = screen;
   asking.value = job;
   // The dialog opens with its question drawn, so the keyboard starts on Cancel.
   await nextTick();
@@ -78,6 +100,7 @@ async function ask(job: AnyJob) {
 
 async function remove() {
   const job = asking.value!;
+  fromScreen = false;
   askEl.value?.close();
   const result = await deleteJob(job);
   jobs.value = await listAllJobs();
@@ -200,7 +223,7 @@ async function importZip(event: Event) {
     </div>
   </section>
 
-  <dialog ref="askEl" class="sheet pad ask" aria-labelledby="delete-h">
+  <dialog ref="askEl" class="sheet pad ask" aria-labelledby="delete-h" @close="unanswered">
     <form v-if="asking" @submit.prevent="remove">
       <h2 id="delete-h">Delete this {{ kind(asking) }}?</h2>
       <p>
