@@ -110,7 +110,7 @@ async function start() {
       busy.value = undefined;
       if (unread.value.length === lectures.value.length) throw new Error(`No PDF could be read: ${unread.value.join('; ')}`);
       void runBatch(batch);
-      await router.push('/');
+      await router.push('/library');
       return;
     }
     saved.value = await startHandout(file, options, ui.progress);

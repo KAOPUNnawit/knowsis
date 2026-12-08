@@ -15,7 +15,7 @@ async function freshPage(browser: Browser, options: BrowserContextOptions): Prom
 
 /** Clicks a Job's Export ZIP on the Library, and returns the ZIP's file and its entries. */
 async function exportZip(page: Page, name: string): Promise<{ path: string; entries: Record<string, Uint8Array> }> {
-  await page.goto('#/');
+  await page.goto('#/library');
   const saved = page.waitForEvent('download');
   await page.getByRole('button', { name: `Export ZIP of ${name}` }).click();
   const path = test.info().outputPath(`${name.replace(/\W+/g, '-')}-${Date.now()}.knowsis.zip`);
@@ -81,7 +81,7 @@ test('a handout Job exported as a ZIP opens in a fresh browser at the same Stage
   await page.goto(`#/handout?job=${id}`);
   const stepsBefore = (await page.locator('ol.steps').textContent())!;
   const topicsBefore = (await page.locator('table tbody').textContent())!;
-  await page.goto('#/');
+  await page.goto('#/library');
   const row = page.locator('.row', { hasText: 'heme metabolism 2026' });
   const summary = (await row.locator('.meta').textContent())!;
   expect(summary).toBe('Handout · 7 of 8 Stages done · 2 of 2 flags reviewed');
@@ -101,7 +101,7 @@ test('a handout Job exported as a ZIP opens in a fresh browser at the same Stage
 
   // A fresh browser refuses what is not a Knowsis ZIP or lacks a file, and stores nothing.
   const other = await freshPage(browser, { baseURL, viewport, isMobile, hasTouch, userAgent, deviceScaleFactor });
-  await other.goto('#/');
+  await other.goto('#/library');
   await expect(other.getByText('No Jobs in this browser yet.')).toBeVisible();
   const choose = (data: Uint8Array | string) =>
     other.getByLabel('Import ZIP').setInputFiles(typeof data === 'string' ? data : { name: 'x.zip', mimeType: 'application/zip', buffer: Buffer.from(data) });
@@ -162,7 +162,7 @@ test('a deck and a lecture Job make the same trip, files and all', async ({ page
 
   await seedLecture(page, { id: 'l-e2e', title: 'CVS EP.1 Physiology', createdAt: '2026-12-05T10:00:00.000Z', pinned: true });
 
-  await page.goto('#/');
+  await page.goto('#/library');
   const rows = page.locator('.row');
   await expect(rows).toHaveCount(2);
   const deckRow = rows.filter({ hasText: 'Heme I' }).locator('.meta');
@@ -175,7 +175,7 @@ test('a deck and a lecture Job make the same trip, files and all', async ({ page
 
   // The fresh browser already has a newer lecture, so opening the imported one must not fall back to the newest.
   const other = await freshPage(browser, { baseURL, viewport, isMobile, hasTouch, userAgent, deviceScaleFactor });
-  await other.goto('#/');
+  await other.goto('#/library');
   await seedLecture(other, { id: 'l-newer', title: 'Newer lecture', createdAt: '2026-12-06T10:00:00.000Z', pinned: false });
   for (const [name, zip] of [['deck', deckZip], ['lecture', lectureZip]] as const) {
     await other.getByLabel('Import ZIP').setInputFiles({ name: `${name}.zip`, mimeType: 'application/zip', buffer: Buffer.from(zipSync(zip, { level: 0 })) });
@@ -187,10 +187,10 @@ test('a deck and a lecture Job make the same trip, files and all', async ({ page
   sameBytes(deckZip, (await exportZip(other, 'Heme I')).entries);
   sameBytes(lectureZip, (await exportZip(other, 'CVS EP.1 Physiology')).entries);
 
-  await other.goto('#/');
+  await other.goto('#/library');
   await other.locator('.row', { hasText: 'Heme I' }).getByRole('link', { name: 'Open' }).click();
   await expect(other.locator('ol.steps')).toHaveText(stepsBefore);
-  await other.goto('#/');
+  await other.goto('#/library');
   await other.locator('.row', { hasText: 'CVS EP.1' }).getByRole('link', { name: 'Open' }).click();
   await expect(other.getByRole('heading', { name: 'CVS EP.1 Physiology' })).toBeVisible();
   await other.getByRole('button', { name: 'Flags 1' }).click();

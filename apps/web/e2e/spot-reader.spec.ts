@@ -4,7 +4,7 @@ import { spotKeyPdf } from './fixtures.ts';
 test('reads a spot-test key’s questions and answers, and keeps each picture whole', async ({ page, browser }) => {
   const pdf = (await spotKeyPdf(browser)).toString('base64');
 
-  await page.goto('#/');
+  await page.goto('#/library');
   const { stations, unread } = await page.evaluate(async (base64) => {
     const { readSpotPdf } = await import(/* @vite-ignore */ '/knowsis/src/spots.ts');
     const read = await readSpotPdf(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
@@ -52,7 +52,7 @@ test('trusts none of a key whose pages mostly do not hold one station each', asy
   await printer.setContent(`<style>body { font: 16px Arial } p { margin: 0 }</style>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<p>${n}. Identify structure A</p><p style="margin-left:24px;color:#e8463a">a. First</p><p style="margin-left:24px">b. Second</p><svg width="300" height="180"><rect width="300" height="180" fill="#4a90d9"/></svg>`).join('')}`);
   const pdf = (await printer.pdf({ format: 'A4', printBackground: true })).toString('base64');
   await printer.close();
-  await page.goto('#/');
+  await page.goto('#/library');
   const read = await page.evaluate(async (base64) => {
     const { readSpotPdf } = await import(/* @vite-ignore */ '/knowsis/src/spots.ts');
     const { stations, unread } = await readSpotPdf(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));

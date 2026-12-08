@@ -4,7 +4,8 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', name: 'library', component: () => import('./views/LibraryView.vue') },
+    { path: '/', name: 'home', component: () => import('./views/HomeView.vue') },
+    { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue') },
     { path: '/lecture', name: 'lecture', component: () => import('./views/LectureView.vue') },
     { path: '/tutoring', name: 'tutoring', component: () => import('./views/DeckView.vue') },
     { path: '/tutoring/review', name: 'deck-review', component: () => import('./views/DeckReviewView.vue') },

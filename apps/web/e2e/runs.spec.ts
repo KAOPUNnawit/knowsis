@@ -19,7 +19,7 @@ const JOBS = {
 } as const;
 
 async function seed(page: Page, kind: keyof typeof JOBS) {
-  await page.goto('#/');
+  await page.goto('#/library');
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await page.evaluate(
     async ({ save, job }) => {
@@ -52,7 +52,7 @@ for (const kind of Object.keys(JOBS) as Array<keyof typeof JOBS>) {
     await expect.poll(() => asked).toBe(1);
     const step = await now.textContent();
 
-    await page.goto('#/');
+    await page.goto('#/library');
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
     await page.goto(`#/${JOBS[kind].screen}`);
     await expect(now).toHaveText(step!);

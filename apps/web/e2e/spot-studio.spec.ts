@@ -214,7 +214,7 @@ test('reviews each flag against its picture or handout page, prints the decision
   await expect(printedKey.first()).not.toContainText('contradict');
   await expect(printedKey.nth(1)).toContainText('Key note: B (Another) may also be right: The label could also be read as the other nerve.');
 
-  await page.goto('#/');
+  await page.goto('#/library');
   await expect(page.locator('.row', { hasText: 'Mock spot 82' })).toContainText('Spot test · 2 of 2 Stages done · 2 of 4 flags reviewed');
   const download = page.waitForEvent('download', (d) => d.suggestedFilename().endsWith('.knowsis.zip'));
   await page.getByRole('button', { name: 'Export ZIP of Mock spot 82' }).click();
@@ -224,7 +224,7 @@ test('reviews each flag against its picture or handout page, prints the decision
   const fresh = await browser.newContext({ baseURL });
   const other = await fresh.newPage();
   await recordPrints(other);
-  await other.goto('#/');
+  await other.goto('#/library');
   await other.locator('input[type="file"][accept*=".zip"]').setInputFiles({ name: 'spot.knowsis.zip', mimeType: 'application/zip', buffer: zip });
   await expect(other.getByRole('status')).toContainText('Imported the spot test "Mock spot 82"');
   await other.locator('.row', { hasText: 'Mock spot 82' }).getByRole('link', { name: 'Open' }).click();

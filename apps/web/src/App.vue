@@ -23,7 +23,8 @@ watch(
 );
 
 const main = [
-  { to: '/', label: 'Library' },
+  { to: '/', label: 'Home' },
+  { to: '/library', label: 'Library' },
   { to: '/lecture', label: 'Lecture' },
   { to: '/tutoring', label: 'Peer Tutoring Studio' },
   { to: '/handout', label: 'Handout ProMax' },
