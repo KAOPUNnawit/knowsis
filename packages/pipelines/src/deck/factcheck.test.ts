@@ -4,7 +4,7 @@ import { factcheckReport } from '@knowsis/factcheck';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
 import { applyDeckReview, deckClaims, deckRawText, writeDeckClaim } from './factcheck.ts';
-import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
 
 const reg: LectureSource = {
   id: 'reg', name: 'Regulation of BP.pdf', pageCount: 2,
@@ -332,6 +332,19 @@ describe('deck fact-check', () => {
     expect(job.flags.find((f) => f.claimId === 'R-C1.l2')).toMatchObject({ severity: 'high', message: expect.stringContaining('returned no verdict') });
     expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ unchecked: 1 });
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('reads the medium Flag that code before #245 saved for a claim the verifier skipped as high, so publishing waits for its Review', async () => {
+    const skipping = (request: GenerateRequest<unknown>) => ({ verdicts: verifier({})(request).verdicts.filter((v) => v.claim !== 'R-C1.l2') });
+    const gateway = recordedGateway({ 'factcheck.evidence': skipping, 'factcheck.outside': verifier({}) });
+    const done = await runDeck(layered(), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
+    // As code before #245 saved it, and as this browser loads it: the stand-in's Flag medium.
+    const id = done.flags.find((f) => f.claimId === 'R-C1.l2')!.id;
+    const old = DeckJob.parse(JSON.parse(JSON.stringify({ ...done, flags: done.flags.map((f) => (f.id === id ? { ...f, severity: 'medium' } : f)) })));
+    const review = (flagId: string): Review => ({ flagId, decision: 'reject', reviewer: 'Tutor Ploy', at: '2026-12-08T09:00:00.000Z' });
+    const others = old.flags.filter((f) => f.id !== id).map((f) => review(f.id));
+    expect(checkPublishGate(old.flags, others)).toMatchObject({ ok: false, blocking: [{ id, severity: 'high' }] });
+    expect(checkPublishGate(old.flags, [...others, review(id)]).ok).toBe(true);
   });
 
   it('tells the Review which answers follow the official key, and no others', () => {

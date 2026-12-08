@@ -1,10 +1,10 @@
 import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
-import { checkPublishGate } from '@knowsis/core';
+import { checkPublishGate, type Review } from '@knowsis/core';
 import { renderSpotTest } from '@knowsis/engines';
 import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
 import { applySpotReview } from './factcheck.ts';
-import { type SpotDeps, type SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
+import { type SpotDeps, SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
 import type { SpotStation } from './station.ts';
 import { type WrittenStation, candidatePages } from './write.ts';
 
@@ -216,5 +216,16 @@ describe('spot-test Pipeline: the fact-check', () => {
     const { d: again, gateway: rerun } = deps();
     await runSpot({ ...first, done: ['write'] }, again);
     expect(rerun.calls.map(claimIds)).toEqual([]);
+  });
+
+  it('reads the medium Flag that code before #245 saved for a line the verifier left out as high, so printing waits for its Review', async () => {
+    const done = await runSpot(job(), deps(undefined, { 's3.l0': null }).d);
+    // As code before #245 saved it, and as this browser loads it: the stand-in's Flag medium.
+    const id = done.flags.find((f) => f.claimId === 's3.l0')!.id;
+    const old = SpotJob.parse(JSON.parse(JSON.stringify({ ...done, flags: done.flags.map((f) => (f.id === id ? { ...f, severity: 'medium' } : f)) })));
+    const review = (flagId: string): Review => ({ flagId, decision: 'reject', reviewer: 'tutor', at: '2026-12-08T09:00:00.000Z' });
+    const others = old.flags.filter((f) => f.id !== id).map((f) => review(f.id));
+    expect(checkPublishGate(old.flags, others)).toMatchObject({ ok: false, blocking: [{ id, severity: 'high' }] });
+    expect(checkPublishGate(old.flags, [...others, review(id)]).ok).toBe(true);
   });
 });

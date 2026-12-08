@@ -332,6 +332,18 @@ describe('case Pipeline', () => {
     expect(retry.calls.filter((c) => c.task === 'factcheck.evidence')).toEqual([]);
   });
 
+  it('reads the medium Flag that code before #245 saved for a line the verifier left out as high, so publishing waits for its Review', async () => {
+    const line = caseClaims(await run(gatewayWith()))[0]!.claim.id;
+    const done = await run(gatewayWith({}, [], [plan], [line]));
+    // As code before #245 saved it, and as this browser loads it: the stand-in's Flag medium.
+    const id = done.flags.find((f) => f.claimId === line)!.id;
+    const old = CaseJob.parse(JSON.parse(JSON.stringify({ ...done, flags: done.flags.map((f) => (f.id === id ? { ...f, severity: 'medium' } : f)) })));
+    const review = (flagId: string): Review => ({ flagId, decision: 'reject', reviewer: 'Ploy', at: '2026-12-08T09:00:00.000Z' });
+    const others = old.flags.filter((f) => f.id !== id).map((f) => review(f.id));
+    expect(checkPublishGate(old.flags, others)).toMatchObject({ ok: false, blocking: [{ id, severity: 'high' }] });
+    expect(checkPublishGate(old.flags, [...others, review(id)]).ok).toBe(true);
+  });
+
   it('fact-checks refs-styled lists on model slides, cover.say, table.caption, search.heading, trace labels and poll options', async () => {
     const gateway = recordedGateway({
       'case.web': [[]],

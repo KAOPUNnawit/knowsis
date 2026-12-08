@@ -1,6 +1,6 @@
 import type { Flag, Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
-import { type HandoutJob, handoutHtml, jobClaims, newHandoutJob } from './job.ts';
+import { HandoutJob, handoutHtml, jobClaims, newHandoutJob } from './job.ts';
 import { decideNumbering } from './numbering.ts';
 import type { TopicPage } from './pages.ts';
 import { applyReview, keepTargets, openFlags, rawTextAt, reviewReport } from './review.ts';
@@ -230,5 +230,21 @@ describe('reviews', () => {
     expect(md).toContain('Claims checked: 1. Supported 1, contradicted 0, unsupported 0, uncertain 0.');
     expect(md).toContain('Not checked by any model: 2. A person must review each one’s Flag.');
     expect(md).not.toContain('family');
+  });
+
+  it('reads the medium Flag that code before #245 saved for a Claim the verifier left out as high, so publishing waits for its Review', () => {
+    // As code before #245 saved it, and as this browser loads it: the stand-in Verdict, its Flag medium.
+    const standIn = { claimId: 't1.x', verdict: 'uncertain', model: 'google:gemini-4-carbon', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null };
+    const old = flags.map((f) => (f.id === 'flag-t1.x' ? { ...f, message: `Topic 1, lookalike: ${standIn.rationale}` } : f));
+    const saved = HandoutJob.parse(JSON.parse(JSON.stringify({ ...job(), verdicts: [standIn], flags: old })));
+    const label = { writer: 'Claude Opus 5.5', label: (model: string) => model };
+    // A person reviews the one Flag saved high.
+    let next = applyReview(saved, review('flag-t1.s1.b1', 'reject'));
+    expect(reviewReport(next, label)).toContain('| 2 | high | uncertain | Topic 1, lookalike |');
+    expect(reviewReport(next, label)).toContain('Publish gate: closed (1 high-severity Flag without a Review).');
+    expect(next.done).not.toContain('review');
+    next = applyReview(next, review('flag-t1.x', 'approve'));
+    expect(reviewReport(next, label)).toContain('Publish gate: open.');
+    expect(next.done).toContain('review');
   });
 });
