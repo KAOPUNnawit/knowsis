@@ -35,15 +35,25 @@ export class SetNotReady extends Error {
 
 /**
  * Writes each seeded error over its Claim, as an approved fix would. Refuses, before any model is called, a Claim id the
- * handout lacks, two errors on one Claim, a plant that leaves the Claim's text unchanged, or an error nobody checked.
+ * handout lacks, two errors on one Claim, a plant the Claim refuses (an answer not written as "Answer: B. <why>"), a plant
+ * that leaves the Claim's text unchanged, or an error nobody checked.
  */
 export function plantSeeded(job: HandoutJob, seeded: Seeded[]): HandoutJob {
   const before = new Map(jobClaims(job).map((c) => [c.claim.id, c.claim.text]));
-  const planted = seeded.reduce((j, s) => writeClaim(j, s.claim, s.wrong), job);
+  const refused = new Map<string, string>();
+  const planted = seeded.reduce((j, s) => {
+    try {
+      return writeClaim(j, s.claim, s.wrong);
+    } catch (error) {
+      refused.set(s.id, error instanceof Error ? error.message : String(error));
+      return j;
+    }
+  }, job);
   const after = new Map(jobClaims(planted).map((c) => [c.claim.id, c.claim.text]));
   const problems = seeded.flatMap((s) => {
     if (!before.has(s.claim)) return [`${s.id}: the handout has no Claim ${s.claim}. List its Claims with pnpm --filter @knowsis/evals claims.`];
     if (seeded.some((x) => x !== s && x.claim === s.claim)) return [`${s.id}: another seeded error also uses Claim ${s.claim}. Plant one error per Claim.`];
+    if (refused.has(s.id)) return [`${s.id}: ${refused.get(s.id)}`];
     if (after.get(s.claim) === before.get(s.claim)) return [`${s.id}: the wrong text leaves Claim ${s.claim} as it was.`];
     if (!s.checkedBy.trim()) return [`${s.id}: checkedBy is empty. A person checks each seeded error against the handout before a run.`];
     return [];

@@ -323,7 +323,7 @@ function placeOf(job: DeckJob, claimId: string): Place | undefined {
     const answer = q.answer;
     const options = q.item.options;
     const write = (text: string) => {
-      const said = readAnswer(`Question ${q.id}`, text, options, [answer.answer, plain(answer.answer)]);
+      const said = readAnswer(`Question ${q.id}`, text, options, [answer.answer, plain(answer.answer), ...(q.item.keyAnswer ? [bare(q.item.keyAnswer)] : [])]);
       // An open answer gets its own marks back first, so a fix that only drops them does not move it.
       const key = options ? said.answer : withMarks(answer.answer, said.answer);
       const moved = key !== answer.answer;

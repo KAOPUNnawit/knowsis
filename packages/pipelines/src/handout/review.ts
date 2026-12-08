@@ -46,11 +46,24 @@ const replaceBullet = (sections: WrittenSection[], s: number, b: number, text: s
   );
 
 const LETTERS = 'ABCDEFGH';
+const TITLE = /(?:^|\s)(?:St|Dr|Mt|Mr|Mrs|Ms|Prof)$/;
+
+/**
+ * Where an open answer ends: at the first full stop with a reason after it that ends no abbreviation, such as "St.",
+ * "Dr." or the initial in "S. aureus". "C. because …" could be the answer C or an initial, so it has no reading.
+ */
+function openAnswer(said: string): string | undefined {
+  const stops = [...said.matchAll(/\.(?=\s+\S)/g)].map((m) => m.index);
+  const abbreviation = (at: number) => TITLE.test(said.slice(0, at)) || (/^\p{Lu}$/u.test(said.slice(0, at)) && /^\.\s+\p{Ll}/u.test(said.slice(at)));
+  const at = stops.find((i) => !abbreviation(i));
+  return at === undefined ? undefined : said.slice(0, at);
+}
 
 /**
  * The key and the reason an answer fix gives. A multiple-choice fix keys only in the form "Answer: B. <why>", or with
- * the old answer (`old`, as it may be written) whole, such as a key of several marked letters; an open one gives the
- * words up to the first full stop after "Answer:" (past a leading initial, as in "S. aureus"), or the old answer whole.
+ * an old answer (`old`, as it may be written, the official key among them) whole, such as a key of several marked
+ * letters; an open one gives the words up to the full stop that ends the answer (`openAnswer`) or an old answer whole,
+ * whichever is longer.
  * Any other fix is refused, so one never moves the key by a guess, or leaves the old key beside a new reason.
  */
 export function readAnswer(who: string, text: string, options: string[] | null, old: string[]): { answer: string; explanation: string } {
@@ -63,12 +76,17 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     }
     const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
     // The old answer stays whole when the fix repeats it, full stops and all.
-    const answer = old.find((whole) => said.startsWith(`${whole}.`)) ?? /^((?:\p{Lu}\.\s(?=\p{Ll}))?.+?)(?=\.\s|\.?$)/su.exec(said)?.[1];
+    // The longest reading wins, so an answer stored cut short ("St") is mended by the fix that repeats it whole. An old
+    // letter before a lower-case word may be an initial ("E. coli"), so it is no reading.
+    const initial = (whole: string) => /^\p{Lu}$/u.test(whole) && /^\.\s+\p{Ll}/u.test(said.slice(whole.length));
+    const readings = [...old.filter((whole) => said.startsWith(`${whole}.`) && !initial(whole)), openAnswer(said) ?? ''];
+    const answer = readings.reduce((a, b) => (b.length > a.length ? b : a), '');
     const explanation = said.slice(answer?.length ?? 0).replace(/^[\s.]*/, '').trim();
     return answer && explanation ? { answer, explanation } : undefined;
   };
   const said = read();
-  if (!said) throw new Error(`${who}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}>` : '<short answer>'}. <why>", with "Answer:" written once, to change its answer.`);
+  const several = [...new Set(old)].filter((o) => /^[A-H]{2,}$/.test(o)).map((o) => ` or ${o}`).join('');
+  if (!said) throw new Error(`${who}: write the fix as "Answer: ${options ? `<letter A to ${LETTERS[options.length - 1]}${several}>` : '<short answer>'}. <${options ? 'why' : 'Why, starting with a capital letter'}>", with "Answer:" written once, to change its answer.`);
   return said;
 }
 
@@ -120,7 +138,8 @@ export function writeClaim(job: HandoutJob, claimId: string, text: string): Hand
         ...page,
         acKey: page.acKey.map((k) => {
           if (k.id !== id) return k;
-          const said = readAnswer('This question', text, item?.options ?? null, [k.answer]);
+          // The official key can always come back, though the page now shows another answer.
+          const said = readAnswer('This question', text, item?.options ?? null, [k.answer, ...(official ? [official] : [])]);
           const offKey = !!official && said.answer !== official;
           // An answer a person gives is no longer uncertain, and one off the official key rests on the handout. A moved
           // answer loses the recall note, which argued about the old one; off the key, the page says what the key says.
@@ -212,10 +231,16 @@ export function reviewReport(job: HandoutJob, models: { writer: string; verifier
     const what = review.decision === 'approve' ? (flag.suggestion ? 'Approved the fix' : 'Approved as is') : review.decision === 'edit' ? 'Edited' : 'Rejected the flag';
     return [what, review.reviewer, review.at.slice(0, 16).replace('T', ' ')];
   };
+  // The page prints a key line's recall note beside its answer, such as what the official key says.
+  const recall = (claimId: string) => {
+    const ac = /^t(\d+)\.ac\.(.+)$/.exec(claimId);
+    const note = ac && job.pages[Number(ac[1]) - 1]?.acKey.find((k) => k.id === ac[2])?.recallNote;
+    return note ? ` Recall note: ${note}` : '';
+  };
   const rows = job.flags.map((flag, i) => {
     const [what, who, when] = decision(flag);
     const claim = flag.claimId ? claims.get(flag.claimId) : undefined;
-    const final = claim ? claim.claim.text : '';
+    const final = claim ? `${claim.claim.text}${recall(claim.claim.id)}` : '';
     return `| ${i + 1} | ${flag.severity} | ${flag.kind} | ${cell(claim?.label ?? flag.origin)} | ${cell(flag.message)} | ${what} | ${cell(who)} | ${when} | ${cell(final)} |`;
   });
   const gate = checkPublishGate(job.flags, job.reviews);
