@@ -144,7 +144,7 @@ export async function writeCards(
   return {
     cards: own.cards.map((c, i) => ({ ...c, id: `${section.id}-C${i + 1}` })),
     flows,
-    problems: checkCards(own.cards, section, own.flows, source),
+    problems: [...checkCards(own.cards, section, own.flows, source), ...own.notes],
     answers,
   };
 }
