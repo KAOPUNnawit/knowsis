@@ -46,11 +46,11 @@ const written = (id: string): WrittenSlide => {
 const textOf = (request: GenerateRequest<unknown>) => request.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
 
 type Edit = (w: WrittenSlide) => WrittenSlide;
-const gatewayWith = (edits: Record<string, Edit> = {}, opened: unknown[] = [], planReplies: unknown[] = [plan]) =>
+const gatewayWith = (edits: Record<string, Edit> = {}, opened: unknown[] = [], planReplies: unknown[] = [plan], flow: unknown = FIXTURE.flow) =>
   recordedGateway({
     'case.web': [opened],
     'case.plan': planReplies,
-    'case.flow': [{ flow: FIXTURE.flow, cites: [page('phys')] }],
+    'case.flow': () => ({ flow, cites: [page('phys')] }),
     'case.slide': (request) => {
       const id = /Write slide ([\w-]+),/.exec(textOf(request))![1]!;
       return (edits[id] ?? ((w) => w))(written(id));
@@ -125,7 +125,7 @@ describe('case Pipeline', () => {
     const boxed = structuredClone(FIXTURE.flow);
     const [name] = Object.keys(boxed.nodes);
     boxed.nodes[name!]!.t = 'ATP ↓ · Ca²⁺ ↑';
-    const flowJob = await run(recordedGateway({ ...{}, 'case.web': [[]], 'case.plan': [plan], 'case.flow': [{ flow: boxed, cites: [page('phys')] }], 'case.slide': (request) => written(/Write slide ([\w-]+),/.exec(textOf(request))![1]!), 'factcheck.evidence': { verdicts: [] } }));
+    const flowJob = await run(gatewayWith({}, [], [plan], boxed));
     expect(flowJob.flags.some((f) => f.message.includes('The box') && f.message.includes('use ", " between names of the same kind and "; " between attributes'))).toBe(true);
   });
 

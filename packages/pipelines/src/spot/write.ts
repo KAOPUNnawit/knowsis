@@ -2,6 +2,7 @@ import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { MAP_KINDS } from '@knowsis/engines';
 import { z } from 'zod';
 import type { LectureSource } from '../handout/source.ts';
+import { ONE_FACT_RULE, dotProblems } from '../one-fact.ts';
 import type { SpotItem } from './station.ts';
 
 /** A handout page: a course file's id and its PDF page. */
@@ -78,12 +79,16 @@ export function stationProblems(items: SpotItem[], written: WrittenStation, chap
     if (board.columns.length < 2 || board.columns.length > 4 || board.rows.length < 1 || board.rows.length > 6) problems.push('The table needs two to four columns and one to six rows.');
     if (board.rows.some((row) => row.length !== board.columns.length)) problems.push('A table row does not have one cell for each column.');
   }
+  const boxes = board?.kind === 'map' ? board.nodes.flatMap((node) => [node.name, node.note ?? '']) : board?.rows.flat().concat(board.columns) ?? [];
+  problems.push(...dotProblems(written.answers.map((a, i) => ({ where: `Q${items[i]?.number ?? i + 1}: the explanation`, text: a.explanation })), 'write a separate sentence for each fact'));
+  problems.push(...dotProblems(boxes.map((text) => ({ where: 'A board box or cell', text })), 'in a map box use ", " between names of the same kind and "; " between attributes, and in a table give each fact its own cell'));
   return problems;
 }
 
 const SYSTEM = `You write the answer page of one station of a spot test (a practical identification exam) for medical students. You see the station's picture, its questions and the official key's answer to each, and some lecture handout pages.
 - answers: one for each question, in order. explanation: one to three sentences. Say what the labelled structure is, how to recognise it on the cadaver or slide, and why the tempting wrong options are wrong. It must agree with the key's letter and option text.
 - The official key decides the answer. If you think it is wrong, or another option could fairly be argued, still explain the key's answer, and give doubt: the letter you would answer and why. Otherwise doubt is null.
+- ${ONE_FACT_RULE} Write a separate sentence for each fact. In a map box use ", " between names of the same kind and "; " between attributes.
 - chapter: the one chapter, from the list given, that the station belongs to.
 - board: a connection map, or a small at-a-glance table where a map makes no sense (histology, bones), or null.
   - A map traces where the vessel or nerve comes from, what it branches into or drains to, and what it runs beside: two to eight boxes, each with its kind; links name boxes by their place in nodes, from 0. branch: branch of, or drains to. both: connected both ways. beside: runs beside, not connected.

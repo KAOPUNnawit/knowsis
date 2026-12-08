@@ -1,6 +1,7 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
 import { type LectureSource, pagePicture } from '../handout/source.ts';
+import { ONE_FACT_RULE, dotProblems } from '../one-fact.ts';
 import type { ConceptCard } from './cards.ts';
 import type { Section } from './plan.ts';
 
@@ -71,6 +72,7 @@ export function checkLayers(layers: SectionLayers, cards: ConceptCard[], questio
   }
   const texts = [layers.big, ...layers.traps, layers.open, ...layers.summary, ...layers.cards.flatMap((c) => [...c.keyPoints, ...c.explain, ...c.notes.map((n) => n.text), c.say]), ...layers.questions.flatMap((q) => [...q.bullets, q.say ?? ''])];
   for (const text of texts.filter(unclosed)) problems.push(`Close every <b>, <i>, <sub> and <sup> you open, in: ${text}`);
+  problems.push(...dotProblems(texts.map((text) => ({ where: 'A layer line', text })), 'give each fact its own bullet or line, or drop the minor fact'));
   return problems;
 }
 
@@ -88,6 +90,8 @@ export function checkVideoPlan(plan: VideoPlan, sectionIds: string[]): string[] 
 
 const SYSTEM = `You write the Thai layers and the tutor-only layers of one section of a question-first peer-tutoring deck.
 Use only the section's pages, cards and questions. Accuracy first: add no new exam facts.
+
+${ONE_FACT_RULE} Give each fact its own bullet or line, or drop the minor fact.
 
 Thai layers, in the Thai medical-student register: Thai sentences, English medical terms kept in English, arrows for chains, faithful to the card or question.
 - big: one Thai "big picture" sentence for the section. traps: 3 to 5 common exam traps, in Thai.

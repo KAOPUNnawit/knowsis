@@ -1,6 +1,7 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { DOSE } from '@knowsis/factcheck';
 import { z } from 'zod';
+import { ONE_FACT_RULE, dotProblems } from '../one-fact.ts';
 import type { PoolItem } from './papers.ts';
 import type { Topic } from './plan.ts';
 import { type LectureSource, type Numbering, labelOf, pagePicture } from './source.ts';
@@ -83,6 +84,7 @@ export function checkAcKeys(keys: AcKey[], items: PoolItem[]): string[] {
       problems.push(`AC item ${item.id} has ${item.options.length} options, so its answer must be one letter from A to ${'ABCDEFGH'[item.options.length - 1]}.`);
     }
     if (words(line.explanation) > 30) problems.push(`The explanation for AC item ${item.id} is longer than 25 words.`);
+    problems.push(...dotProblems([{ where: `The explanation for AC item ${item.id}`, text: line.explanation }, { where: `The recall note for AC item ${item.id}`, text: line.recallNote ?? '' }], 'write it as separate sentences'));
   }
   return problems;
 }
@@ -143,7 +145,12 @@ export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'fr
     if (words(item.explanation) > 30) problems.push(`The explanation for "${item.stem}" is longer than 25 words.`);
     if (item.options && !/^[A-H]$/.test(item.answer.trim())) problems.push(`The Check item "${item.stem}" has options, so its answer must be one letter.`);
   }
-  return problems;
+  const lines = [
+    ...page.sections.flatMap((s) => s.bullets.flatMap((b) => [{ where: `The bullet "${b.text}"`, text: b.text }, { where: `The contrast of "${b.text}"`, text: b.contrast ?? '' }])),
+    ...[['The m.) line', page.mnemonic], ['The x.) line', page.lookalike], ['The [USMLE] line', page.usmle]].map(([where, text]) => ({ where: where!, text: text ?? '' })),
+    ...page.checks.map((c) => ({ where: `The explanation for "${c.stem}"`, text: c.explanation })),
+  ];
+  return [...problems, ...dotProblems(lines, 'make each fact its own bullet under the same subtopic heading')];
 }
 
 const WRITER_RULES = `You are an expert medical educator writing one page of a follow-along lecture handout that a medical student opens in GoodNotes during the lecture.
@@ -160,7 +167,7 @@ Language: English throughout, whatever language the slides use. Keep each techni
 Bullets (the concept layer):
 - Two to four subtopics, each with a specific heading. About 80 to 120 words of bullets on the page in all.
 - Cover 80 to 90 percent of the substantive content of the topic's pages: definitions, mechanisms, classifications, cut-offs, key numbers and clinical links. Cut decoration, history and repetition.
-- One fact per bullet. Each item of a list, step of a pathway or level of a hierarchy gets its own bullet.
+- One fact per bullet. ${ONE_FACT_RULE} Split facts into separate bullets under the same subtopic heading. Each item of a list, step of a pathway or level of a hierarchy gets its own bullet.
 - Put a contrast or elaboration (whereas, while, unlike, in contrast) in the bullet's "contrast" field, starting with that word.
 - Every bullet stands alone. Never write "as shown above", "this slide", "the figure", "the diagram", "the table above", "in the image", "on the right", "on the left" or "as discussed earlier". Where a slide's meaning sits in a picture, write what the picture shows.
 - Put a synonym, abbreviation or eponym in round brackets right after the term. Never write "also known as".

@@ -2,6 +2,7 @@ import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
 import { type LectureSource, pagePicture } from '../handout/source.ts';
 import { DeckFlow, ModelDeckFlow, checkDeckFlow, toDeckFlow } from './flow.ts';
+import { ONE_FACT_RULE, dotProblems } from '../one-fact.ts';
 import type { Section } from './plan.ts';
 
 export const ConceptCards = z.object({
@@ -73,6 +74,7 @@ export function checkCards(
       if (line.startsWith('## ') && line.includes('{{')) problems.push(`${who}: the label "${line.slice(3)}" has a blank. Never blank a "## " label.`);
       if (line.startsWith('|') && !card.lines[k - 1]?.startsWith('|') && line.includes('{{')) problems.push(`${who}: the first row of a table has a blank. Never blank a table's header row.`);
     });
+    problems.push(...dotProblems(card.lines.map((text) => ({ where: `${who}: the line`, text })), 'write facts that share a subject as a "## " label followed by "- " lines, and others as separate lines or table rows'));
     const words = wordCount(card.lines);
     if (words > MAX_WORDS) problems.push(`${who} has ${words} words; keep it to about 40–70, cutting minor details.`);
     for (const answer of leakedBlanks(card)) problems.push(`${who}: the blank "${answer}" also shows unblanked on the card. Reword the other place.`);
@@ -100,6 +102,7 @@ Write about 5 to 12 cards. Each explains one idea that its questions test. Keep 
   '- text' for a short bullet of a few words;
   '| a | b |' for a table row when comparing three or more things (the first row is the header);
   '! text' for a one-line exam trap; '## Label' for a small group label; '= formula' for a short centred equation.
+- ${ONE_FACT_RULE} Facts that share a subject go as a '## ' label followed by '- ' lines.
 - Cut the minor details. Keep only the numbers a rule or calculation needs: cut-offs, normal ranges, formulas.
 - Blanks: 3 to 8 per card, written {{like this}}, only on the key idea a question tests: a mechanism word, a direction, a structure, a cut-off a rule depends on. Never blank a minor number. Never blank inside the title, a figure caption, a '## ' label or a table's first row. Never blank a word that also appears unblanked anywhere on the card, captions included; reword the other place instead.
 - Figures are real slides, always the whole slide: list each as the PDF page it shows, with a short caption. Never draw or invent a figure. A line '@F1' places figure 1 inline; otherwise figures sit beside the text. A line '---' sends what follows full width under the text.
