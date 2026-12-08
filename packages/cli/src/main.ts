@@ -22,7 +22,7 @@ export async function main(argv: string[], env: Env, gateway?: Gateway): Promise
     return 0;
   } catch (error) {
     // A missing key is named by its environment variable; the Studio's "AI connections" screen does not exist here.
-    const missing = error instanceof GatewayError && error.problem === 'missing-key' ? envName(error.provider) : undefined;
+    const missing = error instanceof GatewayError && error.problem === 'missing-key' && error.provider ? envName(error.provider) : undefined;
     console.error(missing ? `Set ${missing} in .env or the environment (.env.example lists the names).` : error instanceof Error ? error.message : String(error));
     return 1;
   }

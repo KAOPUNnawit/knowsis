@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { type Connections, PRESETS, type Roles, familyOf, familyWarning } from './catalog.ts';
+import { type Connections, PRESETS, type Roles, familyOf, verifierFamily } from './catalog.ts';
 import { GatewayError, OpenedPage, createGateway, openedPages } from './gateway.ts';
 import { testConnection } from './probe.ts';
 import { recordedGateway } from './recorded.ts';
@@ -112,18 +112,68 @@ describe('Presets', () => {
   });
 
   it('pairs the writer and verifier from different families in every built-in Preset', () => {
-    for (const preset of PRESETS) expect(familyWarning(preset.roles), preset.id).toBeUndefined();
+    for (const preset of PRESETS) expect(verifierFamily(preset.roles), preset.id).toBe('other');
   });
 
-  it('warns when the writer and verifier share a family', () => {
-    const roles: Roles = { ...best.roles, verifier: { provider: 'anthropic', model: 'claude-sonnet-5-5' } };
-    expect(familyWarning(roles)).toMatch(/same model family/);
+  it('says the verifier is of the same or another family only when both Roles are filled and both families are known', () => {
+    const claude = { provider: 'anthropic', model: 'claude-sonnet-5-5' } as const;
+    const gemini = { provider: 'google', model: 'gemini-4-hydrogen' } as const;
+    const odd = { provider: 'local', model: 'mystery:1b' } as const;
+    expect(verifierFamily({ writer: claude, verifier: { provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5' } })).toBe('same');
+    expect(verifierFamily({ writer: claude, verifier: gemini })).toBe('other');
+    expect(verifierFamily({ writer: claude })).toBe('unknown');
+    expect(verifierFamily({ verifier: gemini })).toBe('unknown');
+    expect(verifierFamily({})).toBe('unknown');
+    expect(verifierFamily({ writer: odd, verifier: { provider: 'local', model: 'riddle:2b' } })).toBe('unknown');
+    expect(verifierFamily({ writer: claude, verifier: odd })).toBe('unknown');
+    expect(verifierFamily({ writer: odd, verifier: gemini })).toBe('unknown');
+  });
+
+  it('says the very same model on both Roles is of the same family, whatever family that is', () => {
+    const odd = { provider: 'local', model: 'mystery:1b' } as const;
+    expect(verifierFamily({ writer: odd, verifier: { ...odd } })).toBe('same');
   });
 
   it('gives a family to model ids it has never seen', () => {
     expect(familyOf({ provider: 'local', model: 'qwen3.7:14b' })).toBe('qwen');
     expect(familyOf({ provider: 'openrouter', model: 'google/gemma-5-9b-it' })).toBe('gemma');
     expect(familyOf({ provider: 'local', model: 'gpt-oss:120b' })).toBe('gpt-oss');
+  });
+});
+
+describe('a Role nothing fills', () => {
+  const Topic = z.object({ title: z.string() });
+  const ask = (role: 'writer' | 'transcriber' | 'verifier' | 'vision') => ({ role, task: 'test', schema: Topic, system: 's', content: [{ type: 'text' as const, text: 'x' }] });
+  const { fetch, seen } = fakeFetch(() => ({ json: claude('{"title":"Heme"}') }));
+  const gateway = createGateway({ connections: { anthropic: { apiKey: 'sk-ant-test' } }, roles: { writer: { provider: 'anthropic', model: 'claude-sonnet-5-5' } }, fetch });
+
+  it('still serves a Role that is filled', async () => {
+    expect((await gateway.generate(ask('writer'))).data).toEqual({ title: 'Heme' });
+  });
+
+  it('says in a plain sentence which Role is empty and what to connect, and sends nothing', async () => {
+    const before = seen.length;
+    const error = await gateway.generate(ask('transcriber')).catch((e) => e);
+    expect(error).toBeInstanceOf(GatewayError);
+    expect(error.problem).toBe('no-role');
+    // Only Gemini models watch a YouTube link, and none runs on a local server, so there is no other model to pick.
+    expect(error.message).toBe('Nothing you connected can transcribe a Lecture link yet. In AI connections, add a Google Gemini key.');
+    expect(seen.length).toBe(before);
+  });
+
+  it('asks for any one key, or a local model that reads images, when nothing can check claims or read page images', async () => {
+    for (const [role, does] of [['verifier', 'check claims'], ['vision', 'read page images']] as const) {
+      const error = await gateway.generate(ask(role)).catch((e) => e);
+      expect(error.message).toBe(`Nothing you connected can ${does} yet. In AI connections, add an AI key or a local model that reads images, or pick a ${role} model.`);
+    }
+  });
+
+  it('will not browse for a Role that is empty, and sends nothing', async () => {
+    const before = seen.length;
+    const error = await gateway.browse!({ role: 'verifier', task: 'test', system: 's', content: [{ type: 'text', text: 'x' }] }).catch((e) => e);
+    expect(error).toBeInstanceOf(GatewayError);
+    expect(error.problem).toBe('no-role');
+    expect(seen.length).toBe(before);
   });
 });
 
@@ -194,6 +244,15 @@ describe('gateway', () => {
       expect(after.seen).toEqual(before.seen);
       expect(after.answer).toEqual(before.answer);
       expect(before.seen.map((s) => new URL(s.url).host)).toEqual(['api.anthropic.com', 'generativelanguage.googleapis.com']);
+    });
+
+    it('refuses a Role nothing fills before it looks for another family, and sends nothing', async () => {
+      const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
+      const roles: Partial<Roles> = { planner: best.roles.planner, writer: best.roles.writer };
+      const error = await createGateway({ connections, roles, fallbacks: best.fallbacks, fetch }).generate({ ...verify, avoid: ['gemini'] }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(GatewayError);
+      expect((error as GatewayError).problem).toBe('no-role');
+      expect(seen).toEqual([]);
     });
 
     it('skips the verifier of that family and asks the writer, which is no fallback', async () => {

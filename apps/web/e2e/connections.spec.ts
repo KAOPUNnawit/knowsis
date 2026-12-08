@@ -44,8 +44,8 @@ test('shows the Roles of each Preset and warns when writer and verifier share a 
   await expect(page.getByText('Other family')).toBeVisible();
 
   await page.getByLabel('Verifier model').selectOption('anthropic|claude-opus-5-5');
-  await expect(page.getByText('Same family as the writer')).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'same model family' })).toBeVisible();
+  await expect(page.getByText('Same family as the writer', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Checks use the same family as the writer' })).toBeVisible();
 
   await page.reload();
   await expect(page.getByLabel('Verifier model')).toHaveValue('anthropic|claude-opus-5-5');

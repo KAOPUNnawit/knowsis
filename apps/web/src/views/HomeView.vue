@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { type Connections, PROVIDERS, describeChoice } from '@knowsis/ai/catalog';
+import { type Connections, type ModelChoice, PROVIDERS } from '@knowsis/ai/catalog';
+import type { Role } from '@knowsis/core';
 import { computed, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import ExampleCard from '../components/ExampleCard.vue';
 import PillarArt from '../components/PillarArt.vue';
-import { ai, anyConnection, roles } from '../ai.ts';
+import { ai, anyConnection, doing, roles, unfilled } from '../ai.ts';
 import { GALLERY, KINDS, type Kind } from '../gallery.ts';
 import type { AnyJob } from '../job-zip.ts';
 import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs } from '../jobs.ts';
@@ -14,9 +15,17 @@ import { SAMPLES } from '../samples.ts';
 // The providers a Role runs on that are not connected. Judge mode runs every Role on Knowsis's account, and the
 // Companion is a helper on this computer, not a connection.
 const missing = computed(() => {
-  const unmet = Object.values(roles.value).filter((c) => !judging.value && c.provider !== 'companion' && !ai.connections[c.provider as keyof Connections]);
+  const unmet = Object.values(roles.value).filter((c): c is ModelChoice => !!c && !judging.value && c.provider !== 'companion' && !ai.connections[c.provider as keyof Connections]);
   return [...new Set(unmet.map((c) => PROVIDERS[c.provider]))];
 });
+
+// Automatic names only what is connected, so a Role it cannot fill is the thing to say. A handout calls the planner,
+// writer, verifier and vision; the transcriber stops only a Lecture link, so it is a note on Ready, not a stop.
+const HANDOUT: Role[] = ['planner', 'writer', 'verifier', 'vision'];
+const stuck = computed(() => unfilled.value.filter((role) => HANDOUT.includes(role)));
+const noTranscriber = computed(() => unfilled.value.includes('transcriber'));
+// What stops a sample handout first, or undefined when one can run. The status line says it; the samples wait for it.
+const stop = computed(() => (!anyConnection.value ? 'connect' : missing.value.length ? 'missing' : stuck.value.length ? 'stuck' : undefined));
 
 const example = (kind: Kind) => GALLERY.examples.find((e) => e.kind === kind);
 // The three ways to start from a lecture, in the README's order. Each accent is one of the handout template's subject colours.
@@ -46,11 +55,12 @@ onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
     <p class="status">
       <template v-if="judge.state === 'checking'" />
       <template v-else-if="judging"><span class="v v-ok">Judge mode</span><span>The AI runs on Knowsis’s account. Tap a sample to watch a handout build.</span></template>
-      <template v-else-if="!anyConnection"><span class="v v-warn">First step</span><span>No AI is connected yet. <RouterLink to="/connections">Connect an AI</RouterLink> with a key or a local model.</span></template>
-      <template v-else-if="missing.length"><span class="v v-warn">One more step</span><span>Your models run on {{ missing.join(' and ') }}, which {{ missing.length > 1 ? 'are' : 'is' }} not connected. <RouterLink to="/connections">Connect {{ missing.length > 1 ? 'them' : 'it' }} or pick another Preset</RouterLink>.</span></template>
-      <template v-else><span class="v v-ok">Ready</span><span>{{ describeChoice(roles.writer) }} writes, {{ describeChoice(roles.verifier) }} checks.</span></template>
+      <template v-else-if="stop === 'connect'"><span class="v v-warn">First step</span><span>No AI is connected yet. <RouterLink to="/connections">Connect an AI</RouterLink> with a key or a local model.</span></template>
+      <template v-else-if="stop === 'missing'"><span class="v v-warn">One more step</span><span>Your models run on {{ missing.join(' and ') }}, which {{ missing.length > 1 ? 'are' : 'is' }} not connected. <RouterLink to="/connections">Connect {{ missing.length > 1 ? 'them' : 'it' }} or pick another Preset</RouterLink>.</span></template>
+      <template v-else-if="stop === 'stuck'"><span class="v v-warn">One more step</span><span>Nothing you connected can fill the {{ stuck.length > 1 ? `${stuck.slice(0, -1).join(', ')} and ${stuck.at(-1)}` : stuck[0] }}. <RouterLink to="/connections">Connect another AI or test your local model</RouterLink>.</span></template>
+      <template v-else><span class="v v-ok">Ready</span><span>{{ doing('writer') }}, {{ doing('verifier') }}.<template v-if="noTranscriber"> No transcriber yet: a Lecture link needs a Google Gemini key.</template></span></template>
     </p>
-    <p v-if="judge.state !== 'checking' && anyConnection && !missing.length" class="try">
+    <p v-if="judge.state !== 'checking' && !stop" class="try">
       <span>Try a sample handout:</span>
       <RouterLink v-for="s in SAMPLES" :key="s.id" class="btn" :to="{ path: '/handout', query: { sample: s.id } }" :aria-label="`Try the ${s.label} sample handout`">{{ s.label }}</RouterLink>
     </p>
