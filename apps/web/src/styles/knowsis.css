@@ -56,14 +56,20 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .wrap { max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px; }
 /* The menu's parts lay out as the sidebar's own children on a wide screen, and fold under a Menu button on a phone. */
 .side-menu { display: contents; }
-.btn.menu { display: none; margin-left: auto; min-height: 40px; }
-@media (max-width: 820px) {
+.btn.menu { display: none; margin-left: auto; }
+.main:focus { outline: none; }
+/* Under 820 px the sidebar is a bar; at 820 px and wider nothing changes. */
+@media (max-width: 819.98px) {
+  /* A control that takes the focus, or a place the page scrolls to, stops below the bar and not under it. */
+  html { scroll-padding-top: 72px; }
   /* The bar keeps its own height when the screen under it is short, or still loading. */
   .app { align-content: flex-start; }
   .side { position: sticky; top: 0; z-index: 5; flex-basis: 100%; gap: 14px; padding: 8px 14px; border-right: 0; border-bottom: 1px solid var(--rule); }
   .btn.menu { display: inline-flex; }
   .side-menu { display: none; }
-  .side-menu.open { display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 72px); padding-bottom: 8px; overflow-y: auto; }
+  /* A long menu scrolls inside itself; dvh is the screen without the browser's own bars. */
+  .side-menu.open { display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 76px); max-height: calc(100dvh - 76px); padding-bottom: 8px; overflow-y: auto; overscroll-behavior: contain; }
+  .side-menu .model a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; font: 600 19px var(--f-display); letter-spacing: 0.01em; }
