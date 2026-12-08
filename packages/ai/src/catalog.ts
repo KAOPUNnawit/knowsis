@@ -66,7 +66,7 @@ export function findModel(choice: ModelChoice): ModelInfo | undefined {
 }
 
 /** What a Job's logged calls would cost at the catalog's list prices; a model with no price is named, never guessed. */
-export function listCost(events: { model?: string; tokens?: { input: number; output: number } }[]): { usd: number; unpriced: string[] } {
+export function listCost(events: { model?: string | undefined; tokens?: { input: number; output: number } | undefined }[]): { usd: number; unpriced: string[] } {
   let usd = 0;
   const unpriced = new Set<string>();
   for (const { model, tokens } of events) {

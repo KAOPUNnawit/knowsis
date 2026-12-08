@@ -1,5 +1,5 @@
 import type { Answer, Gateway } from '@knowsis/ai';
-import { describeChoice } from '@knowsis/ai/catalog';
+import { describeChoice, listCost } from '@knowsis/ai/catalog';
 import { Flag, JobEvent, MDCU_MEDICINE, Review, SpecialtyProfile } from '@knowsis/core';
 import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
 import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
@@ -417,6 +417,13 @@ RUNNERS.factcheck = async (job, deps) => {
 /** The next Stage to run, or undefined when every Stage that exists so far is done. */
 export function nextStage(job: HandoutJob): Stage | undefined {
   return STAGES.find((stage) => !job.done.includes(stage) && RUNNERS[stage]);
+}
+
+/** What a finished Job took: time in Stages, claims checked, Flags raised, and the model calls at list prices. */
+export function handoutNumbers(job: HandoutJob): { ms: number | undefined; checked: number; flags: number; cost: { usd: number; unpriced: string[] } } {
+  const times = Object.values(job.spent);
+  const { checked, flags } = factcheckReport(job.verdicts, job.flags, job.reviews);
+  return { ms: times.length ? times.reduce((a, b) => a + b, 0) : undefined, checked, flags, cost: listCost(job.log) };
 }
 
 const PLAN_APPROVED = 'Topic plan approved by the tutor.';
