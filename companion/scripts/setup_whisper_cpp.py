@@ -84,14 +84,20 @@ def model_files(model: str) -> list[str]:
     return [WHISPER_CPP[model].source, VAD_MODEL]
 
 
-def fetch_model(model: str) -> None:
-    files = model_files(model)
+def hub_download():
+    """huggingface_hub's download function, or a stop that names the command that installs it."""
     try:
         from huggingface_hub import hf_hub_download
     except ImportError:
         raise SystemExit(
             "Downloading a model needs huggingface_hub. Run `uv sync --extra asr`, then this command again."
         ) from None
+    return hf_hub_download
+
+
+def fetch_model(model: str) -> None:
+    files = model_files(model)
+    hf_hub_download = hub_download()
     for spec in files:
         repo, name = spec.split("::", 1)
         print(f"Downloading {name} ...")
@@ -104,8 +110,9 @@ def main() -> int:
     p.add_argument("--tag", help="release tag (default: newest release that has the build)")
     p.add_argument("--model", help="also pre-download this ggml model, e.g. large-v3 or large-v3-q5_0")
     a = p.parse_args()
-    if a.model:
-        model_files(a.model)  # an unknown model stops here, before the build is downloaded
+    if a.model:  # an unknown model, or no huggingface_hub, stops here, before the build is downloaded
+        model_files(a.model)
+        hub_download()
 
     tag, url, size = find_asset(a.variant, a.tag)
     target = DEST / a.variant
