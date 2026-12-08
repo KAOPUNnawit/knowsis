@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type HandoutJob, STAGES, type Stage, handoutHtml, nextStage, rangeLabel } from '@knowsis/pipelines';
+import { type HandoutJob, STAGES, type Stage, handoutHtml, handoutNumbers, nextStage, rangeLabel } from '@knowsis/pipelines';
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
@@ -10,6 +10,7 @@ import { errorText } from '../errors.ts';
 import { fitPreview, printDocument } from '../files.ts';
 import { STAGE_TEXT, current, live, lockedNotice, pageUrls, queueHandouts, runBatch, runJob, startHandout, turns, unread } from '../handouts.ts';
 import { listJobs, loadJob, opened, saveJob } from '../jobs.ts';
+import { numbersLine } from '../numbers.ts';
 import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
 import { SAMPLES, loadSample } from '../samples.ts';
@@ -212,6 +213,8 @@ const printLock = computed(() => {
   if (!job.value?.done.includes('factcheck')) return 'Printing waits for the fact-check.';
   return checkPublishGate(job.value.flags, job.value.reviews).ok ? '' : 'Review the high-severity flags first';
 });
+// Shown once the Studio has nothing left to run: the handout is built and fact-checked, and the person's Review comes next.
+const numbers = computed(() => (job.value && !next.value ? numbersLine(handoutNumbers(job.value)) : undefined));
 const report = computed(() => (job.value?.done.includes('factcheck') ? factcheckReport(job.value.verdicts, job.value.flags, job.value.reviews) : undefined));
 const issuesFor = (stage: Stage) => job.value?.issues.filter((i) => i.stage === stage) ?? [];
 
@@ -234,6 +237,7 @@ const numberingLine = computed(() => {
           <template v-if="job">{{ job.source.pageCount }} pages, {{ preset.name }} preset. </template>
           Every bullet cites its slide; nothing is published until a person has reviewed the flags.
         </p>
+        <p v-if="numbers" class="lede">{{ numbers }}</p>
       </div>
       <div class="actions">
         <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">
