@@ -1,3 +1,4 @@
+export * from './automatic.ts';
 export * from './catalog.ts';
 export * from './env.ts';
 export * from './gateway.ts';
