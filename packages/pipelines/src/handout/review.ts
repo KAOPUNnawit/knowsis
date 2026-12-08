@@ -76,8 +76,10 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
     }
     const said = /(?:^|\s)Answer:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim() ?? '';
     // The old answer stays whole when the fix repeats it, full stops and all.
-    // The longest reading wins, so an answer stored cut short ("St") is mended by the fix that repeats it whole.
-    const readings = [...old.filter((whole) => said.startsWith(`${whole}.`)), openAnswer(said) ?? ''];
+    // The longest reading wins, so an answer stored cut short ("St") is mended by the fix that repeats it whole. An old
+    // letter before a lower-case word may be an initial ("E. coli"), so it is no reading.
+    const initial = (whole: string) => /^\p{Lu}$/u.test(whole) && /^\.\s+\p{Ll}/u.test(said.slice(whole.length));
+    const readings = [...old.filter((whole) => said.startsWith(`${whole}.`) && !initial(whole)), openAnswer(said) ?? ''];
     const answer = readings.reduce((a, b) => (b.length > a.length ? b : a), '');
     const explanation = said.slice(answer?.length ?? 0).replace(/^[\s.]*/, '').trim();
     return answer && explanation ? { answer, explanation } : undefined;

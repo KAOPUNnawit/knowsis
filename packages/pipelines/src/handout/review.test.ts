@@ -138,6 +138,9 @@ describe('reviews', () => {
       expect(() => fixed('t1.ac.ac-1', 'Answer: S. aureus.', open('B'))).toThrow('starting with a capital letter');
       expect(key(fixed('t1.ac.ac-1', 'Answer: C. Because the slide says so. See slide 3.', open('B', 'B')))).toMatchObject({ answer: 'C', basis: 'handout', recallNote: 'The official key says B.' });
       expect(key(fixed('t1.ac.ac-1', 'Answer: E. coli. Gram negative rod.', open('B', 'E')))).toMatchObject({ answer: 'E. coli', basis: 'handout', recallNote: 'The official key says E.' });
+      // With no reason, "E. coli." is not the old letter E with "coli." as its reason.
+      expect(() => fixed('t1.ac.ac-1', 'Answer: E. coli.', open('B', 'E'))).toThrow('starting with a capital letter');
+      expect(() => fixed('t1.ac.ac-1', 'Answer: C. because the slide says so.', open('C', 'C'))).toThrow('starting with a capital letter');
       // An open official key moved off and back is the key again, whole; so is one stored cut short before this fix.
       const keyed = open('St. Louis encephalitis', 'St. Louis encephalitis');
       const off = fixed('t1.ac.ac-1', 'Answer: West Nile virus. The slide says so.', keyed);
