@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="36 21 88 88">
+  <!-- The Knowsis mark. The sidebar (apps/web/src/mark.ts) and the pictures (pnpm build:brand) draw every shape after
+       this style block, so a new mark is this file and that one command. Ink on a light tab bar, paper on a dark one. -->
+  <style>svg { fill: #18202c } @media (prefers-color-scheme: dark) { svg { fill: #e8ecf2 } }</style>
+  <path d="M39,33.9 C52,32.4 64,35 73.2,40.2 C66.2,44.6 63,49.8 63,56 C63,63.6 66.6,70.6 73,76 L73,82.9 C65,78.4 52,76.3 39,76.9 Z M121,33.9 C108,32.4 96,35 86.8,40.2 C93.8,44.6 97,49.8 97,56 C97,63.6 93.4,70.6 87,76 L87,82.9 C95,78.4 108,76.3 121,76.9 Z M80,37.6 C80.6,48 83.4,54.4 92.6,55.6 C83.4,56.8 80.6,63 80,72.6 C79.4,63 76.6,56.8 67.4,55.6 C76.6,54.4 79.4,48 80,37.6 Z M54.6,88.3 Q80,92.2 105.4,88.3 Q80,101.7 54.6,88.3 Z" />
+</svg>
