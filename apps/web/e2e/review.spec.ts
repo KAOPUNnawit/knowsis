@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiRouter } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiRouter, openMenu } from './fixtures.ts';
 
 test.setTimeout(90_000);
 
@@ -170,6 +170,7 @@ test('the sidebar opens the newest handout that still has a flag to review', asy
   await expect(heading).toHaveText('Heme metabolism');
   await approve(1);
   // From a Review screen that is already open, and from a fresh one.
+  await openMenu(page);
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Review' }).click();
   await expect(heading).toHaveText('Older lecture');
   await page.reload();
