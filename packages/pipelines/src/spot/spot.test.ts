@@ -229,7 +229,7 @@ describe('a station a fallback writer wrote (#181)', () => {
   const S3 = ['s3.q0', 's3.p0', 's3.l0'];
   const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
 
-  it.fails('has the station Claude declined and Gemini wrote checked by Claude, and the other by the Preset’s verifier', async () => {
+  it('has the station Claude declined and Gemini wrote checked by Claude, and the other by the Preset’s verifier', async () => {
     const { sent, done } = run(writing3);
     const job = await done;
     expect(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.message])).toEqual([['write', 'Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']]);
@@ -240,7 +240,7 @@ describe('a station a fallback writer wrote (#181)', () => {
     expect(toGoogle(sent).filter((id) => S3.includes(id))).toEqual([]);
   });
 
-  it.fails('flags each Claim of that station high, and keeps the publish gate closed, when Claude declines to check it too', async () => {
+  it('flags each Claim of that station high, and keeps the publish gate closed, when Claude declines to check it too', async () => {
     const { sent, done } = run((body) => writing3(body) || checking(body));
     const job = await done;
     const standIns = job.flags.filter((f) => f.message.endsWith('No model from another family could check this; a person must.'));

@@ -70,9 +70,10 @@ export function newSpotJob(
   return SpotJob.parse({ id, kind: 'spot', createdAt: (now ?? new Date()).toISOString(), title, course, chapters, stations: kept, sources, done: [], written: kept.map(() => null), issues });
 }
 
-const logged = (job: SpotJob, stage: SpotStage, answers: Parameters<typeof logAnswers>[1], deps: SpotDeps) => [
+/** A Stage's answers as log lines, each naming the station it wrote, such as "s3", so the fact-check knows who wrote it. */
+const logged = (job: SpotJob, stage: SpotStage, answers: Parameters<typeof logAnswers>[1], deps: SpotDeps, unit: string) => [
   ...job.log,
-  ...logAnswers('pages', answers, deps.now?.() ?? new Date()).map((e) => ({ ...e, stage })),
+  ...logAnswers('pages', answers, deps.now?.() ?? new Date(), unit).map((e) => ({ ...e, stage })),
 ];
 
 const RUNNERS: Record<SpotStage, (job: SpotJob, deps: SpotDeps) => Promise<SpotJob>> = {
@@ -93,7 +94,7 @@ const RUNNERS: Record<SpotStage, (job: SpotJob, deps: SpotDeps) => Promise<SpotJ
         ...current,
         written: current.written.map((w, k) => (k === i ? written : w)),
         issues: [...current.issues, ...problems.map((message) => ({ station: station.number, message }))],
-        log: logged(current, 'write', answers, deps),
+        log: logged(current, 'write', answers, deps, `s${station.number}`),
       };
       await deps.save(current);
     }

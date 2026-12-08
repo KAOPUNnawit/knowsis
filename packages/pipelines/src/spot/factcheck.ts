@@ -1,7 +1,7 @@
 import type { Answer } from '@knowsis/ai';
 import type { Claim, Flag, Review } from '@knowsis/core';
 import { type CheckedVerdict, type ClaimGroup, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
-import { logAnswers } from '../handout/job.ts';
+import { fallbackWriters, logAnswers } from '../handout/job.ts';
 import { reviewedText } from '../handout/review.ts';
 import type { SpotDeps, SpotJob } from './job.ts';
 import { answerText, keyed } from './write.ts';
@@ -91,16 +91,19 @@ export async function factcheckSpot(job: SpotJob, deps: SpotDeps): Promise<SpotJ
     }
     groups.push({ claims: todo.filter((c) => c.station === i).map((c) => c.claim), pages });
   }
+  const byId = new Map(claims.map((c) => [c.claim.id, c]));
+  const writers = fallbackWriters(job.log);
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): SpotJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
-  await verifyClaims(deps.gateway, { groups, outside: [], rules: 'spot' }, async (done, total, finished) => {
+  // A station's writer wrote all of its Claims; the write Stage logs it as "s" and the station's number.
+  const avoid = (claim: Claim) => writers(`s${job.stations[byId.get(claim.id)!.station]!.number}`);
+  await verifyClaims(deps.gateway, { groups, outside: [], rules: 'spot', avoid }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
     if (finished.answer) paid.push(finished.answer);
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
     await deps.save(checked());
   });
-  const byId = new Map(claims.map((c) => [c.claim.id, c]));
   const verdicts = [...kept, ...fresh].flatMap((v): Flag[] => {
     const c = byId.get(v.claimId)!;
     const flag = verdictFlag(v, c.claim, c.label);
