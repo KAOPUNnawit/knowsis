@@ -234,5 +234,15 @@ ${reason}`;
   it('stores the key letter, then any reason, as the key on an open item keyed by a letter, typed so or retyped as its refusal says (property)', () => {
     expect([...letterMoved(HANDOUT), ...letterMoved(DECK)]).toEqual([]);
   }, 30_000);
+
+  it('keeps the longest old answer a fix repeats whole, so "Staph. Aureus", stored cut short as "Staph", is the key again', () => {
+    const fixed = <J>(p: WritePath<J>) => p.stored(p.save(p.job('Staph', 'Staph. Aureus', 'Old reason.'), 'Answer: Staph. Aureus. See slide 3.'));
+    for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toMatchObject({ answer: 'Staph. Aureus', explanation: 'See slide 3.', basis: 'key', recallNote: null });
+  });
+
+  it('reads a line under "Answer:" that only starts with an old answer as no old answer, so "Vit. K. Warfarin blocks it" is "Vit. K" and a reason', () => {
+    const fixed = <J>(p: WritePath<J>) => p.stored(p.save(p.job('Vit. K', 'Vit. K', 'Old reason.'), 'Answer:\nVit. K. Warfarin blocks it\nSee slide 3.'));
+    for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toMatchObject({ answer: 'Vit. K', explanation: 'Warfarin blocks it\nSee slide 3.', basis: 'key' });
+  });
 });
 
