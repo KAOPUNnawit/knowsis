@@ -121,6 +121,10 @@ _Avoid_: agent (unless it loops with tools), model (a Role is filled by a model)
 A named choice of model for every Role, such as Best quality or Fully local.
 _Avoid_: profile, mode
 
+**Automatic**:
+The Preset-like choice that fills each Role from the Connections a person has: Claude, then GPT, then Gemini for writing, a verifier from another family when two are connected, and a plain warning when only one is.
+_Avoid_: default preset, auto mode
+
 **Connection**:
 A way to reach models: an API key, the ChatGPT sign-in or a local model server.
 _Avoid_: provider (a provider can have several Connections), account
