@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { type Connections, PRESETS, type Roles, familyOf, sharesFamily } from './catalog.ts';
+import { type Connections, PRESETS, type Roles, familyOf, verifierFamily } from './catalog.ts';
 import { GatewayError, OpenedPage, createGateway, openedPages } from './gateway.ts';
 import { testConnection } from './probe.ts';
 import { recordedGateway } from './recorded.ts';
@@ -112,16 +112,21 @@ describe('Presets', () => {
   });
 
   it('pairs the writer and verifier from different families in every built-in Preset', () => {
-    for (const preset of PRESETS) expect(sharesFamily(preset.roles), preset.id).toBe(false);
+    for (const preset of PRESETS) expect(verifierFamily(preset.roles), preset.id).toBe('other');
   });
 
-  it('sees when the writer and verifier share a family, and says nothing while either is unfilled or of no known family', () => {
-    const roles: Roles = { ...best.roles, verifier: { provider: 'anthropic', model: 'claude-sonnet-5-5' } };
-    expect(sharesFamily(roles)).toBe(true);
-    const { verifier: _v, ...noVerifier } = roles;
-    expect(sharesFamily(noVerifier)).toBe(false);
+  it('says the verifier is of the same or another family only when both Roles are filled and both families are known', () => {
+    const claude = { provider: 'anthropic', model: 'claude-sonnet-5-5' } as const;
+    const gemini = { provider: 'google', model: 'gemini-4-hydrogen' } as const;
     const odd = { provider: 'local', model: 'mystery:1b' } as const;
-    expect(sharesFamily({ writer: odd, verifier: odd })).toBe(false);
+    expect(verifierFamily({ writer: claude, verifier: { provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5' } })).toBe('same');
+    expect(verifierFamily({ writer: claude, verifier: gemini })).toBe('other');
+    expect(verifierFamily({ writer: claude })).toBe('unknown');
+    expect(verifierFamily({ verifier: gemini })).toBe('unknown');
+    expect(verifierFamily({})).toBe('unknown');
+    expect(verifierFamily({ writer: odd, verifier: odd })).toBe('unknown');
+    expect(verifierFamily({ writer: claude, verifier: odd })).toBe('unknown');
+    expect(verifierFamily({ writer: odd, verifier: gemini })).toBe('unknown');
   });
 
   it('gives a family to model ids it has never seen', () => {

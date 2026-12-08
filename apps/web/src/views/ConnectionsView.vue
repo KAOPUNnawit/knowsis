@@ -8,8 +8,8 @@ import {
   type TestableProvider,
   SAME_FAMILY_WARNING,
   describeChoice,
-  sharesFamily,
   testConnection,
+  verifierFamily,
 } from '@knowsis/ai';
 import type { Role } from '@knowsis/core';
 import { computed, reactive, ref } from 'vue';
@@ -40,8 +40,8 @@ const drafts = reactive<Record<string, string>>({ local: ai.connections.local?.b
 const editing = ref<string | null>(null);
 const tests = reactive<Partial<Record<TestableProvider, ConnectionTest | 'testing'>>>({});
 
-// One sentence for ADR 0004, whether Automatic, a Preset or a pick of the person's own put one family on both Roles.
-const sameFamily = computed(() => sharesFamily(roles.value));
+// One answer for ADR 0004, whether Automatic, a Preset or a pick of the person's own filled the writer and verifier.
+const family = computed(() => verifierFamily(roles.value));
 const PICKERS = [AUTOMATIC, ...PRESETS];
 const customised = computed(() => Object.keys(ai.choices.overrides).length);
 
@@ -269,9 +269,9 @@ function status(provider: TestableProvider) {
                     </option>
                   </optgroup>
                 </select>
-                <template v-if="row.role === 'verifier' && roles.verifier && roles.writer">
-                  <span v-if="sameFamily" class="v v-warn">Same family as the writer</span>
-                  <span v-else class="v v-ok">Other family</span>
+                <template v-if="row.role === 'verifier'">
+                  <span v-if="family === 'same'" class="v v-warn">Same family as the writer</span>
+                  <span v-else-if="family === 'other'" class="v v-ok">Other family</span>
                 </template>
               </span>
             </td>
@@ -280,7 +280,7 @@ function status(provider: TestableProvider) {
         </tbody>
       </table>
     </div>
-    <p v-if="sameFamily" class="inset" role="status">{{ SAME_FAMILY_WARNING }}</p>
+    <p v-if="family === 'same'" class="inset" role="status">{{ SAME_FAMILY_WARNING }}</p>
   </section>
 
   <div class="cols">

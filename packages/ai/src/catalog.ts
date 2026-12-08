@@ -104,11 +104,16 @@ export function familyOf(choice: ModelChoice): string {
   return FAMILY_PATTERNS.find(([pattern]) => pattern.test(id))?.[1] ?? 'unknown';
 }
 
-/** ADR 0004: whether one family writes and checks. A Role nothing fills, or a model of no known family, is not a match. */
-export function sharesFamily(roles: Partial<Roles>): boolean {
-  if (!roles.writer || !roles.verifier) return false;
+/** ADR 0004: what Knowsis knows of the verifier's family against the writer's. */
+export type VerifierFamily = 'other' | 'same' | 'unknown';
+
+/** `other` or `same` only when both Roles are filled and both families are known; else `unknown`. */
+export function verifierFamily(roles: Partial<Roles>): VerifierFamily {
+  if (!roles.writer || !roles.verifier) return 'unknown';
   const writer = familyOf(roles.writer);
-  return writer !== 'unknown' && writer === familyOf(roles.verifier);
+  const verifier = familyOf(roles.verifier);
+  if (writer === 'unknown' || verifier === 'unknown') return 'unknown';
+  return writer === verifier ? 'same' : 'other';
 }
 
 export function describeChoice(choice: ModelChoice): string {

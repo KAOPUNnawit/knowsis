@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { type HandoutJob, STAGES, type Stage, handoutHtml, handoutNumbers, nextStage, rangeLabel } from '@knowsis/pipelines';
 import { checkPublishGate } from '@knowsis/core';
-import { sharesFamily } from '@knowsis/ai';
+import { verifierFamily } from '@knowsis/ai';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -9,7 +9,7 @@ import SampleDecks from '../components/SampleDecks.vue';
 import { preset, roles } from '../ai.ts';
 import { errorText } from '../errors.ts';
 import { fitPreview, printDocument } from '../files.ts';
-import { FACTCHECK_SAME_FAMILY, STAGE_TEXT, current, inHand, live, lockedNotice, makeHandout, pageUrls, queueHandouts, runBatch, runJob, turns, unread } from '../handouts.ts';
+import { FACTCHECK_TEXT, STAGE_TEXT, current, inHand, live, lockedNotice, makeHandout, pageUrls, queueHandouts, runBatch, runJob, turns, unread } from '../handouts.ts';
 import { listJobs, loadJob, opened } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers } from '../papers.ts';
@@ -118,7 +118,7 @@ function stageNote(stage: Stage): string {
     const long = issuesFor('build').length;
     return long ? `${long} problems left to review` : 'Every page fits A4';
   }
-  if (stage === 'factcheck' && sharesFamily(roles.value)) return FACTCHECK_SAME_FAMILY;
+  if (stage === 'factcheck') return FACTCHECK_TEXT[verifierFamily(roles.value)];
   return STAGE_TEXT[stage][1];
 }
 
