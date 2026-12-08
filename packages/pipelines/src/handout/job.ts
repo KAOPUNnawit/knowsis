@@ -138,17 +138,21 @@ export function logAnswers(stage: Stage, answers: Answer<unknown>[], now: Date, 
 }
 
 /**
- * The model families that wrote a unit, read from the Job's log, when a fallback wrote any of it; undefined when only
- * the Role's own models did. The fact-check asks a verifier of none of these families (ADR 0004).
+ * The model families that wrote a Claim's units, read from the Job's log, when a fallback wrote any of them; undefined
+ * when only the Roles' own models did. A Claim names its own unit and every unit its text was written from, so a summary
+ * names the pages it condensed. The fact-check asks a verifier of none of these families (ADR 0004).
  */
-export function fallbackWriters(log: JobEvent[]): (unit: string) => string[] | undefined {
-  const fellBack = new Set(log.flatMap((e) => (e.kind === 'fallback' && e.unit ? [e.unit] : [])));
+export function fallbackWriters(log: JobEvent[]): (units: readonly string[]) => string[] | undefined {
   const family = (logged: string) => {
     const at = logged.indexOf(':');
     const choice = ModelChoice.safeParse({ provider: logged.slice(0, at), model: logged.slice(at + 1) });
     return choice.success ? familyOf(choice.data) : 'unknown';
   };
-  return (unit) => (fellBack.has(unit) ? [...new Set(log.flatMap((e) => (e.kind === 'call' && e.unit === unit && e.model ? [family(e.model)] : [])))] : undefined);
+  return (units) => {
+    const wrote = log.filter((e) => e.unit !== undefined && units.includes(e.unit));
+    if (!wrote.some((e) => e.kind === 'fallback')) return undefined;
+    return [...new Set(wrote.flatMap((e) => (e.kind === 'call' && e.model ? [family(e.model)] : [])))];
+  };
 }
 
 const withIssues = (job: HandoutJob, stage: Stage, issues: Issue[]): HandoutJob => ({
@@ -221,7 +225,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       pdf: await deps.pdf(),
       image: (p) => deps.image(p, 'view'),
     });
-    const next = { ...job, plan, pages: plan.topics.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps))] };
+    const next = { ...job, plan, pages: plan.topics.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps), 'plan')] };
     return withIssues(next, 'plan', problems.map((message) => ({ stage: 'plan' as const, message })));
   },
 
@@ -263,7 +267,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       read.push({ file, items: kept });
       report.read.push({ file: file.name, year: file.year, kind: file.kind, kept: kept.length });
       report.dropped.push(...dropped.map((d) => ({ file: file.name, number: d.number, reason: d.reason })));
-      log = [...log, ...logAnswers('papers', answers, clock(deps))];
+      log = [...log, ...logAnswers('papers', answers, clock(deps), 'papers')];
     }
     const { pool, merged } = buildPool(read);
     const { kept, excluded } = capPerTopic(pool);
@@ -409,8 +413,12 @@ RUNNERS.factcheck = async (job, deps) => {
   }
   for (const hook of todo.filter((c) => c.kind === 'hook')) groups.push({ claims: [hook.claim], pages: [], text: hook.evidence! });
   const outside = todo.filter((c) => c.claim.outsideKnowledge).map((c) => c.claim);
-  // The unit each Claim's text came from, as the pages and build Stages log it.
-  const units = new Map(claims.map((c) => [c.claim.id, c.kind === 'hook' ? 'hook' : c.kind === 'summary' ? 'sum' : `t${c.topic}`]));
+  // Each Claim's own unit and those its writer read: every writer reads the plan, a topic's page its past-paper items,
+  // and the summary every page.
+  const topic = (n: number) => [`t${n}`, ...(job.pool.some((i) => i.topic === n) ? ['papers'] : [])];
+  const unitsOf = ({ kind, topic: n }: (typeof claims)[number]) =>
+    ['plan', ...(kind === 'hook' ? ['hook'] : kind === 'summary' ? ['sum', ...plan.topics.flatMap((_, t) => topic(t + 1))] : topic(n!))];
+  const units = new Map(claims.map((c) => [c.claim.id, unitsOf(c)]));
   const writers = fallbackWriters(job.log);
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
