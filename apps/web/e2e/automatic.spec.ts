@@ -159,3 +159,11 @@ test('two keys: a plan Claude declines goes to Gemini, Automatic’s fallback, t
   const log = await page.evaluate(async () => (await (await import(/* @vite-ignore */ '/knowsis/src/jobs.ts')).listJobs())[0].log.map((e: { message: string }) => e.message));
   expect(log).toContain('Claude Sonnet 5.5 declined; Knowsis retried it on Gemini 4 Neon.');
 });
+
+test('a local server with no known model: Playground says the coder needs a model, and Send stays off', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } } });
+  await page.goto('#/playground');
+  await expect(page.getByText('The coder needs a model.')).toBeVisible();
+  await page.getByLabel('Describe the site or the change').fill('A quiz');
+  await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled();
+});
