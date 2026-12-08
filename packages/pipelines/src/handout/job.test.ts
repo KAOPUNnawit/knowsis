@@ -1,6 +1,7 @@
+import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import type { Flag, Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
-import { HandoutJob, PLAN_WAIT, approvePlan, newHandoutJob, waitingFor } from './job.ts';
+import { HandoutJob, PLAN_WAIT, approvePlan, newHandoutJob, runHandout, waitingFor } from './job.ts';
 
 const source = { id: 'h-1', name: 'heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
 const saved = () => JSON.parse(JSON.stringify(newHandoutJob('h-1', source)));
@@ -43,5 +44,37 @@ describe('what a Job waits for a person to do', () => {
     expect(waitingFor({ ...flagged, reviews: [review('a')] })).toBe('review 1 flag');
     expect(waitingFor({ ...flagged, reviews: [review('a'), review('b')] })).toBe('publish it');
     expect(waitingFor(job([...checked]))).toBe('publish it');
+  });
+});
+
+describe('the time a Job spent', () => {
+  const deck = { id: 'h-2', name: 'heme.pdf', pageCount: 3, pages: [1, 2, 3].map((page) => ({ page, text: `Slide ${page}`, landscape: true })) };
+  const plan = { lecture: { title: 'Heme', course: 'Hematology', lecturer: null, date: null }, topics: [{ title: 'Heme', from: 1, to: 3 }], skipped: [] };
+  const asked = (req: GenerateRequest<unknown>) => req.content.flatMap((p) => (p.type === 'text' ? [...p.text.matchAll(/^PDF page (\d+):$/gm)].map((m) => Number(m[1])) : []));
+  // The fake clock moves only while a Stage's model call "works", so each Stage's time is known.
+  const world = (takes: { numbers: number; plan: number }) => {
+    let t = Date.parse('2026-01-01T00:00:00Z');
+    const gateway = recordedGateway({
+      'handout.numbers': (req: GenerateRequest<unknown>) => ((t += takes.numbers), { pages: asked(req).map((page) => ({ page, printed: String(page) })) }),
+      'handout.plan': () => ((t += takes.plan), plan),
+    });
+    const deps = { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([1]), save: async () => {}, now: () => new Date(t) };
+    return deps;
+  };
+
+  it('is added up per Stage as the Stages run', async () => {
+    const job = await runHandout(newHandoutJob('h-2', deck), world({ numbers: 3000, plan: 5000 }), 'plan');
+    expect(job.spent).toEqual({ inventory: 3000, plan: 5000 });
+  });
+
+  it('adds to what a Stage that ran before had already spent', async () => {
+    const before = { ...newHandoutJob('h-2', deck), spent: { plan: 1000 } };
+    const inventoried = await runHandout(before, world({ numbers: 3000, plan: 5000 }), 'inventory');
+    const job = await runHandout(inventoried, world({ numbers: 3000, plan: 5000 }), 'plan');
+    expect(job.spent).toEqual({ inventory: 3000, plan: 6000 });
+  });
+
+  it('is empty for a Job saved before the time was kept, which still opens', () => {
+    expect(HandoutJob.parse(saved()).spent).toEqual({});
   });
 });

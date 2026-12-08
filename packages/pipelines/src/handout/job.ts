@@ -42,6 +42,8 @@ export const HandoutJob = z.object({
   profile: SpecialtyProfile.default(MDCU_MEDICINE),
   source: LectureSource,
   done: z.array(z.enum(STAGES)),
+  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
+  spent: z.partialRecord(z.enum(STAGES), z.number().int().nonnegative()).default({}),
   numbering: Numbering.optional(),
   plan: TopicPlan.optional(),
   /** Past papers and answer keys the person uploaded, with their text layers. */
@@ -447,8 +449,10 @@ export function waitingFor(job: HandoutJob): string | undefined {
 export async function runHandout(job: HandoutJob, deps: HandoutDeps, until?: Stage): Promise<HandoutJob> {
   let current = job;
   for (let stage = nextStage(current); stage; stage = nextStage(current)) {
+    const began = clock(deps).getTime();
     current = await RUNNERS[stage]!(current, deps);
-    current = { ...current, done: [...current.done, stage] };
+    const took = Math.max(0, clock(deps).getTime() - began);
+    current = { ...current, done: [...current.done, stage], spent: { ...current.spent, [stage]: (current.spent[stage] ?? 0) + took } };
     await deps.save(current);
     if (stage === until) break;
   }
