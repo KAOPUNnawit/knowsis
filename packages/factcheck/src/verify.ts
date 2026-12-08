@@ -27,6 +27,8 @@ const NO_VERDICT = 'The verifier returned no verdict for this claim.';
 const NO_OTHER_FAMILY = 'No model from another family could check this; a person must.';
 /** A stand-in is no judgement of the Claim, so a retry asks for it again. */
 export const isStandIn = (verdict: CheckedVerdict) => verdict.rationale === NO_VERDICT || verdict.rationale === NO_OTHER_FAMILY;
+/** No model judged this Claim: none of another family than its writers' could, so a person must (ADR 0004). */
+export const noModelChecked = (verdict: CheckedVerdict) => verdict.rationale === NO_OTHER_FAMILY;
 
 // Field names avoid "reasoning": Claude declines to put its reasoning in structured output.
 const Verdicts = z.object({
@@ -188,7 +190,7 @@ export function verdictFlag(verdict: CheckedVerdict, claim: Claim, label: string
   return {
     id: `flag-${claim.id}`,
     origin: 'verifier',
-    severity: verdict.rationale === NO_OTHER_FAMILY ? 'high' : SEVERITY[verdict.verdict],
+    severity: noModelChecked(verdict) ? 'high' : SEVERITY[verdict.verdict],
     kind: verdict.verdict,
     message: `${label}: ${verdict.rationale}`,
     claimId: claim.id,
@@ -213,20 +215,24 @@ export function doseFlag(claim: Claim, label: string): Flag | undefined {
 }
 
 export interface FactcheckReport {
+  /** Claims a model judged; the Verdict counts and `model` are of these alone. */
   checked: number;
   supported: number;
   contradicted: number;
   unsupported: number;
   uncertain: number;
+  /** Claims no model could check, each with a high Flag. */
+  unchecked: number;
   flags: number;
   open: number;
   openHigh: number;
   model: string;
 }
 
-/** Counts for the fact-check report: Claims checked, Verdicts by kind and Flags still without a Review. */
-export function factcheckReport(verdicts: CheckedVerdict[], flags: Flag[], reviews: Review[]): FactcheckReport {
+/** Counts for the fact-check report: Claims checked, Verdicts by kind, Claims no model could check and Flags still without a Review. */
+export function factcheckReport(all: CheckedVerdict[], flags: Flag[], reviews: Review[]): FactcheckReport {
   const reviewed = new Set(reviews.map((r) => r.flagId));
+  const verdicts = all.filter((v) => !noModelChecked(v));
   const count = (kind: z.infer<typeof VerdictKind>) => verdicts.filter((v) => v.verdict === kind).length;
   const open = flags.filter((f) => !reviewed.has(f.id));
   return {
@@ -235,9 +241,10 @@ export function factcheckReport(verdicts: CheckedVerdict[], flags: Flag[], revie
     contradicted: count('contradicted'),
     unsupported: count('unsupported'),
     uncertain: count('uncertain'),
+    unchecked: all.length - verdicts.length,
     flags: flags.length,
     open: open.length,
     openHigh: open.filter((f) => f.severity === 'high').length,
-    model: [...new Set(verdicts.flatMap((v) => (v.rationale === NO_OTHER_FAMILY ? [] : [v.model])))].join(', '),
+    model: [...new Set(verdicts.map((v) => v.model))].join(', '),
   };
 }
