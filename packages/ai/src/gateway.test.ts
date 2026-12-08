@@ -149,6 +149,14 @@ describe('a Role nothing fills', () => {
     expect(error.message).toBe('Nothing you connected can transcribe yet. Connect a Google Gemini key in AI connections, or pick a model for the transcriber there.');
     expect(seen.length).toBe(before);
   });
+
+  it('will not browse for a Role that is empty, and sends nothing', async () => {
+    const before = seen.length;
+    const error = await gateway.browse!({ role: 'verifier', task: 'test', system: 's', content: [{ type: 'text', text: 'x' }] }).catch((e) => e);
+    expect(error).toBeInstanceOf(GatewayError);
+    expect(error.problem).toBe('no-role');
+    expect(seen.length).toBe(before);
+  });
 });
 
 describe('gateway', () => {
