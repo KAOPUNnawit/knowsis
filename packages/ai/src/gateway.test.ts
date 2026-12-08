@@ -397,6 +397,36 @@ describe('PDF input', () => {
     expect(contentOf(chats()[1]!.body).map((p) => p.type)).toEqual(['text', 'image_url']);
   });
 
+  // A cancelled or failed /api/show is no answer, so the next request in the Job asks again.
+  const vision = { json: { capabilities: ['completion', 'vision'] } };
+  const withImages = ['text', 'image_url', 'text', 'image_url'];
+  it('asks Ollama again what a model sees after a cancelled request asked', async () => {
+    const controller = new AbortController();
+    const { fetch: base, seen } = fakeFetch((r) => (r.url.endsWith('/api/show') ? vision : { json: chatCompletion(json(topic), 'qwen2.5vl:7b') }));
+    let shows = 0;
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/show') && shows++ === 0) {
+        controller.abort();
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }
+      return base(input, init);
+    }) as typeof globalThis.fetch;
+    const gateway = createGateway({ connections, roles: localRoles('qwen2.5vl:7b'), fetch });
+    await expect(gateway.generate({ ...ask, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    await gateway.generate(ask);
+    expect(seen.filter((r) => r.url.endsWith('/chat/completions')).map((r) => contentOf(r.body).map((p) => p.type))).toEqual([withImages]);
+  });
+
+  it('asks Ollama again what a model sees after it did not answer', async () => {
+    let shows = 0;
+    const { fetch, seen } = fakeFetch((r) => (r.url.endsWith('/api/show') ? (shows++ === 0 ? 'network-error' : vision) : { json: chatCompletion(json(topic), 'qwen2.5vl:7b') }));
+    const gateway = createGateway({ connections, roles: localRoles('qwen2.5vl:7b'), fetch });
+    await gateway.generate(ask);
+    await gateway.generate(ask);
+    // The first request goes as page text, as for a server that does not say.
+    expect(seen.filter((r) => r.url.endsWith('/chat/completions')).map((r) => contentOf(r.body).map((p) => p.type))).toEqual([['text', 'text'], withImages]);
+  });
+
   it('asks for the local server first when a Role names a local model and none is set', async () => {
     const { fetch } = fakeFetch(() => ({ json: chatCompletion(json(topic), 'local') }));
     await expect(createGateway({ connections: { ...connections, local: undefined }, roles: localRoles('qwen2.5vl:7b'), fetch }).generate(ask)).rejects.toMatchObject({ problem: 'missing-key' });
@@ -460,6 +490,30 @@ describe('PDF input', () => {
     }) as typeof globalThis.fetch;
     const done = createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate({ ...ask, signal: controller.signal });
     await expect(done).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  // Ollama loads a model's weights once and lists them in /api/ps under the name they were first loaded by. Another tag
+  // of the same weights shares that entry's manifest digest in /api/tags. Shapes from Ollama's API docs.
+  it.each(['gemma3:latest', 'my-gemma'])('finds the context of a model Ollama loaded under another name: %s', async (model) => {
+    const gemma = '8648f39daa8fbf5b18c7b4e6a8fb4990c692751d49917417b8842ca5758e7ffc';
+    const llama = 'a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72';
+    const details = (family: string) => ({ parent_model: '', format: 'gguf', family, families: [family], parameter_size: '4.3B', quantization_level: 'Q4_K_M' });
+    const listed = (name: string, digest: string) => ({ name, model: name, modified_at: '2026-12-01T08:06:48.639712648+07:00', size: 3_338_801_804, digest, details: details(name.split(':')[0]!) });
+    const running = (name: string, digest: string, context_length: number) => ({ ...listed(name, digest), expires_at: '2026-12-08T14:38:31.83753+07:00', size_vram: 3_338_801_804, context_length });
+    const { fetch } = fakeFetch((r) =>
+      r.url.endsWith('/api/ps')
+        ? { json: { models: [running('llama3.2:latest', llama, 32_768), running('gemma3:4b', gemma, 4096)] } }
+        : r.url.endsWith('/api/tags')
+          ? { json: { models: [listed('llama3.2:latest', llama), listed('gemma3:4b', gemma), listed('gemma3:latest', gemma), listed('my-gemma:latest', gemma)] } }
+          : r.url.endsWith('/api/show')
+            ? { json: { capabilities: ['completion', 'vision'] } }
+            : r.url.endsWith('/api/version')
+              ? { json: { version: '0.40.21' } }
+              : r.url.endsWith('/api/chat')
+                ? exceeds
+                : { json: chatCompletion(json(topic), model, 2051) },
+    );
+    await expect(createGateway({ connections, roles: localRoles(model), fetch }).generate(ask)).rejects.toMatchObject({ problem: 'small-context', message: expect.stringContaining('OLLAMA_CONTEXT_LENGTH=32768') });
   });
 
   it.each([
