@@ -24,7 +24,7 @@ const COMBINATIONS = subsets(ProviderId.options);
 const name = (s: ReadonlySet<Provider>) => `{${[...s].join(', ') || 'nothing'}}`;
 const choose = (...p: Provider[]) => auto(new Set(p));
 const model = (a: ReturnType<typeof choose>, role: Role) => a.roles[role]?.model;
-const missing = (a: ReturnType<typeof choose>) => (a.complete ? new Set() : a.missing);
+const missing = (a: ReturnType<typeof choose>) => (a.complete ? [] : a.missing);
 
 describe('automaticRoles: every combination of connected providers', () => {
   it('covers 2^n combinations of the provider list', () => {
@@ -42,12 +42,17 @@ describe('automaticRoles: every combination of connected providers', () => {
     }
   });
 
-  it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: a Role is missing only when no connected provider offers a model for it', (_n, connected) => {
+  it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: a Role is missing only when no connected provider offers a model for it, named once in Role order', (_n, connected) => {
     const result = auto(connected);
     const unfillable = Role.options.filter((r) => offered(connected, r).length === 0);
     expect(new Set(Role.options.filter((r) => !result.roles[r]))).toEqual(new Set(unfillable));
-    expect(missing(result)).toEqual(new Set(unfillable));
+    expect(missing(result)).toEqual(unfillable);
     expect(result.complete).toBe(unfillable.length === 0);
+  });
+
+  it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: the result survives a JSON round trip, as the Studio stores it', (_n, connected) => {
+    const result = auto(connected);
+    expect(JSON.parse(JSON.stringify(result))).toEqual(result);
   });
 
   it.each(COMBINATIONS.map((s) => [name(s), s] as const))('%s: writer and planner take Claude, then GPT, then Gemini, then the computer; a direct key before OpenRouter', (_n, connected) => {
@@ -102,7 +107,7 @@ describe('automaticRoles: named cases', () => {
     const r = choose();
     expect(r.complete).toBe(false);
     expect(r.roles).toEqual({});
-    expect(missing(r)).toEqual(new Set(Role.options));
+    expect(missing(r)).toEqual(Role.options);
   });
 
   it('Claude only: Claude writes and checks, with the warning; nothing hears audio', () => {
@@ -112,7 +117,7 @@ describe('automaticRoles: named cases', () => {
     expect(model(r, 'verifier')).toBe('claude-sonnet-5-5');
     expect(r.sameFamily).toBe(true);
     expect(r.roles.transcriber).toBeUndefined();
-    expect(missing(r)).toEqual(new Set(['transcriber']));
+    expect(missing(r)).toEqual(['transcriber']);
   });
 
   it('Claude and Gemini: Gemini checks, no warning, Gemini transcribes', () => {
@@ -170,7 +175,7 @@ describe('automaticRoles: named cases', () => {
   it('the Companion alone only transcribes', () => {
     const r = choose('companion');
     expect(model(r, 'transcriber')).toBe('whisper-large-v3');
-    expect(missing(r)).toEqual(new Set(['planner', 'writer', 'verifier', 'vision', 'coder', 'fast']));
+    expect(missing(r)).toEqual(['planner', 'writer', 'verifier', 'vision', 'coder', 'fast']);
   });
 
   it('a model on your computer alone: open models of two families, no warning, no transcriber', () => {
@@ -178,7 +183,7 @@ describe('automaticRoles: named cases', () => {
     expect(model(r, 'writer')).toBe('gpt-oss:20b');
     expect(model(r, 'verifier')).toBe('gemma4:12b');
     expect(r.sameFamily).toBe(false);
-    expect(missing(r)).toEqual(new Set(['transcriber']));
+    expect(missing(r)).toEqual(['transcriber']);
   });
 
   it('OpenRouter alone: Claude writes and GPT checks through it; nothing hears audio', () => {
@@ -186,7 +191,7 @@ describe('automaticRoles: named cases', () => {
     expect(r.roles.writer).toEqual({ provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5' });
     expect(r.roles.verifier).toEqual({ provider: 'openrouter', model: 'openai/gpt-6.2-sol' });
     expect(r.sameFamily).toBe(false);
-    expect(missing(r)).toEqual(new Set(['transcriber']));
+    expect(missing(r)).toEqual(['transcriber']);
   });
 
   it('Claude and OpenRouter: the Anthropic key writes, GPT through OpenRouter checks, no warning', () => {
