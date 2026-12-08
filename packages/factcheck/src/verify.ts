@@ -145,7 +145,8 @@ function byWriter(claims: Claim[], avoid: (claim: Claim) => readonly string[] | 
  * `rules` picks the rule set: a deck's Claims get its rules for tutor notes and answer fixes, a tutor's recorded session, a case presentation and a spot test's answer pages each get their own. `onProgress` gets each request's own
  * Verdicts and answers as it finishes, so a caller can keep them when a later request fails.
  * A Claim the verifier leaves out is asked for once more, with the request's other such Claims; one it leaves out again
- * keeps a stand-in uncertain Verdict that makes a high Flag.
+ * keeps a stand-in uncertain Verdict that makes a high Flag. When that second ask fails, `onProgress` still gets the
+ * first ask's answer and Verdicts before the error, so a retry asks again only for the Claims it left out.
  * `avoid` names the families that wrote a Claim, when a fallback wrote any of it: no model of those families checks it,
  * and when none of another family will, the Claim gets a stand-in uncertain Verdict that makes a high Flag, and no answer.
  */
@@ -174,7 +175,12 @@ export async function verifyClaims(
       });
     const first = await ask(claims);
     const leftOut = claims.filter((c) => first.verdicts.some((v) => v.claimId === c.id && v.rationale === NO_VERDICT));
-    const second = leftOut.length ? await ask(leftOut) : undefined;
+    const second = leftOut.length
+      ? await ask(leftOut).catch(async (error: unknown) => {
+          await onProgress?.(i, requests.length, { verdicts: first.verdicts.filter((v) => !leftOut.some((c) => c.id === v.claimId)), answers: first.answers });
+          throw error;
+        })
+      : undefined;
     const result = {
       verdicts: first.verdicts.map((v) => second?.verdicts.find((w) => w.claimId === v.claimId) ?? v),
       answers: [...first.answers, ...(second?.answers ?? [])],
