@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Measure } from './build.ts';
 import { type DramaRow, parseDramas } from './hooks.ts';
-import { HandoutJob, jobClaims, newHandoutJob, runHandout, waitingFor } from './job.ts';
+import { HandoutJob, type Stage, jobClaims, newHandoutJob, runHandout, waitingFor } from './job.ts';
 import { decideNumbering } from './numbering.ts';
 import type { TopicPage } from './pages.ts';
 import type { TopicPlan } from './plan.ts';
@@ -98,6 +98,13 @@ describe('fact-check Stage', () => {
     expect(job.verdicts).toEqual(whole.verdicts);
   });
 
+  it('reads a fallback in an earlier fact-check as no writer of any Claim (#181)', async () => {
+    const { gateway, deps: d } = deps();
+    const fallback = { at: '2026-12-08T00:00:00.000Z', stage: 'factcheck', kind: 'fallback' as const, message: 'Claude Opus 5.5 · high effort declined; Knowsis retried it on GPT-6.2 Sol.', model: 'openai:gpt-6.2-sol' };
+    await runHandout({ ...written(), log: [fallback] }, d, 'factcheck');
+    expect(gateway.calls.map((c) => c.avoid)).toEqual([undefined, undefined]);
+  });
+
   it('asks again for a claim the verifier gave no verdict on', async () => {
     const { gateway, deps: d } = deps();
     const skipped = { claimId: 't1.s1.b1', verdict: 'uncertain' as const, model: 'google:gemini-4-carbon', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null };
@@ -187,7 +194,7 @@ describe('a page a fallback writer wrote (#181)', () => {
     : body.includes('planning a follow-along lecture handout') ? plan
     : topicPage;
   const pagesToWrite: HandoutJob = { ...written(), done: ['inventory', 'plan', 'papers'], pages: [null], issues: [], flags: [] };
-  const run = (claudeDeclines: (body: string) => boolean, job = pagesToWrite, layouts: Measure[] = [], extra: { dramas?: DramaRow[] } = {}) => {
+  const run = (claudeDeclines: (body: string) => boolean, job = pagesToWrite, { layouts = [], dramas, until = 'factcheck' }: { layouts?: Measure[]; dramas?: DramaRow[]; until?: Stage } = {}) => {
     const sent: Array<{ host: string; body: string }> = [];
     const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const host = new URL(input instanceof Request ? input.url : String(input)).host;
@@ -198,7 +205,7 @@ describe('a page a fallback writer wrote (#181)', () => {
     };
     const gateway = createGateway({ connections: { anthropic: { apiKey: 'sk-ant-test' }, google: { apiKey: 'AIza-test' } }, roles: best.roles, fallbacks: best.fallbacks, fetch });
     const measure = async () => layouts.shift() ?? { overflow: [], diagramErrors: [] };
-    const done = runHandout(job, { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, measure, ...extra }, 'factcheck');
+    const done = runHandout(job, { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {}, measure, ...(dramas ? { dramas } : {}) }, until);
     return { sent, done };
   };
   const writing = (body: string) => body.includes('Write the page for topic');
@@ -233,7 +240,7 @@ describe('a page a fallback writer wrote (#181)', () => {
   });
 
   it('has a hook that Claude declined and Gemini wrote checked by Claude, and every other Claim by the Preset’s verifier', async () => {
-    const { done } = run((body) => body.includes('Return the episodes you use'), pagesToWrite, [], { dramas });
+    const { done } = run((body) => body.includes('Return the episodes you use'), pagesToWrite, { dramas });
     const job = await done;
     expect(job.hooks.map((h) => h.row.id)).toEqual(['House M.D. S1E22']);
     expect(checkedBy(job)).toEqual({ ...all(T1, GEMINI), ...all(SUM, GEMINI), 't1.hook': CLAUDE });
@@ -265,10 +272,19 @@ describe('a page a fallback writer wrote (#181)', () => {
   });
 
   it('has no model check a page Gemini wrote and Claude then shortened, nor the summary written from it, and flags each of their Claims high', async () => {
-    const { sent, done } = run(writing, pagesToWrite, [{ overflow: [1], diagramErrors: [] }]);
+    const { sent, done } = run(writing, pagesToWrite, { layouts: [{ overflow: [1], diagramErrors: [] }] });
     const job = await done;
     expect(job.log.filter((e) => e.kind === 'note').map((e) => e.message)).toEqual(['Topic 1 ran long; the writer shortened it.']);
     expect(sent.filter((s) => /claim (t1|sum1)\./.test(s.body))).toEqual([]);
     expect(standIns(job)).toEqual([...T1, ...SUM].sort());
+  });
+
+  it('has no model check any Claim of a Job logged before units existed, when a fallback wrote any of it', async () => {
+    const built = await run(writing, pagesToWrite, { until: 'build' }).done;
+    const before: HandoutJob = { ...built, log: built.log.map(({ unit: _, ...e }) => e) };
+    const { sent, done } = run(() => false, before);
+    const job = await done;
+    expect(checkedBy(job)).toEqual(all([...T1, ...SUM], 'none'));
+    expect(sent).toEqual([]);
   });
 });
