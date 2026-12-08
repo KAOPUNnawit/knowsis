@@ -43,7 +43,7 @@ const nowText = computed(() => {
   const w = writing.value;
   if (!now.value || now.value.step) return now.value?.step;
   if (w) return w.done < w.topics.length ? `Writing topic ${w.done + 1} of ${w.topics.length}: ${w.topics[w.done]!.title}` : 'Writing the summary pages and hooks…';
-  return next.value ? `${STAGE_TEXT[next.value][0]}…` : 'Running…';
+  return next.value && `${STAGE_TEXT[next.value][0]}…`;
 });
 const nowProgress = computed(() => now.value?.fraction ?? (writing.value ? writing.value.done / writing.value.topics.length : job.value ? job.value.done.length / STAGES.length : 0));
 
