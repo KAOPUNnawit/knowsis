@@ -115,6 +115,7 @@ async function start(sample?: Sample) {
   // The read is the deck's run from its first step, so a deck screen opened meanwhile shows it and takes no second sample.
   const read = newRun(id, 'deck', sample ? `Loading the ${sample.label} sample…` : 'Reading the files…');
   reading.value = id;
+  let failed: string | undefined;
   try {
     const sources: LectureSource[] = [];
     for (const [n, file] of (sample ? [await loadSample(sample)] : files.value).entries()) {
@@ -140,11 +141,13 @@ async function start(sample?: Sample) {
     await saveDeck(job.value);
     await run();
   } catch (e) {
-    // A form open over a deck stops following the read as it ends, so the screen that started it says why here.
-    error.value = read.error = errorText(e, 'Building the deck');
+    failed = read.error = errorText(e, 'Building the deck');
   } finally {
     // The first turn has taken the run over by now, or never started: either way the read is over.
     read.step = undefined;
+    // A form open over a deck lets go of the read as it ends and shows that deck's last turn again, so the screen that
+    // started the read says why it failed after that.
+    if (failed) error.value = failed;
   }
 }
 
