@@ -426,6 +426,24 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(true);
   });
 
+  it.each([
+    ['in plan order', ['S', 'T'], 'audiogram_2'],
+    ['when T is planned first', ['T', 'S'], 'audiogram'],
+  ])('shows section S’s flowchart on no card of section T whose line names it, and keeps its Claims with S (%s)', async (_, order, line) => {
+    // Section T's card places "@flow:audiogram" through every repair, though T draws no flowchart.
+    const sections = order.map((id) => (id === 'S' ? at('S', 1, 2) : at('T', 3, 3)));
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, figures: [{ page: 3, caption: 'Audiogram decision chart' }] }] }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { sent, job } = await run(sections, () => false, { planned: true, answer });
+    expect(shown(job)).toEqual({ 'S-C1': 'Sound slides.pdf, p.2', 'T-C1': undefined });
+    expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18 });
+    expect(job.issues).toEqual([{ stage: 'cards', section: 'T', message: `card 1 ("Pure-tone audiogram") places "@flow:${line}", but a card has no flow widget. Remove that line.` }]);
+    expect(job.flags.filter((f) => f.severity === 'high').map((f) => f.message)).toEqual([`Card T-C1 places "@flow:${line}", but no flowchart with id "${line}" exists in this deck.`]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
   it('names section T’s flowchart by the id it is stored under in the cards issue that lasts through every repair', async () => {
     // T's flowchart moves to "audiogram_2", and every reply keeps a cut-off its slide lacks.
     const lacking = { ...validModelFlow(), page: 3, edges: validModelFlow().edges.map((e, k) => (k === 2 ? { ...e, cutoff: '≥ 99 dB' } : e)) };
