@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
 import { anyConnection, doing, preset } from './ai.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
-import RecentJobs from './components/RecentJobs.vue';
+// The history is not what a first screen waits for, so its code loads beside it.
+const RecentJobs = defineAsyncComponent(() => import('./components/RecentJobs.vue'));
 
 void detectCompanion();
 void checkJudge();
@@ -18,6 +19,11 @@ const waiting = ref(0);
 // finishing its load does not close it, so a menu opened meanwhile stays open.
 const menuOpen = ref(false);
 const reopened = ref(0);
+// A screen opened again is a new mount with no navigation, so the router's scroll rule never runs.
+function reopen() {
+  reopened.value++;
+  scrollTo(0, 0);
+}
 const menuButton = ref<HTMLButtonElement>();
 const screen = ref<HTMLElement>();
 function onKey(event: KeyboardEvent) {
@@ -81,7 +87,7 @@ const main = [
             {{ item.label }}<span v-if="item.to === '/review' && waiting" class="count">{{ waiting }}</span>
           </RouterLink>
         </nav>
-        <RecentJobs @reopen="reopened++" />
+        <RecentJobs @reopen="reopen" />
         <div class="model">
           <template v-if="anyConnection">
             <span class="eyebrow">Preset · {{ preset.name }}</span>

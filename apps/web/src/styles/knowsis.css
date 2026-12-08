@@ -52,7 +52,7 @@ a { color: var(--accent); text-underline-offset: 2px; }
 
 /* App frame: side menu + content; the menu stacks above the content on a phone. */
 .app { display: flex; flex-wrap: wrap; min-height: 100vh; }
-.side { flex: 1 1 232px; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 18px; padding: 20px 14px; border-right: 1px solid var(--rule); background: var(--paper); }
+.side { flex: 1 1 232px; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 20px 14px; border-right: 1px solid var(--rule); background: var(--paper); }
 .main { flex: 999 1 560px; min-width: 0; padding: 28px clamp(16px, 3.2vw, 48px) 72px; }
 .wrap { max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px; }
 /* The menu's parts lay out as the sidebar's own children on a wide screen, and fold under a Menu button on a phone. */
@@ -72,7 +72,6 @@ a { color: var(--accent); text-underline-offset: 2px; }
   /* The open menu lies over the screen, so the page under it stays where it is. A long menu scrolls inside itself; dvh is the screen without the browser's own bars. */
   .side-menu.open { position: absolute; top: 100%; left: 0; right: 0; display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 76px); max-height: calc(100dvh - 76px); padding: 6px 14px 8px; border-bottom: 1px solid var(--rule); background: var(--paper); overflow-y: auto; overscroll-behavior: contain; }
   .side-menu .model a { display: inline-flex; align-items: center; min-height: 44px; }
-  .recent a { min-height: 44px; }
 }
 
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; font: 600 19px var(--f-display); letter-spacing: 0.01em; }
@@ -84,7 +83,7 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .nav .count { font: 500 12px var(--f-mono); color: var(--ink-2); }
 /* The history, under a rule: one quiet line for each Job, cut short when long. A Job that is running carries a dot that pulses. */
 .recent { padding-top: 14px; border-top: 1px solid var(--rule); }
-.recent a { min-height: 36px; font-weight: 400; }
+.recent a { font-weight: 400; }
 .recent .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent .note { flex: none; font: 500 12px var(--f-mono); color: var(--ink-2); }
 .recent .note.warn { color: var(--warn); }

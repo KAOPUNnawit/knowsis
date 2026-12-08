@@ -11,9 +11,10 @@ const LIMIT = 5;
 const route = useRoute();
 const router = useRouter();
 const emit = defineEmits<{ reopen: [] }>();
-/** The router does nothing for a row whose address is the one in view, so the screen is asked to open it again. */
-function reopen(to: { path: string; query: { job: string } }) {
-  if (router.resolve(to).fullPath === route.fullPath) emit('reopen');
+/** The router does nothing for a row whose address is the one in view, so the screen is asked to open it again, unless it already shows that Job or the link opens elsewhere. */
+function reopen(event: MouseEvent, row: { open: boolean; to: { path: string; query: { job: string } } }) {
+  if (row.open || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (router.resolve(row.to).fullPath === route.fullPath) emit('reopen');
 }
 const jobs = ref<AnyJob[]>([]);
 
@@ -35,13 +36,13 @@ function show(status: JobStatus): { note?: string; tone?: string; words: string 
     case 'running':
       return { words: status.fraction === undefined ? 'running' : `running, ${Math.round(status.fraction * 100)} percent` };
     case 'stopped':
-      return { note: 'Stopped', tone: 'bad', words: `stopped, ${status.reason}` };
+      return { note: 'Stopped', tone: 'bad', words: `Stopped: ${status.reason}` };
     case 'waiting':
-      return { note: 'Approve plan', tone: 'warn', words: 'waiting for you to approve the topic plan' };
+      return { note: 'Approve plan', tone: 'warn', words: 'Approve plan' };
     case 'review':
-      return { note: `Review ${status.open}`, tone: 'warn', words: `${status.open} ${status.open === 1 ? 'Flag' : 'Flags'} to review` };
+      return { note: `Review ${status.open}`, tone: 'warn', words: `Review ${status.open} ${status.open === 1 ? 'Flag' : 'Flags'}` };
     case 'paused':
-      return { note: `${status.done} of ${status.of}`, words: `paused, ${status.done} of ${status.of} Stages done` };
+      return { note: `${status.done} of ${status.of}`, words: `${status.done} of ${status.of} Stages done` };
     case 'done':
       return { words: 'done' };
   }
@@ -63,7 +64,7 @@ const rows = computed(() =>
   <div v-if="rows.length" class="recent">
     <nav class="nav" aria-label="Recent">
       <!-- The router calls every Job of a screen its current page, as it leaves the address's ?job out; only the Job the screen shows is. -->
-      <RouterLink v-for="row in rows" :key="row.id" :to="row.to" :aria-label="row.name" :aria-current="row.open ? 'page' : undefined" @click="reopen(row.to)">
+      <RouterLink v-for="row in rows" :key="row.id" :to="row.to" :aria-label="row.name" :aria-current="row.open ? 'page' : undefined" @click="reopen($event, row)">
         <span class="title">{{ row.title }}</span>
         <span v-if="row.running" class="live" aria-hidden="true" />
         <span v-else-if="row.note" class="note" :class="row.tone">{{ row.note }}</span>
