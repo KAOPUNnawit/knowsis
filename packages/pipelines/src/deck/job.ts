@@ -1,6 +1,6 @@
 import type { Gateway } from '@knowsis/ai';
 import { Flag, JobEvent, Review } from '@knowsis/core';
-import { CheckedVerdict } from '@knowsis/factcheck';
+import { CheckedVerdict, standInFlagsHigh } from '@knowsis/factcheck';
 import { type DeckDoc, type DeckFigure, type DeckItem, deckPdfFile } from '@knowsis/engines';
 import { z } from 'zod';
 import { WebUrl, logAnswers } from '../handout/job.ts';
@@ -53,7 +53,7 @@ export const DeckJob = z.object({
   log: z.array(JobEvent).default([]),
   /** Where the deck's site went live (its own address, with a trailing slash): the start card's QR codes. A ZIP from someone else can say anything, so an address that is not a web link is dropped, not the Job. */
   published: z.object({ url: WebUrl, at: z.iso.datetime() }).optional().catch(undefined),
-});
+}).overwrite(standInFlagsHigh);
 export type DeckJob = z.infer<typeof DeckJob>;
 
 export interface DeckDeps {

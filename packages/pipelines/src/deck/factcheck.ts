@@ -194,7 +194,7 @@ const issueFlag = (issue: DeckJob['issues'][number], index: number): Flag => ({
 /**
  * The fact-check Stage: each section's Claims go to the verifier with only that section's slides (ADR 0004). Each
  * finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet; a Verdict
- * that no longer stands, such as a stand-in, counts as none. A Claim whose unit a fallback wrote goes to none of the families that wrote it.
+ * that no longer stands, such as a stand-in for a Claim no model of another family could check, counts as none. A Claim whose unit a fallback wrote goes to none of the families that wrote it.
  */
 export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJob> {
   const claims = deckClaims(job);
@@ -218,7 +218,7 @@ export async function factcheckDeck(job: DeckJob, deps: DeckDeps): Promise<DeckJ
   const checked = (): DeckJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
   await verifyClaims(deps.gateway, { groups, outside, rules: 'deck', avoid: (claim) => writers(byId.get(claim.id)!.units) }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
-    if (finished.answer) paid.push(finished.answer);
+    paid.push(...finished.answers);
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
     await deps.save(checked());
   });

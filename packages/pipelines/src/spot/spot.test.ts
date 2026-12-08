@@ -1,11 +1,11 @@
 import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
-import { checkPublishGate } from '@knowsis/core';
+import { checkPublishGate, type Review } from '@knowsis/core';
 import { renderSpotTest } from '@knowsis/engines';
 import { describe, expect, it } from 'vitest';
 import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { applySpotReview } from './factcheck.ts';
-import { type SpotDeps, type SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
+import { type SpotDeps, SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
 import type { SpotStation } from './station.ts';
 import { type WrittenStation, candidatePages } from './write.ts';
 
@@ -46,10 +46,11 @@ type Verdict = { verdict: string; rationale: string; quote: null; fix: string | 
 const SUPPORTED: Verdict = { verdict: 'supported', rationale: 'The page says so.', quote: null, fix: null };
 const claimIds = (request: GenerateRequest<unknown>) => [...textOf(request).matchAll(/^- claim ([^\s:]+)/gm)].map((m) => m[1]!);
 
-function deps(write: (station: number, request: GenerateRequest<unknown>) => WrittenStation = (n) => GOOD[n]!, verdicts: Record<string, Verdict> = {}) {
+/** `verdicts` gives a line's Verdict; null leaves the line out of the verifier's answer. */
+function deps(write: (station: number, request: GenerateRequest<unknown>) => WrittenStation = (n) => GOOD[n]!, verdicts: Record<string, Verdict | null> = {}) {
   const gateway = recordedGateway({
     'spot.write': (request) => write(stationOf(request), request),
-    'factcheck.evidence': (request) => ({ verdicts: claimIds(request).map((claim) => ({ claim, ...(verdicts[claim] ?? SUPPORTED) })) }),
+    'factcheck.evidence': (request) => ({ verdicts: claimIds(request).flatMap((claim) => (verdicts[claim] === null ? [] : [{ claim, ...(verdicts[claim] ?? SUPPORTED) }])) }),
   });
   const saved: SpotJob[] = [];
   const d: SpotDeps = { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async (j) => void saved.push(j), now: () => new Date('2026-12-07T01:00:00Z') };
@@ -208,12 +209,25 @@ describe('spot-test Pipeline: the fact-check', () => {
     expect(spotDoc(edited).stations[1]!.questions[0]).toMatchObject({ answer: 'A', note: 'Ask the lab: A or B.', explanation: GOOD[3]!.answers[0]!.explanation });
   });
 
-  it('asks again only for the lines the verifier skipped', async () => {
-    const { d } = deps(undefined, { 's3.l0': { verdict: 'uncertain', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null } });
+  it('asks again at once for a line the verifier left out, flags it high when left out again, and asks no third time when the fact-check runs again (#245)', async () => {
+    const { d, gateway } = deps(undefined, { 's3.l0': null });
     const first = await runSpot(job(), d);
-    const { d: again, gateway } = deps();
+    expect(gateway.calls.flatMap(claimIds).filter((id) => id === 's3.l0')).toHaveLength(2);
+    expect(first.flags.find((f) => f.claimId === 's3.l0')).toMatchObject({ severity: 'high', message: expect.stringContaining('returned no verdict') });
+    const { d: again, gateway: rerun } = deps();
     await runSpot({ ...first, done: ['write'] }, again);
-    expect(gateway.calls.map(claimIds)).toEqual([['s3.l0']]);
+    expect(rerun.calls.map(claimIds)).toEqual([]);
+  });
+
+  it('reads the medium Flag that code before #245 saved for a line the verifier left out as high, so printing waits for its Review', async () => {
+    const done = await runSpot(job(), deps(undefined, { 's3.l0': null }).d);
+    // As code before #245 saved it, and as this browser loads it: the stand-in's Flag medium.
+    const id = done.flags.find((f) => f.claimId === 's3.l0')!.id;
+    const old = SpotJob.parse(JSON.parse(JSON.stringify({ ...done, flags: done.flags.map((f) => (f.id === id ? { ...f, severity: 'medium' } : f)) })));
+    const review = (flagId: string): Review => ({ flagId, decision: 'reject', reviewer: 'tutor', at: '2026-12-08T09:00:00.000Z' });
+    const others = old.flags.filter((f) => f.id !== id).map((f) => review(f.id));
+    expect(checkPublishGate(old.flags, others)).toMatchObject({ ok: false, blocking: [{ id, severity: 'high' }] });
+    expect(checkPublishGate(old.flags, [...others, review(id)]).ok).toBe(true);
   });
 });
 

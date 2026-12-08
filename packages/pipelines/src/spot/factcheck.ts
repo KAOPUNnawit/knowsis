@@ -100,7 +100,7 @@ export async function factcheckSpot(job: SpotJob, deps: SpotDeps): Promise<SpotJ
   const checked = (): SpotJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
   await verifyClaims(deps.gateway, { groups, outside: [], rules: 'spot', avoid }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
-    if (finished.answer) paid.push(finished.answer);
+    paid.push(...finished.answers);
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
     await deps.save(checked());
   });

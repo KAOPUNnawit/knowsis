@@ -1,6 +1,6 @@
 import type { Flag, Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
-import { type HandoutJob, handoutHtml, jobClaims, newHandoutJob } from './job.ts';
+import { HandoutJob, handoutHtml, jobClaims, newHandoutJob } from './job.ts';
 import { decideNumbering } from './numbering.ts';
 import { checkAcKeys, type TopicPage } from './pages.ts';
 import { applyReview, keepTargets, openFlags, rawTextAt, reviewReport } from './review.ts';
@@ -364,7 +364,36 @@ describe('reviews', () => {
     const md = reviewReport({ ...job(), verdicts }, { writer: 'Claude Opus 5.5', label: (model) => LABELS[model] ?? model });
     expect(md).toContain('Writer: Claude Opus 5.5. Verifier: Claude Opus 5.5, Gemini 4 Carbon.');
     expect(md).toContain('Claims checked: 2. Supported 1, contradicted 1, unsupported 0, uncertain 0.');
-    expect(md).toContain('Not checked by any model: 1. No model of a family other than the writers’ could check it, so it has a high Flag for a person to review.');
+    expect(md).toContain('Not checked by any model: 1. A person must review its Flag.');
     expect(reviewReport(job(), { writer: 'Claude Opus 5.5', label: (model) => model })).not.toContain('Not checked by any model');
+  });
+
+  it('counts the Claims the verifier returned no Verdict for apart from those checked, and gives no other reason for them (#245)', () => {
+    const skipped = (claimId: string): HandoutJob['verdicts'][number] => ({ claimId, verdict: 'uncertain', model: 'google:gemini-4-carbon', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null });
+    const verdicts: HandoutJob['verdicts'] = [
+      { claimId: 't1.s1.b2', verdict: 'supported', model: 'google:gemini-4-carbon', rationale: 'The page states it.', quote: null, fix: null },
+      skipped('t1.s1.b1'),
+      skipped('t1.x'),
+    ];
+    const md = reviewReport({ ...job(), verdicts }, { writer: 'Claude Opus 5.5', label: (model) => model });
+    expect(md).toContain('Claims checked: 1. Supported 1, contradicted 0, unsupported 0, uncertain 0.');
+    expect(md).toContain('Not checked by any model: 2. A person must review each one’s Flag.');
+    expect(md).not.toContain('family');
+  });
+
+  it('reads the medium Flag that code before #245 saved for a Claim the verifier left out as high, so publishing waits for its Review', () => {
+    // As code before #245 saved it, and as this browser loads it: the stand-in Verdict, its Flag medium.
+    const standIn = { claimId: 't1.x', verdict: 'uncertain', model: 'google:gemini-4-carbon', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null };
+    const old = flags.map((f) => (f.id === 'flag-t1.x' ? { ...f, message: `Topic 1, lookalike: ${standIn.rationale}` } : f));
+    const saved = HandoutJob.parse(JSON.parse(JSON.stringify({ ...job(), verdicts: [standIn], flags: old })));
+    const label = { writer: 'Claude Opus 5.5', label: (model: string) => model };
+    // A person reviews the one Flag saved high.
+    let next = applyReview(saved, review('flag-t1.s1.b1', 'reject'));
+    expect(reviewReport(next, label)).toContain('| 2 | high | uncertain | Topic 1, lookalike |');
+    expect(reviewReport(next, label)).toContain('Publish gate: closed (1 high-severity Flag without a Review).');
+    expect(next.done).not.toContain('review');
+    next = applyReview(next, review('flag-t1.x', 'approve'));
+    expect(reviewReport(next, label)).toContain('Publish gate: open.');
+    expect(next.done).toContain('review');
   });
 });

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Claim, Flag, Review } from '@knowsis/core';
-import { type CheckedVerdict, noModelChecked } from '@knowsis/factcheck';
+import { type CheckedVerdict, isStandIn } from '@knowsis/factcheck';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { modelLabel } from '../ai.ts';
 import { fileUrl } from '../jobs.ts';
@@ -52,8 +52,8 @@ const claim = computed(() => (flag.value?.claimId ? props.claims.get(flag.value.
 // A Flag a code check raised gives its own reason, even when the verifier also judged the Claim.
 const verdict = computed(() => (flag.value?.origin === 'verifier' ? props.verdicts.find((v) => v.claimId === flag.value?.claimId) : undefined));
 const verifierName = computed(() => modelLabel(verdict.value?.model) ?? 'Code checks');
-// A stand-in for a Claim no model of another family than its writers' could check is no model's judgement.
-const checkedBlind = computed(() => !!verdict.value && !noModelChecked(verdict.value));
+// A stand-in is no model's judgement.
+const checkedBlind = computed(() => !!verdict.value && !isStandIn(verdict.value));
 
 onMounted(() => {
   selected.value ??= flags.value.find((f) => !reviewOf(f))?.id ?? flags.value[0]?.id;

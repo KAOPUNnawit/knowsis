@@ -1,6 +1,6 @@
 import type { Gateway } from '@knowsis/ai';
 import { Flag, JobEvent, Review } from '@knowsis/core';
-import { CheckedVerdict } from '@knowsis/factcheck';
+import { CheckedVerdict, standInFlagsHigh } from '@knowsis/factcheck';
 import type { SpotTestDoc } from '@knowsis/engines';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
@@ -37,7 +37,7 @@ export const SpotJob = z.object({
   reviews: z.array(Review).default([]),
   issues: z.array(SpotIssue).default([]),
   log: z.array(JobEvent).default([]),
-});
+}).overwrite(standInFlagsHigh);
 export type SpotJob = z.infer<typeof SpotJob>;
 
 export interface SpotDeps {

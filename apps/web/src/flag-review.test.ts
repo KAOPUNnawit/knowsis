@@ -38,4 +38,12 @@ describe('the Review panel of a verifier Flag (#181)', () => {
     expect(html).not.toContain('Verifier ·');
     expect(html).not.toContain('Checked blind');
   });
+
+  it('says that no model checked a Claim the verifier returned no Verdict for, though asked twice (#245)', async () => {
+    const html = await panel({ claimId: claim.id, verdict: 'uncertain', model: 'google:gemini-4-carbon', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null });
+    expect(html).toContain('Not checked by any model');
+    expect(html).toContain('The verifier returned no verdict for this claim.');
+    expect(html).not.toContain('Verifier ·');
+    expect(html).not.toContain('Checked blind');
+  });
 });

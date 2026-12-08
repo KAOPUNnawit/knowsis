@@ -1,4 +1,4 @@
-import { type Connections, type GenerateRequest, PRESETS, type Preset, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
+import { type Connections, type Gateway, type GenerateRequest, PRESETS, type Preset, type RecordedGateway, createGateway, familyOf, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate } from '@knowsis/core';
 import { factcheckReport } from '@knowsis/factcheck';
 import { readFileSync } from 'node:fs';
@@ -129,14 +129,6 @@ describe('fact-check Stage', () => {
     expect(await asked(2)).toEqual([undefined, undefined]);
   });
 
-  it('asks again for a claim the verifier gave no verdict on', async () => {
-    const { gateway, deps: d } = deps();
-    const skipped = { claimId: 't1.s1.b1', verdict: 'uncertain' as const, model: 'google:gemini-4-carbon', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null };
-    const job = await runHandout({ ...written(), verdicts: [skipped] }, d, 'factcheck');
-    expect(JSON.stringify(gateway.calls[0]!.content)).toContain('claim t1.s1.b1');
-    expect(job.verdicts.filter((v) => v.claimId === 't1.s1.b1').map((v) => v.verdict)).toEqual(['supported']);
-  });
-
   it.each([0, -1, 9])('flags lines that cite page %i, which the lecture lacks, in a handout that still reads back', async (made) => {
     const lines = [{ text: 'A fact.', contrast: null, pages: [made] }, { text: 'Lead inhibits [[⟨ALA synthase⟩]].', contrast: null, pages: [made, 3] }];
     const quiz = { stem: 'Quiz?', options: null, answer: 'Yes', explanation: 'Slide.', pages: [2] };
@@ -190,6 +182,116 @@ ${ANSWER_FORM}`,
     const verifier = `${preset.roles.verifier.provider}:${preset.roles.verifier.model}`;
     expect(new Set(job.verdicts.map((v) => v.model))).toEqual(new Set([verifier]));
     expect(familyOf(preset.roles.verifier)).not.toBe(familyOf(preset.roles.writer));
+  });
+});
+
+describe('a Claim the verifier returns no Verdict for (#245)', () => {
+  // Three topics of the same page: fifteen Claims, none stating anything the page does not. The verifier leaves out one
+  // Claim of each topic's request and one of the outside-knowledge request.
+  const three = (): HandoutJob => ({ ...written(), plan: { ...plan, topics: [plan.topics[0]!, plan.topics[0]!, plan.topics[0]!] }, pages: [page, page, page] });
+  const LEFT_OUT = ['t1.s1.b1', 't2.s1.b2', 't3.check.1', 't2.x'];
+  const ids = (req: GenerateRequest<unknown>) => [...JSON.stringify(req.content).matchAll(/- claim ([\w.-]+)/g)].map((m) => m[1]!);
+  const leaving = (out: (id: string) => boolean) => (req: GenerateRequest<unknown>) => ({ verdicts: verdictsFor(req).verdicts.filter((v) => !out(v.claim)) });
+  /** Leaves out each Claim of LEFT_OUT the first time it is sent, and answers it the second. */
+  const leftOutOnce = () => {
+    const sent = new Set<string>();
+    return (id: string) => LEFT_OUT.includes(id) && !sent.has(id) && Boolean(sent.add(id));
+  };
+  // Every answer costs the same tokens, so the Job's numbers price each ask the same.
+  const priced = (gateway: RecordedGateway): Gateway => ({ ...gateway, generate: async (req) => ({ ...(await gateway.generate(req)), usage: { input: 10_000, output: 1_000 } }) });
+  const check = async (out: (id: string) => boolean, job = three()) => {
+    const gateway = recordedGateway({ 'factcheck.evidence': leaving(out), 'factcheck.outside': leaving(out) });
+    const done = await runHandout(job, { gateway: priced(gateway), pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async () => {} }, 'factcheck');
+    return { asked: gateway.calls.map(ids), job: done, report: factcheckReport(done.verdicts, done.flags, done.reviews) };
+  };
+
+  it('asks again once for each request, with only the Claims the verifier left out', async () => {
+    const { asked } = await check((id) => LEFT_OUT.includes(id));
+    expect(jobClaims(three())).toHaveLength(15);
+    expect(asked).toEqual([
+      ['t1.s1.b1', 't1.s1.b2', 't1.check.1'], ['t1.s1.b1'],
+      ['t2.s1.b1', 't2.s1.b2', 't2.check.1'], ['t2.s1.b2'],
+      ['t3.s1.b1', 't3.s1.b2', 't3.check.1'], ['t3.check.1'],
+      ['t1.x', 't1.u', 't2.x', 't2.u', 't3.x', 't3.u'], ['t2.x'],
+    ]);
+  });
+
+  it('keeps the Verdicts the second ask gave, the same as a run where the verifier left nothing out', async () => {
+    const { job, report } = await check(leftOutOnce());
+    const whole = await check(() => false);
+    expect(job.verdicts).toEqual(whole.job.verdicts);
+    expect(job.flags).toEqual(whole.job.flags);
+    expect(report).toMatchObject({ checked: 15, unchecked: 0 });
+  });
+
+  it('counts a Claim left out twice as checked by no model, with a high Flag that keeps the publish gate closed', async () => {
+    const { job, report } = await check((id) => LEFT_OUT.includes(id));
+    expect(report).toMatchObject({ checked: 11, uncertain: 0, unchecked: 4 });
+    expect(handoutNumbers(job).checked).toBe(11);
+    // t1.s1.b2 is the one Claim the verifier contradicts.
+    const gate = checkPublishGate(job.flags, job.reviews);
+    const blocking = gate.ok ? [] : gate.blocking.filter((f) => f.origin === 'verifier');
+    expect(blocking.map((f) => f.claimId).sort()).toEqual([...LEFT_OUT, 't1.s1.b2'].sort());
+  });
+
+  it('asks no third time for a Claim left out twice when a stopped fact-check goes on, and still counts it', async () => {
+    const saved: HandoutJob[] = [];
+    let down = true;
+    const out = (id: string) => LEFT_OUT.includes(id);
+    const gateway = recordedGateway({
+      'factcheck.evidence': leaving(out),
+      'factcheck.outside': (req) => {
+        if (down) throw new Error('Rate limited.');
+        return leaving(out)(req);
+      },
+    });
+    const d = { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async (j: HandoutJob) => void saved.push(j) };
+    await expect(runHandout(three(), d, 'factcheck')).rejects.toThrow('Rate limited.');
+    const stopped = saved.at(-1)!;
+    expect(factcheckReport(stopped.verdicts, stopped.flags, stopped.reviews)).toMatchObject({ checked: 6, unchecked: 3 });
+
+    down = false;
+    const before = gateway.calls.length;
+    const job = await runHandout(stopped, d, 'factcheck');
+    expect(gateway.calls.slice(before).map(ids)).toEqual([['t1.x', 't1.u', 't2.x', 't2.u', 't3.x', 't3.u'], ['t2.x']]);
+    expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ checked: 11, unchecked: 4 });
+    // The same handout, checked in one go, has the same Verdicts and Flags.
+    const whole = await check(out);
+    expect(job.verdicts).toEqual(whole.job.verdicts);
+    expect(job.flags).toEqual(whole.job.flags);
+  });
+
+  it('counts the second ask in the Job’s numbers', async () => {
+    const whole = await check(() => false);
+    const left = await check((id) => LEFT_OUT.includes(id));
+    const calls = (job: HandoutJob) => job.log.filter((e) => e.stage === 'factcheck' && e.kind === 'call').length;
+    expect([calls(whole.job), calls(left.job)]).toEqual([4, 8]);
+    expect(handoutNumbers(whole.job).cost.usd).toBeGreaterThan(0);
+    expect(handoutNumbers(left.job).cost.usd).toBeCloseTo(2 * handoutNumbers(whole.job).cost.usd);
+  });
+
+  it('logs the first ask when the second fails, so a retry asks again only for the Claims it left out', async () => {
+    const saved: HandoutJob[] = [];
+    let asks = 0;
+    const out = (id: string) => LEFT_OUT.includes(id);
+    const gateway = recordedGateway({
+      'factcheck.evidence': (req) => {
+        asks += 1;
+        if (asks === 2) throw new Error('Rate limited.');
+        return leaving(out)(req);
+      },
+      'factcheck.outside': leaving(out),
+    });
+    const d = { gateway, pdf: async () => new Uint8Array(), image: async () => new Uint8Array([1]), save: async (j: HandoutJob) => void saved.push(j) };
+    await expect(runHandout(three(), d, 'factcheck')).rejects.toThrow('Rate limited.');
+    const stopped = saved.at(-1) ?? three();
+    expect(stopped.log.filter((e) => e.stage === 'factcheck' && e.kind === 'call')).toHaveLength(1);
+    expect(stopped.verdicts.map((v) => v.claimId)).toEqual(['t1.s1.b2', 't1.check.1']);
+
+    const before = gateway.calls.length;
+    await runHandout(stopped, d, 'factcheck');
+    expect(gateway.calls.slice(before).map(ids).slice(0, 2)).toEqual([['t1.s1.b1'], ['t1.s1.b1']]);
+    expect(gateway.calls.slice(before).flatMap(ids)).not.toContain('t1.s1.b2');
   });
 });
 
