@@ -14,7 +14,7 @@ import { type Ref, plain } from './write.ts';
 export interface CaseClaim {
   claim: Claim;
   label: string;
-  /** What the claim is checked against, and the writer's answer it came from: its slide's id, "flow", or "cover" for the plan's SAY line. */
+  /** What the claim is checked against: its slide's id, "flow", or "cover" for the plan's SAY line. */
   group: string;
   /** The pages it cites that exist. */
   refs: Ref[];
@@ -123,11 +123,14 @@ export async function factcheckCase(job: CaseJob, deps: CaseDeps): Promise<CaseJ
     groups.push({ claims: mine.map((c) => c.claim), pages: await evidence(job, mine[0]!.refs, deps.image) });
   }
   const byId = new Map(claims.map((c) => [c.claim.id, c]));
+  // The units a Claim's text came from: the plan writes the cover and names the flowchart in each arrow; each slide is
+  // written from the plan and the flowchart.
+  const unitsOf = (group: string) => (group === 'cover' ? ['plan'] : group === 'flow' ? ['plan', 'flow'] : ['plan', 'flow', group]);
   const writers = fallbackWriters(job.log);
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): CaseJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
-  await verifyClaims(deps.gateway, { groups, outside: [], rules: 'case', avoid: (claim) => writers([byId.get(claim.id)!.group]) }, async (done, total, finished) => {
+  await verifyClaims(deps.gateway, { groups, outside: [], rules: 'case', avoid: (claim) => writers(unitsOf(byId.get(claim.id)!.group)) }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
     if (finished.answer) paid.push(finished.answer);
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);

@@ -58,8 +58,8 @@ export function newCaseJob(id: string, sources: LectureSource[], { now, ...input
   return CaseJob.parse({ id, kind: 'case', createdAt: (now ?? new Date()).toISOString(), ...input, sources, done: [] });
 }
 
-/** A Stage's answers as log lines, each naming the CaseClaim group it became, so the fact-check knows who wrote that group. */
-const logged = (job: CaseJob, stage: CaseStage, answers: Parameters<typeof logAnswers>[1], deps: CaseDeps, group?: string) => [...job.log, ...logAnswers('plan', answers, deps.now?.() ?? new Date(), group).map((e) => ({ ...e, stage }))];
+/** A Stage's answers as log lines, each naming the unit it became: "web", "plan", "flow" or a slide's id, so the fact-check knows who wrote it. */
+const logged = (job: CaseJob, stage: CaseStage, answers: Parameters<typeof logAnswers>[1], deps: CaseDeps, unit: string) => [...job.log, ...logAnswers('plan', answers, deps.now?.() ?? new Date(), unit).map((e) => ({ ...e, stage }))];
 /** A slide's issues replace those of its last try. */
 const issuesOf = (job: CaseJob, slide: string, problems: Array<{ severity: 'high' | 'medium'; message: string }>) => [...job.issues.filter((i) => i.slide !== slide), ...problems.map((p) => ({ slide, ...p }))];
 
@@ -75,8 +75,7 @@ const RUNNERS: Record<CaseStage, (job: CaseJob, deps: CaseDeps) => Promise<CaseJ
   },
   async plan(job, deps) {
     const { plan, answers } = await planCase(deps.gateway, job, deps);
-    // Of the plan, only the cover's SAY line is a Claim.
-    return { ...job, plan, slides: plan.slides.map(() => null), log: logged(job, 'plan', answers, deps, 'cover') };
+    return { ...job, plan, slides: plan.slides.map(() => null), log: logged(job, 'plan', answers, deps, 'plan') };
   },
   async flow(job, deps) {
     const { written, problems, answers } = await writeFlow(deps.gateway, job, deps);
