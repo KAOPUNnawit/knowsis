@@ -3,12 +3,14 @@ import { describeChoice } from '@knowsis/ai/catalog';
 import type { Flag } from '@knowsis/core';
 import {
   FETCH_ON_THIS_COMPUTER,
+  LECTURE_STAGES,
   type LectureJob,
   type Segment,
   checkAgainstHandout,
   checkLectureLink,
   fileLectureJob,
   handoutTerms,
+  jobNumbers,
   lectureDescription,
   newLectureJob,
   notesHtml,
@@ -25,6 +27,7 @@ import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
 import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
+import { numbersLine } from '../numbers.ts';
 import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture } from '../jobs.ts';
 import { followRun, runOnce } from '../runs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
@@ -267,6 +270,13 @@ const KIND: Record<string, string> = {
   uncertain: 'The handout does not settle it',
 };
 const page = (f: Flag) => (f.evidence?.kind === 'page' ? ` · handout page ${f.evidence.page}` : '');
+// A Lecture has no Verdicts, and its Flags are those of its Lecture Format file. The Companion transcribes outside the
+// Stages, so such a transcript has no time: the line then gives none, where the analysis alone would read far too short.
+const numbers = computed(() => {
+  const j = job.value;
+  if (!j || !LECTURE_STAGES.every((s) => j.done.includes(s))) return undefined;
+  return numbersLine(jobNumbers({ ...j, flags: flags.value, spent: j.spent.transcribe === undefined ? {} : j.spent }));
+});
 const resumable = computed(() => job.value && !job.value.done.includes('analyze') && !busy.value);
 </script>
 
@@ -286,6 +296,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         </template>
         <template v-else>Paste a public YouTube lecture to get a transcript, chapters, a summary, a quiz that jumps to its moment and flagged errors.</template>
       </p>
+      <p v-if="numbers" class="lede">{{ numbers }}</p>
     </div>
     <div v-if="job" class="actions">
       <template v-if="lecture">

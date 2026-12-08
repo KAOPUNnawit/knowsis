@@ -20,6 +20,10 @@ describe('the line of numbers on a finished handout', () => {
     expect(numbersLine(n({ ms: undefined }))).toBe('212 claims checked · 3 Flags · about $0.38 at list prices');
   });
 
+  it('leaves the claims out for a Job with no Verdicts, as a Lecture is', () => {
+    expect(numbersLine(n({ checked: undefined }))).toBe('Made in 4 min · 3 Flags · about $0.38 at list prices');
+  });
+
   it('says claim and Flag in the singular, and no Flags for none', () => {
     expect(numbersLine(n({ checked: 1, flags: 1 }))).toContain('1 claim checked · 1 Flag · ');
     expect(numbersLine(n({ flags: 0 }))).toContain('212 claims checked · no Flags · ');
