@@ -67,12 +67,54 @@ test('links the other tools and a strip of finished examples, and says what to d
   await expect(page).toHaveURL(/#\/gallery$/);
   await page.goBack();
 
-  // No key yet: the first step is named, with its link. No Jobs yet: nothing to continue.
+  // No Jobs yet: nothing to continue. No key yet: the first step is named, with its link.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  await expect(page.getByRole('region', { name: 'Continue' })).toHaveCount(0);
   const status = page.locator('.hero .status');
   await expect(status).toContainText('No AI is connected yet');
   await status.getByRole('link', { name: 'Connect an AI' }).click();
   await expect(page).toHaveURL(/#\/connections$/);
-  await expect(page.getByRole('region', { name: 'Continue' })).toHaveCount(0);
+});
+
+test('says Ready only when the writer and the verifier are both connected', async ({ page }) => {
+  // The default Preset writes with Claude and checks with Gemini; only Gemini has a key here.
+  await page.addInitScript(() => localStorage.setItem('synapse.connections', JSON.stringify({ google: { apiKey: 'AIza-e2e' } })));
+  await page.goto('#/');
+  const status = page.locator('.hero .status');
+  await expect(status).toContainText(/One more step\s*The .+ Preset runs on Anthropic, which is not connected\./);
+  await expect(status).not.toContainText('Ready');
+  await status.getByRole('link', { name: 'Connect it or pick another Preset' }).click();
+  await expect(page).toHaveURL(/#\/connections$/);
+});
+
+test('tells a judge the AI is ready, and says nothing about the AI until the site has answered', async ({ page }) => {
+  let answer = () => {};
+  const asked = new Promise<void>((done) => (answer = done));
+  await page.route('**/api/session', async (route) => {
+    await asked;
+    await route.fulfill({ json: { role: 'judge' } });
+  });
+  await page.goto('#/');
+  const status = page.locator('.hero .status');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  await expect(status).toBeEmpty();
+  answer();
+  await expect(status).toContainText(/Judge mode\s*The AI runs on Knowsis’s account\./);
+  await expect(status).not.toContainText('No AI is connected');
+});
+
+test('lays the pillars out three to a line or one, and the examples four, two or one, at every width', async ({ page }) => {
+  for (const width of [1440, 1280, 1024, 900, 820, 768, 600, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('#/');
+    for (const [cards, allowed] of [['.pillar', [1, 3]], ['.hero ~ section .shots > li', [1, 2, 4]]] as const) {
+      await expect(page.locator(cards).first()).toBeVisible();
+      const tops = await page.locator(cards).evaluateAll((all) => all.map((card) => Math.round(card.getBoundingClientRect().top)));
+      const perLine = tops.filter((top) => top === tops[0]).length;
+      expect(allowed, `${cards} at ${width} px: ${perLine} to a line`).toContain(perLine);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `at ${width} px`).toBeLessThanOrEqual(0);
+  }
 });
 
 test('names the connected Preset, and continues the newest three Jobs', async ({ page }) => {

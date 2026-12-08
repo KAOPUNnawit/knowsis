@@ -1,17 +1,23 @@
 <script setup lang="ts">
-import { describeChoice } from '@knowsis/ai/catalog';
-import { onMounted, ref } from 'vue';
+import { type Connections, PROVIDERS, describeChoice } from '@knowsis/ai/catalog';
+import { computed, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import ExampleCard from '../components/ExampleCard.vue';
 import PillarArt from '../components/PillarArt.vue';
-import { anyConnection, roles } from '../ai.ts';
+import { ai, anyConnection, preset, roles } from '../ai.ts';
 import { GALLERY, KINDS, type Kind } from '../gallery.ts';
 import type { AnyJob } from '../job-zip.ts';
 import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs } from '../jobs.ts';
-import { judging } from '../judge.ts';
+import { judge, judging } from '../judge.ts';
+
+// The providers the writer and the verifier run on that are not connected. Judge mode runs both on Knowsis's account.
+const missing = computed(() => {
+  const unmet = [roles.value.writer, roles.value.verifier].filter((c) => !judging.value && !ai.connections[c.provider as keyof Connections]);
+  return [...new Set(unmet.map((c) => PROVIDERS[c.provider]))];
+});
 
 const example = (kind: Kind) => GALLERY.examples.find((e) => e.kind === kind);
-// The three pillars, in the README's order. Each accent is one of the handout template's subject colours.
+// The three ways to start from a lecture, in the README's order. Each accent is one of the handout template's subject colours.
 const PILLARS = [
   { id: 'lecture', accent: 'resp', to: '/lecture', name: 'Lecture', from: 'From a lecture video', gets: 'Captions, chapters, a summary, and a quiz that jumps to the moment each idea was taught.', example: undefined },
   { id: 'deck', accent: 'ns', to: '/tutoring', name: 'Peer Tutoring Studio', from: 'From handouts and past papers', gets: 'A student deck, a tutor deck and print-ready PDFs, built around the questions the exam asks.', example: example('deck') },
@@ -33,16 +39,19 @@ onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
   <header class="hero">
     <p class="eyebrow">Knowsis Studio</p>
     <h1>What do you want to make today?</h1>
-    <p class="lede">Start from your own lecture. Every fact cites its slide, a second AI checks it, and nothing is shared until you approve it.</p>
-    <p class="status" role="status">
-      <template v-if="judging"><span class="v v-ok">Judge mode</span><span>The AI runs on Knowsis’s account. Pick a pillar and use a sample.</span></template>
-      <template v-else-if="anyConnection"><span class="v v-ok">Ready</span><span>{{ describeChoice(roles.writer) }} writes, {{ describeChoice(roles.verifier) }} checks.</span></template>
-      <template v-else><span class="v v-warn">First step</span><span>No AI is connected yet. <RouterLink to="/connections">Connect an AI</RouterLink> with a key or a local model.</span></template>
+    <p class="lede">Start from your own lecture. Every claim cites its source, a second AI checks it, and nothing is shared until you approve it.</p>
+    <!-- Nothing is said until the site has answered whether this is a judge's session, so a judge never sees "First step". -->
+    <p class="status">
+      <template v-if="judge.state === 'checking'" />
+      <template v-else-if="judging"><span class="v v-ok">Judge mode</span><span>The AI runs on Knowsis’s account. Start Handout ProMax or Peer Tutoring Studio and pick a sample.</span></template>
+      <template v-else-if="!anyConnection"><span class="v v-warn">First step</span><span>No AI is connected yet. <RouterLink to="/connections">Connect an AI</RouterLink> with a key or a local model.</span></template>
+      <template v-else-if="missing.length"><span class="v v-warn">One more step</span><span>The {{ preset.name }} Preset runs on {{ missing.join(' and ') }}, which {{ missing.length > 1 ? 'are' : 'is' }} not connected. <RouterLink to="/connections">Connect it or pick another Preset</RouterLink>.</span></template>
+      <template v-else><span class="v v-ok">Ready</span><span>{{ describeChoice(roles.writer) }} writes, {{ describeChoice(roles.verifier) }} checks.</span></template>
     </p>
   </header>
 
   <section aria-labelledby="pillars-h">
-    <h2 id="pillars-h" class="sr">The three pillars</h2>
+    <h2 id="pillars-h" class="sr">Start from a lecture</h2>
     <ul class="pillars">
       <li v-for="p in PILLARS" :key="p.id" class="pillar" :data-subject="p.accent">
         <PillarArt :pillar="p.id" />
@@ -60,7 +69,7 @@ onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
   <section class="section" aria-labelledby="tools-h">
     <h2 id="tools-h">More tools</h2>
     <div class="sheet rows">
-      <RouterLink v-for="t in TOOLS" :key="t.to" class="row tool" :to="t.to">
+      <RouterLink v-for="t in TOOLS" :key="t.to" class="row" :to="t.to">
         <b>{{ t.name }}</b><span class="meta">{{ t.line }}</span>
       </RouterLink>
     </div>
@@ -79,7 +88,7 @@ onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
   <section class="section" aria-labelledby="examples-h">
     <div class="section-h">
       <h2 id="examples-h">Finished examples</h2>
-      <RouterLink to="/gallery">See all {{ GALLERY.examples.length }} in the Gallery</RouterLink>
+      <RouterLink class="btn" to="/gallery">See all {{ GALLERY.examples.length }} in the Gallery</RouterLink>
     </div>
     <ul class="shots">
       <li v-for="e in shots" :key="e.id">
@@ -90,6 +99,7 @@ onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
 </template>
 
 <style scoped>
-/* One example of each kind sits on one line where the screen is wide enough. */
-.shots { grid-template-columns: repeat(auto-fit, minmax(204px, 1fr)); }
+/* The four examples sit four, two or one to a line, never three and one: under 864 px a card's least width is half the line. */
+.shots { grid-template-columns: repeat(auto-fit, minmax(max(204px, min(50% - 8px, (864px - 100%) * 999)), 1fr)); }
+.section-h { align-items: center; }
 </style>
