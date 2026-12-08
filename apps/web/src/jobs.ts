@@ -1,6 +1,6 @@
 import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, Workspace } from '@knowsis/pipelines';
 import { createStore, get, set, del, keys } from 'idb-keyval';
-import { ref } from 'vue';
+import { type Ref, onScopeDispose, ref, watchEffect } from 'vue';
 import { type AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
 
 // Jobs, lecture PDFs and page images live in this browser's IndexedDB, never on a server.
@@ -9,6 +9,14 @@ const files = createStore('synapse-files', 'files');
 
 /** Counts the Jobs this tab has saved, removed or imported, so a list of Jobs knows to read them again. */
 export const stored = ref(0);
+
+/** The Job the screen in view shows, which its address may not name: a Job made on another Job's screen leaves the address as it was. */
+export const shown = ref<string>();
+/** A Job's screen says which Job it shows, for as long as it is in view. */
+export function showing(job: Readonly<Ref<{ id: string } | undefined>>): void {
+  watchEffect(() => (shown.value = job.value?.id));
+  onScopeDispose(() => (shown.value = undefined));
+}
 
 export async function saveJob(job: HandoutJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), jobs);

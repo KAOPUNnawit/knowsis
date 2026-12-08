@@ -10,7 +10,7 @@ import { gateway } from '../ai.ts';
 import { checkDeckPdfName, deckPdfHtml, deckRepoName, deckSiteFiles, deckUrl } from '../decks.ts';
 import { errorText } from '../errors.ts';
 import { download, printDeckPdf } from '../files.ts';
-import { fileBytes, listDecks, opened, putFile, saveDeck } from '../jobs.ts';
+import { fileBytes, listDecks, opened, putFile, saveDeck, showing } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
@@ -28,6 +28,7 @@ const STAGE_TEXT: Record<DeckStage, [string, string]> = {
 
 const route = useRoute();
 const job = ref<DeckJob>();
+showing(job);
 const starting = ref(false);
 const files = ref<File[]>([]);
 const paperFiles = ref<File[]>([]);

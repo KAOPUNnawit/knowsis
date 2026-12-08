@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { RouterLink, useRoute } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { current, live } from '../handouts.ts';
-import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs, stored } from '../jobs.ts';
+import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs, shown, stored } from '../jobs.ts';
 import { type AnyJob } from '../job-zip.ts';
 import { tabRuns } from '../runs.ts';
 import { type JobStatus, jobStatus } from '../status.ts';
 
 const LIMIT = 5;
 const route = useRoute();
+const router = useRouter();
+const emit = defineEmits<{ reopen: [] }>();
+/** The router does nothing for a row whose address is the one in view, so the screen is asked to open it again. */
+function reopen(to: { path: string; query: { job: string } }) {
+  if (router.resolve(to).fullPath === route.fullPath) emit('reopen');
+}
 const jobs = ref<AnyJob[]>([]);
 
 // The saved Jobs are read again when this tab stores one and when the screen changes, which is when another tab's work shows.
@@ -48,8 +54,7 @@ const rows = computed(() =>
     const state = jobStatus(job, saved.kind === 'handout' ? live[saved.id] : tabRuns[saved.id]);
     const status = show(state);
     const title = jobTitle(job);
-    const open = route.path === JOB_SCREEN[saved.kind] && route.query.job === saved.id;
-    return { id: saved.id, open, to: { path: JOB_SCREEN[saved.kind], query: { job: saved.id } }, title, running: state.state === 'running', ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };
+    return { id: saved.id, open: shown.value === saved.id, to: { path: JOB_SCREEN[saved.kind], query: { job: saved.id } }, title, running: state.state === 'running', ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };
   }),
 );
 </script>
@@ -57,8 +62,8 @@ const rows = computed(() =>
 <template>
   <div v-if="rows.length" class="recent">
     <nav class="nav" aria-label="Recent">
-      <!-- The router calls every Job of a screen its current page, as it leaves the address's ?job out; only the open Job is. -->
-      <RouterLink v-for="row in rows" :key="row.id" :to="row.to" :aria-label="row.name" :aria-current="row.open ? 'page' : undefined">
+      <!-- The router calls every Job of a screen its current page, as it leaves the address's ?job out; only the Job the screen shows is. -->
+      <RouterLink v-for="row in rows" :key="row.id" :to="row.to" :aria-label="row.name" :aria-current="row.open ? 'page' : undefined" @click="reopen(row.to)">
         <span class="title">{{ row.title }}</span>
         <span v-if="row.running" class="live" aria-hidden="true" />
         <span v-else-if="row.note" class="note" :class="row.tone">{{ row.note }}</span>

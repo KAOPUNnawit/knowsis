@@ -8,7 +8,7 @@ import { gateway } from '../ai.ts';
 import { casePdfHtml, caseRepoName, caseSiteFiles, caseUrl, checkCasePdfSize } from '../cases.ts';
 import { errorText } from '../errors.ts';
 import { download, printCasePdf } from '../files.ts';
-import { fileBytes, listCases, opened, putFile, saveCase } from '../jobs.ts';
+import { fileBytes, listCases, opened, putFile, saveCase, showing } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
@@ -24,6 +24,7 @@ const STAGE_TEXT: Record<CaseStage, [string, string]> = {
 
 const route = useRoute();
 const job = ref<CaseJob>();
+showing(job);
 const starting = ref(false);
 const files = ref<File[]>([]);
 const course = ref('');
