@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type Page, type Route, expect, test } from '@playwright/test';
-import { CORS, connect, deckPdf, geminiJson } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiJson, geminiRouter } from './fixtures.ts';
 
 const PLANNER = 'https://api.anthropic.com/**';
 const base64 = (file: string) => readFileSync(new URL(`../public/samples/${file}`, import.meta.url)).toString('base64');
@@ -249,4 +249,31 @@ test('a Handout screen that did not start a failed read says why it failed, and 
   await expect(page.getByRole('button', { name: 'Medicine' })).toBeEnabled();
   expect(await handouts(page)).toBe(0);
   expect(planner).toHaveLength(0);
+});
+
+test('a screen reader hears a whole turn Stage by Stage, and nothing more after the last Stage’s step', async ({ page, browser }) => {
+  test.slow();
+  // Each text the live region takes, in order, as a screen reader hears it.
+  await page.addInitScript(() => {
+    const heard: string[] = [];
+    (window as unknown as { heard: string[] }).heard = heard;
+    new MutationObserver(() => {
+      const said = document.querySelector('[aria-live]')?.textContent?.trim();
+      if (said && said !== heard.at(-1)) heard.push(said);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  await connect(page);
+  await page.route('https://generativelanguage.googleapis.com/**', geminiRouter(DECK));
+  await page.route(PLANNER, anthropicRouter());
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  // The turn has ended once New handout can be pressed again; the live region is gone with it.
+  await expect(page.getByRole('button', { name: 'New handout' })).toBeEnabled({ timeout: 60_000 });
+  await expect(page.locator('[aria-live]')).toHaveCount(0);
+
+  const heard = await page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+  expect(heard).toContain('Inventory and numbering…');
+  expect(heard.at(-1)).toMatch(/^Checking claims: part (\d+) of \1$/);
+  expect(heard).not.toContain('Running…');
 });
