@@ -30,4 +30,6 @@ To move CI to a self-hosted runner:
 
    To go back to GitHub's machines, run `gh variable delete CI_RUNNER`.
 
+A self-hosted runner keeps its packages between jobs in `~/.pnpm-store`, so `pnpm install` reads them from disk and a slow connection does not fail a run. It downloads only what a changed `pnpm-lock.yaml` adds. To free the space, delete that folder; the next job fills it again.
+
 While the machine is off, CI waits, and `main` takes no merges. The `concurrency` block cancels a pull request's checks when a newer push replaces them, so a busy evening does not queue stale runs.

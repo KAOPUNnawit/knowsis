@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { LectureSource } from '../handout/source.ts';
 import { applyDeckReview, deckClaims, deckRawText, writeDeckClaim } from './factcheck.ts';
 import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { checkAnswers } from './questions.ts';
 
 const reg: LectureSource = {
   id: 'reg', name: 'Regulation of BP.pdf', pageCount: 2,
@@ -243,6 +244,118 @@ describe('deck fact-check', () => {
     expect(after.thai).toBeUndefined();
   });
 
+  /** Question R1 as an open question, its options lost, answered `answer`, with `keyAnswer` as the official key. */
+  const openR1 = (answer: string, keyAnswer: string | null = null, explanation?: string): DeckJob => {
+    const base = layered();
+    return {
+      ...base,
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, options: null, keyAnswer } : item)),
+      answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer, explanation: explanation ?? a.explanation, basis: keyAnswer ? ('key' as const) : a.basis } : a))],
+    };
+  };
+  const storedR1 = (job: DeckJob) => job.answers[0]!.find((a) => a.id === 'ac-1')!;
+
+  it.each(['approx. 5 mg', 'e.g. aspirin'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
+    expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${answer}. See slide 2.`))).toMatchObject({ answer, explanation: 'See slide 2.' });
+  });
+
+  it.each(['Hep. B. See slide 2.', 'Vagus nerve. X. See slide 2.'])('refuses "Answer: %s" (shape probe), whose lone letter may end the answer or open the reason', (fix) => {
+    expect(() => writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${fix}`)).toThrow(/Answer:/);
+  });
+
+  it('saves "Hep. B" typed on a line of its own under "Answer:"', () => {
+    expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer:\nHep. B\nSee slide 2.'))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 2.' });
+  });
+
+  it.each(['Amoxicillin p.o. See slide 2. It is on the list.', 'U.S. Food and Drug Administration. See slide 2.'])('refuses "Answer: %s" (shape probe), whose dotted abbreviation may end the answer or be part of it', (fix) => {
+    expect(() => writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${fix}`)).toThrow(/Answer:/);
+  });
+
+  it('reads an answer with a dotted abbreviation that the key repeats whole (shape probe), and keeps its Thai reasons', () => {
+    const fda = 'U.S. Food and Drug Administration';
+    const keyed = openR1(fda, fda, WHY);
+    const saved = writeDeckClaim(keyed, 'R1.a', `Answer: ${fda}. See slide 2.`);
+    expect(storedR1(saved)).toMatchObject({ answer: fda, explanation: 'See slide 2.', basis: 'key' });
+    expect(shown(saved).thai).toEqual(shown(keyed).thai);
+  });
+
+  it.each(['carotid sinus nerve มาจาก CN IX. See slide 2.', 'because slide 2 says so. See slide 2.', '2 slides say so. See slide 2.'])(
+    'refuses "Answer: Glossopharyngeal nerve. %s" (shape probe) on R1 keyed so, rather than store it glued and off the key',
+    (reason) => {
+      expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY), 'R1.a', `Answer: Glossopharyngeal nerve. ${reason}`)).toThrow(/Answer:/);
+    },
+  );
+
+  it.each(['carotid sinus nerve มาจาก CN IX', '2 slides say so'])(
+    'refuses "Answer: Glossopharyngeal nerve. %s", a line break and "See slide 2." (shape probe) on R1 keyed so, rather than store its first line as the answer',
+    (reason) => {
+      const fix = `Answer: Glossopharyngeal nerve. ${reason}\nSee slide 2.`;
+      expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY), 'R1.a', fix)).toThrow(/Answer:/);
+    },
+  );
+
+  it.each([
+    ['Glossopharyngeal nerve', 'carotid sinus nerve มาจาก CN IX. See slide 2.', 'line break'],
+    ['Hep. B', 'See slide 2.', 'full stop'],
+  ])('refuses "Answer: %s", a line break and "%s" (shape probe), and names the %s that may end the answer', (answer, reason, mark) => {
+    expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY), 'R1.a', `Answer: ${answer}\n${reason}`)).toThrow(
+      `Question R1: the ${mark} after "${answer.split('.')[0]}" may end the answer`,
+    );
+  });
+
+  it('saves an answer typed on a line of its own under "Answer:", with the reason on the next line, and keeps the key’s Thai reasons', () => {
+    const keyed = openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY);
+    const before = shown(keyed);
+    const kept = writeDeckClaim(keyed, 'R1.a', 'Answer:\nGlossopharyngeal nerve\ncarotid sinus nerve มาจาก CN IX. See slide 2.');
+    expect(storedR1(kept)).toMatchObject({ answer: 'Glossopharyngeal nerve', explanation: 'carotid sinus nerve มาจาก CN IX. See slide 2.', basis: 'key' });
+    expect([shown(kept).thai, shown(kept).say]).toEqual([before.thai, before.say]);
+    const fda = writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer:\nU.S. Food and Drug Administration\nSee slide 2.');
+    expect(storedR1(fda)).toMatchObject({ answer: 'U.S. Food and Drug Administration', explanation: 'See slide 2.' });
+  });
+
+  it('refuses "B. because …" or an initial on an open item keyed B, says what to type, and saves what is typed so', () => {
+    expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. because the slide says so. See slide 3.')).toThrow('Question R1: "B." may be the letter B or an initial');
+    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer:\nB\nbecause the slide says so. See slide 3.'))).toMatchObject({ answer: 'B', basis: 'key' });
+    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. 2 doses are given.'))).toMatchObject({ answer: 'B', explanation: '2 doses are given.', basis: 'key' });
+    // An initial on such an item is refused the same way; written with no space after it, the name is saved.
+    const vagus = 'The vagus carries the aortic arch afferents.';
+    expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', `Answer: N. vagus. ${vagus}`)).toThrow('"N." may be the letter N or an initial, as in "E. coli"');
+    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', `Answer: N.vagus. ${vagus}`))).toMatchObject({ answer: 'N.vagus', explanation: vagus, recallNote: 'The official key says B.' });
+  });
+
+  it.each([
+    ['a reason that opens with a number', 'Vagus nerve', '2 slides say so.'],
+    ['a reason that opens lower-case', 'Vagus nerve', 'because the slide says so.'],
+    ['an answer that ends in a dotted abbreviation', 'Amoxicillin p.o', 'See slide 2.'],
+    ['a reason that opens with a lone letter', 'Vagus nerve', 'X. See slide 2.'],
+  ])('refuses %s (shape probe), names its full stop, and saves the answer typed on a line of its own', (_, answer, reason) => {
+    expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer: ${answer}. ${reason}`)).toThrow(
+      `Question R1: the full stop after "${answer}" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line.`,
+    );
+    expect(storedR1(writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer:\n${answer}\n${reason}`))).toMatchObject({ answer, explanation: reason });
+  });
+
+  it('saves the Edit box of an answer stored with the key’s full stop unchanged as the answer without it, and keeps its Thai reasons', () => {
+    const stop = openR1('Glossopharyngeal nerve.', 'Glossopharyngeal nerve.', 'It carries the carotid sinus afferents.');
+    const box = deckRawText(stop, 'R1.a')!;
+    expect(box).toBe('Answer: Glossopharyngeal nerve.. It carries the carotid sinus afferents.');
+    const saved = writeDeckClaim(stop, 'R1.a', box);
+    expect(storedR1(saved)).toMatchObject({ answer: 'Glossopharyngeal nerve', explanation: 'It carries the carotid sinus afferents.', basis: 'key' });
+    expect([shown(saved).thai, shown(saved).say]).toEqual([shown(stop).thai, shown(stop).say]);
+  });
+
+  it('prints an open answer stored with the key’s full stop once, keeps its Thai reasons on a new reason, and checks it clean after a move back', () => {
+    const stop = openR1('Glossopharyngeal nerve.', 'Glossopharyngeal nerve.', 'It carries the carotid sinus afferents.');
+    const before = shown(stop);
+    expect((before.item as { ans: string }).ans).toBe('Glossopharyngeal nerve. It carries the carotid sinus afferents.');
+    const kept = shown(writeDeckClaim(stop, 'R1.a', `Answer: Glossopharyngeal nerve. ${WHY}`));
+    expect([kept.thai, kept.say]).toEqual([before.thai, before.say]);
+    const off = writeDeckClaim(stop, 'R1.a', 'Answer: Vagus nerve. The vagus carries it.');
+    const back = writeDeckClaim(off, 'R1.a', `Answer: Glossopharyngeal nerve. ${WHY}`);
+    expect(storedR1(back)).toMatchObject({ basis: 'key', recallNote: null });
+    expect(checkAnswers(back.answers[0]!, back.pool)).toEqual([]);
+  });
+
   const SAID = 'Follow the arrows from stretch to heart rate.';
   it('checks the summary, the opening, the SAY lines, a recall note and the tutor diagram, and an approved fix lands where it is read', async () => {
     const verdicts: Record<string, Verdict> = {
@@ -373,6 +486,20 @@ describe('deck fact-check', () => {
     const offStop = writeDeckClaim(stop, 'R1.a', 'Answer: B. Only CN IX.')!;
     expect(stored(offStop)).toMatchObject({ basis: 'handout', recallNote: 'The official key says A.' });
     expect(stored(writeDeckClaim(offStop, 'R1.a', 'Answer: A. The vagus carries it.')!)).toMatchObject({ basis: 'key', recallNote: null });
+    // So is a key of several letters written so, which a fix names by its letters, as on main.
+    const severalStop = { ...several, pool: several.pool.map((item) => (item.id === 'ac-1' ? { ...item, keyAnswer: 'AB.' } : item)) };
+    const offSeveral = writeDeckClaim(severalStop, 'R1.a', 'Answer: B. Only CN IX.')!;
+    expect(stored(writeDeckClaim(offSeveral, 'R1.a', 'Answer: AB. Both are marked.')!)).toMatchObject({ answer: 'AB', basis: 'key', recallNote: null });
+  });
+
+  it('keeps the note an answer moved off the official key gets out of the Claims, as it says only what the key says', () => {
+    const base = layered();
+    const keyed: DeckJob = { ...base, pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, keyAnswer: 'A' } : item)), answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, basis: 'key' as const } : a))] };
+    const notes = (job: DeckJob) => deckClaims(job).filter((c) => c.claim.id === 'R1.r').map((c) => c.claim.text);
+    expect(notes(keyed)).toEqual([`The recalled stem may have named the aortic arch. (question R1: “${STEM} Options: A. Vagus; B. Glossopharyngeal.”)`]);
+    const moved = writeDeckClaim(keyed, 'R1.a', 'Answer: B. The carotid sinus nerve is a branch of CN IX.');
+    expect(moved.answers[0]![0]!.recallNote).toBe('The official key says A.');
+    expect(notes(moved)).toEqual([]);
   });
 
   it('writing every claim’s own text back changes nothing in the deck', () => {

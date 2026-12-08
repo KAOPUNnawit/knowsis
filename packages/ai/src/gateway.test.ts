@@ -230,6 +230,65 @@ describe('gateway', () => {
     await expect(gateway.generate(request)).rejects.toMatchObject({ problem: 'refused' });
   });
 
+  describe('a request that must not be answered by some families (ADR 0004)', () => {
+    const verify = { ...request, role: 'verifier' as const };
+
+    it('sends the same requests as before when no model it would ask is of those families', async () => {
+      const sent = async (req: typeof request & { avoid?: string[] }) => {
+        const { fetch, seen } = fakeFetch((r) => (r.url.includes('anthropic') ? { json: claudeRefusal } : { json: gemini(json(topic)) }));
+        const answer = await createGateway({ connections, roles: best.roles, fallbacks: best.fallbacks, fetch }).generate(req);
+        return { answer, seen };
+      };
+      const before = await sent(request);
+      const after = await sent({ ...request, avoid: ['gpt'] });
+      expect(after.seen).toEqual(before.seen);
+      expect(after.answer).toEqual(before.answer);
+      expect(before.seen.map((s) => new URL(s.url).host)).toEqual(['api.anthropic.com', 'generativelanguage.googleapis.com']);
+    });
+
+    it('refuses a Role nothing fills before it looks for another family, and sends nothing', async () => {
+      const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
+      const roles: Partial<Roles> = { planner: best.roles.planner, writer: best.roles.writer };
+      const error = await createGateway({ connections, roles, fallbacks: best.fallbacks, fetch }).generate({ ...verify, avoid: ['gemini'] }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(GatewayError);
+      expect((error as GatewayError).problem).toBe('no-role');
+      expect(seen).toEqual([]);
+    });
+
+    it('skips the verifier of that family and asks the writer, which is no fallback', async () => {
+      const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
+      const answer = await createGateway({ connections, roles: best.roles, fallbacks: best.fallbacks, fetch }).generate({ ...verify, avoid: ['gemini'] });
+      expect(answer.model).toEqual(best.roles.writer);
+      expect(answer.fellBack).toBeUndefined();
+      expect(seen.map((s) => new URL(s.url).host)).toEqual(['api.anthropic.com']);
+    });
+
+    it('asks the next model of another family when that one declines, never one of the avoided family', async () => {
+      const roles: Roles = { ...best.roles, planner: { provider: 'openai', model: 'gpt-6.2-sol' } };
+      const { fetch, seen } = fakeFetch((r) => (r.url.includes('anthropic') ? { json: claudeRefusal } : { json: openaiResponse(json(topic)) }));
+      const answer = await createGateway({ connections, roles, fallbacks: best.fallbacks, fetch }).generate({ ...verify, avoid: ['gemini'] });
+      expect(answer.model).toEqual(roles.planner);
+      expect(answer.fellBack).toEqual({ from: best.roles.writer, by: 'knowsis' });
+      expect(seen.map((s) => new URL(s.url).host)).toEqual(['api.anthropic.com', 'api.openai.com']);
+    });
+
+    it('fails with refused when the one model of another family declines, and asks it only once', async () => {
+      const { fetch, seen } = fakeFetch((r) => (r.url.includes('anthropic') ? { json: claudeRefusal } : { json: gemini(json(topic)) }));
+      const gateway = createGateway({ connections, roles: best.roles, fallbacks: best.fallbacks, fetch });
+      await expect(gateway.generate({ ...verify, avoid: ['gemini'] })).rejects.toMatchObject({ problem: 'refused' });
+      expect(seen.map((s) => new URL(s.url).host)).toEqual(['api.anthropic.com']);
+    });
+
+    it('fails with same-family, sending nothing, when every model of the Preset is of those families', async () => {
+      const { fetch, seen } = fakeFetch(() => ({ json: claude(json(topic)) }));
+      const gateway = createGateway({ connections, roles: best.roles, fallbacks: best.fallbacks, fetch });
+      const error = await gateway.generate({ ...verify, avoid: ['gemini', 'claude'] }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(GatewayError);
+      expect(error).toMatchObject({ problem: 'same-family', provider: 'google' });
+      expect(seen).toHaveLength(0);
+    });
+  });
+
   it('asks once more when an answer does not fit the schema, then explains', async () => {
     const replies = [claude('{"title": "Heme"}'), claude(json(topic))];
     const { fetch } = fakeFetch(() => ({ json: replies.shift() ?? claude('not json') }));

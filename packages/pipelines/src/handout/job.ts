@@ -1,5 +1,5 @@
 import type { Answer, Gateway } from '@knowsis/ai';
-import { describeChoice, listCost } from '@knowsis/ai/catalog';
+import { ModelChoice, describeChoice, familyOf, listCost } from '@knowsis/ai/catalog';
 import { Flag, JobEvent, MDCU_MEDICINE, Review, SpecialtyProfile } from '@knowsis/core';
 import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
 import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
@@ -109,8 +109,11 @@ export function newHandoutJob(
   return HandoutJob.parse({ id, kind: 'handout', title, createdAt, subject: options.subject, batch: options.batch, profile: options.profile, source, papers: options.papers ?? [], done: [] });
 }
 
-/** Turns gateway Answers into log lines, so the Job shows every model that answered and every fallback. */
-export function logAnswers(stage: Stage, answers: Answer<unknown>[], now: Date): JobEvent[] {
+/**
+ * Turns gateway Answers into log lines, so the Job shows every model that answered and every fallback. A writer's
+ * Answers name the `unit` they became, such as "t2", so the fact-check knows who wrote it.
+ */
+export function logAnswers(stage: Stage, answers: Answer<unknown>[], now: Date, unit?: string): JobEvent[] {
   return answers.flatMap((answer) => {
     const at = now.toISOString();
     const call: JobEvent = {
@@ -120,6 +123,7 @@ export function logAnswers(stage: Stage, answers: Answer<unknown>[], now: Date):
       message: `${describeChoice(answer.model)} answered`,
       model: `${answer.model.provider}:${answer.model.model}`,
       tokens: answer.usage,
+      ...(unit ? { unit } : {}),
     };
     if (!answer.fellBack) return [call];
     const why = answer.fellBack.by === 'provider' ? 'the provider retried it on' : 'Knowsis retried it on';
@@ -129,9 +133,42 @@ export function logAnswers(stage: Stage, answers: Answer<unknown>[], now: Date):
       kind: 'fallback',
       message: `${describeChoice(answer.fellBack.from)} declined; ${why} ${describeChoice(answer.model)}.`,
       model: `${answer.model.provider}:${answer.model.model}`,
+      ...(unit ? { unit } : {}),
     };
     return [fallback, call];
   });
+}
+
+/**
+ * The model families that wrote a Claim's units, read from the Job's log, when a fallback wrote any of them; undefined
+ * when only the Roles' own models did. A Claim names its own unit and every unit its text was written from, so a summary
+ * names the pages it condensed. The fact-check asks a verifier of none of these families (ADR 0004).
+ * Every answer outside the fact-check names its unit, so one that names none was logged before units existed and may
+ * have written any unit.
+ */
+export function fallbackWriters(log: JobEvent[]): (units: readonly string[]) => string[] | undefined {
+  const writes = log.filter((e) => e.stage !== 'factcheck');
+  return (units) => {
+    const wrote = writes.filter((e) => e.unit === undefined || units.includes(e.unit));
+    if (!wrote.some((e) => e.kind === 'fallback')) return undefined;
+    return [...new Set(wrote.flatMap((e) => (e.kind === 'call' && e.model ? [familyNamed(e.model) ?? 'unknown'] : [])))];
+  };
+}
+
+/** The family of a model as a Job names it, such as "google:gemini-4-carbon"; undefined when it names no model. */
+const familyNamed = (named: string) => {
+  const at = named.indexOf(':');
+  const choice = ModelChoice.safeParse({ provider: named.slice(0, at), model: named.slice(at + 1) });
+  return choice.success ? familyOf(choice.data) : undefined;
+};
+
+/**
+ * Whether a Verdict an earlier run made stands on a Claim no model of `families` may check. Older code let any family
+ * check what a fallback wrote, so a Verdict by those families, or by a model the Job cannot name, does not; nor a stand-in.
+ */
+export function stillStands(verdict: CheckedVerdict, families: readonly string[] | undefined): boolean {
+  const family = familyNamed(verdict.model);
+  return !isStandIn(verdict) && (!families?.length || (family !== undefined && !families.includes(family)));
 }
 
 const withIssues = (job: HandoutJob, stage: Stage, issues: Issue[]): HandoutJob => ({
@@ -193,7 +230,7 @@ const clock = (deps: HandoutDeps) => deps.now?.() ?? new Date();
 const RUNNERS: Partial<Record<Stage, Runner>> = {
   async inventory(job, deps) {
     const { numbering, answers } = await readNumbering(deps.gateway, job.source, (p) => deps.image(p, 'view'));
-    return { ...job, numbering, log: [...job.log, ...logAnswers('inventory', answers, clock(deps))] };
+    return { ...job, numbering, log: [...job.log, ...logAnswers('inventory', answers, clock(deps), 'numbers')] };
   },
 
   async plan(job, deps) {
@@ -204,7 +241,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       pdf: await deps.pdf(),
       image: (p) => deps.image(p, 'view'),
     });
-    const next = { ...job, plan, pages: plan.topics.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps))] };
+    const next = { ...job, plan, pages: plan.topics.map(() => null), log: [...job.log, ...logAnswers('plan', answers, clock(deps), 'plan')] };
     return withIssues(next, 'plan', problems.map((message) => ({ stage: 'plan' as const, message })));
   },
 
@@ -246,14 +283,14 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       read.push({ file, items: kept });
       report.read.push({ file: file.name, year: file.year, kind: file.kind, kept: kept.length });
       report.dropped.push(...dropped.map((d) => ({ file: file.name, number: d.number, reason: d.reason })));
-      log = [...log, ...logAnswers('papers', answers, clock(deps))];
+      log = [...log, ...logAnswers('papers', answers, clock(deps), 'papers')];
     }
     const { pool, merged } = buildPool(read);
     const { kept, excluded } = capPerTopic(pool);
     const spots = await placeStations(deps.gateway, { files: spotKeys, outline: topicOutline(plan.topics, job.source), topicCount: plan.topics.length });
     report.read.push(...spotKeys.map((file) => ({ file: file.name, year: spotLabel(file), kind: file.kind, kept: spots.placed.filter((s) => s.file === file.id).length })));
     report.dropped.push(...spots.dropped);
-    log = [...log, ...logAnswers('papers', spots.answers, clock(deps))];
+    log = [...log, ...logAnswers('papers', spots.answers, clock(deps), 'spots')];
     report.merged = merged + spots.merged;
     report.dropped.push(
       ...excluded.map((item) => ({
@@ -288,7 +325,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
           ...current.issues.filter((i) => !(i.stage === 'pages' && i.topic === index + 1)),
           ...problems.map((message) => ({ stage: 'pages' as const, topic: index + 1, message })),
         ],
-        log: [...current.log, ...logAnswers('pages', answers, clock(deps))],
+        log: [...current.log, ...logAnswers('pages', answers, clock(deps), `t${index + 1}`)],
       };
       await deps.save(current);
     }
@@ -309,7 +346,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     const written = current.pages.flatMap((p) => (p ? [p] : []));
     if (current.summaries.length === 0) {
       const { summaries, answers } = await writeSummaries(deps.gateway, { topics: plan.topics, pages: written });
-      current = { ...current, summaries, log: [...current.log, ...logAnswers('pages', answers, clock(deps))] };
+      current = { ...current, summaries, log: [...current.log, ...logAnswers('pages', answers, clock(deps), 'sum')] };
       await deps.save(current);
     }
     if (job.profile.hooks && deps.dramas?.length && current.hooks.length === 0) {
@@ -320,7 +357,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       });
       const candidates = hookCandidates(deps.dramas, texts);
       const { hooks, answers } = await pickHooks(deps.gateway, { titles: plan.topics.map((t) => t.title), candidates });
-      current = { ...current, hooks, log: [...current.log, ...logAnswers('pages', answers, clock(deps))] };
+      current = { ...current, hooks, log: [...current.log, ...logAnswers('pages', answers, clock(deps), 'hook')] };
     }
     return current;
   },
@@ -353,29 +390,36 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
         const log = [...current.log, ...notes.map((message): JobEvent => ({ at, stage: 'build', kind: 'note', message }))];
         return settleStations(withIssues({ ...current, pages, log }, 'build', issues), measure, deps);
       }
-      const answers = [];
+      const calls: JobEvent[] = [];
       for (const { topic } of fixable) {
         const answer = await shortenTopicPage(deps.gateway, pages[topic]!, current.plan!.topics[topic]!);
-        answers.push(answer);
+        calls.push(...logAnswers('build', [answer], clock(deps), `t${topic + 1}`));
         // A shortened page that breaks a citation rule is worse than a long one: keep the long one.
         if (checkTopicPage(answer.data, current.plan!.topics[topic]!).every((p) => !p.includes('cites PDF page'))) {
           pages[topic] = answer.data;
           notes.push(`Topic ${topic + 1} ran long; the writer shortened it.`);
         }
       }
-      current = { ...current, pages, log: [...current.log, ...logAnswers('build', answers, clock(deps))] };
+      current = { ...current, pages, log: [...current.log, ...calls] };
       await deps.save(current);
     }
   },
 };
 
 // Each finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet; a
-// stand-in for a Claim the verifier skipped counts as none.
+// Verdict that no longer stands, such as a stand-in, counts as none.
 RUNNERS.factcheck = async (job, deps) => {
   const { plan } = job;
   if (!plan) throw new Error('The fact-check needs written pages.');
   const claims = jobClaims(job);
-  const kept = job.verdicts.filter((v) => !isStandIn(v) && claims.some((c) => c.claim.id === v.claimId));
+  // Each Claim's own unit and those its writer read: every writer reads the plan, a topic's page its past-paper items,
+  // and the summary every page.
+  const topic = (n: number) => [`t${n}`, ...(job.pool.some((i) => i.topic === n) ? ['papers'] : [])];
+  const unitsOf = ({ kind, topic: n }: (typeof claims)[number]) =>
+    ['plan', ...(kind === 'hook' ? ['hook'] : kind === 'summary' ? ['sum', ...plan.topics.flatMap((_, t) => topic(t + 1))] : topic(n!))];
+  const units = new Map(claims.map((c) => [c.claim.id, unitsOf(c)]));
+  const writers = fallbackWriters(job.log);
+  const kept = job.verdicts.filter((v) => units.has(v.claimId) && stillStands(v, writers(units.get(v.claimId)!)));
   const todo = claims.filter((c) => !kept.some((v) => v.claimId === c.claim.id));
   const evidence = async (pages: number[]) =>
     Promise.all(pages.map(async (page) => ({ page, text: job.source.pages[page - 1]?.text ?? '', image: await deps.image(page, 'view') })));
@@ -395,9 +439,9 @@ RUNNERS.factcheck = async (job, deps) => {
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): HandoutJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, clock(deps))] });
-  await verifyClaims(deps.gateway, { groups, outside }, async (done, total, finished) => {
+  await verifyClaims(deps.gateway, { groups, outside, avoid: (claim) => writers(units.get(claim.id)!) }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
-    paid.push(finished.answer);
+    if (finished.answer) paid.push(finished.answer);
     await deps.save(checked());
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
   });

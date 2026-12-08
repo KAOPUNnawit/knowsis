@@ -1,9 +1,8 @@
 import type { Claim, Flag, Locator, SpecialtyProfile } from '@knowsis/core';
 import type { Issue } from './job.ts';
-import type { TopicPage } from './pages.ts';
+import { bareAnswer, type CheckItem, type SummaryPage, type TopicPage } from './pages.ts';
 import type { PoolItem } from './papers.ts';
 import type { PlacedHook } from './hooks.ts';
-import type { CheckItem, SummaryPage } from './pages.ts';
 import type { TopicPlan } from './plan.ts';
 
 /** A Claim with where it sits on the handout, so a Flag can point at it and a Review can change it. */
@@ -75,7 +74,7 @@ export function handoutClaims(input: {
         label: `Topic ${n}, ${exam.label} item (${item.years.join(' · ')})`,
         kind: 'answer',
         topic: n,
-        ...(item.keyAnswer && key.answer.trim() === item.keyAnswer ? { note: OFFICIAL_KEY } : {}),
+        ...(item.keyAnswer && bareAnswer(key.answer) === bareAnswer(item.keyAnswer) ? { note: OFFICIAL_KEY } : {}),
       });
     }
     page.checks.forEach((item, i) => {
