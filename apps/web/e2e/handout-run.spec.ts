@@ -215,3 +215,38 @@ test('a Handout screen opened again while a sample loads shows that handout once
   expect(await handouts(page)).toBe(1);
   expect(planner).toHaveLength(1);
 });
+
+test('a Handout screen that did not start a failed read says why it failed, and no Job is made', async ({ page }) => {
+  const planner = await mockModels(page);
+  // Each Medicine download waits until the test fails it, as flaky wifi does a moment after the tap.
+  const downloads: Route[] = [];
+  await page.route(/samples\/cardiac-cycle\.pdf/, (route) => void downloads.push(route));
+  const lose = async (n: number) => {
+    await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(n);
+    await downloads[n - 1]!.fulfill({ status: 404 });
+  };
+
+  // Back from the Medicine sample for the Physics one: that screen started nothing, so it says why the Medicine read failed.
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Try the Medicine sample handout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toHaveText('Loading the Medicine sample…');
+  await page.goBack();
+  await page.getByRole('link', { name: 'Try the Physics sample handout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'not started' })).toHaveText('Another handout is still loading, so the Physics sample was not started.');
+  await lose(1);
+  await expect(page.getByRole('alert')).toHaveText('The Medicine sample did not load (HTTP 404).');
+  await expect(page.getByRole('button', { name: 'Medicine' })).toBeEnabled();
+
+  // The same from Handout ProMax opened on Home while the read runs.
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Try the Medicine sample handout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toHaveText('Loading the Medicine sample…');
+  await page.goto('#/');
+  await page.getByRole('link', { name: 'Start Handout ProMax' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toHaveText('Loading the Medicine sample…');
+  await lose(2);
+  await expect(page.getByRole('alert')).toHaveText('The Medicine sample did not load (HTTP 404).');
+  await expect(page.getByRole('button', { name: 'Medicine' })).toBeEnabled();
+  expect(await handouts(page)).toBe(0);
+  expect(planner).toHaveLength(0);
+});
