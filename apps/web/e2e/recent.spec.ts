@@ -3,8 +3,8 @@ import { CORS, connect, openMenu } from './fixtures.ts';
 
 const BUILT = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck'];
 const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
-const handout = (id: string, flags = 0) => ({
-  id, kind: 'handout', title: 'Heme', createdAt: new Date().toISOString(), done: BUILT, source,
+const handout = (id: string, flags = 0, title = 'Heme') => ({
+  id, kind: 'handout', title, createdAt: new Date().toISOString(), done: BUILT, source,
   flags: Array.from({ length: flags }, (_, i) => ({ id: `f${i}`, origin: 'verifier', severity: 'medium', kind: 'unsupported', message: 'Slide 2 does not say this.' })),
 });
 const deck = (id: string) => ({ id, kind: 'deck', createdAt: new Date().toISOString(), course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [] });
@@ -41,6 +41,24 @@ test('a Job with no open Flags reads Done', async ({ page }) => {
   await expect(recent(page).getByRole('link', { name: 'Heme, Handout, done' })).toContainText('Done');
 });
 
+test('the Job that is open is the current row, and no other row of its kind', async ({ page }) => {
+  await seed(page, [{ save: 'saveJob', job: handout('h-o1') }, { save: 'saveJob', job: handout('h-o2', 0, 'Bilirubin') }]);
+  await recent(page).getByRole('link', { name: /^Bilirubin, Handout/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bilirubin');
+  await openMenu(page);
+  await expect(recent(page).getByRole('link', { name: /^Bilirubin, Handout/ })).toHaveAttribute('aria-current', 'page');
+  await expect(recent(page).getByRole('link', { name: /^Heme, Handout/ })).not.toHaveAttribute('aria-current', 'page');
+});
+
+test('a long title is cut short on its line and leaves the sidebar its width', async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 820, 'On a phone the menu is as wide as the screen.');
+  await seed(page, [{ save: 'saveJob', job: handout('h-l1', 0, 'Heme metabolism and the porphyrias, with the lead poisoning cases from last year') }]);
+  const title = recent(page).locator('.title');
+  await expect(title).toBeVisible();
+  expect((await page.getByRole('complementary', { name: 'Knowsis' }).boundingBox())!.width).toBeLessThan(300);
+  expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+});
+
 test('with no Jobs there is no Recent section', async ({ page }) => {
   await connect(page);
   await page.goto('#/gallery');
@@ -75,7 +93,7 @@ test('a Job this tab is running shows Running on any screen, and its chip change
   });
   await seed(page, [{ save: 'saveDeck', job: deck('x-1') }]);
   const link = recent(page).getByRole('link', { name: /^CVS I, Deck/ });
-  await expect(link).toContainText('0 of 6');
+  await expect(link).toContainText('0 of 6 done');
 
   await page.goto('#/tutoring');
   await page.getByRole('button', { name: /^Continue/ }).click();
@@ -87,5 +105,5 @@ test('a Job this tab is running shows Running on any screen, and its chip change
 
   answer();
   await expect(link).not.toContainText('Running');
-  await expect(link).toContainText('0 of 6');
+  await expect(link).toContainText('0 of 6 done');
 });
