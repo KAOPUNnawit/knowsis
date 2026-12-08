@@ -25,6 +25,20 @@ async function mockModels(page: Page): Promise<string[]> {
   return planner;
 }
 
+/** Holds every file read in the page until `releaseReads`. */
+const holdReads = (page: Page) =>
+  page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    const held = new Promise<void>((done) => ((window as unknown as { releaseRead: () => void }).releaseRead = done));
+    File.prototype.arrayBuffer = async function (this: File) {
+      await held;
+      return read.call(this);
+    };
+  });
+const releaseReads = (page: Page) => page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
+/** How many Jobs this browser has saved, by the function that lists them. */
+const saved = (page: Page, list: string) => page.evaluate(async (list) => (await (await import(/* @vite-ignore */ '/knowsis/src/jobs.ts'))[list]()).length, list);
+
 test('each sample starts a handout with its PDF', async ({ page }) => {
   const planner = await mockModels(page);
   await page.goto('#/handout');
@@ -69,14 +83,7 @@ for (const { form, screen, list, made } of FORMS) {
       await route.fallback();
     });
     await page.goto(`#/${screen}`);
-    await page.evaluate(() => {
-      const read = File.prototype.arrayBuffer;
-      const held = new Promise<void>((done) => ((window as unknown as { releaseRead: () => void }).releaseRead = done));
-      File.prototype.arrayBuffer = async function (this: File) {
-        await held;
-        return read.call(this);
-      };
-    });
+    await holdReads(page);
     await page.getByRole('button', { name: 'Medicine' }).click();
 
     // Opened again, the screen shows the sample in hand and takes no second tap, while it loads and while it is read.
@@ -90,11 +97,32 @@ for (const { form, screen, list, made } of FORMS) {
     await again('Loading the Medicine sample…');
     fetched();
     await again('Reading cardiac-cycle.pdf');
-    await page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
+    await releaseReads(page);
 
     await made(page);
     await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left');
-    const saved = await page.evaluate(async (list) => (await (await import(/* @vite-ignore */ '/knowsis/src/jobs.ts'))[list]()).length, list);
-    expect(saved).toBe(1);
+    expect(await saved(page, list)).toBe(1);
+  });
+
+  test(`a sample read on the ${form} form is the run in hand on the form of an older Job opened from the Library, so a second tap starts no second Job`, async ({ page }) => {
+    await mockModels(page);
+    await page.goto(`#/${screen}`);
+    await page.getByRole('button', { name: 'Biology' }).click();
+    await expect(page.getByRole('alert')).toContainText('Anthropic says this account has no credit left', { timeout: 30_000 });
+    const now = page.locator('section[aria-live="polite"] h2');
+    await holdReads(page);
+    await page.getByRole('button', { name: `New ${form.toLowerCase()}` }).click();
+    await page.getByRole('button', { name: 'Medicine' }).click();
+    await expect(now).toHaveText('Reading cardiac-cycle.pdf', { timeout: 15_000 });
+
+    // The older Job's Open link names it in the address; its form, opened again, shows the read and takes no second sample.
+    await page.goto('#/library');
+    await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+    await page.locator('.row').getByRole('link', { name: 'Open' }).click();
+    await page.getByRole('button', { name: `New ${form.toLowerCase()}` }).click();
+    await expect(now).toHaveText('Reading cardiac-cycle.pdf');
+    await expect(page.getByRole('button', { name: 'Physics' })).toBeDisabled();
+    await releaseReads(page);
+    await expect.poll(() => saved(page, list), { timeout: 30_000 }).toBe(2);
   });
 }

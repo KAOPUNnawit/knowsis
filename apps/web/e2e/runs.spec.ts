@@ -79,6 +79,28 @@ for (const kind of Object.keys(JOBS) as Array<keyof typeof JOBS>) {
   });
 }
 
+test('a deck form opened again says why the deck’s last turn stopped, not why an earlier sample read failed', async ({ page }) => {
+  await page.route('https://api.anthropic.com/**', (route) =>
+    route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'No.' } }, headers: CORS }),
+  );
+  await page.route(/samples\/cardiac-cycle\.pdf/, (route) => route.fulfill({ status: 404, body: 'gone' }));
+  await connect(page);
+  await seed(page, 'deck');
+  await page.goto('#/tutoring');
+  const alert = page.getByRole('alert');
+  await page.getByRole('button', { name: 'New deck' }).click();
+  await page.getByRole('button', { name: 'Medicine' }).click();
+  await expect(alert).toHaveText('The Medicine sample did not load (HTTP 404).');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(alert).toHaveText('Anthropic returned an error (400).');
+
+  // The form and its alert are drawn together, so the alert is read once the form shows.
+  await page.getByRole('button', { name: 'New deck' }).click();
+  await expect(page.getByRole('heading', { name: 'Start from your course files' })).toBeVisible();
+  await expect(alert).toHaveText('Anthropic returned an error (400).');
+});
+
 test('a deck screen opened after a run stopped shows the deck as saved since, not as the run left it', async ({ page }) => {
   await page.route('https://api.anthropic.com/**', (route) =>
     route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'No.' } }, headers: CORS }),
