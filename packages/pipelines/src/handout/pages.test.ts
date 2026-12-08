@@ -48,6 +48,9 @@ describe('page rules', () => {
     ['a Check item with options but no letter', { ...page, checks: [{ ...page.checks[0]!, answer: 'PBG deaminase' }] }, /must be one letter/],
     ['no Check items on a topic with no AC items', { ...page, checks: [] }, /no AC items, so it takes one or two Check items/],
     ['a bullet that is only a tape target', bullet('[[porphobilinogen]]'), /"\[\[porphobilinogen\]\]" holds nothing but tape targets/],
+    ['a bare tape target that ends in a full stop', bullet('[[porphobilinogen]].'), /holds nothing but tape targets/],
+    ['a bare tape target whose only words are its contrast', { ...page, sections: [{ heading: 'Acute intermittent porphyria', bullets: [{ text: '[[porphobilinogen]]', contrast: 'Attacks follow fasting.', pages: [31] }] }] }, /holds nothing but tape targets/],
+    ['a bare tape target among bullets that state a fact', { ...page, sections: [{ heading: 'Acute intermittent porphyria', bullets: [{ text: 'ALA rises with [[fasting]] and [[phenobarbital]].', contrast: null, pages: [31] }, { text: '[[porphobilinogen]]', contrast: null, pages: [31] }] }] }, /"\[\[porphobilinogen\]\]" holds nothing but tape targets/],
   ])('catches %s', (_, broken, problem) => {
     expect(checkTopicPage(broken as TopicPage, topic).join('\n')).toMatch(problem);
   });
