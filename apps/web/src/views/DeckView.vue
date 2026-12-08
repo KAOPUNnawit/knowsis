@@ -36,9 +36,10 @@ const brand = ref('Peer support');
 const busy = ref<string>();
 const progress = ref(0);
 const error = ref<string>();
-/** A new deck this tab is reading. Having no Job yet, it shows on a screen that shows no deck or whose form is open. */
+/** The new deck this screen started reading, or found being read when it opened on no deck. */
 const reading = ref<string>();
-followRun(job, busy, progress, error, () => (!job.value || starting.value ? reading.value : undefined));
+// A screen with no deck shows that read to its end, its Job or why it stopped; a form open over a deck shows a read only while it is in hand.
+followRun(job, busy, progress, error, () => (!job.value ? reading.value : starting.value ? inHand('deck') : undefined));
 const running = computed(() => Boolean(busy.value));
 const printing = ref(false);
 const next = computed(() => (job.value ? nextDeckStage(job.value) : undefined));
@@ -139,7 +140,8 @@ async function start(sample?: Sample) {
     await saveDeck(job.value);
     await run();
   } catch (e) {
-    read.error = errorText(e, 'Building the deck');
+    // A form open over a deck stops following the read as it ends, so the screen that started it says why here.
+    error.value = read.error = errorText(e, 'Building the deck');
   } finally {
     // The first turn has taken the run over by now, or never started: either way the read is over.
     read.step = undefined;
