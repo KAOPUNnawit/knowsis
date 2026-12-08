@@ -5,7 +5,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { Role } from '@knowsis/core';
 import { APICallError, NoObjectGeneratedError, Output, generateText, type LanguageModel, type UserContent } from 'ai';
 import { z } from 'zod';
-import { type Connections, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice, familyOf, findModel } from './catalog.ts';
+import { type Connections, MODELS, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice, familyOf, findModel } from './catalog.ts';
 
 /** A PDF page as text plus an optional image, for models that cannot read PDF files. */
 export type PdfPage = { page: number; text: string; image?: Uint8Array };
@@ -70,6 +70,7 @@ export type Problem =
   | 'no-credit'
   | 'rate-limit'
   | 'no-model'
+  | 'no-role'
   | 'not-running'
   | 'small-context'
   | 'offline'
@@ -84,16 +85,37 @@ export class GatewayError extends Error {
   constructor(
     readonly problem: Problem,
     message: string,
-    readonly provider: ProviderId,
+    readonly provider?: ProviderId,
   ) {
     super(message);
     this.name = 'GatewayError';
   }
 }
 
+const ANY = 'add an AI key or a local model';
+const SEES = 'add an AI key or a local model that reads images';
+/** The providers whose models watch a YouTube link. No local model does, so there is none to pick by hand. */
+const WATCHES = [...new Set(MODELS.filter((m) => m.inputs.includes('youtube')).map((m) => PROVIDERS[m.provider]))].join(' or ');
+/** What a Role does and what fills it, for the sentence a person reads when nothing connected can. */
+const UNFILLED: Record<Role, { does: string; fix: string }> = {
+  planner: { does: 'plan', fix: `${ANY}, or pick a planner model` },
+  writer: { does: 'write', fix: `${ANY}, or pick a writer model` },
+  verifier: { does: 'check claims', fix: `${SEES}, or pick a verifier model` },
+  transcriber: { does: 'transcribe a Lecture link', fix: `add a ${WATCHES} key` },
+  vision: { does: 'read page images', fix: `${SEES}, or pick a vision model` },
+  coder: { does: 'build Playground apps', fix: `${ANY}, or pick a coder model` },
+  fast: { does: 'do small jobs', fix: `${ANY}, or pick a fast model` },
+};
+
+function noRole(role: Role): GatewayError {
+  const { does, fix } = UNFILLED[role];
+  return new GatewayError('no-role', `Nothing you connected can ${does} yet. In AI connections, ${fix}.`);
+}
+
 export interface GatewayOptions {
   connections: Connections;
-  roles: Roles;
+  /** A Role absent here is one nothing connected could fill. A request for it throws `no-role`; the other Roles run. */
+  roles: Partial<Roles>;
   fallbacks?: Partial<Roles>;
   fetch?: typeof globalThis.fetch;
 }
@@ -187,6 +209,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
   return {
     async browse(request) {
       const choice = roles[request.role];
+      if (!choice) throw noRole(request.role);
       const tools = webTools(choice);
       if (!tools) return { data: [], model: choice, usage: { input: 0, output: 0 } };
       try {
@@ -207,8 +230,11 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     },
     async generate(request) {
       const { role, avoid } = request;
-      const [primary, fallback] = avoid?.length ? otherFamilies(avoid, [roles[role], fallbacks[role], roles.writer, fallbacks.writer, roles.planner]) : [roles[role], fallbacks[role]];
-      if (!primary) throw new GatewayError('same-family', `No model in this Preset comes from a family other than ${avoid?.join(' or ')}.`, roles[role].provider);
+      const own = roles[role];
+      // An unfilled Role has no model to ask, whichever families the request avoids.
+      if (!own) throw noRole(role);
+      const [primary, fallback] = avoid?.length ? otherFamilies(avoid, [own, fallbacks[role], roles.writer, fallbacks.writer, roles.planner]) : [own, fallbacks[role]];
+      if (!primary) throw new GatewayError('same-family', `No model in this Preset comes from a family other than ${avoid?.join(' or ')}.`, own.provider);
       try {
         return await call(primary, request);
       } catch (error) {

@@ -279,8 +279,8 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         <template v-if="job">
           <template v-if="job.source === 'file'">{{ job.url }} · {{ t(job.durationSec) }} · transcribed on this computer by the Companion</template>
           <template v-else>
-            {{ job.channel ? `${job.channel} on YouTube` : 'YouTube' }} · {{ t(job.durationSec) }} · Thai with English terms ·
-            transcribed by {{ describeChoice(roles.transcriber) }}<template v-if="job.handout">
+            {{ job.channel ? `${job.channel} on YouTube` : 'YouTube' }} · {{ t(job.durationSec) }} · Thai with English terms<template v-if="roles.transcriber"> ·
+            transcribed by {{ describeChoice(roles.transcriber) }}</template><template v-if="job.handout">
               · {{ job.handout.terms.length }} key terms from “{{ job.handout.title }}” as spelling hints</template>
           </template>
         </template>

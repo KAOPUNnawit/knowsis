@@ -1,0 +1,230 @@
+import { type Page, expect, test } from '@playwright/test';
+import { CORS, DECK, HEME_PLAN, anthropicRouter, claudeJson, deckPdf, geminiJson, geminiRouter } from './fixtures.ts';
+
+const SAME_FAMILY = 'Checks use the same family as the writer. Add a second key for a stronger check.';
+/** The Fact-check Stage's line when a Role is unfilled or a family is unknown. */
+const NO_FAMILY = 'The verifier checks every claim blind';
+const LOCAL = ['gpt-oss:20b', 'gemma4:12b', 'qwen3.6:27b'];
+
+type Stored = { connections?: object; ai?: object };
+/** Starts a person with these Connections and choices. Set once, so a reload keeps what the screen saved. */
+async function startWith(page: Page, { connections, ai }: Stored = {}) {
+  await page.addInitScript(
+    ([c, a]) => {
+      if (c && !localStorage.getItem('synapse.connections')) localStorage.setItem('synapse.connections', c);
+      if (a && !localStorage.getItem('synapse.ai')) localStorage.setItem('synapse.ai', a);
+    },
+    [connections && JSON.stringify(connections), ai && JSON.stringify(ai)] as const,
+  );
+}
+const ANTHROPIC = { anthropic: { apiKey: 'sk-ant-e2e' } };
+const GOOGLE = { google: { apiKey: 'AIza-e2e' } };
+const presets = (page: Page) => page.getByRole('group', { name: 'Preset' }).getByRole('button');
+const warning = (page: Page) => page.getByRole('status').filter({ hasText: 'same family as the writer' });
+const status = (page: Page) => page.locator('.hero .status');
+const sidebar = (page: Page) => page.locator('.side .model');
+
+test('no key: Automatic is the first Preset and pressed, every Role says nothing is connected, and the home page asks for a key', async ({ page }) => {
+  await startWith(page);
+  await page.goto('#/connections');
+  await expect(presets(page).first()).toHaveText('Automatic');
+  await expect(presets(page).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Writer model')).toHaveValue('');
+  await expect(page.getByLabel('Writer model').locator('option:checked')).toHaveText('Nothing connected fills this Role');
+  await expect(warning(page)).toHaveCount(0);
+  await page.goto('#/');
+  await expect(status(page)).toContainText('No AI is connected yet');
+});
+
+test('one key: one family writes and checks, with one warning, and the screens name the models', async ({ page }) => {
+  await startWith(page, { connections: ANTHROPIC });
+  await page.goto('#/connections');
+  await expect(page.getByLabel('Writer model')).toHaveValue('anthropic|claude-sonnet-5-5');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('anthropic|claude-sonnet-5-5');
+  await expect(page.getByLabel('Transcriber model')).toHaveValue('');
+  await expect(page.getByText('Same family as the writer', { exact: true })).toBeVisible();
+  await expect(page.getByText(SAME_FAMILY)).toHaveCount(1);
+  await expect(page.getByText('same model family')).toHaveCount(0);
+  // The Roles heading states the rule, so it does not contradict the badge and the warning under it.
+  await expect(page.getByRole('region', { name: 'Roles' }).getByText(/model family/)).toHaveText('The verifier should come from a different model family than the writer');
+
+  await page.goto('#/');
+  await expect(status(page)).toContainText(/Ready\s*Claude Sonnet 5\.5 writes, Claude Sonnet 5\.5 checks\. No transcriber yet: a Lecture link needs a Google Gemini key\./);
+  await expect(status(page)).not.toContainText('not connected');
+  await expect(sidebar(page)).toContainText('Preset · Automatic');
+  await expect(sidebar(page)).toContainText('Claude Sonnet 5.5 writes');
+});
+
+/** The Fact-check Stage's line on the screen of a stored handout none of whose Stages has run. */
+async function factcheckLine(page: Page) {
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.evaluate(async () => {
+    const { saveJob } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const source = { id: 'h-258', name: 'heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+    await saveJob({ id: 'h-258', kind: 'handout', title: 'Heme', createdAt: '2026-12-07T10:00:00.000Z', done: [], source } as never);
+  });
+  await page.goto('#/handout?job=h-258');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme');
+  return page.locator('.steps li').filter({ hasText: 'Fact-check' }).locator('.d');
+}
+
+test('the Fact-check Stage of a handout says which family will check: the writer’s own with one key, another with two', async ({ page, browser }) => {
+  await startWith(page, { connections: ANTHROPIC });
+  const one = await factcheckLine(page);
+  await expect(one).toHaveText('A model from the writer’s own family checks every claim blind');
+
+  const second = await (await browser.newContext()).newPage();
+  await startWith(second, { connections: { ...ANTHROPIC, ...GOOGLE } });
+  await expect(await factcheckLine(second)).toHaveText('A model from another family checks every claim blind');
+  await second.context().close();
+});
+
+test('two models of no known family: no screen names a family', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } }, ai: { localModels: ['phi4:14b', 'mystery:1b'] } });
+  await page.goto('#/connections');
+  await page.getByLabel('Writer model').selectOption('local|phi4:14b');
+  await page.getByLabel('Verifier model').selectOption('local|mystery:1b');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('local|mystery:1b');
+  await expect(page.getByText('Other family')).toHaveCount(0);
+  await expect(page.getByText('Same family as the writer', { exact: true })).toHaveCount(0);
+  await expect(warning(page)).toHaveCount(0);
+  await expect(await factcheckLine(page)).toHaveText(NO_FAMILY);
+});
+
+test('one model of no known family on both Roles: the screens say the writer’s own family checks', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } }, ai: { localModels: ['phi4:14b'] } });
+  await page.goto('#/connections');
+  await page.getByLabel('Writer model').selectOption('local|phi4:14b');
+  await page.getByLabel('Verifier model').selectOption('local|phi4:14b');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('local|phi4:14b');
+  await expect(page.getByText('Other family')).toHaveCount(0);
+  await expect(page.getByText('Same family as the writer', { exact: true })).toHaveCount(1);
+  await expect(warning(page)).toHaveCount(1);
+  await expect(await factcheckLine(page)).toHaveText('A model from the writer’s own family checks every claim blind');
+});
+
+test('a writer but no verifier: the Fact-check Stage names no family', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } }, ai: { localModels: ['qwen3.6:27b'] } });
+  await page.goto('#/connections');
+  await expect(page.getByLabel('Writer model')).toHaveValue('local|qwen3.6:27b');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('');
+  await expect(await factcheckLine(page)).toHaveText(NO_FAMILY);
+});
+
+test('two families: no warning, and a second key added later takes over without a stored result', async ({ page }) => {
+  await startWith(page, { connections: ANTHROPIC });
+  await page.goto('#/connections');
+  await expect(page.getByText(SAME_FAMILY)).toHaveCount(1);
+  await page.evaluate(() => {
+    localStorage.setItem('synapse.connections', JSON.stringify({ anthropic: { apiKey: 'sk-ant-e2e' }, google: { apiKey: 'AIza-e2e' } }));
+  });
+  await page.reload();
+  await expect(page.getByLabel('Writer model')).toHaveValue('anthropic|claude-sonnet-5-5');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('google|gemini-4-hydrogen');
+  await expect(page.getByLabel('Transcriber model')).toHaveValue('google|gemini-4-hydrogen');
+  await expect(page.getByText('Other family')).toBeVisible();
+  await expect(warning(page)).toHaveCount(0);
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem('synapse.ai'))) ?? '{}')).not.toHaveProperty('roles');
+
+  await page.goto('#/');
+  await expect(status(page)).toContainText(/Ready\s*Claude Sonnet 5\.5 writes, Gemini 4 Hydrogen checks\./);
+  await expect(status(page)).not.toContainText('No transcriber');
+});
+
+test('a local server only: the models it lists write and check, and the transcriber is named as missing', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } }, ai: { localModels: LOCAL } });
+  await page.goto('#/connections');
+  await expect(page.getByLabel('Writer model')).toHaveValue('local|gpt-oss:20b');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('local|gemma4:12b');
+  await expect(page.getByLabel('Transcriber model')).toHaveValue('');
+  await expect(warning(page)).toHaveCount(0);
+  await page.goto('#/');
+  await expect(status(page)).toContainText(/Ready\s*gpt-oss 20B writes, Gemma 4 12B checks\. No transcriber yet/);
+});
+
+test('a local server that lists no known model: the home page names the Roles nothing fills', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } } });
+  await page.goto('#/');
+  await expect(status(page)).toContainText(/One more step\s*Nothing you connected can fill the planner, writer, verifier and vision\./);
+  await expect(sidebar(page)).toContainText('Nothing connected can write yet');
+});
+
+test('a stored named Preset is kept, and behaves as before', async ({ page }) => {
+  await startWith(page, { connections: ANTHROPIC, ai: { preset: 'best' } });
+  await page.goto('#/connections');
+  await expect(page.getByRole('button', { name: 'Best quality' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(presets(page).first()).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByLabel('Writer model')).toHaveValue('anthropic|claude-opus-5-5');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('google|gemini-4-carbon');
+  await page.goto('#/');
+  await expect(status(page)).toContainText('Your models run on Google Gemini, which is not connected.');
+  await expect(sidebar(page)).toContainText('Preset · Best quality');
+});
+
+test('a per-Role pick applies on top of Automatic and survives a reload', async ({ page }) => {
+  await startWith(page, { connections: { ...ANTHROPIC, ...GOOGLE } });
+  await page.goto('#/connections');
+  await page.getByLabel('Verifier model').selectOption('anthropic|claude-opus-5-5');
+  await expect(page.getByText(SAME_FAMILY)).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByLabel('Verifier model')).toHaveValue('anthropic|claude-opus-5-5');
+  await expect(presets(page).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText(/1 role changed from Automatic/)).toBeVisible();
+});
+
+test('a Job that needs a Role nothing fills says which Role and what to connect, before sending anything', async ({ page }) => {
+  await startWith(page, { connections: ANTHROPIC });
+  await page.route('https://www.youtube.com/oembed**', (route) => route.fulfill({ json: { title: 'CVS EP.1', author_name: 'Academic' }, headers: { 'access-control-allow-origin': '*' } }));
+  await page.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `window.YT = { Player: function (el, opts) {
+  this.seekTo = function () {}; this.playVideo = function () {}; this.getDuration = function () { return 1500; }; this.destroy = function () {};
+  var self = this; setTimeout(function () { opts.events.onReady({ target: self }); }, 0);
+} };
+window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady();`,
+  }));
+  const sent: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => (sent.push(route.request().url()), route.abort()));
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
+  await expect(page.getByText('Nothing you connected can transcribe a Lecture link yet. In AI connections, add a Google Gemini key.')).toBeVisible();
+  expect(sent).toEqual([]);
+  // Nothing was transcribed, and no model would have, so the header does not say it was.
+  await expect(page.locator('.head .lede')).toContainText('Thai with English terms');
+  await expect(page.locator('.head .lede')).not.toContainText('transcribed');
+});
+
+test('two keys: a plan Claude declines goes to Gemini, Automatic’s fallback, the log says so, and the handout goes on', async ({ page, browser }) => {
+  await startWith(page, { connections: { ...ANTHROPIC, ...GOOGLE } });
+  const PLANNING = 'planning a follow-along lecture handout';
+  const claude = anthropicRouter();
+  const gemini = geminiRouter(DECK);
+  // On Automatic, Claude also reads the slide numbers.
+  await page.route('https://api.anthropic.com/**', (route) => {
+    const raw = route.request().postData() ?? '';
+    if (raw.includes(PLANNING)) return route.fulfill({ json: { ...claudeJson(null), content: [{ type: 'text', text: '' }], stop_reason: 'refusal' }, headers: CORS });
+    if (!raw.includes('You read printed slide numbers')) return claude(route);
+    const pages = [...raw.matchAll(/PDF page (\d+):/g)].map(([, n]) => ({ page: Number(n), printed: DECK[Number(n) - 1]!.printed }));
+    return route.fulfill({ json: claudeJson({ pages }), headers: CORS });
+  });
+  await page.route('https://generativelanguage.googleapis.com/**', (route) =>
+    (route.request().postData() ?? '').includes(PLANNING) ? route.fulfill({ json: geminiJson(HEME_PLAN), headers: CORS }) : gemini(route),
+  );
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
+  const log = await page.evaluate(async () => (await (await import(/* @vite-ignore */ '/knowsis/src/jobs.ts')).listJobs())[0].log.map((e: { message: string }) => e.message));
+  expect(log).toContain('Claude Sonnet 5.5 declined; Knowsis retried it on Gemini 4 Neon.');
+});
+
+test('a local server with no known model: Playground says the coder needs a model, and Send stays off', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } } });
+  await page.goto('#/playground');
+  await expect(page.getByText('The coder needs a model.')).toBeVisible();
+  await page.getByLabel('Describe the site or the change').fill('A quiz');
+  await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled();
+});
