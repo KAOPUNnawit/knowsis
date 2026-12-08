@@ -10,9 +10,9 @@ type Provider = ProviderId;
 const LOCAL = MODELS.filter((m) => m.provider === 'local').map((m) => m.id);
 const auto = (connected: ReadonlySet<Provider>) => automaticRoles(connected, { localModels: LOCAL });
 
-/** What a Role needs, read from the catalog: the transcriber hears audio, vision reads images, the Companion only transcribes. */
+/** What a Role needs, read from the catalog: the transcriber hears audio, vision and the verifier read images, the Companion only transcribes. */
 const fits = (m: ModelInfo, role: Role) =>
-  role === 'transcriber' ? m.inputs.includes('audio') : m.provider !== 'companion' && (role !== 'vision' || m.inputs.includes('image'));
+  role === 'transcriber' ? m.inputs.includes('audio') : m.provider !== 'companion' && ((role !== 'vision' && role !== 'verifier') || m.inputs.includes('image'));
 /** The catalogued models the connected providers offer for a Role. */
 const offered = (connected: ReadonlySet<Provider>, role: Role) => MODELS.filter((m) => connected.has(m.provider) && fits(m, role));
 
@@ -255,12 +255,29 @@ describe('automaticRoles: a model on your computer only when the server has it',
     }
   });
 
-  it('Claude and a server with only gpt-oss: gpt-oss checks Claude, and no other local model is named', () => {
-    const r = automaticRoles(new Set(['anthropic', 'local']), { localModels: ['gpt-oss:20b'] });
-    expect(r.roles.writer).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5' });
-    expect(r.roles.verifier).toEqual({ provider: 'local', model: 'gpt-oss:20b' });
-    expect(r.sameFamily).toBe(false);
+  it.each(lists)('%s: in every combination each Role and each fallback reads what its Role needs', (_n, localModels) => {
+    for (const connected of COMBINATIONS) {
+      const { roles, fallbacks } = automaticRoles(connected, localModels ? { localModels } : {});
+      for (const role of Role.options) for (const c of [roles[role], fallbacks[role]]) if (c) expect(fits(findModel(c)!, role), `${name(connected)} ${role}`).toBe(true);
+    }
+  });
+
+  const cloud = ['anthropic', 'google', 'openai'] as const;
+  const withGptOss = cloud.flatMap((p) => [[p, new Set<Provider>([p, 'local'])], [p, new Set<Provider>([p, 'local', 'companion'])]] as const);
+  it.each(withGptOss.map(([p, s]) => [name(s), p, s] as const))('%s and a server with only gpt-oss: gpt-oss reads no images, so %s checks itself, with the warning', (_n, provider, connected) => {
+    const r = automaticRoles(connected, { localModels: ['gpt-oss:20b'] });
+    expect(r.roles.writer?.provider).toBe(provider);
+    expect(r.roles.verifier?.provider).toBe(provider);
+    expect(r.sameFamily).toBe(true);
+    if (r.sameFamily) expect(r.warning).toBe(SAME_FAMILY_WARNING);
     expect(new Set(named(r).filter((c) => c.provider === 'local').map((c) => c.model))).toEqual(new Set(['gpt-oss:20b']));
+  });
+
+  it('a server with only gpt-oss alone: gpt-oss writes, and the verifier is missing', () => {
+    const r = automaticRoles(new Set(['local']), { localModels: ['gpt-oss:20b'] });
+    expect(r.roles.writer).toEqual({ provider: 'local', model: 'gpt-oss:20b' });
+    expect(r.roles.verifier).toBeUndefined();
+    expect(missing(r)).toEqual(['verifier', 'transcriber', 'vision']);
   });
 
   it('Claude and a server with no models: Claude checks itself, with the warning', () => {
@@ -339,13 +356,18 @@ describe('automaticRoles: the result drives the gateway as it is', () => {
 
   /** How many families the connected providers offer to write, read from the catalog. */
   const families = (connected: ReadonlySet<Provider>) => new Set(offered(connected, 'writer').map((m) => m.family)).size;
+  /** How many families offered can check, outside the writer's, read from the catalog. */
+  const checkers = (connected: ReadonlySet<Provider>) => {
+    const writer = auto(connected).roles.writer;
+    return new Set(offered(connected, 'verifier').map((m) => m.family).filter((f) => !writer || f !== familyOf(writer))).size;
+  };
   const refusals = COMBINATIONS.filter((s) => families(s) > 0).flatMap((s) => (['planner', 'writer', 'verifier'] as const).map((refuser) => [name(s), refuser, s] as const));
 
   it.each(refusals)('%s, the %s refuses: another family answers, and checks come from a family that did not write whenever three are offered', async (_n, refuser, connected) => {
     const n = families(connected);
     const outcome = answeredBy(connected, refuser === 'planner' ? 'planner' : 'writer', refuser);
-    // A fallback is another family than its Role's; the verifier's is never the writer's either, so it needs a third.
-    if (n < (refuser === 'verifier' ? 3 : 2)) return expect(outcome).rejects.toMatchObject({ problem: 'refused' });
+    // A fallback is another family than its Role's; the verifier's is never the writer's either, so it needs two families that check.
+    if (refuser === 'verifier' ? checkers(connected) < 2 : n < 2) return expect(outcome).rejects.toMatchObject({ problem: 'refused' });
     const { wrote, checked } = await outcome;
     expect(wrote !== checked).toBe(n >= 3);
   });
