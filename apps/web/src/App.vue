@@ -98,8 +98,8 @@ const main = [
     </aside>
     <main ref="screen" class="main" tabindex="-1" @click="menuOpen = false">
       <div class="wrap">
-        <!-- The Review screen loads its handout once, so another handout mounts it again. -->
-        <RouterView :key="route.name === 'review' ? route.fullPath : ''" />
+        <!-- A screen loads its Job once, so another Job in the address mounts it again. -->
+        <RouterView :key="String(route.query.job ?? '')" />
       </div>
     </main>
   </div>

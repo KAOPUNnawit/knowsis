@@ -1,13 +1,18 @@
 import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, Workspace } from '@knowsis/pipelines';
 import { createStore, get, set, del, keys } from 'idb-keyval';
+import { ref } from 'vue';
 import { type AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
 
 // Jobs, lecture PDFs and page images live in this browser's IndexedDB, never on a server.
 const jobs = createStore('synapse-jobs', 'jobs');
 const files = createStore('synapse-files', 'files');
 
+/** Counts the Jobs this tab has saved, removed or imported, so a list of Jobs knows to read them again. */
+export const stored = ref(0);
+
 export async function saveJob(job: HandoutJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), jobs);
+  stored.value++;
 }
 
 export async function loadJob(id: string): Promise<HandoutJob | undefined> {
@@ -29,6 +34,7 @@ export async function deleteJob(job: HandoutJob): Promise<void> {
     await del(`full:${job.id}:${p.page}`, files);
     await del(`view:${job.id}:${p.page}`, files);
   }
+  stored.value++;
 }
 
 /** Stores a file as bytes: Safari Private Browsing refuses to store a Blob in IndexedDB. */
@@ -55,6 +61,7 @@ const lectures = createStore('synapse-lectures', 'lectures');
 
 export async function saveLecture(job: LectureJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), lectures);
+  stored.value++;
 }
 
 export async function listLectures(): Promise<LectureJob[]> {
@@ -67,6 +74,7 @@ const decks = createStore('synapse-decks', 'decks');
 
 export async function saveDeck(job: DeckJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), decks);
+  stored.value++;
 }
 
 export async function listDecks(): Promise<DeckJob[]> {
@@ -91,6 +99,7 @@ const cases = createStore('knowsis-cases', 'cases');
 
 export async function saveCase(job: CaseJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), cases);
+  stored.value++;
 }
 
 export async function listCases(): Promise<CaseJob[]> {
@@ -103,6 +112,7 @@ const spots = createStore('knowsis-spots', 'spots');
 
 export async function saveSpot(job: SpotJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), spots);
+  stored.value++;
 }
 
 export async function listSpots(): Promise<SpotJob[]> {
@@ -148,5 +158,6 @@ export async function importJob(zip: Blob, replace: (job: AnyJob) => boolean): P
   if ((await get(job.id, stores[job.kind])) && !replace(job)) return undefined;
   for (const [key, bytes] of incoming) await putFile(key, bytes);
   await set(job.id, job, stores[job.kind]);
+  stored.value++;
   return job;
 }

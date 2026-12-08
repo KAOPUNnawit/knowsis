@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { current, live, turns } from '../handouts.ts';
-import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs } from '../jobs.ts';
+import { current, live } from '../handouts.ts';
+import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs, stored } from '../jobs.ts';
 import { type AnyJob } from '../job-zip.ts';
 import { tabRuns } from '../runs.ts';
 import { type JobStatus, jobStatus } from '../status.ts';
@@ -11,13 +11,10 @@ const LIMIT = 5;
 const route = useRoute();
 const jobs = ref<AnyJob[]>([]);
 
-// The saved Jobs are read again when the screen changes, when the handout runner ends a turn, and when a run starts or ends.
-const runningIds = computed(() =>
-  [...Object.keys(tabRuns), ...Object.keys(live).filter((id) => live[id]!.step !== undefined)].sort().join(),
-);
+// The saved Jobs are read again when this tab stores one and when the screen changes, which is when another tab's work shows.
 let reads = 0;
 watch(
-  [() => route.fullPath, turns, runningIds],
+  [() => route.fullPath, stored],
   async () => {
     const read = ++reads;
     const all = (await listAllJobs()).slice(0, LIMIT);
