@@ -406,6 +406,69 @@ describe('deck flowcharts a fallback writer wrote (#181)', () => {
     expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 36 });
   });
 
+  it.each([
+    ['alone', [at('S', 1, 3)], [2, 3], { 'S-C1': 'Sound slides.pdf, p.2' }, [['audiogram', 2], ['audiogram_2', 3]], { 'Section S: cites page 2, sent with pages 1 and 2 and 3': 18, 'Section S: cites page 3, sent with pages 1 and 2 and 3': 18 }, 'Section S: Flowchart "audiogram_2" was drawn under the same id as flowchart "audiogram" in this section, so it has an id of its own and no card shows it.'],
+    ['after section S drew that id', [at('S', 1, 2), at('T', 3, 3)], [3, 3], { 'S-C1': 'Sound slides.pdf, p.2', 'T-C1': 'Sound slides.pdf, p.3' }, [['audiogram', 2], ['audiogram_2', 3], ['audiogram_3', 3]], { 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 36 }, 'Section T: Flowchart "audiogram_3" was drawn under the same id as flowchart "audiogram_2" in this section, so it has an id of its own and no card shows it.'],
+  ] as const)('stores two flowcharts the last section draws under one id in every reply apart, so no two flowcharts or Claims share an id (%s)', async (_, sections, pages, cards, stored, checks, flag) => {
+    // The last section's writer draws the audiogram flowchart twice, from the pages given, and places "@flow:audiogram" once.
+    const last = sections.at(-1)!.id;
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes(`Section ${last}, Lecture`) ? { cards: [{ ...cardWithFlow, figures: [{ page: pages[0], caption: 'Audiogram decision chart' }] }], flows: pages.map((page) => ({ ...validModelFlow(), page })) }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { sent, job } = await run([...sections], () => false, { planned: true, answer });
+    expect(job.flows!.map((f) => [f.id, f.cite.page])).toEqual(stored);
+    expect(shown(job)).toEqual(cards);
+    const ids = deckClaims(job).map((c) => c.claim.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(flowChecks(job, sent)).toEqual(checks);
+    expect(job.flags.map((f) => [f.severity, f.message])).toEqual([['medium', flag]]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(true);
+  });
+
+  it.each([
+    ['in plan order', ['S', 'T'], 'audiogram_2'],
+    ['when T is planned first', ['T', 'S'], 'audiogram'],
+  ])('shows section S’s flowchart on no card of section T whose line names it, and keeps its Claims with S (%s)', async (_, order, line) => {
+    // Section T's card places "@flow:audiogram" through every repair, though T draws no flowchart.
+    const sections = order.map((id) => (id === 'S' ? at('S', 1, 2) : at('T', 3, 3)));
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, figures: [{ page: 3, caption: 'Audiogram decision chart' }] }] }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { sent, job } = await run(sections, () => false, { planned: true, answer });
+    expect(shown(job)).toEqual({ 'S-C1': 'Sound slides.pdf, p.2', 'T-C1': undefined });
+    expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18 });
+    expect(job.issues).toEqual([{ stage: 'cards', section: 'T', message: `card 1 ("Pure-tone audiogram") places "@flow:${line}", but a card has no flow widget. Remove that line.` }]);
+    expect(job.flags.filter((f) => f.severity === 'high').map((f) => f.message)).toEqual([`Card T-C1 places "@flow:${line}", but no flowchart with id "${line}" exists in this deck.`]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('leaves a section T line that places none of T’s flowcharts naming none, though T’s own flowchart moves', async () => {
+    // T draws "audiogram", whose id S has, and places it and "@flow:audiogram_2", which T never draws, through every repair.
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, lines: [...cardWithFlow.lines, '@flow:audiogram_2'], figures: [{ page: 3, caption: 'Audiogram decision chart' }] }], flows: [{ ...validModelFlow(), page: 3 }] }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { job } = await run([at('S', 1, 2), at('T', 3, 3)], () => false, { planned: true, answer });
+    expect(job.flows!.map((f) => [f.id, f.cite.page])).toEqual([['audiogram', 2], ['audiogram_3', 3]]);
+    expect(job.issues).toEqual([{ stage: 'cards', section: 'T', message: 'card 1 ("Pure-tone audiogram") places "@flow:audiogram_2", which matches no flowchart in this section.' }]);
+    expect(job.flags.filter((f) => f.severity === 'high').map((f) => f.message)).toEqual(['Card T-C1 places "@flow:audiogram_2", but no flowchart with id "audiogram_2" exists in this deck.']);
+  });
+
+  it('names section T’s flowchart by the id it is stored under in the cards issue that lasts through every repair', async () => {
+    // T's flowchart moves to "audiogram_2", and every reply keeps a cut-off its slide lacks.
+    const lacking = { ...validModelFlow(), page: 3, edges: validModelFlow().edges.map((e, k) => (k === 2 ? { ...e, cutoff: '≥ 99 dB' } : e)) };
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, figures: [{ page: 3, caption: 'Audiogram decision chart' }] }], flows: [lacking] }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { job } = await run([at('S', 1, 2), at('T', 3, 3)], () => false, { planned: true, answer });
+    const lacks = 'Flowchart "audiogram_2": cut-off "≥ 99 dB" on edge "q2 -> mix" does not appear in cited slide p.3 text.';
+    expect(job.issues).toEqual([{ stage: 'cards', section: 'T', message: lacks }]);
+    expect(job.flags.map((f) => [f.severity, f.message])).toEqual([['medium', `Section T: ${lacks}`], ['high', lacks]]);
+  });
+
   // Section T draws its flowchart but places it on no card, and gives it the id of the one S's card places; the deck keeps
   // both (#267). The plan is in place, so the cards' writers alone decide who may check either flowchart.
   const unplaced = { placesT: false, planned: true };

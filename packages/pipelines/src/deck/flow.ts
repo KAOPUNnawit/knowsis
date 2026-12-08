@@ -47,27 +47,47 @@ export const toDeckFlow = (raw: ModelDeckFlow, sourceId: string): DeckFlow => ({
   cases: raw.cases.map((c) => ({ id: c.id, label: c.label, vignette: c.vignette, path: c.path, expected: c.expected, ...opt('cite', c.cite) })),
 });
 
+const flowLine = (line: string) => /^@flow:(\w+)$/.exec(line.trim())?.[1];
+const placed = (cards: Array<{ lines: string[] }>) => cards.flatMap((c) => c.lines.flatMap((l) => flowLine(l) ?? []));
+
 /**
- * Gives a section's flowcharts ids that no `stored` flowchart has, so that a flowchart id names one flowchart in the deck
- * (#267): one whose id is taken moves to the first free "<id>_<n>", and the section's cards place it under that id.
+ * Gives a section's flowcharts and `@flow:` lines ids the rest of the deck does not use, so that a flowchart id names one
+ * flowchart and a card shows only a flowchart its own section drew (#267, #279). An id the section draws or places that a
+ * stored flowchart or a stored card's line already has moves to the first free "<id>_<n>"; the section's lines and the
+ * first flowchart it drew under that id follow it. A later flowchart the section drew under one id gets a free id that no
+ * card places, and a note says so.
  */
-export function ownFlowIds<C extends { lines: string[] }>(cards: C[], flows: DeckFlow[], stored: DeckFlow[]): { cards: C[]; flows: DeckFlow[] } {
-  const taken = new Set([...stored, ...flows].map((f) => f.id));
-  const moved = new Map<string, string>();
-  for (const { id } of flows) {
-    if (!stored.some((f) => f.id === id)) continue;
+export function ownFlowIds<C extends { lines: string[] }, F extends { id: string }>(
+  cards: C[],
+  flows: F[],
+  deck: { flows?: Array<{ id: string }> | undefined; cards: Array<Array<{ lines: string[] }> | null> },
+): { cards: C[]; flows: F[]; notes: string[] } {
+  const taken = new Set([...(deck.flows ?? []).map((f) => f.id), ...placed(deck.cards.flatMap((c) => c ?? []))]);
+  const mine = [...flows.map((f) => f.id), ...placed(cards)];
+  const used = new Set([...taken, ...mine]);
+  const free = (id: string) => {
     // Cut so that "<id>_<n>" stays within FLOW_ID_RE's 41 characters.
     const stem = id.slice(0, 36);
     let n = 2;
-    while (taken.has(`${stem}_${n}`)) n++;
-    taken.add(`${stem}_${n}`);
-    moved.set(id, `${stem}_${n}`);
-  }
+    while (used.has(`${stem}_${n}`)) n++;
+    used.add(`${stem}_${n}`);
+    return `${stem}_${n}`;
+  };
+  const moved = new Map<string, string>();
+  for (const id of new Set(mine)) if (taken.has(id)) moved.set(id, free(id));
+  const notes: string[] = [];
+  const own = flows.map((f, k) => {
+    const first = moved.get(f.id) ?? f.id;
+    if (flows.findIndex((g) => g.id === f.id) === k) return { ...f, id: first };
+    const id = free(f.id);
+    notes.push(`Flowchart "${id}" was drawn under the same id as flowchart "${first}" in this section, so it has an id of its own and no card shows it.`);
+    return { ...f, id };
+  });
   const place = (line: string) => {
-    const to = moved.get(/^@flow:(\w+)$/.exec(line.trim())?.[1] ?? '');
+    const to = moved.get(flowLine(line) ?? '');
     return to ? `@flow:${to}` : line;
   };
-  return { cards: cards.map((c) => ({ ...c, lines: c.lines.map(place) })), flows: flows.map((f) => ({ ...f, id: moved.get(f.id) ?? f.id })) };
+  return { cards: cards.map((c) => ({ ...c, lines: c.lines.map(place) })), flows: own, notes };
 }
 
 /** Converts a stored DeckFlow to the Engine's display shape with a human-readable slide citation. */
