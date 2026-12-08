@@ -5,6 +5,7 @@ import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, jobNumbe
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import PublishDialog from '../components/PublishDialog.vue';
+import MadeWith from '../components/MadeWith.vue';
 import SampleDecks from '../components/SampleDecks.vue';
 import { gateway } from '../ai.ts';
 import { checkDeckPdfName, deckPdfHtml, deckRepoName, deckSiteFiles, deckUrl } from '../decks.ts';
@@ -408,6 +409,8 @@ async function downloadZip() {
       </section>
     </div>
   </div>
+
+  <MadeWith v-if="!job || starting" kind="deck" />
 
   <PublishDialog
     v-if="job"
