@@ -147,17 +147,28 @@ export function logAnswers(stage: Stage, answers: Answer<unknown>[], now: Date, 
  * have written any unit.
  */
 export function fallbackWriters(log: JobEvent[]): (units: readonly string[]) => string[] | undefined {
-  const family = (logged: string) => {
-    const at = logged.indexOf(':');
-    const choice = ModelChoice.safeParse({ provider: logged.slice(0, at), model: logged.slice(at + 1) });
-    return choice.success ? familyOf(choice.data) : 'unknown';
-  };
   const writes = log.filter((e) => e.stage !== 'factcheck');
   return (units) => {
     const wrote = writes.filter((e) => e.unit === undefined || units.includes(e.unit));
     if (!wrote.some((e) => e.kind === 'fallback')) return undefined;
-    return [...new Set(wrote.flatMap((e) => (e.kind === 'call' && e.model ? [family(e.model)] : [])))];
+    return [...new Set(wrote.flatMap((e) => (e.kind === 'call' && e.model ? [familyNamed(e.model) ?? 'unknown'] : [])))];
   };
+}
+
+/** The family of a model as a Job names it, such as "google:gemini-4-carbon"; undefined when it names no model. */
+const familyNamed = (named: string) => {
+  const at = named.indexOf(':');
+  const choice = ModelChoice.safeParse({ provider: named.slice(0, at), model: named.slice(at + 1) });
+  return choice.success ? familyOf(choice.data) : undefined;
+};
+
+/**
+ * Whether a Verdict an earlier run made stands on a Claim no model of `families` may check. Older code let any family
+ * check what a fallback wrote, so a Verdict by those families, or by a model the Job cannot name, does not; nor a stand-in.
+ */
+export function stillStands(verdict: CheckedVerdict, families: readonly string[] | undefined): boolean {
+  const family = familyNamed(verdict.model);
+  return !isStandIn(verdict) && (!families?.length || (family !== undefined && !families.includes(family)));
 }
 
 const withIssues = (job: HandoutJob, stage: Stage, issues: Issue[]): HandoutJob => ({
@@ -396,12 +407,19 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
 };
 
 // Each finished request is saved at once, so a retry after a failure sends only the Claims that have no Verdict yet; a
-// stand-in for a Claim the verifier skipped counts as none.
+// Verdict that no longer stands, such as a stand-in, counts as none.
 RUNNERS.factcheck = async (job, deps) => {
   const { plan } = job;
   if (!plan) throw new Error('The fact-check needs written pages.');
   const claims = jobClaims(job);
-  const kept = job.verdicts.filter((v) => !isStandIn(v) && claims.some((c) => c.claim.id === v.claimId));
+  // Each Claim's own unit and those its writer read: every writer reads the plan, a topic's page its past-paper items,
+  // and the summary every page.
+  const topic = (n: number) => [`t${n}`, ...(job.pool.some((i) => i.topic === n) ? ['papers'] : [])];
+  const unitsOf = ({ kind, topic: n }: (typeof claims)[number]) =>
+    ['plan', ...(kind === 'hook' ? ['hook'] : kind === 'summary' ? ['sum', ...plan.topics.flatMap((_, t) => topic(t + 1))] : topic(n!))];
+  const units = new Map(claims.map((c) => [c.claim.id, unitsOf(c)]));
+  const writers = fallbackWriters(job.log);
+  const kept = job.verdicts.filter((v) => units.has(v.claimId) && stillStands(v, writers(units.get(v.claimId)!)));
   const todo = claims.filter((c) => !kept.some((v) => v.claimId === c.claim.id));
   const evidence = async (pages: number[]) =>
     Promise.all(pages.map(async (page) => ({ page, text: job.source.pages[page - 1]?.text ?? '', image: await deps.image(page, 'view') })));
@@ -418,13 +436,6 @@ RUNNERS.factcheck = async (job, deps) => {
   }
   for (const hook of todo.filter((c) => c.kind === 'hook')) groups.push({ claims: [hook.claim], pages: [], text: hook.evidence! });
   const outside = todo.filter((c) => c.claim.outsideKnowledge).map((c) => c.claim);
-  // Each Claim's own unit and those its writer read: every writer reads the plan, a topic's page its past-paper items,
-  // and the summary every page.
-  const topic = (n: number) => [`t${n}`, ...(job.pool.some((i) => i.topic === n) ? ['papers'] : [])];
-  const unitsOf = ({ kind, topic: n }: (typeof claims)[number]) =>
-    ['plan', ...(kind === 'hook' ? ['hook'] : kind === 'summary' ? ['sum', ...plan.topics.flatMap((_, t) => topic(t + 1))] : topic(n!))];
-  const units = new Map(claims.map((c) => [c.claim.id, unitsOf(c)]));
-  const writers = fallbackWriters(job.log);
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): HandoutJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, clock(deps))] });
