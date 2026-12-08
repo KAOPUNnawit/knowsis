@@ -46,7 +46,9 @@ const written = (id: string): WrittenSlide => {
 const textOf = (request: GenerateRequest<unknown>) => request.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
 
 type Edit = (w: WrittenSlide) => WrittenSlide;
-const gatewayWith = (edits: Record<string, Edit> = {}, opened: unknown[] = [], planReplies: unknown[] = [plan]) =>
+const claimIds = (request: GenerateRequest<unknown>) => [...textOf(request).matchAll(/^- claim ([^\s:]+)/gm)].map((m) => m[1]!);
+/** `leftOut` names the Claims the verifier leaves out of every answer. */
+const gatewayWith = (edits: Record<string, Edit> = {}, opened: unknown[] = [], planReplies: unknown[] = [plan], leftOut: string[] = []) =>
   recordedGateway({
     'case.web': [opened],
     'case.plan': planReplies,
@@ -56,7 +58,7 @@ const gatewayWith = (edits: Record<string, Edit> = {}, opened: unknown[] = [], p
       return (edits[id] ?? ((w) => w))(written(id));
     },
     'factcheck.evidence': (request) => {
-      const ids = [...textOf(request).matchAll(/^- claim ([^\s:]+)/gm)].map((m) => m[1]!);
+      const ids = claimIds(request).filter((id) => !leftOut.includes(id));
       return { verdicts: ids.map((claim) => ({ claim, verdict: 'supported', rationale: 'The page says so.', quote: null, fix: null })) };
     },
   });
@@ -309,12 +311,25 @@ describe('case Pipeline', () => {
     expect(done.flags).toEqual(first.flags);
     expect(resumed.calls.filter((c) => c.task === 'case.slide')).toHaveLength(6);
     expect(resumed.calls.some((c) => c.task === 'case.plan' || c.task === 'case.flow')).toBe(false);
-    // Retrying factcheck sends only claims whose Verdict was missing or a stand-in.
+    // Retrying factcheck sends only claims whose Verdict was missing.
     const partial: CaseJob = { ...first, done: ['web', 'plan', 'flow', 'slides'], verdicts: first.verdicts.filter((v) => !v.claimId.startsWith('q2.')) };
     const retry = gatewayWith();
     await run(retry, partial);
     expect(retry.calls.filter((c) => c.task === 'factcheck.evidence')).toHaveLength(1);
     expect(textOf(retry.calls[0]!)).toContain('claim q2.');
+  });
+
+  it('asks again at once for a line the verifier left out, flags it high when left out again, and asks no third time on a retry (#245)', async () => {
+    const id = caseClaims(await run(gatewayWith()))[0]!.claim.id;
+    const gateway = gatewayWith({}, [], [plan], [id]);
+    const first = await run(gateway);
+    expect(gateway.calls.filter((c) => c.task === 'factcheck.evidence').flatMap(claimIds).filter((x) => x === id)).toHaveLength(2);
+    expect(first.flags.find((f) => f.claimId === id)).toMatchObject({ severity: 'high', message: expect.stringContaining('returned no verdict') });
+    expect(factcheckReport(first.verdicts, first.flags, first.reviews)).toMatchObject({ unchecked: 1 });
+    expect(checkPublishGate(first.flags, first.reviews).ok).toBe(false);
+    const retry = gatewayWith();
+    await run(retry, { ...first, done: first.done.filter((s) => s !== 'factcheck') });
+    expect(retry.calls.filter((c) => c.task === 'factcheck.evidence')).toEqual([]);
   });
 
   it('fact-checks refs-styled lists on model slides, cover.say, table.caption, search.heading, trace labels and poll options', async () => {

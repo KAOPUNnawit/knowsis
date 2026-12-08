@@ -124,6 +124,17 @@ describe('tutor check against the linked handout', () => {
     expect(done.lecture!.flags.map((f) => f.id)).toEqual(['issue-1', 'flag-s1', 'flag-s5']);
   });
 
+  it('asks again at once for a statement the verifier left out, flags it high when left out again, and asks no third time on a retry (#245)', async () => {
+    const leaving = (req: GenerateRequest<unknown>) => ({ verdicts: verify(req).verdicts.filter((v) => v.claim !== 's2') });
+    const gateway = recordedGateway({ 'lecture.check': [listing], 'factcheck.evidence': leaving });
+    const done = await checkAgainstHandout(session(), handout, { gateway, save: async () => {} });
+    expect(gateway.calls.map(texts).filter((t) => t.includes('claim s2'))).toHaveLength(2);
+    expect(done.lecture!.flags.find((f) => f.id === 'flag-s2')).toMatchObject({ severity: 'high', message: expect.stringContaining('returned no verdict') });
+    const retry = recordedGateway({ 'factcheck.evidence': verify });
+    await checkAgainstHandout(done, handout, { gateway: retry, save: async () => {} });
+    expect(retry.calls).toEqual([]);
+  });
+
   it('pins an approved correction at the time it was said', async () => {
     const gateway = recordedGateway({ 'lecture.check': [listing], 'factcheck.evidence': verify });
     const done = await checkAgainstHandout(session(), handout, { gateway, save: async () => {} });
