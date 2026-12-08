@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
+import { CORS, DECK, HEME_PLAN, anthropicRouter, claudeJson, deckPdf, geminiJson, geminiRouter } from './fixtures.ts';
 
 const SAME_FAMILY = 'Checks use the same family as the writer. Add a second key for a stronger check.';
 const LOCAL = ['gpt-oss:20b', 'gemma4:12b', 'qwen3.6:27b'];
@@ -130,4 +131,28 @@ window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady();`,
   await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
   await expect(page.getByText('Nothing you connected can transcribe yet. Connect a Google Gemini key in AI connections, or pick a model for the transcriber there.')).toBeVisible();
   expect(sent).toEqual([]);
+});
+
+test('two keys: a plan Claude declines goes to Gemini, Automatic’s fallback, the log says so, and the handout goes on', async ({ page, browser }) => {
+  await startWith(page, { connections: { ...ANTHROPIC, ...GOOGLE } });
+  const PLANNING = 'planning a follow-along lecture handout';
+  const claude = anthropicRouter();
+  const gemini = geminiRouter(DECK);
+  // On Automatic, Claude also reads the slide numbers.
+  await page.route('https://api.anthropic.com/**', (route) => {
+    const raw = route.request().postData() ?? '';
+    if (raw.includes(PLANNING)) return route.fulfill({ json: { ...claudeJson(null), content: [{ type: 'text', text: '' }], stop_reason: 'refusal' }, headers: CORS });
+    if (!raw.includes('You read printed slide numbers')) return claude(route);
+    const pages = [...raw.matchAll(/PDF page (\d+):/g)].map(([, n]) => ({ page: Number(n), printed: DECK[Number(n) - 1]!.printed }));
+    return route.fulfill({ json: claudeJson({ pages }), headers: CORS });
+  });
+  await page.route('https://generativelanguage.googleapis.com/**', (route) =>
+    (route.request().postData() ?? '').includes(PLANNING) ? route.fulfill({ json: geminiJson(HEME_PLAN), headers: CORS }) : gemini(route),
+  );
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
+  const log = await page.evaluate(async () => (await (await import(/* @vite-ignore */ '/knowsis/src/jobs.ts')).listJobs())[0].log.map((e: { message: string }) => e.message));
+  expect(log).toContain('Claude Sonnet 5.5 declined; Knowsis retried it on Gemini 4 Neon.');
 });

@@ -131,17 +131,20 @@ export function geminiRouter(deck: Array<{ printed: string | null }>) {
   };
 }
 
+/** The planner's answer for the 8-page heme DECK. */
+export const HEME_PLAN = {
+  lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
+  topics: [
+    { title: 'Heme structure and roles', from: 2, to: 3 },
+    { title: 'Synthesis and its rate-limiting step', from: 4, to: 5 },
+    { title: 'Porphyrias and lead poisoning', from: 6, to: 7 },
+  ],
+  skipped: [{ page: 1, reason: 'Title page' }, { page: 8, reason: 'References' }],
+};
+
 /** Answers the planner and writer for the 8-page heme DECK, with bullets the tests can steer through `bullets`. */
 export function anthropicRouter(bullets: Record<number, string> = {}, checkOptions?: string[]) {
-  const plan = {
-    lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
-    topics: [
-      { title: 'Heme structure and roles', from: 2, to: 3 },
-      { title: 'Synthesis and its rate-limiting step', from: 4, to: 5 },
-      { title: 'Porphyrias and lead poisoning', from: 6, to: 7 },
-    ],
-    skipped: [{ page: 1, reason: 'Title page' }, { page: 8, reason: 'References' }],
-  };
+  const plan = HEME_PLAN;
   const page = (n: number) => ({
     sections: [{ heading: `Part ${n}`, bullets: [{ text: bullets[n] ?? `Point ${n} with [[term ${n}]] and [[cue ${n}]].`, contrast: null, pages: [plan.topics[n - 1]!.from] }] }],
     mnemonic: null, lookalike: null, usmle: null, diagram: null,
