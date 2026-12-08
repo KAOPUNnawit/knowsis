@@ -51,6 +51,31 @@ test('one key: one family writes and checks, with one warning, and the screens n
   await expect(sidebar(page)).toContainText('Claude Sonnet 5.5 writes');
 });
 
+/** The Fact-check Stage's line on the screen of a stored handout none of whose Stages has run. */
+async function factcheckLine(page: Page) {
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.evaluate(async () => {
+    const { saveJob } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const source = { id: 'h-258', name: 'heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+    await saveJob({ id: 'h-258', kind: 'handout', title: 'Heme', createdAt: '2026-12-07T10:00:00.000Z', done: [], source } as never);
+  });
+  await page.goto('#/handout?job=h-258');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme');
+  return page.locator('.steps li').filter({ hasText: 'Fact-check' }).locator('.d');
+}
+
+test('the Fact-check Stage of a handout says which family will check: the writer’s own with one key, another with two', async ({ page, browser }) => {
+  await startWith(page, { connections: ANTHROPIC });
+  const one = await factcheckLine(page);
+  await expect(one).toHaveText('A model from the writer’s own family checks every claim blind');
+
+  const second = await (await browser.newContext()).newPage();
+  await startWith(second, { connections: { ...ANTHROPIC, ...GOOGLE } });
+  await expect(await factcheckLine(second)).toHaveText('A model from another family checks every claim blind');
+  await second.context().close();
+});
+
 test('two families: no warning, and a second key added later takes over without a stored result', async ({ page }) => {
   await startWith(page, { connections: ANTHROPIC });
   await page.goto('#/connections');
