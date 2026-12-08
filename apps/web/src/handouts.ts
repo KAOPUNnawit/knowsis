@@ -22,6 +22,8 @@ export const STAGE_TEXT: Record<Stage, [string, string]> = {
   review: ['Review', 'You approve, edit or reject each flag'],
   export: ['Export', 'GoodNotes PDF and study page'],
 };
+/** The Fact-check Stage's line when the writer and the verifier come from one family, as Connections warns. */
+export const FACTCHECK_SAME_FAMILY = 'A model from the writer’s own family checks every claim blind';
 
 /** The step in flight, and the fraction done when the step knows it. */
 export type Progress = (text: string, fraction?: number) => void;
