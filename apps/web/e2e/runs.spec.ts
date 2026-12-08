@@ -101,6 +101,30 @@ test('a deck form opened again says why the deck’s last turn stopped, not why 
   await expect(alert).toHaveText('Anthropic returned an error (400).');
 });
 
+test('a deck form over a deck whose last turn stopped says why its own read failed, for a sample and for the person’s file', async ({ page }) => {
+  await page.route('https://api.anthropic.com/**', (route) =>
+    route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'No.' } }, headers: CORS }),
+  );
+  await page.route(/samples\/cardiac-cycle\.pdf/, (route) => route.fulfill({ status: 404, body: 'gone' }));
+  await connect(page);
+  await seed(page, 'deck');
+  await page.goto('#/tutoring');
+  const alert = page.getByRole('alert');
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(alert).toHaveText('Anthropic returned an error (400).');
+
+  await page.getByRole('button', { name: 'New deck' }).click();
+  await page.getByRole('button', { name: 'Medicine' }).click();
+  await expect(alert).toHaveText('The Medicine sample did not load (HTTP 404).');
+
+  await page.getByPlaceholder('CVS I · Regulation and labs').fill('Broken');
+  await page.locator('input[type="file"][accept="application/pdf"]').first().setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('this is not a pdf') });
+  await page.getByRole('button', { name: 'Build the deck' }).click();
+  await expect(alert).toHaveText('Invalid PDF structure.');
+  // Neither read made a deck.
+  expect(await page.evaluate(async () => (await (await import(/* @vite-ignore */ '/knowsis/src/jobs.ts')).listDecks()).length)).toBe(1);
+});
+
 test('a turn that ends well leaves no reason from the turn before, on its screen or on one opened after it', async ({ page }) => {
   const analysis = {
     title: 'CVS EP.1', overview: 'Heme', topics: [{ start: '00:00:00', end: '00:00:05', title: 'Heme', summary: 'Heme', subtopics: [] }],
