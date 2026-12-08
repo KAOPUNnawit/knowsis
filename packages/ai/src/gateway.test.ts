@@ -124,9 +124,14 @@ describe('Presets', () => {
     expect(verifierFamily({ writer: claude })).toBe('unknown');
     expect(verifierFamily({ verifier: gemini })).toBe('unknown');
     expect(verifierFamily({})).toBe('unknown');
-    expect(verifierFamily({ writer: odd, verifier: odd })).toBe('unknown');
+    expect(verifierFamily({ writer: odd, verifier: { provider: 'local', model: 'riddle:2b' } })).toBe('unknown');
     expect(verifierFamily({ writer: claude, verifier: odd })).toBe('unknown');
     expect(verifierFamily({ writer: odd, verifier: gemini })).toBe('unknown');
+  });
+
+  it('says the very same model on both Roles is of the same family, whatever family that is', () => {
+    const odd = { provider: 'local', model: 'mystery:1b' } as const;
+    expect(verifierFamily({ writer: odd, verifier: { ...odd } })).toBe('same');
   });
 
   it('gives a family to model ids it has never seen', () => {

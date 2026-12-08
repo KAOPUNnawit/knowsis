@@ -80,15 +80,28 @@ test('the Fact-check Stage of a handout says which family will check: the writer
   await second.context().close();
 });
 
-test('one model of no known family on both Roles: no screen says another family checks', async ({ page }) => {
+test('two models of no known family: no screen names a family', async ({ page }) => {
+  await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } }, ai: { localModels: ['phi4:14b', 'mystery:1b'] } });
+  await page.goto('#/connections');
+  await page.getByLabel('Writer model').selectOption('local|phi4:14b');
+  await page.getByLabel('Verifier model').selectOption('local|mystery:1b');
+  await expect(page.getByLabel('Verifier model')).toHaveValue('local|mystery:1b');
+  await expect(page.getByText('Other family')).toHaveCount(0);
+  await expect(page.getByText('Same family as the writer', { exact: true })).toHaveCount(0);
+  await expect(warning(page)).toHaveCount(0);
+  await expect(await factcheckLine(page)).toHaveText(NO_FAMILY);
+});
+
+test('one model of no known family on both Roles: the screens say the writer’s own family checks', async ({ page }) => {
   await startWith(page, { connections: { local: { baseURL: 'http://localhost:11434/v1' } }, ai: { localModels: ['phi4:14b'] } });
   await page.goto('#/connections');
   await page.getByLabel('Writer model').selectOption('local|phi4:14b');
   await page.getByLabel('Verifier model').selectOption('local|phi4:14b');
   await expect(page.getByLabel('Verifier model')).toHaveValue('local|phi4:14b');
   await expect(page.getByText('Other family')).toHaveCount(0);
-  await expect(page.getByText('Same family as the writer', { exact: true })).toHaveCount(0);
-  await expect(await factcheckLine(page)).toHaveText(NO_FAMILY);
+  await expect(page.getByText('Same family as the writer', { exact: true })).toHaveCount(1);
+  await expect(warning(page)).toHaveCount(1);
+  await expect(await factcheckLine(page)).toHaveText('A model from the writer’s own family checks every claim blind');
 });
 
 test('a writer but no verifier: the Fact-check Stage names no family', async ({ page }) => {
