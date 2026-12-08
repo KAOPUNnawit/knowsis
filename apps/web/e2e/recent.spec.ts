@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
-import { CORS, connect, openMenu } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiRouter, openMenu } from './fixtures.ts';
 
 const BUILT = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck'];
 const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
@@ -108,6 +108,49 @@ test('a Job imported from a ZIP is listed without leaving the Library', async ({
   await expect(other.getByText('Imported the deck "CVS I".')).toBeVisible();
   await openMenu(other);
   await expect(recent(other).getByRole('link', { name: /^CVS I, Deck/ })).toBeVisible();
+});
+
+test('a screen opened with no Job in its address marks the row of the Job it shows', async ({ page }) => {
+  await seed(page, [{ save: 'saveJob', job: handout('h-w1', 0, 'Heme', at(2)) }, { save: 'saveJob', job: handout('h-w2', 0, 'Bilirubin', at(1)) }]);
+  await page.goto('#/handout');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bilirubin');
+  await openMenu(page);
+  await expect(recent(page).getByRole('link', { name: /^Bilirubin, Handout/ })).toHaveAttribute('aria-current', 'page');
+  await expect(recent(page).getByRole('link', { name: /^Heme, Handout/ })).not.toHaveAttribute('aria-current', 'page');
+});
+
+test('a handout made on the screen of an older one takes the current row, and the older row still opens the older one', async ({ page, browser }) => {
+  await page.route('https://generativelanguage.googleapis.com/**', geminiRouter(DECK));
+  await page.route('https://api.anthropic.com/**', anthropicRouter({}));
+  await seed(page, [{ save: 'saveJob', job: handout('h-old', 0, 'Older handout', at(30)) }]);
+  await recent(page).getByRole('link', { name: /^Older handout,/ }).click();
+  const title = page.getByRole('heading', { level: 1 });
+  await expect(title).toHaveText('Older handout');
+  await page.getByRole('button', { name: 'New handout' }).click();
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  await expect(title).toHaveText(/heme metabolism 2026/i);
+  await openMenu(page);
+  const older = recent(page).getByRole('link', { name: /^Older handout,/ });
+  await expect(recent(page).getByRole('link', { name: /^heme metabolism 2026,/i })).toHaveAttribute('aria-current', 'page');
+  await expect(older).not.toHaveAttribute('aria-current', 'page');
+  await older.click();
+  await expect(title).toHaveText('Older handout');
+});
+
+test('on a phone, another Job of the same kind opens at its top, with the focus on the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await seed(page, [{ save: 'saveJob', job: handout('h-t1', 0, 'Heme', at(2)) }, { save: 'saveJob', job: handout('h-t2', 0, 'Bilirubin', at(1)) }]);
+  await recent(page).getByRole('link', { name: /^Heme, Handout/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Heme');
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(() => Math.round(scrollY))).toBeGreaterThan(200);
+  await openMenu(page);
+  await recent(page).getByRole('link', { name: /^Bilirubin, Handout/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bilirubin');
+  await expect(page.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => Math.round(scrollY))).toBe(0);
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('MAIN');
 });
 
 test('a long title is cut short on its line and leaves the sidebar its width', async ({ page }) => {
