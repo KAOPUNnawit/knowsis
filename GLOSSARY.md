@@ -122,7 +122,7 @@ A named choice of model for every Role, such as Best quality or Fully local.
 _Avoid_: profile, mode
 
 **Automatic**:
-The Preset-like choice that fills each Role from the Connections a person has: Claude, then GPT, then Gemini for writing, a verifier from another family when two are connected, and a plain warning when only one is.
+The Preset-like choice that fills each Role from the Connections a person has: Claude, then GPT, then Gemini, then a model on the computer for writing; a verifier from another family when the Connections offer two families, and a plain warning when they offer one family.
 _Avoid_: default preset, auto mode
 
 **Connection**:
