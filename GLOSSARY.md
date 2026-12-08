@@ -122,7 +122,7 @@ A named choice of model for every Role, such as Best quality or Fully local.
 _Avoid_: profile, mode
 
 **Automatic**:
-The Preset-like choice that fills each Role from a person's Connections, and the transcriber also from the Companion: Claude, then GPT, then Gemini, then a model the local model server lists for writing; a verifier from another family when two families are offered, and a plain warning when only one is. A Role nothing offered can fill stays empty and is named.
+The Preset-like choice that fills each Role from a person's Connections, and the transcriber also from the Companion: Claude, then GPT, then Gemini, then a local model Knowsis knows by name that the local model server also lists, for writing (a server that lists only other models adds none); a verifier that reads images, from another family when two such families are offered, and a plain warning when only one is. A Role nothing offered can fill stays empty and is named.
 _Avoid_: default preset, auto mode
 
 **Connection**:
