@@ -117,8 +117,9 @@ export async function factcheckCase(job: CaseJob, deps: CaseDeps): Promise<CaseJ
   const claims = caseClaims(job);
   const byId = new Map(claims.map((c) => [c.claim.id, c]));
   // The units a Claim's text came from: the plan writes the cover and names the flowchart in each arrow; each slide is
-  // written from the plan and the flowchart.
-  const unitsOf = (group: string) => (group === 'cover' ? ['plan'] : group === 'flow' ? ['plan', 'flow'] : ['plan', 'flow', group]);
+  // written from the plan and the flowchart. A plan older code saved may name a slide "cover", whose Claims share the
+  // cover's group, so that group then lists the slide's units.
+  const unitsOf = (group: string) => (group === 'cover' && !job.plan?.slides.some((s) => s.id === 'cover') ? ['plan'] : group === 'flow' ? ['plan', 'flow'] : ['plan', 'flow', group]);
   const writers = fallbackWriters(job.log);
   const kept = job.verdicts.filter((v) => byId.has(v.claimId) && stillStands(v, writers(unitsOf(byId.get(v.claimId)!.group))));
   const todo = claims.filter((c) => c.refs.length && !kept.some((v) => v.claimId === c.claim.id));
