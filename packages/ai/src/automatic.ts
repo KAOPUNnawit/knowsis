@@ -4,11 +4,11 @@ import { type ModelChoice, type ModelInfo, PRESETS, type ProviderId, type Roles,
 /** ADR 0004: shown when the verifier shares the writer's family. */
 export const SAME_FAMILY_WARNING = 'Checks use the same family as the writer. Add a second key for a stronger check.';
 
-type Check = { sameFamily: false } | { sameFamily: true; warning: string };
+type Check = { sameFamily: false } | { sameFamily: true; warning: typeof SAME_FAMILY_WARNING };
 
 /** Automatic's answer. A Role nothing connected can fill is named in `missing`, never defaulted. */
 export type Automatic = Check &
-  ({ complete: true; roles: Roles } | { complete: false; roles: Partial<Roles>; missing: readonly [Role, ...Role[]] });
+  ({ complete: true; roles: Roles } | { complete: false; roles: Partial<Roles>; missing: ReadonlySet<Role> });
 
 /** Claude, then GPT, then Gemini, then what runs on the computer. A Record, so a new provider must be ranked. */
 const RANK: Record<ProviderId, number> = { anthropic: 0, openai: 1, google: 2, local: 3, companion: 4, openrouter: 5 };
@@ -44,11 +44,10 @@ export function automaticRoles(connected: ReadonlySet<ProviderId>): Automatic {
   const other = writer && options('verifier').find((c) => familyOf(c) !== familyOf(writer));
   if (other) roles.verifier = other;
 
-  const missing = Role.options.filter((role) => !roles[role]);
+  const missing = new Set(Role.options.filter((role) => !roles[role]));
   const check: Check =
     writer && roles.verifier && familyOf(writer) === familyOf(roles.verifier)
       ? { sameFamily: true, warning: SAME_FAMILY_WARNING }
       : { sameFamily: false };
-  const [first, ...rest] = missing;
-  return first ? { ...check, complete: false, roles, missing: [first, ...rest] } : { ...check, complete: true, roles: roles as Roles };
+  return missing.size ? { ...check, complete: false, roles, missing } : { ...check, complete: true, roles: roles as Roles };
 }
