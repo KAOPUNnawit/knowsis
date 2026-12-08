@@ -51,7 +51,7 @@ a { color: var(--accent); text-underline-offset: 2px; }
 
 /* App frame: side menu + content; the menu stacks above the content on a phone. */
 .app { display: flex; flex-wrap: wrap; min-height: 100vh; }
-.side { flex: 1 1 232px; display: flex; flex-direction: column; gap: 18px; padding: 20px 14px; border-right: 1px solid var(--rule); background: var(--paper); }
+.side { flex: 1 1 232px; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 20px 14px; border-right: 1px solid var(--rule); background: var(--paper); }
 .main { flex: 999 1 560px; min-width: 0; padding: 28px clamp(16px, 3.2vw, 48px) 72px; }
 .wrap { max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px; }
 /* The menu's parts lay out as the sidebar's own children on a wide screen, and fold under a Menu button on a phone. */

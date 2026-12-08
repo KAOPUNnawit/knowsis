@@ -41,7 +41,7 @@ function show(status: JobStatus): { chip: string; tone: string; words: string } 
     case 'review':
       return { chip: `Review ${status.open}`, tone: 'v-warn', words: `${status.open} ${status.open === 1 ? 'Flag' : 'Flags'} to review` };
     case 'paused':
-      return { chip: `${status.done} of ${status.of}`, tone: 'tag', words: `paused, ${status.done} of ${status.of} Stages done` };
+      return { chip: `${status.done} of ${status.of} done`, tone: 'tag', words: `paused, ${status.done} of ${status.of} Stages done` };
     case 'done':
       return { chip: 'Done', tone: 'v-ok', words: 'done' };
   }
@@ -53,7 +53,8 @@ const rows = computed(() =>
     const job = saved.kind === 'handout' ? current(saved) : saved;
     const status = show(jobStatus(job, saved.kind === 'handout' ? live[saved.id] : tabRuns[saved.id]));
     const title = jobTitle(job);
-    return { id: saved.id, to: { path: JOB_SCREEN[saved.kind], query: { job: saved.id } }, title, kind: JOB_KIND[saved.kind], ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };
+    const open = route.path === JOB_SCREEN[saved.kind] && route.query.job === saved.id;
+    return { id: saved.id, open, to: { path: JOB_SCREEN[saved.kind], query: { job: saved.id } }, title, kind: JOB_KIND[saved.kind], ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };
   }),
 );
 </script>
@@ -62,7 +63,8 @@ const rows = computed(() =>
   <div v-if="rows.length" class="recent">
     <p id="recent-h" class="nav-label">Recent</p>
     <nav class="nav" aria-labelledby="recent-h">
-      <RouterLink v-for="row in rows" :key="row.id" :to="row.to" :aria-label="row.name" aria-current-value="false">
+      <!-- The router calls every Job of a screen its current page, as it leaves the address's ?job out; only the open Job is. -->
+      <RouterLink v-for="row in rows" :key="row.id" :to="row.to" :aria-label="row.name" :aria-current="row.open ? 'page' : undefined">
         <span class="what"><span class="title">{{ row.title }}</span><span class="kind">{{ row.kind }}</span></span>
         <span class="tag" :class="row.tone">{{ row.chip }}</span>
       </RouterLink>
