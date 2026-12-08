@@ -12,7 +12,7 @@ Four decisions change what I build first, and each row carries my recommendation
 | --- | --- | --- | --- | --- |
 | 1 | How Knowsis is built and delivered | Local-first web app: one TypeScript app served free from Vercel at knowsis.vercel.app (paste your own key, no install), plus the same app on your computer with a small Python Companion for any-source video, local Whisper, local models and ChatGPT sign-in | A local Python app only, built on your detector; or a hosted service with accounts | No server to pay for or maintain, zero install for judges and classmates, and the heavy work stays local |
 | 2 | How subscriptions work | API keys and local models; ChatGPT Plus/Pro through OpenAI's official Sign in with ChatGPT in Local mode; Claude and Gemini plans through a Knowsis Skill Pack run inside Claude Code, claude.ai, Antigravity or Gemini CLI | API keys and local models only; or skip ChatGPT sign-in until it leaves preview | Anthropic and Google ban subscription logins in third-party apps; the Skill Pack keeps those users within the rules |
-| 3 | What the pitch demo shows | Three live slices: Handout Pro Max with a second-model fact-check and review; Lecture AI from a YouTube link; switching from a cloud model to a local model on your PC | Handout Pro Max only; or all four pillars at a basic level | Shows the key pillar, the fact-check story and model freedom within 7 minutes and 8 build days |
+| 3 | What the pitch demo shows | Three live slices: Handout ProMax with a second-model fact-check and review; Lecture AI from a YouTube link; switching from a cloud model to a local model on your PC | Handout ProMax only; or all four pillars at a basic level | Shows the key pillar, the fact-check story and model freedom within 7 minutes and 8 build days |
 | 4 | Repo name, visibility, license | KAOPUNnawit/knowsis, public, MIT for code; your private prompts move in and become public; the drama list stays CC BY-SA with attribution | Private until the pitch; or public code with your prompts kept in their private repos | Judges can read real code; OpenAI's sign-in program targets open-source apps; Fandom and Wikipedia text requires CC BY-SA |
 
 Defaults I'll use unless you object:
@@ -31,7 +31,7 @@ Most of Knowsis's "brain" already exists in your repos: the prompts, engines and
 
 | Asset | What it does today | Becomes in Knowsis |
 | --- | --- | --- |
-| [lecture-handout-prompt](https://github.com/KAOPUNnawit/lecture-handout-prompt) (private) | Five-stage prompt: topic plan, past-paper pool, pages with tape targets, Mermaid, AC items and a drama line; 429-episode drama list; index of 1,068 AC files; study.js reveal layer | Handout Pro Max pipeline, handout engine and drama data |
+| [lecture-handout-prompt](https://github.com/KAOPUNnawit/lecture-handout-prompt) (private) | Five-stage prompt: topic plan, past-paper pool, pages with tape targets, Mermaid, AC items and a drama line; 429-episode drama list; index of 1,068 AC files; study.js reveal layer | Handout ProMax pipeline, handout engine and drama data |
 | [gi-1-handouts](https://github.com/KAOPUNnawit/gi-1-handouts), [ns-1-handouts](https://github.com/KAOPUNnawit/ns-1-handouts) | Published interactive handouts (19 GI lectures) | Engine reference and test fixtures |
 | [peer-tutoring-prompt](https://github.com/KAOPUNnawit/peer-tutoring-prompt) (private) with [ns-peer-tutoring](https://github.com/KAOPUNnawit/ns-peer-tutoring), [rs-peer-tutoring](https://github.com/KAOPUNnawit/rs-peer-tutoring), [cvs-peer-tutoring](https://github.com/KAOPUNnawit/cvs-peer-tutoring) | Student deck, tutor deck, AC-based learning PDF, tutor PDF, anatomy spot trainer | Peer Tutoring Studio deck pipeline; ns-peer-tutoring becomes the deck engine |
 | [video-transcription-misconcept-detector](https://github.com/KAOPUNnawit/video-transcription-misconcept-detector) | Python and Gradio: PyAV audio, faster-whisper or whisper.cpp (Vulkan, ROCm), Thai loop repair, Claude JSON for topics, issues and the YouTube description | Knowsis Companion (media and speech-to-text) plus the Lecture and video fact-check pipelines |
@@ -148,7 +148,7 @@ Two tools: a fact-check for recorded tutoring videos, and a deck builder that pr
 - **Recording loop:** the tutor deck runs on a second screen while recording; after upload, the video fact-check runs on the recording.
 - **Later:** Anatomy 101 and the spot trainer arrive in Phase 3, because they need atlas image processing.
 
-## Pillar 3: Handout Pro Max
+## Pillar 3: Handout ProMax
 
 Upload a lecture PDF and your past papers, and get a GoodNotes-ready handout plus an interactive study page. Every fact cites its slide, a second model checks it, and a person signs off. Your PROMPT.md's rules become code checks, so a weaker model cannot quietly skip them.
 

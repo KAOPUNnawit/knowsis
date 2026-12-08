@@ -19,7 +19,7 @@ A lecture run saves after each 15-minute window in `evals/.runs/`. If a run stop
 
 ## Write the seeded-errors set
 
-1. In Knowsis Studio, take a real lecture PDF through Handout Pro Max to the Review screen and press **Job file**. Save the file as `evals/jobs/<name>.job.json`. A Job file holds the lecture's pages, so `evals/jobs/` stays out of git.
+1. In Knowsis Studio, take a real lecture PDF through Handout ProMax to the Review screen and press **Job file**. Save the file as `evals/jobs/<name>.job.json`. A Job file holds the lecture's pages, so `evals/jobs/` stays out of git.
 2. Run `JOB=jobs/<name>.job.json pnpm --filter @knowsis/evals claims`. It writes `evals/jobs/<name>.claims.md`, which lists each Claim the fact-check reads, with its id and text. No model is called.
 3. Copy `sets/handout-seeded.example.json` to `sets/<name>.json` and set `jobFile`. For each of the 20 errors, give the Claim id, the Claim's whole text with one mistake in it (a reversed arrow, the wrong side, a swapped enzyme, a wrong number) and what is wrong.
 4. A person checks each error against the lecture's own pages and writes their name in `checkedBy`.

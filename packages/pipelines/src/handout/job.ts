@@ -14,7 +14,7 @@ import { TopicPlan, planTopics } from './plan.ts';
 import { LectureSource, Numbering } from './source.ts';
 import { PlacedStation, isMock, placeStations, splitStations, spotLabel, stationId } from './spots.ts';
 
-/** The eight Stages of Handout Pro Max, in order. A Stage runs only when every Stage before it is done. */
+/** The eight Stages of Handout ProMax, in order. A Stage runs only when every Stage before it is done. */
 export const STAGES = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck', 'review', 'export'] as const;
 export type Stage = (typeof STAGES)[number];
 

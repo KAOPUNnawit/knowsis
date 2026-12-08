@@ -26,7 +26,7 @@ const main = [
   { to: '/', label: 'Library' },
   { to: '/lecture', label: 'Lecture' },
   { to: '/tutoring', label: 'Peer Tutoring Studio' },
-  { to: '/handout', label: 'Handout Pro Max' },
+  { to: '/handout', label: 'Handout ProMax' },
   { to: '/case', label: 'Case presentation' },
   { to: '/spot', label: 'Spot test' },
   { to: '/playground', label: 'Playground' },

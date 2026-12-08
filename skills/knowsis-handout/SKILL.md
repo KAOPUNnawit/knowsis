@@ -3,7 +3,7 @@ name: knowsis-handout
 description: "Turns a lecture PDF and past papers into a GoodNotes follow-along handout: one page per topic in slide order, cited bullets, tape targets, Mermaid diagrams where they help, past-paper (AC) items with an upside-down key, and a drama hook from a sourced list. Use when someone asks for a handout, lecture notes, a study sheet or pre-lecture material from lecture slides."
 ---
 
-# Handout Pro Max (Knowsis)
+# Handout ProMax (Knowsis)
 
 Follow `references/PROMPT.md` exactly. It is the full, tested procedure; the rules below come on top of it.
 

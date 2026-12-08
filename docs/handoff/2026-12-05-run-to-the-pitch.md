@@ -4,7 +4,7 @@ Any session that picks Knowsis up (Mac, PC, another Claude account or Claude Fab
 
 ## Where things stand
 
-- Phase 1 is on `main`: AI connections, Handout Pro Max (plan, past papers, cited pages, build, blind cross-family fact-check, Review and the publish gate), Lecture from a YouTube link, the Companion's local API, and the evals harness. The Grey's Anatomy rows are rewritten in our own words.
+- Phase 1 is on `main`: AI connections, Handout ProMax (plan, past papers, cited pages, build, blind cross-family fact-check, Review and the publish gate), Lecture from a YouTube link, the Companion's local API, and the evals harness. The Grey's Anatomy rows are rewritten in our own words.
 - Phase 2 so far (spec #36, tickets #37 to #62, milestone "Pillar parity (31 Jan)"): publishing a handout to GitHub Pages with cover QR codes (#37), the Anki deck (#38), the question-bank sheet (#39), the deck Engine (#40), the deck section plan and concept cards with the Peer Tutoring Studio screen (#41), and the deck's past-paper Pipeline (#42, its Studio upload still to do).
 - Every PR merges to `main` only with green CI, through a merge commit. The site deploys from `main` to https://kaopunnawit.github.io/knowsis/.
 

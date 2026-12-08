@@ -16,7 +16,7 @@ Knowsis looks like the material it makes: a quiet clinical-paper workspace with 
 | Screen | File | What it shows |
 | --- | --- | --- |
 | Library | `Main.dc.html` | Courses as handout leaves, the review queue, recent material |
-| Handout Pro Max | `Handout.dc.html` | The eight stages, the topic plan, cost so far, code checks |
+| Handout ProMax | `Handout.dc.html` | The eight stages, the topic plan, cost so far, code checks |
 | Review | `Review.dc.html` | One Flag beside its cited slide, the verifier's Verdict and the suggested fix |
 | Lecture | `Lecture.dc.html` | Player with flagged moments, Chapters, a Thai–English transcript with a correction, a quiz that jumps to its moment |
 | AI connections | `Connections.dc.html` | Presets, Roles, Connections and the Skill Pack note |

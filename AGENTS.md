@@ -19,7 +19,7 @@ Knowsis turns lectures, handouts and past papers into checked study material. Be
 | `apps/web` | Knowsis Studio (Vue 3, Vite). Styles: `apps/web/src/styles/knowsis.css`, the design system |
 | `packages/core` | Domain schemas (Zod): Source, Locator, Claim, Citation, Verdict, Flag, Review, Item, Hook, Lecture Format |
 | `packages/ai` | Model gateway: model catalog, Roles, Presets, refusal fallback, connection test, the recorded-reply test seam |
-| `packages/pipelines` | Pipelines and their Stages: Handout Pro Max and Lecture |
+| `packages/pipelines` | Pipelines and their Stages: Handout ProMax and Lecture |
 | `packages/factcheck` | The blind cross-family verifier, Verdict and dose Flags, the fact-check report counts |
 | `packages/engines` | Engines that render Material from data: the handout template (synced from `prompts/handout/PROMPT.md`), the peer-tutoring deck (`prompts/peer-tutoring/engine`), the Anki deck and the question-bank sheet |
 | `packages/lecture-kit` | Lecture Kit for player developers: web components that show a Lecture Format file beside any video player |
