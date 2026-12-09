@@ -12,11 +12,11 @@ When the shell itself grows past the ceiling, raise `ceiling` in the script.
 
 ## When a screen test fails
 
-The run keeps Playwright's trace of each failed test for five days, as the artifact `screen-test-traces`. A green run uploads nothing. To read one:
+The run keeps Playwright's trace of each failed test for five days, as the artifact `screen-test-traces`. A green run uploads nothing. To read one, from the repository root:
 
 ```sh
-gh run download <run id> -n screen-test-traces -D traces
-pnpm --filter @knowsis/web exec playwright show-trace traces/<test folder>/trace.zip
+gh run download <run id> -n screen-test-traces -D apps/web/test-results/ci
+pnpm --filter @knowsis/web exec playwright show-trace test-results/ci/<test folder>/trace.zip
 ```
 
 ## Where it runs
