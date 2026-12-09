@@ -307,3 +307,20 @@ for (const kind of ['handout', 'deck', 'lecture', 'case', 'spot'] as const) {
     }).toPass();
   });
 }
+
+test('the count on the Review link of the menu follows a Review this tab stores, with no change of screen', async ({ page }) => {
+  await seed(page, [{ save: 'saveJob', job: handout('h-n1', 2) }]);
+  const count = page.getByRole('navigation', { name: 'Main' }).locator('.count');
+  await expect(count).toHaveText('2');
+  const decide = (flags: number) =>
+    page.evaluate(async (n) => {
+      const store = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+      const job = (await store.loadJob('h-n1'))!;
+      const reviews = job.flags.slice(0, n).map((f: { id: string }) => ({ flagId: f.id, decision: 'reject', reviewer: 'Tutor Ploy', at: new Date().toISOString() }));
+      await store.saveJob({ ...job, reviews } as never);
+    }, flags);
+  await decide(1);
+  await expect(count).toHaveText('1');
+  await decide(2);
+  await expect(count).toHaveCount(0);
+});
