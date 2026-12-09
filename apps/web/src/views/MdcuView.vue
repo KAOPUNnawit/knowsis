@@ -32,7 +32,8 @@ const ACCENT = ['cvs', 'ns'];
 .doors { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
 .door { height: 100%; min-height: 220px; padding: 22px 22px 24px; color: var(--ink); text-decoration: none; }
 .door:hover { border-color: var(--ink-2); border-top-color: var(--accent); }
-.door .eyebrow { color: var(--accent); font-size: 14px; letter-spacing: 0; text-transform: none; }
+/* The Thai line is set in the body face, which has Thai letters; the mono face of an eyebrow has none. */
+.door .eyebrow { color: var(--accent); font: 600 15px/1.5 var(--f-body); letter-spacing: 0; text-transform: none; }
 .door h2 { font-size: clamp(24px, 3.2vw, 30px); line-height: 1.15; }
 .door .muted { flex: 1; }
 .door .go { align-self: flex-start; margin-top: 10px; }
