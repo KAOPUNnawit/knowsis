@@ -88,5 +88,5 @@ export async function runOnce<J extends { id: string; kind: string }>(
   if (attempt.locked) throw new Error('This is already running in another tab of Knowsis.');
 }
 
-/** The decks, lectures, cases and spot tests this tab is running, for a screen that only looks. */
-export const tabRuns: Readonly<Record<string, { step: string; fraction: number }>> = runs;
+/** The run records above, for a screen that only looks. */
+export const tabRuns: Readonly<typeof runs> = runs;
