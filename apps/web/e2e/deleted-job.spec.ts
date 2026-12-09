@@ -133,6 +133,8 @@ test('a decision on a Flag of a deleted lecture does not store it again, and the
 
   await fix.getByRole('button', { name: 'Dismiss' }).click();
   await expect(offered(page)).toBeVisible();
+  // The Flag sits far down a phone's screen, and the line must be in sight there too.
+  await expect(offered(page)).toBeInViewport();
   expect(await ids(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
