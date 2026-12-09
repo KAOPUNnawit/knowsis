@@ -24,6 +24,7 @@ for arg in "$@"; do
     git -C "$REPO" fetch -q origin main "pull/$n/head" || { echo "#$n could not fetch main and the PR's head"; exit 1; }
     main=$(git -C "$REPO" rev-parse origin/main)
     [ "$main" = "$checked" ] && break
+    [ "$try" = 4 ] && { echo "#$n main kept moving during the check; NOT LANDED"; exit 1; }
     bash "$REPO/scripts/check-merged.sh" "$head" "$main" || { echo "#$n NOT LANDED"; exit 1; }
     checked="$main"
   done

@@ -48,4 +48,10 @@ While the machine is off, CI waits, and `main` takes no merges. The `concurrency
 
 A green run saw `main` as it was when the run was created. If another PR has landed since, nothing has checked the two together, and git can merge them without a conflict into a `main` that fails. So when `main` has commits the head does not contain, `land.sh` first runs `scripts/check-merged.sh`: it merges the head with today's `main` in a throwaway worktree and runs `pnpm check` there. If that fails, the PR does not land. Merge `main` into the branch, fix what the message names, and push.
 
-That check runs no screen tests. A clash that only a screen test shows still lands.
+The errors can come from `main` itself. If `main`'s latest CI run, or `pnpm check` on `main` alone, fails with the same errors, land the fix for `main` first, then run `land.sh` again. If the message shows no error, read the log it names; a failed download during `pnpm install` is worth one more try.
+
+What this does not catch:
+
+- The check runs `pnpm check` only. A clash that only the build, `scripts/check-entry.sh`, the Skill Pack build, a screen test or the Companion's checks would show still lands.
+- `main` can still move in the few seconds between the last check and the merge. If the merge itself has to be retried, that window grows to about two minutes.
+- If `main` moves during three checks in a row, `land.sh` stops without merging. Run it again.
