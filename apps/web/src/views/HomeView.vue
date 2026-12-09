@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { type Connections, type ModelChoice, PROVIDERS } from '@knowsis/ai/catalog';
 import type { Role } from '@knowsis/core';
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import ExampleCard from '../components/ExampleCard.vue';
 import PillarArt from '../components/PillarArt.vue';
 import { ai, anyConnection, doing, roles, unfilled } from '../ai.ts';
 import { GALLERY, KINDS, type Kind } from '../gallery.ts';
 import type { AnyJob } from '../job-zip.ts';
-import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs } from '../jobs.ts';
+import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs, stored } from '../jobs.ts';
 import { judge, judging } from '../judge.ts';
+import { madeJobs, madeLine } from '../numbers.ts';
 import { SAMPLES } from '../samples.ts';
 
 // The providers a Role runs on that are not connected. Judge mode runs every Role on Knowsis's account, and the
@@ -42,8 +43,18 @@ const TOOLS = [
 // One finished example of each kind; the Gallery has the rest.
 const shots = (Object.keys(KINDS) as Kind[]).flatMap((kind) => example(kind) ?? []);
 
+// The newest three Jobs to continue, and what the made ones add up to; read again when this tab stores or removes a Job.
 const recent = ref<AnyJob[]>([]);
-onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
+const made = ref<string>();
+watch(
+  stored,
+  async () => {
+    const all = await listAllJobs();
+    recent.value = all.slice(0, 3);
+    made.value = madeLine(madeJobs(all));
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -64,6 +75,7 @@ onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
       <span>Try a sample handout:</span>
       <RouterLink v-for="s in SAMPLES" :key="s.id" class="btn" :to="{ path: '/handout', query: { sample: s.id } }" :aria-label="`Try the ${s.label} sample handout`">{{ s.label }}</RouterLink>
     </p>
+    <p v-if="made" class="made">{{ made }}</p>
   </header>
 
   <section aria-labelledby="pillars-h">

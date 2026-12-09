@@ -153,6 +153,8 @@ kbd { padding: 1px 6px; border: 1px solid var(--rule-2); border-bottom-width: 2p
 .hero .lede { max-width: 60ch; color: var(--ink-2); font-size: 16.5px; }
 .hero .status, .hero .try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: 14px; }
 .hero .status { min-height: 24px; }
+/* What this browser has made, in the mono face of a count. */
+.hero .made { margin-top: 6px; font: 500 13px/1.6 var(--f-mono); color: var(--ink-2); }
 /* On a phone the three samples share one line, under their label. */
 @media (max-width: 480px) { .hero .try span { flex-basis: 100%; } .hero .try .btn { flex: 1; } }
 /* Three to a line or one, never two and one: under 632 px a card's least width is the whole line. */

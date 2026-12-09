@@ -1,4 +1,7 @@
-import type { jobNumbers } from '@knowsis/pipelines';
+import { jobNumbers } from '@knowsis/pipelines';
+import type { AnyJob } from './job-zip.ts';
+import { JOB_KIND } from './jobs.ts';
+import { jobStatus } from './status.ts';
 
 /** The one line a finished Job shows: what it took, in the words of the issue. */
 export function numbersLine({ ms, checked, flags, cost }: ReturnType<typeof jobNumbers>): string {
@@ -8,6 +11,36 @@ export function numbersLine({ ms, checked, flags, cost }: ReturnType<typeof jobN
     checked === undefined ? undefined : `${checked} ${checked === 1 ? 'claim' : 'claims'} checked`,
     flags === 0 ? 'no Flags' : `${flags} ${flags === 1 ? 'Flag' : 'Flags'}`,
     cost.unpriced.length ? `cost unknown for ${cost.unpriced.join(', ')}` : cost.usd === 0 ? 'no model cost' : `${price} at list prices`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** One Job with no Stage left to run, as the line on Home counts it. A lecture counts no Claims. */
+export type Made = { kind: AnyJob['kind']; checked: number | undefined; flags: number };
+
+/** The Jobs of this browser that are made: no Stage left for the Studio to run, the rule of the line on a Job's own screen. */
+export function madeJobs(jobs: AnyJob[]): Made[] {
+  return jobs
+    .filter((job) => ['review', 'done'].includes(jobStatus(job).state))
+    .map((job) => ({ kind: job.kind, ...pick(job.kind === 'lecture' ? jobNumbers({ ...job, flags: job.lecture?.flags ?? [] }) : jobNumbers(job)) }));
+}
+const pick = ({ checked, flags }: ReturnType<typeof jobNumbers>) => ({ checked, flags });
+
+/** The one line Home shows of what this browser has made: the Jobs by kind in the Library's words and order, then their Claims and Flags added up. */
+export function madeLine(made: Made[]): string | undefined {
+  if (!made.length) return undefined;
+  const kinds = (Object.keys(JOB_KIND) as Array<Made['kind']>).flatMap((kind) => {
+    const n = made.filter((m) => m.kind === kind).length;
+    return n ? [`${n} ${JOB_KIND[kind].toLowerCase()}${n === 1 ? '' : 's'}`] : [];
+  });
+  const counted = made.flatMap((m) => (m.checked === undefined ? [] : [m.checked]));
+  const checked = counted.reduce((sum, n) => sum + n, 0);
+  const flags = made.reduce((sum, m) => sum + m.flags, 0);
+  return [
+    `Made in this browser: ${kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}` : kinds[0]}`,
+    counted.length ? `${checked.toLocaleString('en-US')} ${checked === 1 ? 'claim' : 'claims'} checked` : undefined,
+    flags === 0 ? 'no Flags' : `${flags.toLocaleString('en-US')} ${flags === 1 ? 'Flag' : 'Flags'}`,
   ]
     .filter(Boolean)
     .join(' · ');
