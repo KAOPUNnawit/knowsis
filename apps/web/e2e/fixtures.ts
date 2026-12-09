@@ -42,6 +42,39 @@ export async function connect(page: Page) {
   });
 }
 
+/** Model calls that never come back, for a test that ends before any Stage's reply would matter. */
+export const silenceModels = (page: Page) => page.route(/^https:\/\/(api\.anthropic\.com|generativelanguage\.googleapis\.com)\//, () => {});
+
+/**
+ * Holds one of the app's IndexedDB databases the way a stalled disk does, so a test can act before a screen's first read
+ * of it lands. The test keeps a connection open and asks for a newer version, and every open the app makes waits behind
+ * that request. The store is made first, holding `seed`. The function returned lets the database go and resolves once
+ * the reads the app had waiting on it have landed. Each hold keeps its connection under its database's name, so a test
+ * can hold two databases and let them go one at a time.
+ */
+export async function holdDatabase(page: Page, name: string, store: string, seed: Record<string, unknown> = {}): Promise<() => Promise<void>> {
+  await page.addInitScript((db) => {
+    if (window !== window.top) return;
+    const held = indexedDB.open(db.name, 1);
+    held.onupgradeneeded = () => {
+      const objects = held.result.createObjectStore(db.store);
+      for (const [key, value] of Object.entries(db.seed)) objects.put(value, key);
+    };
+    held.onsuccess = () => Object.assign(window, { [`held ${db.name}`]: held.result });
+    indexedDB.open(db.name, 2);
+  }, { name, store, seed });
+  return () =>
+    page.evaluate(async (db) => {
+      (window as unknown as Record<string, IDBDatabase>)[`held ${db.name}`]!.close();
+      const open = indexedDB.open(db.name);
+      const connection = await new Promise<IDBDatabase>((done) => (open.onsuccess = () => done(open.result)));
+      // A write starts only once every transaction made before it has finished. The app's first read of the store exists
+      // by the time this later open succeeds, and the reads made from its answer exist by the time a first write ends.
+      for (let i = 0; i < 2; i++) await new Promise((done) => (connection.transaction(db.store, 'readwrite').oncomplete = done));
+      connection.close();
+    }, { name, store });
+}
+
 export const geminiJson = (data: unknown) => ({
   candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(data) }] }, finishReason: 'STOP' }],
   usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 },
