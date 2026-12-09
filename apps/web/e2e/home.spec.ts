@@ -63,8 +63,8 @@ test('links the other tools and a strip of finished examples, and says what to d
   const strip = page.getByRole('region', { name: 'Finished examples' });
   await expect(strip.locator('.shot')).toHaveCount(4);
   await expect(strip.locator('.shot .tag')).toHaveText(['Handout', 'Deck', 'Case', 'Game']);
-  await strip.getByRole('link', { name: `See all ${EXAMPLES.length} in the Gallery` }).click();
-  await expect(page).toHaveURL(/#\/gallery$/);
+  await strip.getByRole('link', { name: 'Cases, games and flashcards' }).click();
+  await expect(page).toHaveURL(/#\/misc$/);
   await page.goBack();
 
   // No Jobs yet: nothing to continue. No key yet: the first step is named, with its link.

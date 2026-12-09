@@ -66,6 +66,7 @@ const main = [
   { to: '/playground', label: 'Playground' },
   { to: '/review', label: 'Review' },
   { to: '/gallery', label: 'Gallery' },
+  { to: '/misc', label: 'Miscellaneous' },
 ];
 </script>
 
