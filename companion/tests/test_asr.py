@@ -68,3 +68,14 @@ def test_a_chosen_whisper_cpp_build_without_huggingface_hub_names_the_install_co
     monkeypatch.setitem(sys.modules, "huggingface_hub", None)
     with pytest.raises(RuntimeError, match=INSTALL):
         asr.transcribe(tmp_path / "audio.wav", asr.AsrOptions(backend="whisper.cpp-vulkan"), lambda f, m: None)
+
+
+@pytest.mark.parametrize(
+    ("builds", "picked"),
+    [(("rocm-gfx120X", "vulkan"), "whisper.cpp-rocm"), (("vulkan",), "whisper.cpp-vulkan")],
+)
+def test_on_amd_auto_runs_the_rocm_build_when_there_is_one(monkeypatch, tmp_path, builds, picked):
+    # RX 9070 XT, 10 min of Thai: the ROCm build took about 170 s, the Vulkan build about 425 s (#9).
+    radeon_with_builds(monkeypatch, tmp_path, *builds)
+    monkeypatch.setattr(asr.importlib.util, "find_spec", lambda name: object())
+    assert asr.resolve_backend("auto") == picked

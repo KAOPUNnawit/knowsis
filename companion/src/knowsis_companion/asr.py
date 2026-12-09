@@ -30,7 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]  # companion/
 WHISPER_CPP_DIR = Path(os.environ.get("WHISPER_CPP_DIR", REPO_ROOT / "tools" / "whisper-cpp"))
 
 BACKENDS = {
-    "auto": "Auto-detect (NVIDIA -> faster-whisper CUDA, AMD -> whisper.cpp Vulkan/ROCm, else CPU)",
+    "auto": "Auto-detect (NVIDIA -> faster-whisper CUDA, AMD -> whisper.cpp ROCm, else Vulkan, else CPU)",
     "faster-whisper-cuda": "faster-whisper on NVIDIA CUDA (RTX 3070 Ti etc.)",
     "faster-whisper-cpu": "faster-whisper on CPU (slow: ~2-4x the audio length for large-v3)",
     "whisper.cpp-vulkan": "whisper.cpp on Vulkan (AMD Radeon e.g. RX 9070 XT; also works on NVIDIA)",

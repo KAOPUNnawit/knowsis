@@ -4,11 +4,17 @@ The optional local helper for Knowsis Local: audio from any video, local speech-
 
 ```sh
 uv sync --extra dev                 # light install: audio and tests
-uv sync --extra asr --extra dev     # adds faster-whisper
-uv run python scripts/setup_whisper_cpp.py --variant vulkan --model large-v3   # AMD builds; --model needs the asr extra
+uv sync --extra asr --extra dev     # adds faster-whisper, and huggingface_hub, which whisper.cpp needs too
+uv run python scripts/setup_whisper_cpp.py --variant rocm-gfx120X --model large-v3   # AMD, see below; --model needs the asr extra
 uv run knowsis-companion doctor
 uv run knowsis-companion transcribe lecture.mp4 --prompt "CVS physiology: excitability, threshold, hyperkalemia"
 ```
+
+## Speech-to-text on AMD
+
+On an AMD card, `auto` runs the whisper.cpp ROCm build when one is installed, and the Vulkan build otherwise. Install the ROCm build for your card: `rocm-gfx120X` for RDNA4 (RX 9070 XT, 9070, 9060 XT) or `rocm-gfx110X` for RDNA3 (RX 7000). Each one brings its own HIP runtime, so you do not need to install ROCm. For any other GPU, use `--variant vulkan`.
+
+On an RX 9070 XT, the ROCm build transcribed 10 minutes of a Thai lecture with large-v3 in about 170 s, and the Vulkan build in about 425 s (issue #9).
 
 The FastAPI server that Knowsis Studio calls arrives with its ticket.
 
