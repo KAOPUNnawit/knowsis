@@ -19,6 +19,21 @@ gh run download <run id> -n screen-test-traces -D apps/web/test-results/ci
 pnpm --filter @knowsis/web exec playwright show-trace test-results/ci/<test folder>/trace.zip
 ```
 
+## Screen tests and the network
+
+A screen test reaches no server outside the machine it runs on. `apps/web/playwright.config.ts` names the tests' own dev server as the browser's proxy. That server is always up and is no proxy, so a request that a test does not answer itself ends there: an https request fails at once, and a plain http one gets a 403. Before this, each page a test opened waited for the Google Fonts stylesheet that `apps/web/index.html` links, and a slow answer from Google timed tests out at random (#315).
+
+The proxy must be a port that listens. On the runner's Linux a connection to a port nobody listens on hangs instead of failing.
+
+What this costs: the pages in a test draw with the machine's own fonts. A test that checks whether text fits, and every picture a test writes to `.audit/shots`, now shows those fonts and not IBM Plex or Bai Jamjuree. For a run that must show the real faces, let the two font hosts through:
+
+```sh
+E2E_REAL_FONTS=1 pnpm --filter @knowsis/web test:e2e                  # bash
+$env:E2E_REAL_FONTS = '1'; pnpm --filter @knowsis/web test:e2e        # PowerShell
+```
+
+Such a run waits on Google again, and the deck flowchart tests still leave a failed font request out of their console errors.
+
 ## Where it runs
 
 By default, on GitHub's `ubuntu-latest` machines. A private repository on GitHub Free gets about 2,000 of those minutes a month, and this workflow needs about 7,600. So a private Knowsis runs CI on its own machine instead: a self-hosted runner, which GitHub does not charge for.
