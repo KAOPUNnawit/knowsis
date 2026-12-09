@@ -6,15 +6,15 @@ const at = '2026-12-09T10:00:00.000Z';
 // Each pillar's start screen, its own heading with no Job and with a stored one, the stored Job, and the button that opens its start form.
 const SCREENS = {
   lecture: {
-    gives: 'YouTube', path: 'lecture', empty: 'Lecture', held: 'Excitability', save: 'saveLecture', button: 'New lecture',
+    says: ['YouTube', 'transcribes', 'timeline', 'Lecture Format file'], path: 'lecture', empty: 'Lecture', held: 'Excitability', save: 'saveLecture', button: 'New lecture',
     job: { id: 'l-how1', kind: 'lecture', createdAt: at, source: 'file', url: 'excitability.mp4', title: 'Excitability', durationSec: 1500, done: ['transcribe'], windowsDone: 0, segments: [{ start: 0, end: 5, text: 'hello' }], reviews: [], log: [] },
   },
   deck: {
-    gives: 'lab manuals', path: 'tutoring', empty: 'Deck builder', held: 'Deck builder', save: 'saveDeck', button: 'New deck',
+    says: ['lab manuals', 'one section per lecture', 'Review screen', 'Tutor PDF'], path: 'tutoring', empty: 'Deck builder', held: 'Deck builder', save: 'saveDeck', button: 'New deck',
     job: { id: 'd-how1', kind: 'deck', createdAt: at, done: ['plan'], course: 'Heme', brand: 'Peer support', sources: [source] },
   },
   handout: {
-    gives: 'lecture PDF', path: 'handout', empty: 'Handout ProMax™', held: 'Heme', save: 'saveJob', button: 'New handout',
+    says: ['lecture PDF', 'one topic per page', 'the check raises', 'GoodNotes'], path: 'handout', empty: 'Handout ProMax™', held: 'Heme', save: 'saveJob', button: 'New handout',
     job: { id: 'h-how1', kind: 'handout', title: 'Heme', createdAt: at, done: ['inventory'], source: { ...source, id: 'h-how1' } },
   },
 } as const;
@@ -33,7 +33,8 @@ for (const [name, s] of Object.entries(SCREENS)) {
     await expect(steps).toHaveCount(4);
     await expect(steps.locator('b')).toHaveText(['You give', 'Knowsis does', 'You check', 'You get']);
     await expect(steps.first()).toBeVisible();
-    await expect(steps.first()).toContainText(s.gives);
+    // Each step says something only this pillar's step says.
+    await expect(steps).toContainText([...s.says]);
     for (const step of await steps.all()) expect((await step.innerText()).length).toBeGreaterThan(40);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   });
