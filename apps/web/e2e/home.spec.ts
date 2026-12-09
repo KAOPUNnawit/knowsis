@@ -141,12 +141,12 @@ test('names the connected Preset, and continues the newest three Jobs', async ({
   await expect(page).toHaveURL(/#\/lecture\?job=l3$/);
 });
 
-test('keeps the Library, at its own address and in the sidebar', async ({ page }) => {
+test('keeps the Library, at its own address and under the history in the sidebar', async ({ page }) => {
   await page.goto('#/');
   const nav = page.getByRole('navigation', { name: 'Main' });
   await openMenu(page);
   await expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
-  await nav.getByRole('link', { name: 'Library' }).click();
+  await page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: 'All Jobs' }).click();
   await expect(page).toHaveURL(/#\/library$/);
   await expect(page.getByRole('heading')).toHaveText(['Library', 'Your Jobs']);
 });

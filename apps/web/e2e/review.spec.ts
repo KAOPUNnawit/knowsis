@@ -22,7 +22,6 @@ test('reviews flags by keyboard, re-renders the page and unlocks publishing', as
   await expect(page.getByRole('status').filter({ hasText: 'Publishing stays locked until the high-severity flag is approved, edited or rejected.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publish' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Print to PDF' })).toBeDisabled();
-  await expect(page.locator('nav .count')).toHaveText('2');
 
   // The high flag comes first, with the verifier's rationale and its suggested fix.
   const flags = page.locator('.flag');
@@ -249,9 +248,8 @@ test('the sidebar opens the newest handout that still has a flag to review', asy
   await reviewNewest.click();
   await expect(heading).toHaveText('Heme metabolism');
   await approve(1);
-  // From a Review screen that is already open, and from a fresh one.
-  await openMenu(page);
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Review' }).click();
+  // From a Review screen that is already open, by its bare address (the menu no longer lists Review), and from a fresh one.
+  await page.goto('#/review');
   await expect(heading).toHaveText('Older lecture');
   await page.reload();
   await expect(heading).toHaveText('Older lecture');

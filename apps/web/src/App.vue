@@ -11,9 +11,7 @@ const RecentJobs = defineAsyncComponent(() => import('./components/RecentJobs.vu
 void detectCompanion();
 void checkJudge();
 
-// Flags still waiting for a Review across saved handouts, counted again on every screen change and every Job this tab stores.
 const route = useRoute();
-const waiting = ref(0);
 // On a phone the sidebar is a bar with a Menu button. The menu closes when a link is chosen, on Escape, on a tap on the
 // screen below, when focus moves on to that screen, and when the browser goes back or forward. The first screen
 // finishing its load does not close it, so a menu opened meanwhile stays open.
@@ -47,13 +45,9 @@ function closeOnLeaving(event: FocusEvent) {
 useRouter().afterEach((_to, from) => {
   if (from !== START_LOCATION) menuOpen.value = false;
 });
-// The Jobs' code stays out of the first download, so its count of stores is watched once it has loaded.
+// The Jobs' code stays out of the first download, so it loads beside it.
 const jobStore = shallowRef<typeof import('./jobs.ts')>();
 void import('./jobs.ts').then((store) => (jobStore.value = store));
-watch([() => route.fullPath, () => jobStore.value?.stored.value], async () => {
-  const saved = (await jobStore.value?.listJobs()) ?? [];
-  waiting.value = saved.reduce((n, j) => n + j.flags.filter((f) => !j.reviews.some((r) => r.flagId === f.id)).length, 0);
-});
 
 // A save the Jobs' code refused because another tab deleted the Job; the line goes when the address changes.
 const refused = computed(() => jobStore.value?.deleted.value !== undefined);
@@ -61,14 +55,12 @@ watch(() => route.fullPath, () => jobStore.value && (jobStore.value.deleted.valu
 
 const main = [
   { to: '/', label: 'Home' },
-  { to: '/library', label: 'Library' },
   { to: '/lecture', label: 'Lecture' },
   { to: '/tutoring', label: 'Peer Tutoring Studio' },
   { to: '/handout', label: 'Handout ProMax' },
   { to: '/case', label: 'Case presentation' },
   { to: '/spot', label: 'Spot test' },
   { to: '/playground', label: 'Playground' },
-  { to: '/review', label: 'Review' },
   { to: '/gallery', label: 'Gallery' },
   { to: '/misc', label: 'Miscellaneous' },
 ];
@@ -86,9 +78,7 @@ const main = [
       <div id="side-menu" class="side-menu" :class="{ open: menuOpen }">
         <RouterLink class="btn btn-primary" to="/handout">New material</RouterLink>
         <nav class="nav" aria-label="Main">
-          <RouterLink v-for="item in main" :key="item.to" :to="item.to">
-            {{ item.label }}<span v-if="item.to === '/review' && waiting" class="count">{{ waiting }}</span>
-          </RouterLink>
+          <RouterLink v-for="item in main" :key="item.to" :to="item.to">{{ item.label }}</RouterLink>
         </nav>
         <RecentJobs @reopen="reopen" />
         <div class="model">
