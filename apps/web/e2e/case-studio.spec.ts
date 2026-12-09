@@ -212,6 +212,7 @@ test('builds a case, previews student and tutor views, reviews a flag to unlock 
   const tutorPopup = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Preview tutor view' }).click();
   const tutor = await tutorPopup;
+  await expect(tutor.locator('#stage h1')).toHaveText('Acute limb ischemia');
   await tutor.evaluate(() => (window as unknown as { Deck: { go(id: string): void } }).Deck.go('q1'));
   await expect(tutor.locator('#stage .explain.on')).toContainText('Answer A · Arterial occlusion');
   await expect(tutor.locator('#say')).toContainText('Ask the class for the main mechanism.');
