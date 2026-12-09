@@ -8,7 +8,7 @@ const first = (kind: string) => EXAMPLES.find((e) => e.kind === kind)!;
 const PILLARS = [
   { name: 'Lecture', screen: /#\/lecture$/, example: undefined },
   { name: 'Peer Tutoring Studio', screen: /#\/tutoring$/, example: first('deck') },
-  { name: 'Handout ProMax', screen: /#\/handout$/, example: first('handout') },
+  { name: 'Handout ProMax™', screen: /#\/handout$/, example: first('handout') },
 ];
 
 /** A stored lecture Job, as the Lecture screen saves one before its first Stage. */

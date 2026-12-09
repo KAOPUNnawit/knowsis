@@ -6,6 +6,7 @@ import { RouterLink } from 'vue-router';
 import ExampleCard from '../components/ExampleCard.vue';
 import PillarArt from '../components/PillarArt.vue';
 import { ai, anyConnection, doing, roles, unfilled } from '../ai.ts';
+import { KNOWSIS, PROMAX } from '../brand.ts';
 import { GALLERY, type Kind } from '../gallery.ts';
 import type { AnyJob } from '../job-zip.ts';
 import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs, stored } from '../jobs.ts';
@@ -33,7 +34,7 @@ const example = (kind: Kind) => GALLERY.examples.find((e) => e.kind === kind);
 const PILLARS = [
   { id: 'lecture', accent: 'resp', to: '/lecture', name: 'Lecture', from: 'From a lecture video', gets: 'Captions, chapters, a summary, and a quiz that jumps to the moment each idea was taught.', example: undefined },
   { id: 'deck', accent: 'ns', to: '/tutoring', name: 'Peer Tutoring Studio', from: 'From handouts and past papers', gets: 'A student deck, a tutor deck and print-ready PDFs, built around the questions the exam asks.', example: example('deck') },
-  { id: 'handout', accent: 'cvs', to: '/handout', name: 'Handout ProMax', from: 'From a lecture PDF', gets: 'A GoodNotes-ready handout: cited bullets, terms to tape over, diagrams and past-paper items.', example: example('handout') },
+  { id: 'handout', accent: 'cvs', to: '/handout', name: PROMAX, from: 'From a lecture PDF', gets: 'A GoodNotes-ready handout: cited bullets, terms to tape over, diagrams and past-paper items.', example: example('handout') },
 ] as const;
 const TOOLS = [
   { to: '/case', name: 'Case presentation', line: 'An interactive case deck with a tutor view.' },
@@ -59,7 +60,7 @@ watch(
 
 <template>
   <header class="hero">
-    <p class="eyebrow">Knowsis Studio</p>
+    <p class="eyebrow">{{ KNOWSIS }} Studio</p>
     <h1>What do you want to make today?</h1>
     <p class="lede">Start from your own lecture. Every claim cites its source, a second AI checks it, and nothing is shared until you approve it.</p>
     <!-- Nothing is said until the site has answered whether this is a judge's session, so a judge never sees "First step". -->
