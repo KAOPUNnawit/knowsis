@@ -158,8 +158,8 @@ test('the Undo line stays under the open menu, and an Undo that cannot run yet s
 
   await remove(page, 'Heme');
   await openMenu(page);
-  await page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: 'Review', exact: true }).click();
-  await expect(page).toHaveURL(/#\/review/);
+  await page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: 'Playground', exact: true }).click();
+  await expect(page).toHaveURL(/#\/playground/);
 });
 
 test('a delete from a list that is out of date removes the files the stored Job has by now', async ({ page }) => {

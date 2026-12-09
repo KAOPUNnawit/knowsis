@@ -1,4 +1,4 @@
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Fixtures, Page, PlaywrightTestOptions } from '@playwright/test';
 
 /** A landscape lecture deck: a title page with no number, then slides 2–4 and 6–9 (slide 5 was hidden before export). */
 export const DECK = [
@@ -74,6 +74,14 @@ export async function holdDatabase(page: Page, name: string, store: string, seed
       connection.close();
     }, { name, store });
 }
+
+/**
+ * For `test.use` in a spec whose result depends on the real font faces, such as a count of printed pages: its pages
+ * reach the two font hosts, which the config's proxy refuses to every other test. Such a spec waits on Google again.
+ */
+export const realFonts: Fixtures<object, object, PlaywrightTestOptions> = {
+  proxy: async ({ proxy }, use) => use({ ...proxy!, bypass: `${proxy!.bypass},fonts.googleapis.com,fonts.gstatic.com` }),
+};
 
 export const geminiJson = (data: unknown) => ({
   candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(data) }] }, finishReason: 'STOP' }],
