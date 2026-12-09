@@ -29,7 +29,7 @@ import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
-import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, updateJob } from '../jobs.ts';
+import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, unlessDeleted, updateJob } from '../jobs.ts';
 import { followRun, runOnce } from '../runs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
@@ -245,7 +245,7 @@ async function decide(flag: Flag, decision: 'approve' | 'reject') {
   if (!job.value) return;
   const reviewer = localStorage.getItem('synapse.reviewer') || 'Tutor';
   job.value = reviewLectureFlag(job.value, { flagId: flag.id, decision, reviewer, at: new Date().toISOString() });
-  await updateJob(job.value);
+  await updateJob(job.value).catch(unlessDeleted);
 }
 
 function answer(option: number) {

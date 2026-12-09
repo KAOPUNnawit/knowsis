@@ -150,6 +150,11 @@ export async function updateJob(job: AnyJob): Promise<void> {
   throw new JobDeleted();
 }
 
+/** For a save whose screen has no line of its own for a failure: the line above the screen already says the Job was deleted. */
+export const unlessDeleted = (error: unknown): void => {
+  if (!(error instanceof JobDeleted)) throw error;
+};
+
 /** What each kind of Job is called, the screen that opens it, and the title a person knows it by. */
 export const JOB_KIND = { handout: 'Handout', deck: 'Deck', lecture: 'Lecture', case: 'Case', spot: 'Spot test' } as const;
 export const JOB_SCREEN = { handout: '/handout', deck: '/tutoring', lecture: '/lecture', case: '/case', spot: '/spot' } as const;
