@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
 import { anyConnection, doing, preset } from './ai.ts';
 import { detectCompanion, local } from './companion.ts';
@@ -55,6 +55,10 @@ watch([() => route.fullPath, () => jobStore.value?.stored.value], async () => {
   waiting.value = saved.reduce((n, j) => n + j.flags.filter((f) => !j.reviews.some((r) => r.flagId === f.id)).length, 0);
 });
 
+// A save the Jobs' code refused because another tab deleted the Job; the line goes when the address changes.
+const refused = computed(() => jobStore.value?.deleted.value !== undefined);
+watch(() => route.fullPath, () => jobStore.value && (jobStore.value.deleted.value = undefined));
+
 const main = [
   { to: '/', label: 'Home' },
   { to: '/library', label: 'Library' },
@@ -66,6 +70,7 @@ const main = [
   { to: '/playground', label: 'Playground' },
   { to: '/review', label: 'Review' },
   { to: '/gallery', label: 'Gallery' },
+  { to: '/misc', label: 'Miscellaneous' },
 ];
 </script>
 
@@ -104,6 +109,9 @@ const main = [
     </aside>
     <main ref="screen" class="main" tabindex="-1" @click="menuOpen = false">
       <div class="wrap">
+        <p v-if="refused" class="inset err" role="alert">
+          {{ jobStore?.DELETED }} <RouterLink to="/library">Open the Library</RouterLink>
+        </p>
         <!-- A screen loads its Job once, so another Job in the address mounts it again, and so does a Recent row whose
              Job the address already names while the screen shows another. -->
         <RouterView :key="`${String(route.query.job ?? '')} ${reopened}`" />

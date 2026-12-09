@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router';
 import { gateway } from '../ai.ts';
 import { errorText } from '../errors.ts';
 import { printSpotTest } from '../files.ts';
-import { fileBytes, listSpots, opened, putFile, saveSpot, showing } from '../jobs.ts';
+import { fileBytes, listSpots, opened, putFile, saveSpot, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { followRun, runOnce } from '../runs.ts';
@@ -112,7 +112,7 @@ async function run() {
   error.value = undefined;
   try {
     busy.value = 'Starting…';
-    await runOnce(id, { list: listSpots, save: saveSpot }, async (current, report) =>
+    await runOnce(id, { list: listSpots, save: updateJob }, async (current, report) =>
       runSpot(current, {
         gateway: await gateway(),
         photo: (page) => fileBytes(`photo:${id}:${page}`),

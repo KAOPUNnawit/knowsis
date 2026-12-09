@@ -11,7 +11,7 @@ import { gateway } from '../ai.ts';
 import { checkDeckPdfName, deckPdfHtml, deckRepoName, deckSiteFiles, deckUrl } from '../decks.ts';
 import { errorText } from '../errors.ts';
 import { download, printDeckPdf } from '../files.ts';
-import { fileBytes, listDecks, opened, putFile, saveDeck, showing } from '../jobs.ts';
+import { fileBytes, listDecks, opened, putFile, saveDeck, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
@@ -168,7 +168,7 @@ async function run() {
   error.value = undefined;
   try {
     busy.value = 'Starting…';
-    await runOnce(id, { list: listDecks, save: saveDeck }, async (current, report) =>
+    await runOnce(id, { list: listDecks, save: updateJob }, async (current, report) =>
       runDeck(current, {
         gateway: await gateway(),
         pdf: (s) => fileBytes(`pdf:${id}:${s}`),
@@ -258,7 +258,7 @@ async function publishPages() {
     );
     stillBuilding.value = status === 'building';
     job.value = next;
-    await saveDeck(next);
+    await updateJob(next);
     publishDialog.value?.close();
   } catch (e) {
     publishError.value = e instanceof Error ? e.message : String(e);

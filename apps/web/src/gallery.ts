@@ -7,6 +7,7 @@ export const KINDS = {
   deck: { one: 'Deck', many: 'Decks' },
   case: { one: 'Case', many: 'Cases' },
   game: { one: 'Game', many: 'Games' },
+  flashcard: { one: 'Flashcards', many: 'Flashcards' },
 } as const;
 export type Kind = keyof typeof KINDS;
 
@@ -37,6 +38,9 @@ const Example = z.object({
   title: Text,
   line: Text,
   url: z.string().refine(isHttps, 'an example opens an https address'),
+  /** Where the example sits in the course, as the AC past-paper drive names its folders: the semester, then the course. */
+  term: z.string().regex(/^Y[1-6]_[12]$/, 'a term is a year and a semester, such as Y1_2'),
+  course: z.string().regex(/^\d{7} \S.*$/, 'a course is its seven-digit code and its name, such as 3000266 CVS SYS I'),
 });
 const Gallery = z.object({ collections: z.array(Collection), examples: z.array(Example).min(1, 'the Gallery needs an example') }).superRefine((g, ctx) => {
   const ids = [...g.collections, ...g.examples].map((x) => x.id);
@@ -52,3 +56,17 @@ export function parseGallery(data: unknown): Gallery {
 }
 
 export const GALLERY = parseGallery(raw);
+
+type Example = Gallery['examples'][number];
+/** Examples under their year and semester, then under their course: terms in order, courses by code, and no empty group. */
+export function byCourse(examples: Example[]): Array<{ term: string; label: string; courses: Array<{ course: string; examples: Example[] }> }> {
+  const sorted = <T extends string>(all: T[]) => [...new Set(all)].sort();
+  return sorted(examples.map((e) => e.term)).map((term) => {
+    const here = examples.filter((e) => e.term === term);
+    return {
+      term,
+      label: `Year ${term[1]} · Semester ${term[3]}`,
+      courses: sorted(here.map((e) => e.course)).map((course) => ({ course, examples: here.filter((e) => e.course === course) })),
+    };
+  });
+}

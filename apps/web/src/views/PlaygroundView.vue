@@ -251,7 +251,7 @@ const canCode = computed(() => anyConnection.value && !!roles.value.coder);
     </div>
   </div>
 
-  <MadeWith v-if="!('index.html' in files)" kind="game" />
+  <MadeWith v-if="!('index.html' in files)" :kind="['game', 'flashcard']" />
 
   <PublishDialog
     ref="dialog"

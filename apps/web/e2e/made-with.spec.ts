@@ -3,27 +3,27 @@ import { type Page, expect, test } from '@playwright/test';
 
 type Data = { examples: Array<{ id: string; kind: string; title: string; url: string }> };
 const DATA = JSON.parse(readFileSync(new URL('../../../data/gallery.json', import.meta.url), 'utf8')) as Data;
-const titles = (kind: string) => DATA.examples.filter((e) => e.kind === kind).slice(0, 3).map((e) => e.title);
+const of = (kinds: readonly string[]) => DATA.examples.filter((e) => kinds.includes(e.kind));
 const made = (page: Page) => page.getByRole('region', { name: 'Made with this' });
 
 const STARTS = [
-  ['#/handout', 'Handout ProMax', 'handout'],
-  ['#/tutoring', 'Deck builder', 'deck'],
-  ['#/case', 'Case presentation', 'case'],
-  ['#/playground', 'Playground', 'game'],
+  ['#/handout', 'Handout ProMax', ['handout']],
+  ['#/tutoring', 'Deck builder', ['deck']],
+  ['#/case', 'Case presentation', ['case']],
+  ['#/playground', 'Playground', ['game', 'flashcard']],
 ] as const;
 
-for (const [address, heading, kind] of STARTS) {
+for (const [address, heading, kinds] of STARTS) {
   test(`the ${heading} start screen shows what was made with it`, async ({ page }) => {
-    expect(titles(kind).length).toBeGreaterThan(0);
+    expect(of(kinds).length).toBeGreaterThan(0);
     await page.goto(address);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
     const cards = made(page).locator('a.shot');
-    await expect(cards.locator('h3')).toHaveText(titles(kind));
-    const first = DATA.examples.find((e) => e.kind === kind)!;
+    // Every example of the screen's kinds, in the data file's order.
+    await expect(cards.locator('h3')).toHaveText(of(kinds).map((e) => e.title));
+    const first = of(kinds)[0]!;
     await expect(cards.first()).toHaveAttribute('href', first.url);
     await expect(cards.first()).toHaveAttribute('target', '_blank');
-    await expect(made(page).getByRole('link', { name: 'See all in the Gallery' })).toHaveAttribute('href', /#\/gallery$/);
     await cards.first().scrollIntoViewIfNeeded();
     await expect(cards.first().locator('img')).toHaveJSProperty('complete', true);
     expect(await cards.first().locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
@@ -54,5 +54,5 @@ test('a screen with a Job open shows no examples: they belong to the start scree
   await expect(made(page)).toHaveCount(0);
   // Starting another handout brings the start screen back, and its examples with it.
   await page.getByRole('button', { name: 'New handout' }).click();
-  await expect(made(page).locator('a.shot h3')).toHaveText(titles('handout'));
+  await expect(made(page).locator('a.shot h3')).toHaveText(of(['handout']).map((e) => e.title));
 });

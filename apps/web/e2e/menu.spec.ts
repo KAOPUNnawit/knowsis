@@ -67,7 +67,7 @@ test('on a phone a menu opened while the first screen is loading stays open', as
   release();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(10);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(11);
 });
 
 test('on a phone the open menu closes when the keyboard moves past it, on Escape from the screen, and on Back', async ({ page }) => {
@@ -194,6 +194,6 @@ test('on a wide screen the sidebar is open and has no Menu button', async ({ pag
   test.skip(page.viewportSize()!.width < 820, 'a phone folds the sidebar away');
   await page.goto('#/');
   await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(10);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(11);
   await expect(page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: 'AI connections' })).toBeVisible();
 });
