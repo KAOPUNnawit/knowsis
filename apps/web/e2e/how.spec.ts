@@ -1,19 +1,20 @@
 import { type Page, expect, test } from '@playwright/test';
+import { CORS } from './fixtures.ts';
 
 const source = { id: 'src', name: 'heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
 const at = '2026-12-09T10:00:00.000Z';
 // Each pillar's start screen, its own heading with no Job and with a stored one, the stored Job, and the button that opens its start form.
 const SCREENS = {
   lecture: {
-    path: 'lecture', empty: 'Lecture', held: 'Excitability', save: 'saveLecture', button: 'New lecture',
+    gives: 'YouTube', path: 'lecture', empty: 'Lecture', held: 'Excitability', save: 'saveLecture', button: 'New lecture',
     job: { id: 'l-how1', kind: 'lecture', createdAt: at, source: 'file', url: 'excitability.mp4', title: 'Excitability', durationSec: 1500, done: ['transcribe'], windowsDone: 0, segments: [{ start: 0, end: 5, text: 'hello' }], reviews: [], log: [] },
   },
   deck: {
-    path: 'tutoring', empty: 'Deck builder', held: 'Deck builder', save: 'saveDeck', button: 'New deck',
+    gives: 'lab manuals', path: 'tutoring', empty: 'Deck builder', held: 'Deck builder', save: 'saveDeck', button: 'New deck',
     job: { id: 'd-how1', kind: 'deck', createdAt: at, done: ['plan'], course: 'Heme', brand: 'Peer support', sources: [source] },
   },
   handout: {
-    path: 'handout', empty: 'Handout ProMax™', held: 'Heme', save: 'saveJob', button: 'New handout',
+    gives: 'lecture PDF', path: 'handout', empty: 'Handout ProMax™', held: 'Heme', save: 'saveJob', button: 'New handout',
     job: { id: 'h-how1', kind: 'handout', title: 'Heme', createdAt: at, done: ['inventory'], source: { ...source, id: 'h-how1' } },
   },
 } as const;
@@ -32,6 +33,8 @@ for (const [name, s] of Object.entries(SCREENS)) {
     await expect(steps).toHaveCount(4);
     await expect(steps.locator('b')).toHaveText(['You give', 'Knowsis does', 'You check', 'You get']);
     await expect(steps.first()).toBeVisible();
+    await expect(steps.first()).toContainText(s.gives);
+    for (const step of await steps.all()) expect((await step.innerText()).length).toBeGreaterThan(40);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   });
 
@@ -58,3 +61,21 @@ for (const [name, s] of Object.entries(SCREENS)) {
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   });
 }
+
+test('lecture: the block stays folded when Check link drops the Job the screen held', async ({ page }) => {
+  const s = SCREENS.lecture;
+  await page.route('https://www.youtube.com/oembed**', (route) => route.fulfill({ json: { title: 'CVS EP.1 Physiology', author_name: 'Academic MDCU82' }, headers: CORS }));
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.evaluate(async (job) => {
+    const { saveLecture } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    await saveLecture(job as never);
+  }, s.job);
+  await page.goto(`#/${s.path}`);
+  await expect(page.getByRole('heading', { level: 1, name: s.held })).toBeVisible();
+  await page.getByRole('button', { name: s.button }).click();
+  await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await expect(page.getByText('CVS EP.1 Physiology · Academic MDCU82')).toBeVisible();
+  await expect(page.locator('details.how')).toHaveJSProperty('open', false);
+});
