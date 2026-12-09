@@ -31,8 +31,8 @@ test('a screen chosen from the phone menu while the page is scrolled opens at it
   expect(await top(page)).toBeGreaterThan(400);
   // The bar stays at the top of a phone's screen, so the menu is within reach from anywhere down the page.
   await openMenu(page);
-  await page.locator('#side-menu nav').getByRole('link', { name: 'Gallery' }).click();
-  await expect(page).toHaveURL(/#\/gallery$/);
+  await page.locator('#side-menu nav').getByRole('link', { name: 'For MDCU' }).click();
+  await expect(page).toHaveURL(/#\/mdcu$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 });
   expect(await top(page)).toBe(0);
 });
