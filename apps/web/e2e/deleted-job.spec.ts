@@ -70,6 +70,9 @@ test('a decision on a deleted handout does not store it again, and the screen sa
   const alert = offered(page);
   await expect(alert).toBeVisible();
   await expect(alert.getByRole('link', { name: 'Library' })).toHaveAttribute('href', /#\/library$/);
+  // The line is dark, so the ring around its link has to be light to be seen by a person on the keyboard.
+  await alert.getByRole('link', { name: 'Library' }).focus();
+  await expect(alert.getByRole('link', { name: 'Library' })).toHaveCSS('outline-color', 'rgb(255, 255, 255)');
   expect(await ids(page)).toEqual([]);
   await other.reload();
   await expect(other.getByText('No Jobs in this browser yet')).toBeVisible();
