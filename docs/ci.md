@@ -10,6 +10,15 @@ pnpm build && bash scripts/check-entry.sh
 
 When the shell itself grows past the ceiling, raise `ceiling` in the script.
 
+## When a screen test fails
+
+The run keeps Playwright's trace of each failed test for five days, as the artifact `screen-test-traces`. A green run uploads nothing. To read one, from the repository root:
+
+```sh
+gh run download <run id> -n screen-test-traces -D apps/web/test-results/ci
+pnpm --filter @knowsis/web exec playwright show-trace test-results/ci/<test folder>/trace.zip
+```
+
 ## Where it runs
 
 By default, on GitHub's `ubuntu-latest` machines. A private repository on GitHub Free gets about 2,000 of those minutes a month, and this workflow needs about 7,600. So a private Knowsis runs CI on its own machine instead: a self-hosted runner, which GitHub does not charge for.
