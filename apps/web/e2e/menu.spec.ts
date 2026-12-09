@@ -67,7 +67,7 @@ test('on a phone a menu opened while the first screen is loading stays open', as
   release();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(10);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9);
 });
 
 test('on a phone the open menu closes when the keyboard moves past it, on Escape from the screen, and on Back', async ({ page }) => {
@@ -131,11 +131,25 @@ test('on a phone the bar never covers the control that has the focus', async ({ 
 });
 
 test('on a phone the menu opens over the screen, so opening and closing it leaves the page where it was', async ({ page }) => {
+  // The page's fonts come from Google Fonts and can land after the scroll. Here they land then on every run; until they
+  // do, the page has not finished loading.
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/fonts\.gstatic\.com/, async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('#/');
+  await page.goto('#/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const top = () => page.evaluate(() => Math.round(scrollY));
   await page.evaluate(() => scrollTo(0, 600));
+  // As the fonts land the browser keeps the screen still by moving scrollY, so the place is read once they are in.
+  release();
+  // The fonts' stylesheet lands after the first draw. The page has loaded once it is in, and the fonts are asked for
+  // when the page is next laid out.
+  await page.waitForLoadState('load');
+  await page.evaluate(() => (void document.body.offsetHeight, document.fonts.ready));
   const left = await top();
   expect(left).toBeGreaterThan(400);
   const bar = page.getByRole('complementary', { name: 'Knowsis' });
@@ -183,6 +197,6 @@ test('on a wide screen the sidebar is open and has no Menu button', async ({ pag
   test.skip(page.viewportSize()!.width < 820, 'a phone folds the sidebar away');
   await page.goto('#/');
   await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(10);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9);
   await expect(page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: 'AI connections' })).toBeVisible();
 });

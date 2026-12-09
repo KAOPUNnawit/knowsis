@@ -75,9 +75,11 @@ test('turns a 40-slide lecture into A4 pages that print to PDF with Thai text in
   expect(doc.numPages).toBe(21);
   const cover = await (await doc.getPage(1)).getTextContent();
   const text = cover.items.map((i) => ('str' in i ? i.str : '')).join('');
-  // A PDF printed on Linux reads back Thai tone marks as a Thai font's private-use glyphs (U+F70A to U+F70E) and can drop
-  // vowel marks ("วิธีใช้" reads "วธใช\uF70B"), so compare the letters with every mark removed.
-  const letters = (s: string) => s.replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\uF700-\uF71F]/g, '');
+  // Chromium prints a Thai mark that the font draws with an alternate glyph as a stand-in, with the real text only in
+  // ActualText, which pdf.js does not read. Linux's Loma gives private-use glyphs (U+F70A to U+F70E) and can drop vowel
+  // marks ("วิธีใช้" reads "วธใช\uF70B"); Windows fonts give U+0000 ("ที่" reads "ที\u0000"). So compare the letters
+  // with every mark and stand-in removed.
+  const letters = (s: string) => s.replace(/[\u0000\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\uF700-\uF71F]/g, '');
   expect(letters(text)).toContain(letters('วิธีใช้: สไลด์อาจารย์ครบทุกหน้าที่มีเนื้อหา'));
   expect(text).toContain('Physiology of GI secretion');
 });

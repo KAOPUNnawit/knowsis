@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { numbersLine } from './numbers.ts';
+import { madeLine, numbersLine } from './numbers.ts';
 
 const free = { usd: 0, unpriced: [] as string[] };
 const n = (over: Partial<Parameters<typeof numbersLine>[0]> = {}) => ({ ms: 4 * 60_000, checked: 212, flags: 3, cost: { usd: 0.384, unpriced: [] as string[] }, ...over });
@@ -20,6 +20,10 @@ describe('the line of numbers on a finished handout', () => {
     expect(numbersLine(n({ ms: undefined }))).toBe('212 claims checked · 3 Flags · about $0.38 at list prices');
   });
 
+  it('leaves the claims out for a Job with no Verdicts, as a Lecture is', () => {
+    expect(numbersLine(n({ checked: undefined }))).toBe('Made in 4 min · 3 Flags · about $0.38 at list prices');
+  });
+
   it('says claim and Flag in the singular, and no Flags for none', () => {
     expect(numbersLine(n({ checked: 1, flags: 1 }))).toContain('1 claim checked · 1 Flag · ');
     expect(numbersLine(n({ flags: 0 }))).toContain('212 claims checked · no Flags · ');
@@ -36,5 +40,30 @@ describe('the line of numbers on a finished handout', () => {
 
   it('names the models with no price instead of a wrong sum', () => {
     expect(numbersLine(n({ cost: { usd: 0.5, unpriced: ['openai:a', 'openai:b'] } }))).toMatch(/ · cost unknown for openai:a, openai:b$/);
+  });
+});
+
+describe('the line on Home of what this browser has made', () => {
+  const m = (kind: Parameters<typeof madeLine>[0][number]['kind'], checked: number | undefined, flags: number) => ({ kind, checked, flags });
+
+  it('says nothing when nothing is made', () => {
+    expect(madeLine([])).toBeUndefined();
+  });
+
+  it('names one Job, one claim and one Flag in the singular', () => {
+    expect(madeLine([m('handout', 1, 1)])).toBe('Made in this browser: 1 handout · 1 claim checked · 1 Flag');
+  });
+
+  it("lists the kinds in the Library's order with their counts, and adds up claims and Flags", () => {
+    const made = [m('lecture', undefined, 2), m('deck', 148, 0), m('handout', 212, 3), m('handout', 1480, 32), m('spot', 0, 0), m('case', 10, 0)];
+    expect(madeLine(made)).toBe('Made in this browser: 2 handouts, 1 deck, 1 lecture, 1 case and 1 spot test · 1,850 claims checked · 37 Flags');
+  });
+
+  it('joins two kinds with "and"', () => {
+    expect(madeLine([m('deck', 5, 0), m('spot', 5, 0), m('spot', 5, 0)])).toBe('Made in this browser: 1 deck and 2 spot tests · 15 claims checked · no Flags');
+  });
+
+  it('leaves the claims out when only lectures are made, which count none', () => {
+    expect(madeLine([m('lecture', undefined, 0), m('lecture', undefined, 0)])).toBe('Made in this browser: 2 lectures · no Flags');
   });
 });

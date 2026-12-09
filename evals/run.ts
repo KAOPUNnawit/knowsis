@@ -1,4 +1,4 @@
-import { type Gateway, type Preset, type Roles, describeChoice, familyWarning } from '@knowsis/ai';
+import { type Gateway, type Preset, type Roles, describeChoice, verifierFamily } from '@knowsis/ai';
 import type { JobEvent } from '@knowsis/core';
 import {
   type HandoutJob,
@@ -88,7 +88,7 @@ async function factcheck(gateway: Gateway, job: HandoutJob, images: JobFile['ima
  * (another model family) and with the Preset's writer checking alone.
  */
 export async function runSeededSet(set: SeededSet, file: JobFile, preset: Preset, gatewayFor: (roles: Roles) => Gateway): Promise<SeededRun[]> {
-  if (familyWarning(preset.roles)) {
+  if (verifierFamily(preset.roles) === 'same') {
     throw new Error(`The ${preset.name} Preset's verifier comes from the writer's model family, so it cannot stand for the cross-family check. Pick another Preset.`);
   }
   const planted = plantSeeded(file.job, set.seeded);
@@ -102,7 +102,7 @@ export async function runSeededSet(set: SeededSet, file: JobFile, preset: Preset
     runs.push({
       label: `${condition}: ${describeChoice(roles.verifier)}`,
       tokens: sum(checked.log.slice(planted.log.length)),
-      score: scoreSeeded(checked.flags, set.seeded),
+      score: scoreSeeded(checked.flags, set.seeded, checked.verdicts),
     });
   }
   return runs;

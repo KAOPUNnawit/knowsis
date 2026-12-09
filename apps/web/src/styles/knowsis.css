@@ -18,6 +18,7 @@
   --warn-soft: #fbf0d9;
   --bad: #a3261c;
   --bad-soft: #fbe7e3;
+  --live: #1e5288;
   --f-display: "Bai Jamjuree", "IBM Plex Sans Thai", system-ui, sans-serif;
   --f-body: "IBM Plex Sans", "IBM Plex Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
   --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -51,7 +52,7 @@ a { color: var(--accent); text-underline-offset: 2px; }
 
 /* App frame: side menu + content; the menu stacks above the content on a phone. */
 .app { display: flex; flex-wrap: wrap; min-height: 100vh; }
-.side { flex: 1 1 232px; display: flex; flex-direction: column; gap: 18px; padding: 20px 14px; border-right: 1px solid var(--rule); background: var(--paper); }
+.side { flex: 1 1 232px; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 20px 14px; border-right: 1px solid var(--rule); background: var(--paper); }
 .main { flex: 999 1 560px; min-width: 0; padding: 28px clamp(16px, 3.2vw, 48px) 72px; }
 .wrap { max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px; }
 /* The menu's parts lay out as the sidebar's own children on a wide screen, and fold under a Menu button on a phone. */
@@ -79,11 +80,23 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .nav a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 6px; color: var(--ink); font-weight: 500; text-decoration: none; }
 .nav a:hover { background: var(--inset); }
 .nav a[aria-current="page"] { background: var(--sheet); box-shadow: inset 0 0 0 1px var(--rule); font-weight: 600; }
-.nav .count { font: 500 12px var(--f-mono); color: var(--ink-2); }
+/* The history, under a rule: one quiet line for each Job, cut short when long. A Job that is running carries a dot that pulses. */
+.recent { padding-top: 14px; border-top: 1px solid var(--rule); }
+.recent a { font-weight: 400; }
+.recent .all { display: flex; align-items: center; min-height: 44px; padding: 0 10px; font: 500 12px var(--f-mono); color: var(--ink-2); text-decoration: none; }
+.recent .all:hover { color: var(--ink); }
+.recent .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent .note { flex: none; font: 500 12px var(--f-mono); color: var(--ink-2); }
+.recent .note.warn { color: var(--warn); }
+.recent .note.bad { color: var(--bad); }
+.recent .live { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--live); animation: live 1.6s ease-in-out infinite; }
+@keyframes live { 50% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .recent .live { animation: none; } }
 .nav .course { display: flex; align-items: center; gap: 10px; }
 .sw { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); flex: none; }
 .nav-label { padding: 0 10px; font: 500 11.5px var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
-.model { margin-top: auto; display: flex; flex-direction: column; gap: 3px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); font-size: 13.5px; }
+/* A model's name can be one long word, which breaks where the box ends. */
+.model { margin-top: auto; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); font-size: 13.5px; }
 
 /* Controls */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--rule-2); border-radius: 8px; background: var(--sheet); color: var(--ink); font: 600 14px var(--f-body); text-decoration: none; white-space: nowrap; cursor: pointer; }
@@ -92,6 +105,17 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .btn-primary:hover { background: #0b1018; border-color: #0b1018; }
 .btn-quiet { background: transparent; border-color: transparent; }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.btn-danger { background: var(--bad); border-color: var(--bad); color: #ffffff; }
+/* A dialog that asks one question, and the line that says what was just done. The line ends its screen and holds to the
+   bottom of the window while the screen runs on below, so a long list cannot hide it and it covers no row. It stays
+   under the phone's open menu. */
+dialog.ask { width: min(420px, calc(100vw - 32px)); border: 1px solid var(--rule); overflow-wrap: anywhere; }
+dialog.ask::backdrop { background: rgb(15 20 30 / 0.35); }
+dialog.ask form { display: flex; flex-direction: column; gap: 12px; }
+dialog.ask .actions { justify-content: flex-end; margin-top: 6px; }
+.toast { position: sticky; bottom: 16px; z-index: 1; display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%; min-height: 56px; margin: 16px auto 0; padding: 6px 16px; border-radius: 10px; background: var(--ink); color: #ffffff; box-shadow: 0 6px 24px rgb(15 20 30 / 0.25); font-size: 14px; overflow-wrap: anywhere; }
+.toast .btn { flex: none; margin-right: -10px; background: transparent; border-color: rgb(255 255 255 / 0.45); color: #ffffff; }
+.toast .btn:focus-visible { outline-color: #ffffff; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: var(--inset); }
 .seg button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-2); font: 600 13.5px var(--f-body); cursor: pointer; }
@@ -132,6 +156,8 @@ kbd { padding: 1px 6px; border: 1px solid var(--rule-2); border-bottom-width: 2p
 .shot:hover { border-color: var(--ink-2); }
 .shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--rule); background: var(--inset); }
 .shot > :not(img) { margin: 0 14px; }
+/* Under a subject heading a card's title is an h4, and looks as its h3 does. */
+.shot h4 { font: 600 15.5px/1.35 var(--f-display); letter-spacing: -0.005em; text-wrap: balance; }
 .shot .tag { align-self: flex-start; margin-top: 8px; }
 .shot p { font-size: 13.5px; color: var(--ink-2); }
 
@@ -141,6 +167,8 @@ kbd { padding: 1px 6px; border: 1px solid var(--rule-2); border-bottom-width: 2p
 .hero .lede { max-width: 60ch; color: var(--ink-2); font-size: 16.5px; }
 .hero .status, .hero .try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: 14px; }
 .hero .status { min-height: 24px; }
+/* What this browser has made, in the mono face of a count. */
+.hero .made { margin-top: 6px; font: 500 13px/1.6 var(--f-mono); color: var(--ink-2); }
 /* On a phone the three samples share one line, under their label. */
 @media (max-width: 480px) { .hero .try span { flex-basis: 100%; } .hero .try .btn { flex: 1; } }
 /* Three to a line or one, never two and one: under 632 px a card's least width is the whole line. */
@@ -228,3 +256,9 @@ a.row b { flex: 0 0 180px; }
 .opt .l { width: 24px; height: 24px; border: 1.5px solid var(--rule-2); border-radius: 50%; display: grid; place-items: center; color: var(--ink-2); font: 600 11.5px var(--f-mono); }
 .opt.right { border-color: var(--ok); background: var(--ok-soft); }
 .opt.right .l { border-color: var(--ok); color: var(--ok); }
+
+/* How this works: a native <details> on each pillar's start screen. The summary keeps its marker, which says the block folds. */
+.how { max-width: 72ch; background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; overflow-wrap: anywhere; }
+.how summary { padding: 12px 20px; font: 600 14px/20px var(--f-body); cursor: pointer; }
+.how ol { margin: 0; padding: 0 20px 16px 40px; display: flex; flex-direction: column; gap: 8px; color: var(--ink-2); }
+.how b { display: block; color: var(--ink); }

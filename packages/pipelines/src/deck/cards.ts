@@ -1,7 +1,7 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
 import { z } from 'zod';
 import { type LectureSource, pagePicture } from '../handout/source.ts';
-import { DeckFlow, ModelDeckFlow, checkDeckFlow, toDeckFlow } from './flow.ts';
+import { DeckFlow, ModelDeckFlow, checkDeckFlow, ownFlowIds, toDeckFlow } from './flow.ts';
 import { ONE_FACT_RULE, dotProblems } from '../one-fact.ts';
 import type { Section } from './plan.ts';
 
@@ -109,10 +109,14 @@ Write about 5 to 12 cards. Each explains one idea that its questions test. Keep 
 - Where a slide teaches a decision procedure or flowchart, add structured data in flows citing that PDF page (boxes, order and cut-offs from that slide only, plus preset cases walking from a start node to their expected outcome node; ids are lowercase letters, digits and underscores) and place it full width at the bottom of its card with '---' then '@flow:<id>'. Never write code.
 - Write in English, and keep each technical term exactly as the slides print it.`;
 
-/** One section's concept cards from its pages; code checks the card rules and sends broken ones back, at most twice. */
+/**
+ * One section's concept cards from its pages; code checks the card rules and sends broken ones back, at most twice. The
+ * cards and flowcharts come back with the ids the deck stores them under (`ownFlowIds`, against the other sections in
+ * `deck`), and the problems are the rules they still break, naming each flowchart by that id.
+ */
 export async function writeCards(
   gateway: Gateway,
-  input: { section: Section; source: LectureSource; image: (page: number) => Promise<Uint8Array> },
+  input: { section: Section; source: LectureSource; image: (page: number) => Promise<Uint8Array>; deck?: Parameters<typeof ownFlowIds>[2] },
 ): Promise<{ cards: ConceptCard[]; flows: DeckFlow[]; problems: string[]; answers: Answer<z.infer<typeof ConceptCards>>[] }> {
   const { section, source } = input;
   const base: Part[] = [];
@@ -136,13 +140,14 @@ export async function writeCards(
     problems = checkCards(cards, section, rawFlows, source);
     if (problems.length === 0) break;
   }
-  const flows = rawFlows
+  const own = ownFlowIds(cards, rawFlows, input.deck ?? { cards: [] });
+  const flows = own.flows
     .map((f) => DeckFlow.safeParse(toDeckFlow(f, source.id)))
     .flatMap((r) => (r.success ? [r.data] : []));
   return {
-    cards: cards.map((c, i) => ({ ...c, id: `${section.id}-C${i + 1}` })),
+    cards: own.cards.map((c, i) => ({ ...c, id: `${section.id}-C${i + 1}` })),
     flows,
-    problems,
+    problems: [...checkCards(own.cards, section, own.flows, source), ...own.notes],
     answers,
   };
 }

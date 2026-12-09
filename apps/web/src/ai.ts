@@ -1,13 +1,16 @@
-import type { Gateway } from '@knowsis/ai';
-import { Connections, ModelChoice, PRESETS, type Preset, type Roles, findModel } from '@knowsis/ai/catalog';
+import { type Gateway, automaticRoles } from '@knowsis/ai';
+import { Connections, ModelChoice, PRESETS, type ProviderId, type Roles, describeChoice, findModel } from '@knowsis/ai/catalog';
 import { Role } from '@knowsis/core';
 import { computed, reactive, toRaw, watch } from 'vue';
 import { z } from 'zod';
 import { judging } from './judge.ts';
 
+const AUTOMATIC_ID = 'automatic';
+
 // Everything here stays in this browser's storage. Keys leave the device only inside requests to their own provider.
 const Choices = z.object({
-  preset: z.string().default('best'),
+  /** 'automatic', or the id of a named Preset a person chose. */
+  preset: z.string().default(AUTOMATIC_ID),
   overrides: z.partialRecord(Role, ModelChoice).default({}),
   localModels: z.array(z.string()).default([]),
 });
@@ -35,8 +38,39 @@ watch(() => ai.choices, (value) => localStorage.setItem('synapse.ai', JSON.strin
 const HOSTED: Connections = { anthropic: { hosted: true }, google: { hosted: true } };
 const BALANCED = PRESETS.find((p) => p.id === 'balanced')!;
 
-export const preset = computed<Preset>(() => (judging.value ? BALANCED : (PRESETS.find((p) => p.id === ai.choices.preset) ?? PRESETS[0]!)));
-export const roles = computed<Roles>(() => ({ ...preset.value.roles, ...(judging.value ? {} : ai.choices.overrides) }));
+/**
+ * Where the Roles come from: a named Preset, or Automatic, which is worked out from the Connections and never stored.
+ * A Role nothing connected can fill is absent from `roles`, so it cannot be mistaken for a model.
+ */
+export interface Plan {
+  id: string;
+  name: string;
+  use: string;
+  roles: Partial<Roles>;
+  fallbacks: Partial<Roles>;
+}
+
+export const AUTOMATIC = { id: AUTOMATIC_ID, name: 'Automatic', use: 'Fills each Role from the AI you connected.' } as const;
+
+export const preset = computed<Plan>(() => {
+  if (judging.value) return BALANCED;
+  const named = PRESETS.find((p) => p.id === ai.choices.preset);
+  if (named) return named;
+  const connected = new Set(Object.keys(ai.connections).filter((p) => ai.connections[p as keyof Connections]) as ProviderId[]);
+  const { roles, fallbacks } = automaticRoles(connected, { localModels: ai.choices.localModels });
+  return { ...AUTOMATIC, roles, fallbacks };
+});
+export const roles = computed<Partial<Roles>>(() => ({ ...preset.value.roles, ...(judging.value ? {} : ai.choices.overrides) }));
+/** The Roles no model fills, in Role order. Worked out from `roles`, so it cannot disagree with it. */
+export const unfilled = computed(() => Role.options.filter((role) => !roles.value[role]));
+
+const DOING = { writer: ['writes', 'write'], verifier: ['checks', 'check'] } as const;
+/** "Claude Sonnet 5.5 writes", or a plain sentence when nothing connected can fill the Role. */
+export function doing(role: keyof typeof DOING): string {
+  const choice = roles.value[role];
+  return choice ? `${describeChoice(choice)} ${DOING[role][0]}` : `Nothing connected can ${DOING[role][1]} yet`;
+}
+
 export const anyConnection = computed(() => judging.value || Object.values(ai.connections).some(Boolean));
 
 /** A Verdict's "provider:model" as the catalog names it. */
@@ -56,7 +90,7 @@ export async function gateway(): Promise<Gateway> {
   const { createGateway } = await import('@knowsis/ai');
   return createGateway({
     connections: judging.value ? HOSTED : structuredClone(toRaw(ai.connections)),
-    roles: JSON.parse(JSON.stringify(roles.value)) as Roles,
+    roles: JSON.parse(JSON.stringify(roles.value)) as Partial<Roles>,
     fallbacks: preset.value.fallbacks,
   });
 }

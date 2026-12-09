@@ -1,16 +1,31 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Screens are checked at desktop and phone width against the dev server; model APIs are mocked per test.
+// The dev server the tests open. It is also their proxy: see `proxy` below.
+const SERVER = 'http://localhost:5173';
+// E2E_REAL_FONTS=1 lets the font hosts through, for a run whose pictures must show the real faces.
+const DIRECT = `localhost,127.0.0.1${process.env.E2E_REAL_FONTS === '1' ? ',fonts.googleapis.com,fonts.gstatic.com' : ''}`;
+
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
   reporter: process.env.CI ? 'github' : 'list',
-  use: { baseURL: 'http://localhost:5173/knowsis/', trace: 'retain-on-failure' },
+  // The runner shares its PC with other test runs and local models, so there an assertion and a test get three times the default wait.
+  ...(process.env.CI ? { timeout: 90_000, expect: { timeout: 15_000 } } : {}),
+  use: {
+    baseURL: `${SERVER}/knowsis/`,
+    trace: 'retain-on-failure',
+    // No test waits on a server outside this machine. A request no test answers goes to the dev server as if it were a
+    // proxy: it is always up, and it is no proxy, so an https request fails at once and a plain http one gets its 403.
+    // The Studio's page links Google Fonts, and one slow answer from there held every page a test opened (#315).
+    // A port nobody listens on will not do: on the CI runner's Linux a connection to one hangs.
+    proxy: { server: SERVER, bypass: DIRECT },
+  },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 860 } } },
     { name: 'phone', use: { ...devices['Pixel 7'] } },
     // Safari Private Browsing is a WebKit context with no stored state, which is what every Playwright context is.
     { name: 'webkit', use: { ...devices['iPad (gen 11)'] }, testMatch: /private-browsing|playground-webkit/ },
   ],
-  webServer: { command: 'pnpm exec vite --port 5173 --strictPort', url: 'http://localhost:5173/knowsis/', reuseExistingServer: !process.env.CI },
+  webServer: { command: `pnpm exec vite --port ${new URL(SERVER).port} --strictPort`, url: `${SERVER}/knowsis/`, reuseExistingServer: !process.env.CI },
 });

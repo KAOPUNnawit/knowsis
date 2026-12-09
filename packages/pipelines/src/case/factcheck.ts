@@ -1,7 +1,7 @@
 import type { Answer } from '@knowsis/ai';
 import { type CaseSlide, type Claim, type Flag, type Review } from '@knowsis/core';
-import { type CheckedVerdict, type ClaimGroup, isStandIn, verdictFlag, verifyClaims } from '@knowsis/factcheck';
-import { logAnswers } from '../handout/job.ts';
+import { type CheckedVerdict, type ClaimGroup, verdictFlag, verifyClaims } from '@knowsis/factcheck';
+import { fallbackWriters, logAnswers, stillStands } from '../handout/job.ts';
 import { keepMarks, reviewedText } from '../handout/review.ts';
 import { evidence, lookup, validRefs } from './doc.ts';
 import type { CaseDeps, CaseJob } from './job.ts';
@@ -14,7 +14,7 @@ import { type Ref, plain } from './write.ts';
 export interface CaseClaim {
   claim: Claim;
   label: string;
-  /** What the claim is checked against: its slide's id, or "flow". */
+  /** What the claim is checked against: its slide's id, "flow", or "cover" for the plan's SAY line. */
   group: string;
   /** The pages it cites that exist. */
   refs: Ref[];
@@ -115,7 +115,13 @@ export function caseClaims(job: CaseJob): CaseClaim[] {
  */
 export async function factcheckCase(job: CaseJob, deps: CaseDeps): Promise<CaseJob> {
   const claims = caseClaims(job);
-  const kept = job.verdicts.filter((v) => !isStandIn(v) && claims.some((c) => c.claim.id === v.claimId));
+  const byId = new Map(claims.map((c) => [c.claim.id, c]));
+  // The units a Claim's text came from: the plan writes the cover and names the flowchart in each arrow; each slide is
+  // written from the plan and the flowchart. A plan older code saved may name a slide "cover", whose Claims share the
+  // cover's group, so that group then lists the slide's units.
+  const unitsOf = (group: string) => (group === 'cover' && !job.plan?.slides.some((s) => s.id === 'cover') ? ['plan'] : group === 'flow' ? ['plan', 'flow'] : ['plan', 'flow', group]);
+  const writers = fallbackWriters(job.log);
+  const kept = job.verdicts.filter((v) => byId.has(v.claimId) && stillStands(v, writers(unitsOf(byId.get(v.claimId)!.group))));
   const todo = claims.filter((c) => c.refs.length && !kept.some((v) => v.claimId === c.claim.id));
   const groups: ClaimGroup[] = [];
   for (const group of new Set(todo.map((c) => c.group))) {
@@ -125,13 +131,12 @@ export async function factcheckCase(job: CaseJob, deps: CaseDeps): Promise<CaseJ
   const fresh: CheckedVerdict[] = [];
   const paid: Answer<unknown>[] = [];
   const checked = (): CaseJob => ({ ...job, verdicts: [...kept, ...fresh], log: [...job.log, ...logAnswers('factcheck', paid, deps.now?.() ?? new Date())] });
-  await verifyClaims(deps.gateway, { groups, outside: [], rules: 'case' }, async (done, total, finished) => {
+  await verifyClaims(deps.gateway, { groups, outside: [], rules: 'case', avoid: (claim) => writers(unitsOf(byId.get(claim.id)!.group)) }, async (done, total, finished) => {
     fresh.push(...finished.verdicts);
-    paid.push(finished.answer);
+    paid.push(...finished.answers);
     deps.progress?.(`Checking claims: part ${done} of ${total}`, done / total);
     await deps.save(checked());
   });
-  const byId = new Map(claims.map((c) => [c.claim.id, c]));
   const rules = job.issues.map((issue, n): Flag => ({
     id: `flag-rule-${issue.slide}-${n + 1}`,
     origin: 'rule',

@@ -1,10 +1,11 @@
 import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
-import { checkPublishGate } from '@knowsis/core';
+import { checkPublishGate, type Review } from '@knowsis/core';
 import { renderSpotTest } from '@knowsis/engines';
 import { describe, expect, it } from 'vitest';
+import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { applySpotReview } from './factcheck.ts';
-import { type SpotDeps, type SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
+import { type SpotDeps, SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
 import type { SpotStation } from './station.ts';
 import { type WrittenStation, candidatePages, stationProblems } from './write.ts';
 
@@ -65,10 +66,11 @@ type Verdict = { verdict: string; rationale: string; quote: null; fix: string | 
 const SUPPORTED: Verdict = { verdict: 'supported', rationale: 'The page says so.', quote: null, fix: null };
 const claimIds = (request: GenerateRequest<unknown>) => [...textOf(request).matchAll(/^- claim ([^\s:]+)/gm)].map((m) => m[1]!);
 
-function deps(write: (station: number, request: GenerateRequest<unknown>) => WrittenStation = (n) => GOOD[n]!, verdicts: Record<string, Verdict> = {}) {
+/** `verdicts` gives a line's Verdict; null leaves the line out of the verifier's answer. */
+function deps(write: (station: number, request: GenerateRequest<unknown>) => WrittenStation = (n) => GOOD[n]!, verdicts: Record<string, Verdict | null> = {}) {
   const gateway = recordedGateway({
     'spot.write': (request) => write(stationOf(request), request),
-    'factcheck.evidence': (request) => ({ verdicts: claimIds(request).map((claim) => ({ claim, ...(verdicts[claim] ?? SUPPORTED) })) }),
+    'factcheck.evidence': (request) => ({ verdicts: claimIds(request).flatMap((claim) => (verdicts[claim] === null ? [] : [{ claim, ...(verdicts[claim] ?? SUPPORTED) }])) }),
   });
   const saved: SpotJob[] = [];
   const d: SpotDeps = { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async (j) => void saved.push(j), now: () => new Date('2026-12-07T01:00:00Z') };
@@ -85,6 +87,19 @@ describe('spot-test Pipeline: the explanations', () => {
       'Station 2: Page 3 of the key could not be read for certain, so this station is left out.',
       'Station 4: The key marks no single answer to one of its questions, so this station is left out.',
     ]);
+  });
+
+  it('keeps the time of each Stage, and a Job saved before that still opens', async () => {
+    let t = Date.parse('2026-12-08T09:00:00Z');
+    const { d, gateway } = deps();
+    const ticking: SpotDeps = { ...d, gateway: { ...gateway, generate: async (r: never) => ((t += 1000), gateway.generate(r)) }, now: () => new Date(t) };
+    const done = await runSpot(job(), ticking);
+    const asked = (task: string) => gateway.calls.filter((c) => c.task === task).length;
+    expect(done.spent).toEqual({ write: 1000 * asked('spot.write'), factcheck: 1000 * asked('factcheck.evidence') });
+    expect(asked('spot.write')).toBeGreaterThan(0);
+    expect(asked('factcheck.evidence')).toBeGreaterThan(0);
+    const { spent: _, ...before } = done;
+    expect(SpotJob.parse(before).spent).toEqual({});
   });
 
   it('refuses a key with no station it can print', () => {
@@ -227,11 +242,122 @@ describe('spot-test Pipeline: the fact-check', () => {
     expect(spotDoc(edited).stations[1]!.questions[0]).toMatchObject({ answer: 'A', note: 'Ask the lab: A or B.', explanation: GOOD[3]!.answers[0]!.explanation });
   });
 
-  it('asks again only for the lines the verifier skipped', async () => {
-    const { d } = deps(undefined, { 's3.l0': { verdict: 'uncertain', rationale: 'The verifier returned no verdict for this claim.', quote: null, fix: null } });
+  it('asks again at once for a line the verifier left out, flags it high when left out again, and asks no third time when the fact-check runs again (#245)', async () => {
+    const { d, gateway } = deps(undefined, { 's3.l0': null });
     const first = await runSpot(job(), d);
-    const { d: again, gateway } = deps();
+    expect(gateway.calls.flatMap(claimIds).filter((id) => id === 's3.l0')).toHaveLength(2);
+    expect(first.flags.find((f) => f.claimId === 's3.l0')).toMatchObject({ severity: 'high', message: expect.stringContaining('returned no verdict') });
+    const { d: again, gateway: rerun } = deps();
     await runSpot({ ...first, done: ['write'] }, again);
-    expect(gateway.calls.map(claimIds)).toEqual([['s3.l0']]);
+    expect(rerun.calls.map(claimIds)).toEqual([]);
+  });
+
+  it('reads the medium Flag that code before #245 saved for a line the verifier left out as high, so printing waits for its Review', async () => {
+    const done = await runSpot(job(), deps(undefined, { 's3.l0': null }).d);
+    // As code before #245 saved it, and as this browser loads it: the stand-in's Flag medium.
+    const id = done.flags.find((f) => f.claimId === 's3.l0')!.id;
+    const old = SpotJob.parse(JSON.parse(JSON.stringify({ ...done, flags: done.flags.map((f) => (f.id === id ? { ...f, severity: 'medium' } : f)) })));
+    const review = (flagId: string): Review => ({ flagId, decision: 'reject', reviewer: 'tutor', at: '2026-12-08T09:00:00.000Z' });
+    const others = old.flags.filter((f) => f.id !== id).map((f) => review(f.id));
+    expect(checkPublishGate(old.flags, others)).toMatchObject({ ok: false, blocking: [{ id, severity: 'high' }] });
+    expect(checkPublishGate(old.flags, [...others, review(id)]).ok).toBe(true);
+  });
+});
+
+describe('a station a fallback writer wrote (#181)', () => {
+  // The real gateway writes each station's answer page, then the fact-check runs.
+  const reply = (body: string) => (checking(body) ? supportedIn(body) : GOOD[Number(/Station (\d+)\./.exec(body)![1])]);
+  const writing3 = (body: string) => body.includes('You write the answer page') && body.includes('Station 3.');
+  const run = (declines?: (body: string) => boolean) => {
+    const { gateway, sent } = bestCloud(reply, declines);
+    return { sent, done: runSpot(job(), { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async () => {} }) };
+  };
+  const S1 = ['s1.q0', 's1.q1', 's1.p0', 's1.r0', 's1.r1'];
+  const S3 = ['s3.q0', 's3.p0', 's3.l0'];
+  const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
+
+  it('has the station Claude declined and Gemini wrote checked by Claude, and the other by the Preset’s verifier', async () => {
+    const { sent, done } = run(writing3);
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.message])).toEqual([['write', 'Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']]);
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual({
+      ...Object.fromEntries(S1.map((id) => [id, 'google:gemini-4-carbon'])),
+      ...Object.fromEntries(S3.map((id) => [id, 'anthropic:claude-opus-5-5'])),
+    });
+    expect(toGoogle(sent).filter((id) => S3.includes(id))).toEqual([]);
+  });
+
+  it('flags each Claim of that station high, and keeps the publish gate closed, when Claude declines to check it too', async () => {
+    const { sent, done } = run((body) => writing3(body) || checking(body));
+    const job = await done;
+    const standIns = job.flags.filter((f) => f.message.endsWith('No model from another family could check this; a person must.'));
+    expect(standIns.map((f) => [f.claimId, f.severity])).toEqual(S3.map((id) => [id, 'high']));
+    expect(checkPublishGate(job.flags, job.reviews)).toEqual({ ok: false, blocking: [job.flags.find((f) => f.id === 'flag-key-3-5'), ...standIns] });
+    expect(toGoogle(sent).filter((id) => S3.includes(id))).toEqual([]);
+  });
+
+  it('has no model check any Claim of a spot test logged before units existed, when a fallback wrote any of it', async () => {
+    const checked = await run(writing3).done;
+    const before: SpotJob = { ...checked, done: checked.done.filter((s) => s !== 'factcheck'), verdicts: [], log: checked.log.filter((e) => e.stage !== 'factcheck').map(({ unit: _, ...e }) => e) };
+    const { gateway, sent } = bestCloud(reply);
+    const job = await runSpot(before, { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async () => {} });
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual(Object.fromEntries([...S1, ...S3].map((id) => [id, 'none'])));
+    expect(sent).toEqual([]);
+  });
+
+  it('asks Claude again for the station Gemini wrote when an older fact-check had Gemini check it, and keeps its Verdicts on the other', async () => {
+    const checked = await run(writing3).done;
+    // As older code left a fact-check it began: Gemini checked every Claim, whoever wrote it.
+    const older: SpotJob = { ...checked, done: checked.done.filter((s) => s !== 'factcheck'), verdicts: checked.verdicts.map((v) => ({ ...v, model: 'google:gemini-4-carbon' })) };
+    const { gateway, sent } = bestCloud(reply);
+    const job = await runSpot(older, { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async () => {} });
+    expect(sent.map((s) => [s.host, claimsIn(s.body)])).toEqual([['api.anthropic.com', S3]]);
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual({
+      ...Object.fromEntries(S1.map((id) => [id, 'google:gemini-4-carbon'])),
+      ...Object.fromEntries(S3.map((id) => [id, 'anthropic:claude-opus-5-5'])),
+    });
+  });
+
+  it('asks Claude again for the station Gemini wrote through OpenRouter when an older fact-check had Gemini check it through Google, as the family is the same', async () => {
+    const checked = await run(writing3).done;
+    // The writer's fallback was Gemini through OpenRouter; the older fact-check asked Gemini through Google's own API.
+    const viaOpenRouter = 'openrouter:google/gemini-4-hydrogen';
+    const older: SpotJob = {
+      ...checked,
+      done: checked.done.filter((s) => s !== 'factcheck'),
+      log: checked.log.map((e) => (e.stage === 'write' && e.model === 'google:gemini-4-carbon' ? { ...e, model: viaOpenRouter } : e)),
+      verdicts: checked.verdicts.map((v) => ({ ...v, model: 'google:gemini-4-carbon' })),
+    };
+    expect(older.log.filter((e) => e.unit === 's3').map((e) => [e.kind, e.model])).toEqual([['fallback', viaOpenRouter], ['call', viaOpenRouter]]);
+    const { gateway, sent } = bestCloud(reply);
+    const job = await runSpot(older, { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async () => {} });
+    expect(sent.map((s) => [s.host, claimsIn(s.body)])).toEqual([['api.anthropic.com', S3]]);
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual({
+      ...Object.fromEntries(S1.map((id) => [id, 'google:gemini-4-carbon'])),
+      ...Object.fromEntries(S3.map((id) => [id, 'anthropic:claude-opus-5-5'])),
+    });
+  });
+
+  it('has no model check a Claim an older fact-check had Gemini check in a spot test logged before units existed, though Claude wrote first', async () => {
+    const checked = await run(writing3).done;
+    // As older code left it: no log line names a unit, so Claude, which wrote station 1 first, and Gemini, which wrote
+    // station 3, each wrote every station; and Gemini checked every Claim.
+    const older: SpotJob = {
+      ...checked,
+      done: checked.done.filter((s) => s !== 'factcheck'),
+      log: checked.log.map(({ unit: _, ...e }) => e),
+      verdicts: checked.verdicts.map((v) => ({ ...v, model: 'google:gemini-4-carbon' })),
+    };
+    const { gateway, sent } = bestCloud(reply);
+    const job = await runSpot(older, { gateway, photo: async (page) => new Uint8Array([page]), image: async () => new Uint8Array([9]), save: async () => {} });
+    expect(sent).toEqual([]);
+    expect(Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]))).toEqual(Object.fromEntries([...S1, ...S3].map((id) => [id, 'none'])));
+  });
+
+  it('sends the fact-check’s requests as before, all to the Preset’s verifier, when no fallback wrote any part', async () => {
+    const { sent, done } = run();
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback')).toEqual([]);
+    expect(sent.filter((s) => checking(s.body)).map((s) => [s.host, claimsIn(s.body)])).toEqual([[GOOGLE, S1], [GOOGLE, S3]]);
   });
 });

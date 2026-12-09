@@ -1,4 +1,4 @@
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Fixtures, Page, PlaywrightTestOptions } from '@playwright/test';
 
 /** A landscape lecture deck: a title page with no number, then slides 2–4 and 6–9 (slide 5 was hidden before export). */
 export const DECK = [
@@ -32,13 +32,56 @@ export async function openMenu(page: Page) {
   if ((await menu.isVisible()) && (await menu.getAttribute('aria-expanded')) === 'false') await menu.click();
 }
 
+/** Anthropic and Google keys, with the Best quality Preset: these screens' recorded replies are keyed to its models. Automatic has its own tests (automatic.spec.ts). */
 export async function connect(page: Page) {
   await page.addInitScript(() => {
+    if (!localStorage.getItem('synapse.ai')) localStorage.setItem('synapse.ai', JSON.stringify({ preset: 'best' }));
     if (!localStorage.getItem('synapse.connections')) {
       localStorage.setItem('synapse.connections', JSON.stringify({ anthropic: { apiKey: 'sk-ant-e2e' }, google: { apiKey: 'AIza-e2e' } }));
     }
   });
 }
+
+/** Model calls that never come back, for a test that ends before any Stage's reply would matter. */
+export const silenceModels = (page: Page) => page.route(/^https:\/\/(api\.anthropic\.com|generativelanguage\.googleapis\.com)\//, () => {});
+
+/**
+ * Holds one of the app's IndexedDB databases the way a stalled disk does, so a test can act before a screen's first read
+ * of it lands. The test keeps a connection open and asks for a newer version, and every open the app makes waits behind
+ * that request. The store is made first, holding `seed`. The function returned lets the database go and resolves once
+ * the reads the app had waiting on it have landed. Each hold keeps its connection under its database's name, so a test
+ * can hold two databases and let them go one at a time.
+ */
+export async function holdDatabase(page: Page, name: string, store: string, seed: Record<string, unknown> = {}): Promise<() => Promise<void>> {
+  await page.addInitScript((db) => {
+    if (window !== window.top) return;
+    const held = indexedDB.open(db.name, 1);
+    held.onupgradeneeded = () => {
+      const objects = held.result.createObjectStore(db.store);
+      for (const [key, value] of Object.entries(db.seed)) objects.put(value, key);
+    };
+    held.onsuccess = () => Object.assign(window, { [`held ${db.name}`]: held.result });
+    indexedDB.open(db.name, 2);
+  }, { name, store, seed });
+  return () =>
+    page.evaluate(async (db) => {
+      (window as unknown as Record<string, IDBDatabase>)[`held ${db.name}`]!.close();
+      const open = indexedDB.open(db.name);
+      const connection = await new Promise<IDBDatabase>((done) => (open.onsuccess = () => done(open.result)));
+      // A write starts only once every transaction made before it has finished. The app's first read of the store exists
+      // by the time this later open succeeds, and the reads made from its answer exist by the time a first write ends.
+      for (let i = 0; i < 2; i++) await new Promise((done) => (connection.transaction(db.store, 'readwrite').oncomplete = done));
+      connection.close();
+    }, { name, store });
+}
+
+/**
+ * For `test.use` in a spec whose result depends on the real font faces, such as a count of printed pages: its pages
+ * reach the two font hosts, which the config's proxy refuses to every other test. Such a spec waits on Google again.
+ */
+export const realFonts: Fixtures<object, object, PlaywrightTestOptions> = {
+  proxy: async ({ proxy }, use) => use({ ...proxy!, bypass: `${proxy!.bypass},fonts.googleapis.com,fonts.gstatic.com` }),
+};
 
 export const geminiJson = (data: unknown) => ({
   candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(data) }] }, finishReason: 'STOP' }],
@@ -129,17 +172,20 @@ export function geminiRouter(deck: Array<{ printed: string | null }>) {
   };
 }
 
+/** The planner's answer for the 8-page heme DECK. */
+export const HEME_PLAN = {
+  lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
+  topics: [
+    { title: 'Heme structure and roles', from: 2, to: 3 },
+    { title: 'Synthesis and its rate-limiting step', from: 4, to: 5 },
+    { title: 'Porphyrias and lead poisoning', from: 6, to: 7 },
+  ],
+  skipped: [{ page: 1, reason: 'Title page' }, { page: 8, reason: 'References' }],
+};
+
 /** Answers the planner and writer for the 8-page heme DECK, with bullets the tests can steer through `bullets`. */
 export function anthropicRouter(bullets: Record<number, string> = {}, checkOptions?: string[]) {
-  const plan = {
-    lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
-    topics: [
-      { title: 'Heme structure and roles', from: 2, to: 3 },
-      { title: 'Synthesis and its rate-limiting step', from: 4, to: 5 },
-      { title: 'Porphyrias and lead poisoning', from: 6, to: 7 },
-    ],
-    skipped: [{ page: 1, reason: 'Title page' }, { page: 8, reason: 'References' }],
-  };
+  const plan = HEME_PLAN;
   const page = (n: number) => ({
     sections: [{ heading: `Part ${n}`, bullets: [{ text: bullets[n] ?? `Point ${n} with [[term ${n}]] and [[cue ${n}]].`, contrast: null, pages: [plan.topics[n - 1]!.from] }] }],
     mnemonic: null, lookalike: null, usmle: null, diagram: null,

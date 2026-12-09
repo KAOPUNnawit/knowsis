@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { type LectureSource, SPOT_STAGES, type SpotJob, type SpotStage, newSpotJob, nextSpotStage, runSpot } from '@knowsis/pipelines';
+import { type LectureSource, SPOT_STAGES, type SpotJob, type SpotStage, jobNumbers, newSpotJob, nextSpotStage, runSpot } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { gateway } from '../ai.ts';
 import { errorText } from '../errors.ts';
 import { printSpotTest } from '../files.ts';
-import { fileBytes, listSpots, opened, putFile, saveSpot } from '../jobs.ts';
+import { fileBytes, listSpots, opened, putFile, saveSpot, showing, updateJob } from '../jobs.ts';
+import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { followRun, runOnce } from '../runs.ts';
 import { readSpotPdf, spotHtml, spotPrintLock, spotTitle } from '../spots.ts';
@@ -17,6 +18,7 @@ const STAGE_TEXT: Record<SpotStage, [string, string]> = {
 
 const route = useRoute();
 const job = ref<SpotJob>();
+showing(job);
 const starting = ref(false);
 const title = ref('');
 const course = ref('');
@@ -28,14 +30,20 @@ const progress = ref(0);
 const error = ref<string>();
 const readNote = ref<string>();
 const printing = ref(false);
-followRun(job, busy, progress);
+followRun(job, busy, progress, error);
 const running = computed(() => Boolean(busy.value));
 const next = computed(() => (job.value ? nextSpotStage(job.value) : undefined));
+// Shown once the Studio has nothing left to run: the Review of its Flags comes next.
+const numbers = computed(() => (job.value && !next.value ? numbersLine(jobNumbers(job.value)) : undefined));
 const printLock = computed(() => (job.value ? spotPrintLock(job.value) : ''));
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
 
+// Set once the person starts a spot test here, so the saved spot tests read as the screen opens never replace it.
+let acted = false;
+
 onMounted(async () => {
-  job.value = opened(await listSpots(), route.query.job);
+  const spots = await listSpots();
+  if (!acted) job.value = opened(spots, route.query.job);
 });
 
 // The title and the chapters follow the files until the tutor edits them.
@@ -62,6 +70,7 @@ function stageNote(stage: SpotStage): string {
 async function start() {
   const names = chapters.value.split('\n').map((c) => c.trim()).filter(Boolean);
   if (!key.value || !handouts.value.length || !title.value.trim() || !course.value.trim() || !names.length) return;
+  acted = true;
   error.value = readNote.value = undefined;
   const id = `s-${Date.now().toString(36)}`;
   try {
@@ -103,7 +112,7 @@ async function run() {
   error.value = undefined;
   try {
     busy.value = 'Starting…';
-    await runOnce(id, { list: listSpots, save: saveSpot }, async (current, report) =>
+    await runOnce(id, { list: listSpots, save: updateJob }, async (current, report) =>
       runSpot(current, {
         gateway: await gateway(),
         photo: (page) => fileBytes(`photo:${id}:${page}`),
@@ -139,6 +148,7 @@ async function print() {
       <p class="crumbs"><span>Spot test</span></p>
       <h1>{{ job?.title ?? 'Spot test' }}</h1>
       <p class="lede">Turn a spot-test answer key and your lecture handouts into a printable PDF that alternates each station's question page and its answer page.</p>
+      <p v-if="numbers" class="lede">{{ numbers }}</p>
     </div>
     <div class="actions">
       <button v-if="job" class="btn btn-primary" type="button" :disabled="Boolean(printLock) || running || printing" :title="printLock" @click="print">{{ printing ? 'Preparing PDF…' : 'Print the PDF' }}</button>
@@ -147,6 +157,7 @@ async function print() {
       </RouterLink>
       <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
       <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New test</button>
+      <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
   </header>
 

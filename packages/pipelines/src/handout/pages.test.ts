@@ -196,6 +196,16 @@ describe('pages and build Stages', () => {
     expect(html.match(/<section class="page/g)).toHaveLength(4);
   });
 
+  it('sends back an open key line that ends in its own full stop, so the handout prints the answer with one', async () => {
+    const item = { id: 'ac-1', topic: 2, stem: 'Which enzyme is deficient in AIP?', options: null, gloss: null, years: ['AC80'], keyAnswer: 'PBG deaminase', sources: [{ file: 'a', number: '1' }] };
+    const line = { id: 'ac-1', answer: 'PBG deaminase', explanation: 'Slide 5 names it.', basis: 'key' as const, recallNote: null };
+    const stop = { ...porphyrias, checks: [], acKey: [{ ...line, answer: 'PBG deaminase.' }] };
+    const run = deps({ 'handout.page': [synthesis, stop, { ...porphyrias, checks: [], acKey: [line] }], 'handout.summary': [summary], 'handout.hooks': [hook] });
+    const job = await runHandout({ ...planned(), pool: [item] }, run.deps, 'pages');
+    expect(handoutHtml(job)).toContain('<b>1.</b> PBG deaminase. Slide 5 names it.');
+    expect(run.gateway.calls.at(2)?.content.at(-1)).toMatchObject({ text: expect.stringContaining('AC item ac-1: write its answer without a closing full stop; the page prints one.') });
+  });
+
   it('resumes the pages Stage at the first topic still unwritten', async () => {
     const half = { ...planned(), pages: [synthesis, null] };
     const run = deps({ 'handout.page': [porphyrias], 'handout.summary': [summary], 'handout.hooks': [hook] });

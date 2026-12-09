@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Claim, Flag, Review } from '@knowsis/core';
-import type { CheckedVerdict } from '@knowsis/factcheck';
+import { type CheckedVerdict, isStandIn } from '@knowsis/factcheck';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { modelLabel } from '../ai.ts';
 import { fileUrl } from '../jobs.ts';
@@ -52,6 +52,8 @@ const claim = computed(() => (flag.value?.claimId ? props.claims.get(flag.value.
 // A Flag a code check raised gives its own reason, even when the verifier also judged the Claim.
 const verdict = computed(() => (flag.value?.origin === 'verifier' ? props.verdicts.find((v) => v.claimId === flag.value?.claimId) : undefined));
 const verifierName = computed(() => modelLabel(verdict.value?.model) ?? 'Code checks');
+// A stand-in is no model's judgement.
+const checkedBlind = computed(() => !!verdict.value && !isStandIn(verdict.value));
 
 onMounted(() => {
   selected.value ??= flags.value.find((f) => !reviewOf(f))?.id ?? flags.value[0]?.id;
@@ -171,10 +173,10 @@ function onKey(event: KeyboardEvent) {
           <p v-if="evidenceHtml" class="small text-layer" v-html="evidenceHtml"></p>
         </figure>
         <section class="col-narrow inset stack" aria-labelledby="ver-h">
-          <h3 id="ver-h" class="label">{{ verdict ? `Verifier · ${verifierName}` : 'Code check' }}</h3>
+          <h3 id="ver-h" class="label">{{ !verdict ? 'Code check' : checkedBlind ? `Verifier · ${verifierName}` : 'Not checked by any model' }}</h3>
           <p>{{ verdict?.rationale ?? flag.message }}</p>
           <p v-if="verdict?.fix && !flag.suggestion">Suggested wording: <span v-html="markup(verdict.fix)"></span></p>
-          <p v-if="verdict" class="muted small">Checked blind: the verifier saw only this claim and the pages it cites, not the writer’s instructions or notes.</p>
+          <p v-if="checkedBlind" class="muted small">Checked blind: the verifier saw only this claim and the pages it cites, not the writer’s instructions or notes.</p>
         </section>
       </div>
 
