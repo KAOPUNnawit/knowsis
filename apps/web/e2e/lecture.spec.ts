@@ -272,25 +272,8 @@ test('two flags on one transcript line can each be decided', async ({ page }) =>
   await expect(page.getByText('Amber marks: 2 flagged moments, 0 still to decide.')).toBeVisible();
 });
 
-test('checks a session against a handout: each Flag shows its handout page, and only a fix can be pinned', async ({ page }) => {
-  await connect(page);
-  const listing = {
-    statements: [
-      { time: '15:05', quote: 'hypercalcemia', claim: 'Hypercalcemia blocks excitability like hyperkalemia', pages: [2] },
-      { time: '20:00', quote: 'QT ยาวขึ้น', claim: 'Hypocalcemia lengthens the QT interval', pages: [1] },
-    ],
-  };
-  const verdicts = [
-    { claim: 's1', verdict: 'contradicted', rationale: 'Page 2 says calcium raises the threshold.', quote: 'Ca raises the threshold potential', fix: 'Ca²⁺ raises the threshold potential.' },
-    { claim: 's2', verdict: 'uncertain', rationale: 'Page 1 names QT without saying which way it moves.', quote: null, fix: null },
-  ];
-  const sent: string[] = [];
-  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(listing), headers: CORS }));
-  await page.route('https://generativelanguage.googleapis.com/**', (route) => {
-    const raw = route.request().postData() ?? '';
-    sent.push(raw);
-    return route.fulfill({ json: geminiJson({ verdicts: verdicts.filter((v) => raw.includes(`claim ${v.claim}`)) }), headers: CORS });
-  });
+/** A finished lecture `l-check` of two statements and the handout `h-cvs` whose pages cover them, with a newer handout beside it. */
+async function seedHandoutCheck(page: Page) {
   await page.goto('#/library');
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await page.evaluate(async () => {
@@ -311,6 +294,28 @@ test('checks a session against a handout: each Flag shows its handout page, and 
       reviews: [], log: [],
     } as never);
   });
+}
+
+test('checks a session against a handout: each Flag shows its handout page, and only a fix can be pinned', async ({ page }) => {
+  await connect(page);
+  const listing = {
+    statements: [
+      { time: '15:05', quote: 'hypercalcemia', claim: 'Hypercalcemia blocks excitability like hyperkalemia', pages: [2] },
+      { time: '20:00', quote: 'QT ยาวขึ้น', claim: 'Hypocalcemia lengthens the QT interval', pages: [1] },
+    ],
+  };
+  const verdicts = [
+    { claim: 's1', verdict: 'contradicted', rationale: 'Page 2 says calcium raises the threshold.', quote: 'Ca raises the threshold potential', fix: 'Ca²⁺ raises the threshold potential.' },
+    { claim: 's2', verdict: 'uncertain', rationale: 'Page 1 names QT without saying which way it moves.', quote: null, fix: null },
+  ];
+  const sent: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(listing), headers: CORS }));
+  await page.route('https://generativelanguage.googleapis.com/**', (route) => {
+    const raw = route.request().postData() ?? '';
+    sent.push(raw);
+    return route.fulfill({ json: geminiJson({ verdicts: verdicts.filter((v) => raw.includes(`claim ${v.claim}`)) }), headers: CORS });
+  });
+  await seedHandoutCheck(page);
   await page.goto('#/lecture?job=l-check');
   await page.getByRole('button', { name: /^Flags/ }).click();
   await page.getByLabel('Handout to check against').selectOption('h-cvs');
@@ -335,4 +340,38 @@ test('checks a session against a handout: each Flag shows its handout page, and 
   await page.reload();
   await page.getByRole('button', { name: /^Flags/ }).click();
   await expect(page.getByLabel('Handout to check against')).toHaveValue('h-cvs');
+});
+
+test('a statement the verifier leaves out twice is not counted as checked, and its Flag says no model checked it', async ({ page }) => {
+  await connect(page);
+  const listing = {
+    statements: [
+      { time: '15:05', quote: 'hypercalcemia', claim: 'Hypercalcemia blocks excitability like hyperkalemia', pages: [2] },
+      { time: '20:00', quote: 'QT ยาวขึ้น', claim: 'Hypocalcemia lengthens the QT interval', pages: [1] },
+    ],
+  };
+  const s1 = { claim: 's1', verdict: 'contradicted', rationale: 'Page 2 says calcium raises the threshold.', quote: 'Ca raises the threshold potential', fix: 'Ca²⁺ raises the threshold potential.' };
+  const asked: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(listing), headers: CORS }));
+  // The verifier answers for the first statement and never for the second, however often it is asked.
+  await page.route('https://generativelanguage.googleapis.com/**', (route) => {
+    const raw = route.request().postData() ?? '';
+    asked.push(raw);
+    return route.fulfill({ json: geminiJson({ verdicts: raw.includes('claim s1') ? [s1] : [] }), headers: CORS });
+  });
+  await seedHandoutCheck(page);
+  await page.goto('#/lecture?job=l-check');
+  await page.getByRole('button', { name: /^Flags/ }).click();
+  await page.getByLabel('Handout to check against').selectOption('h-cvs');
+  await page.getByRole('button', { name: 'Check against this handout' }).click();
+  await expect(page.getByText('1 statement not checked by any model.')).toBeVisible();
+  await expect(page.getByText('Checked 1 of the 2 statements the handout covers.')).toBeVisible();
+  // The second statement was asked for twice.
+  expect(asked.filter((r) => r.includes('claim s2'))).toHaveLength(2);
+  const row = page.locator('.qrow').filter({ hasText: 'QT ยาวขึ้น' });
+  await expect(row).toContainText('Not checked by any model');
+  await expect(row).not.toContainText('The handout does not settle it');
+  await page.getByRole('button', { name: 'Transcript' }).click();
+  await expect(page.locator('.tx-line .fix').filter({ hasText: 'Not checked by any model' })).toHaveCount(1);
+  await expect(page.locator('.tx-line .fix').filter({ hasText: 'The handout does not settle it' })).toHaveCount(0);
 });

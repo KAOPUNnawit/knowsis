@@ -100,6 +100,30 @@ test('a saved site waits for Run the site, after a reload and when picked from t
   await expect(page.locator('iframe[title="Site preview"]')).toHaveCount(0);
 });
 
+test('a site written before the saved sites have loaded stays open when they load', async ({ page }) => {
+  await connect(page);
+  // A slow disk, made on purpose: the test holds the database open and asks for a newer version, so the Playground's own
+  // open, which reads the saved sites, waits behind that request until the test closes its connection.
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const older = { id: 'p-older', title: 'An older site', createdAt: '2026-01-01T00:00:00.000Z', files: { 'index.html': '<h1>Older</h1>' }, turns: [], errors: [] };
+    const held = indexedDB.open('synapse-playground', 1);
+    held.onupgradeneeded = () => held.result.createObjectStore('workspaces').put(older, older.id);
+    held.onsuccess = () => Object.assign(window, { loadSavedSites: () => held.result.close() });
+    indexedDB.open('synapse-playground', 2);
+  });
+  await fakeCoder(page, [{ write: counter('Cranial nerves'), summary: 'Made a counter.' }]);
+  await page.goto('#/playground');
+  await ask(page, 'A counter titled Cranial nerves');
+  await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
+
+  await page.evaluate(() => (window as unknown as { loadSavedSites: () => void }).loadSavedSites());
+  // The list shows both sites only after the read that started when the Playground opened has landed.
+  await expect(page.getByLabel('Saved sites')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('A counter titled Cranial nerves');
+  await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
+});
+
 test('a first message that starts with a long link does not widen the page', async ({ page }) => {
   await connect(page);
   await fakeCoder(page, [{ write: counter('Nerves'), summary: 'Made flashcards.' }]);

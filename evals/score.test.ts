@@ -58,22 +58,37 @@ const verifierFlag = (claimId: string, kind: Flag['kind'] = 'contradicted'): Fla
 describe('seeded-error scoring', () => {
   it('counts only verifier Flags on the planted Claim as found, and every other verifier Flag as extra', () => {
     const rule: Flag = { id: 'flag-dose-t1.s1.b2', origin: 'rule', severity: 'high', kind: 'uncertain', message: 'dose', claimId: 't1.s1.b2' };
-    const score = scoreSeeded([verifierFlag('t1.s1.b1', 'unsupported'), rule, verifierFlag('t2.s1.b1')], seeded);
+    const score = scoreSeeded([verifierFlag('t1.s1.b1', 'unsupported'), rule, verifierFlag('t2.s1.b1')], seeded, []);
     expect(score.rows.map((r) => r.found?.kind)).toEqual(['unsupported', undefined]);
     expect(score.extra.map((f) => f.claimId)).toEqual(['t2.s1.b1']);
     expect(score.recall).toBe(0.5);
     expect(score.precision).toBe(0.5);
   });
 
+  it('does not count a Flag on a planted Claim as a find when no model judged that Claim (#266)', () => {
+    const verdict = (claimId: string, rationale: string, kind: 'contradicted' | 'uncertain' = 'contradicted') => ({ claimId, verdict: kind, model: 'google:gemini-4-carbon', rationale, quote: null, fix: null });
+    const verdicts = [
+      verdict('t1.s1.b1', 'The page names PBG deaminase.'),
+      verdict('t1.s1.b2', 'The verifier returned no verdict for this claim.', 'uncertain'),
+      verdict('t2.s1.b1', 'No model from another family could check this; a person must.', 'uncertain'),
+    ];
+    const score = scoreSeeded([verifierFlag('t1.s1.b1'), verifierFlag('t1.s1.b2', 'uncertain'), verifierFlag('t2.s1.b1', 'uncertain')], seeded, verdicts);
+    expect(score.rows.map((r) => r.found?.claimId)).toEqual(['t1.s1.b1', undefined]);
+    expect(score.recall).toBe(0.5);
+    // A stand-in's Flag is no model's Flag, so it is neither a find nor an extra Flag.
+    expect(score.extra).toEqual([]);
+    expect(score.precision).toBe(1);
+  });
+
   it('reports no precision when the verifier raised no Flags', () => {
-    expect(scoreSeeded([], seeded).precision).toBeUndefined();
+    expect(scoreSeeded([], seeded, []).precision).toBeUndefined();
   });
 
   it('writes one column per verifier run', () => {
     const set: SeededSet = { kind: 'handout', name: 'Heme seeded', jobFile: 'jobs/heme.job.json', source: 'Planted by hand.', seeded };
     const card = seededScorecard(set, { preset: 'Best quality', writtenBy: 'anthropic:claude-opus-5-5', date: '2026-12-05' }, [
-      { label: 'Cross-family: Gemini 4 Carbon', tokens: { input: 90_000, output: 3_000 }, score: scoreSeeded([verifierFlag('t1.s1.b1'), verifierFlag('t1.s1.b2', 'uncertain')], seeded) },
-      { label: 'Single model: Claude Opus 5.5', tokens: { input: 90_000, output: 3_000 }, score: scoreSeeded([], seeded) },
+      { label: 'Cross-family: Gemini 4 Carbon', tokens: { input: 90_000, output: 3_000 }, score: scoreSeeded([verifierFlag('t1.s1.b1'), verifierFlag('t1.s1.b2', 'uncertain')], seeded, []) },
+      { label: 'Single model: Claude Opus 5.5', tokens: { input: 90_000, output: 3_000 }, score: scoreSeeded([], seeded, []) },
     ]);
     expect(card).toContain('Handout written by anthropic:claude-opus-5-5. Seeded errors checked against the handout by Ploy.');
     expect(card).toContain('- **Cross-family: Gemini 4 Carbon**: found 2 of 2 (100%), precision 100%, extra Flags 0.');
