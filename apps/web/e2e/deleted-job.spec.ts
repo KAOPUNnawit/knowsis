@@ -17,8 +17,18 @@ const DECK = { id: 'd-gone1', kind: 'deck', createdAt: '2026-12-08T09:00:00.000Z
   cards: [[{ id: 'H-C1', title: 'The first step', lines: ['> {{ALA synthase}} → ALA'], figures: [] }]],
 };
 const TOKEN = 'github_pat_deleted_e2e_0123456789';
+const FIX = { id: 'f-1', origin: 'lecture-check', severity: 'medium', kind: 'factual_error', message: 'Wrong.', suggestion: 'The fix', locator: { kind: 'time', sourceId: 'l', start: 905, end: 905 } };
+const LECTURE = {
+  id: 'l-gone1', kind: 'lecture', createdAt: '2026-12-08T08:00:00.000Z', source: 'file', url: 'a.mp4', title: 'Heme EP.1', durationSec: 1500, done: ['transcribe', 'analyze'], windowsDone: 0, segments: [],
+  lecture: {
+    version: 1, source: { title: 'Heme EP.1', durationSec: 1500, language: 'th' }, segments: [{ start: 905, end: 910, text: 'Heme' }], chapters: [],
+    summary: { overview: '', bullets: [] }, quiz: [], flags: [FIX], provenance: { models: {}, createdAt: '2026-12-08T08:00:00.000Z' },
+  },
+  reviews: [], log: [],
+};
 
-const seed = (page: Page, save: 'saveJob' | 'saveDeck', job: { id: string }) =>
+type Save = 'saveJob' | 'saveDeck' | 'saveLecture';
+const seed = (page: Page, save: Save, job: { id: string }) =>
   page.evaluate(async ({ save, job }) => {
     const store = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
     const at = save === 'saveJob' ? job.id : `${job.id}:f1`;
@@ -38,7 +48,7 @@ async function deleteInLibrary(page: Page, name: string) {
   await expect(page.locator('.toast')).toContainText('Deleted the');
 }
 
-async function twoTabs(page: Page, save: 'saveJob' | 'saveDeck', job: { id: string }, open: string) {
+async function twoTabs(page: Page, save: Save, job: { id: string }, open: string) {
   await connect(page);
   await page.goto('#/library');
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
@@ -94,6 +104,35 @@ test('a Publish on a deleted deck does not store it again, and the screen says w
   const alert = offered(page);
   await expect(alert).toBeVisible();
   await expect(alert.getByRole('link', { name: 'Library' })).toBeVisible();
+  expect(await ids(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+// These two saves have no line of their own to say why they failed, so a refused one must not go unhandled.
+test('a ZIP download of a deleted handout does not store it again, and the screen says why', async ({ page }) => {
+  const { other, errors } = await twoTabs(page, 'saveJob', FLAGGED, '#/review?job=h-gone1');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const zip = page.getByRole('dialog').getByRole('button', { name: 'Download ZIP' });
+  await expect(zip).toBeEnabled();
+  await deleteInLibrary(other, 'Heme');
+
+  const download = page.waitForEvent('download');
+  await zip.click();
+  await download;
+  await expect(offered(page)).toBeVisible();
+  await expect(zip).toBeEnabled();
+  expect(await ids(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a decision on a Flag of a deleted lecture does not store it again, and the screen says why', async ({ page }) => {
+  const { other, errors } = await twoTabs(page, 'saveLecture', LECTURE, '#/lecture?job=l-gone1');
+  const fix = page.locator('.tx-line .fix');
+  await expect(fix).toHaveCount(1);
+  await deleteInLibrary(other, 'Heme EP.1');
+
+  await fix.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(offered(page)).toBeVisible();
   expect(await ids(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
