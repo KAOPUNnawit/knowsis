@@ -5,6 +5,7 @@ import { verifierFamily } from '@knowsis/ai';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import MadeWith from '../components/MadeWith.vue';
 import SampleDecks from '../components/SampleDecks.vue';
 import { preset, roles } from '../ai.ts';
 import { errorText } from '../errors.ts';
@@ -424,6 +425,8 @@ const numberingLine = computed(() => {
       <div class="section-h"><h2 id="preview-h">Pages</h2><span class="muted">The A4 handout as it prints; use Print to PDF for GoodNotes</span></div>
       <iframe ref="frame" class="preview" title="Handout preview" :srcdoc="preview" @load="fitPreview(frame)"></iframe>
     </section>
+
+    <MadeWith v-if="!job || starting" kind="handout" />
   </div>
 </template>
 
