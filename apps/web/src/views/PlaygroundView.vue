@@ -29,7 +29,8 @@ const kb = (text: string) => `${Math.max(1, Math.round(text.length / 1024))} KB`
 onMounted(async () => {
   window.addEventListener('message', onPreviewMessage);
   saved.value = await listWorkspaces();
-  ws.value = saved.value[0];
+  // A site the person started while the list was loading stays open.
+  ws.value ??= saved.value[0];
 });
 onBeforeUnmount(() => window.removeEventListener('message', onPreviewMessage));
 
