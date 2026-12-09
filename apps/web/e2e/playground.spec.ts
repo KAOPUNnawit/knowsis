@@ -497,8 +497,10 @@ test('the ZIP of a site runs from a plain static server as it does in the previe
   await fakeCoder(page, [{ write: MAZE, libraries: ['three'], summary: 'Made a maze.' }]);
   await page.goto('#/playground');
   await ask(page, 'A maze with a ball');
-  const shown = await frameOf(page).locator('#out').innerText();
-  expect(shown).toMatch(/^three r\d+ x=0\.346$/);
+  // main.js fills #out after three.js loads, so the text is read once it is there; the served copy must show the same.
+  const out = frameOf(page).locator('#out');
+  await expect(out).toHaveText(/^three r\d+ x=0\.346$/);
+  const shown = await out.innerText();
 
   await page.getByRole('button', { name: 'Publish' }).click();
   await expect(page.getByRole('dialog')).toContainText('add a GitHub token');
