@@ -41,3 +41,11 @@ To move CI to a self-hosted runner:
 A self-hosted runner keeps its packages between jobs in `~/.pnpm-store`. `pnpm install` reads a package from there if the store has it and downloads it if not. When a change to `pnpm-lock.yaml` adds a package, the first run that needs it downloads it, and later runs on any branch read it from disk. To free the space, delete that folder. The next `pnpm install` then downloads every package again, and a slow connection can fail it. Leave `~/.cache/pnpm` in place: pnpm keeps its check of the lockfile there, and without it a run asks the registry about every package again.
 
 While the machine is off, CI waits, and `main` takes no merges. The `concurrency` block cancels a pull request's checks when a newer push replaces them, so a busy evening does not queue stale runs.
+
+## Landing a PR
+
+`bash scripts/land.sh <pr>:<head sha>` merges a reviewed PR into `main`. It checks that the PR's head is still that commit and that its checks are green.
+
+A green run saw `main` as it was when the run was created. If another PR has landed since, nothing has checked the two together, and git can merge them without a conflict into a `main` that fails. So when `main` has commits the head does not contain, `land.sh` first runs `scripts/check-merged.sh`: it merges the head with today's `main` in a throwaway worktree and runs `pnpm check` there. If that fails, the PR does not land. Merge `main` into the branch, fix what the message names, and push.
+
+That check runs no screen tests. A clash that only a screen test shows still lands.
