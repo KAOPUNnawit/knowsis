@@ -30,6 +30,7 @@ for (const [name, s] of Object.entries(SCREENS)) {
     await expect(how).toHaveJSProperty('open', true);
     const steps = how.locator('ol > li');
     await expect(steps).toHaveCount(4);
+    await expect(steps.locator('b')).toHaveText(['You give', 'Knowsis does', 'You check', 'You get']);
     await expect(steps.first()).toBeVisible();
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   });

@@ -257,8 +257,8 @@ a.row b { flex: 0 0 180px; }
 .opt.right { border-color: var(--ok); background: var(--ok-soft); }
 .opt.right .l { border-color: var(--ok); color: var(--ok); }
 
-/* How this works: a native <details> on each pillar's start screen. */
-.how { max-width: 72ch; margin-bottom: 16px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; overflow-wrap: anywhere; }
-.how summary { display: flex; align-items: center; min-height: 44px; padding: 0 20px; font: 600 14px var(--f-body); cursor: pointer; }
+/* How this works: a native <details> on each pillar's start screen. The summary keeps its marker, which says the block folds. */
+.how { max-width: 72ch; background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; overflow-wrap: anywhere; }
+.how summary { padding: 12px 20px; font: 600 14px/20px var(--f-body); cursor: pointer; }
 .how ol { margin: 0; padding: 0 20px 16px 40px; display: flex; flex-direction: column; gap: 8px; color: var(--ink-2); }
-.how b { color: var(--ink); }
+.how b { display: block; color: var(--ink); }
