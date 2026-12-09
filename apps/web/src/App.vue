@@ -109,12 +109,14 @@ const main = [
     </aside>
     <main ref="screen" class="main" tabindex="-1" @click="menuOpen = false">
       <div class="wrap">
-        <p v-if="refused" class="inset err" role="alert">
-          {{ jobStore?.DELETED }} <RouterLink to="/library">Open the Library</RouterLink>
-        </p>
         <!-- A screen loads its Job once, so another Job in the address mounts it again, and so does a Recent row whose
              Job the address already names while the screen shows another. -->
         <RouterView :key="`${String(route.query.job ?? '')} ${reopened}`" />
+        <!-- Last in the screen, so it holds to the bottom of the window however far the screen is scrolled. -->
+        <p v-if="refused" class="toast" role="alert">
+          {{ jobStore?.DELETED }}
+          <RouterLink class="btn" to="/library">Open the Library</RouterLink>
+        </p>
       </div>
     </main>
   </div>
