@@ -25,7 +25,9 @@ A screen test reaches no server outside the machine it runs on. `apps/web/playwr
 
 The proxy must be a port that listens. On the runner's Linux a connection to a port nobody listens on hangs instead of failing.
 
-What this costs: the pages in a test draw with the machine's own fonts. A test that checks whether text fits, and every picture a test writes to `.audit/shots`, now shows those fonts and not IBM Plex or Bai Jamjuree. For a run that must show the real faces, let the two font hosts through:
+What this costs: the pages in a test draw with the machine's own fonts. A test that checks whether text fits, and every picture a test writes to `.audit/shots`, now shows those fonts and not IBM Plex or Bai Jamjuree. A spec whose result depends on the real faces asks for them with `test.use(realFonts)` from `apps/web/e2e/fixtures.ts`. `ac-pdf.spec.ts` does: it counts printed pages, and with the runner's own fonts the long deck prints 38 pages, not 39. Such a spec waits on Google again.
+
+For a whole run that must show the real faces, let the two font hosts through:
 
 ```sh
 E2E_REAL_FONTS=1 pnpm --filter @knowsis/web test:e2e                  # bash
