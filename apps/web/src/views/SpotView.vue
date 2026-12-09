@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router';
 import { gateway } from '../ai.ts';
 import { errorText } from '../errors.ts';
 import { printSpotTest } from '../files.ts';
-import { fileBytes, listSpots, opened, putFile, saveSpot } from '../jobs.ts';
+import { fileBytes, listSpots, opened, putFile, saveSpot, showing } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { followRun, runOnce } from '../runs.ts';
@@ -18,6 +18,7 @@ const STAGE_TEXT: Record<SpotStage, [string, string]> = {
 
 const route = useRoute();
 const job = ref<SpotJob>();
+showing(job);
 const starting = ref(false);
 const title = ref('');
 const course = ref('');

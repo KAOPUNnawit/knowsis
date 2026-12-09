@@ -5,12 +5,13 @@ import { verifierFamily } from '@knowsis/ai';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import MadeWith from '../components/MadeWith.vue';
 import SampleDecks from '../components/SampleDecks.vue';
 import { preset, roles } from '../ai.ts';
 import { errorText } from '../errors.ts';
 import { fitPreview, printDocument } from '../files.ts';
 import { FACTCHECK_TEXT, STAGE_TEXT, current, inHand, live, lockedNotice, makeHandout, pageUrls, queueHandouts, runBatch, runJob, turns, unread } from '../handouts.ts';
-import { listJobs, loadJob, opened } from '../jobs.ts';
+import { listJobs, loadJob, opened, showing } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
@@ -20,6 +21,7 @@ const route = useRoute();
 const router = useRouter();
 const saved = ref<HandoutJob>();
 const job = computed(() => (saved.value ? current(saved.value) : undefined));
+showing(job);
 /** The shown Job's run in this tab, whichever screen started it. */
 const active = computed(() => (saved.value ? live[saved.value.id] : undefined));
 const subject = ref('');
@@ -423,6 +425,8 @@ const numberingLine = computed(() => {
       <div class="section-h"><h2 id="preview-h">Pages</h2><span class="muted">The A4 handout as it prints; use Print to PDF for GoodNotes</span></div>
       <iframe ref="frame" class="preview" title="Handout preview" :srcdoc="preview" @load="fitPreview(frame)"></iframe>
     </section>
+
+    <MadeWith v-if="!job || starting" kind="handout" />
   </div>
 </template>
 

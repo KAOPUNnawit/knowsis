@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
 import { anyConnection, doing, preset } from './ai.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
+// The history is not what a first screen waits for, so its code loads beside it.
+const RecentJobs = defineAsyncComponent(() => import('./components/RecentJobs.vue'));
 
 void detectCompanion();
 void checkJudge();
@@ -16,6 +18,12 @@ const waiting = ref(0);
 // screen below, when focus moves on to that screen, and when the browser goes back or forward. The first screen
 // finishing its load does not close it, so a menu opened meanwhile stays open.
 const menuOpen = ref(false);
+const reopened = ref(0);
+// A screen opened again is a new mount at the address in view, where the router's scroll rule keeps the place.
+function reopen() {
+  reopened.value++;
+  scrollTo(0, 0);
+}
 const menuButton = ref<HTMLButtonElement>();
 const screen = ref<HTMLElement>();
 function onKey(event: KeyboardEvent) {
@@ -25,6 +33,7 @@ function onKey(event: KeyboardEvent) {
 }
 // Escape closes the menu wherever the focus is, so the key is heard on the page while the menu is open.
 watch(menuOpen, (open) => (open ? document.addEventListener('keydown', onKey) : document.removeEventListener('keydown', onKey)));
+// Heard before the link itself hears the click: a screen already loaded opens at once, and that closes the menu first.
 async function closeOnLink(event: MouseEvent) {
   if (!menuOpen.value || !(event.target as Element).closest('a')) return;
   menuOpen.value = false;
@@ -64,7 +73,7 @@ const main = [
 
 <template>
   <div class="app">
-    <aside class="side" aria-label="Knowsis" @click="closeOnLink" @focusout="closeOnLeaving">
+    <aside class="side" aria-label="Knowsis" @click.capture="closeOnLink" @focusout="closeOnLeaving">
       <div class="brand">
         <!-- eslint-disable-next-line vue/no-v-html -- the shapes come from our own favicon.svg -->
         <svg width="24" height="24" :viewBox="MARK.viewBox" fill="currentColor" aria-hidden="true" v-html="MARK.shapes" />
@@ -78,6 +87,7 @@ const main = [
             {{ item.label }}<span v-if="item.to === '/review' && waiting" class="count">{{ waiting }}</span>
           </RouterLink>
         </nav>
+        <RecentJobs @reopen="reopen" />
         <div class="model">
           <template v-if="anyConnection">
             <span class="eyebrow">Preset · {{ preset.name }}</span>
@@ -96,8 +106,9 @@ const main = [
     </aside>
     <main ref="screen" class="main" tabindex="-1" @click="menuOpen = false">
       <div class="wrap">
-        <!-- The Review screen loads its handout once, so another handout mounts it again. -->
-        <RouterView :key="route.name === 'review' ? route.fullPath : ''" />
+        <!-- A screen loads its Job once, so another Job in the address mounts it again, and so does a Recent row whose
+             Job the address already names while the screen shows another. -->
+        <RouterView :key="`${String(route.query.job ?? '')} ${reopened}`" />
       </div>
     </main>
   </div>

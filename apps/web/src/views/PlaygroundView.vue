@@ -2,6 +2,7 @@
 import { describeChoice } from '@knowsis/ai/catalog';
 import { type Library, type Workspace, codeTurn, newWorkspace, openTemplate, previewDoc, previewError, recordError, siteFiles } from '@knowsis/pipelines';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import MadeWith from '../components/MadeWith.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import { anyConnection, gateway, roles } from '../ai.ts';
 import { download } from '../files.ts';
@@ -244,6 +245,8 @@ const canCode = computed(() => anyConnection.value && !!roles.value.coder);
       </section>
     </div>
   </div>
+
+  <MadeWith v-if="!('index.html' in files)" kind="game" />
 
   <PublishDialog
     ref="dialog"

@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { CASE_STAGES, DECK_STAGES, type HandoutJob, LECTURE_STAGES, PLAN_WAIT, SPOT_STAGES, STAGES, waitingFor } from '@knowsis/pipelines';
+import { type HandoutJob, PLAN_WAIT, waitingFor } from '@knowsis/pipelines';
 import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { download } from '../files.ts';
 import { approveJobPlan, current, lockedNotice, runBatch, running, stateLine, turns, unread } from '../handouts.ts';
 import { JOB_KIND as KIND, JOB_SCREEN as SCREEN, exportJob, importJob, jobTitle as title, listAllJobs } from '../jobs.ts';
 import { type AnyJob, zipName } from '../job-zip.ts';
-
-const STAGE_COUNT = { handout: STAGES.length, deck: DECK_STAGES.length, lecture: LECTURE_STAGES.length, case: CASE_STAGES.length, spot: SPOT_STAGES.length } as const;
+import { STAGE_COUNT } from '../status.ts';
 
 const jobs = ref<AnyJob[]>([]);
 const notice = ref<{ text: string; failed: boolean }>();
