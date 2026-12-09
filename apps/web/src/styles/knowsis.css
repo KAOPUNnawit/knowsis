@@ -256,3 +256,9 @@ a.row b { flex: 0 0 180px; }
 .opt .l { width: 24px; height: 24px; border: 1.5px solid var(--rule-2); border-radius: 50%; display: grid; place-items: center; color: var(--ink-2); font: 600 11.5px var(--f-mono); }
 .opt.right { border-color: var(--ok); background: var(--ok-soft); }
 .opt.right .l { border-color: var(--ok); color: var(--ok); }
+
+/* How this works: a native <details> on each pillar's start screen. */
+.how { max-width: 72ch; margin-bottom: 16px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; overflow-wrap: anywhere; }
+.how summary { display: flex; align-items: center; min-height: 44px; padding: 0 20px; font: 600 14px var(--f-body); cursor: pointer; }
+.how ol { margin: 0; padding: 0 20px 16px 40px; display: flex; flex-direction: column; gap: 8px; color: var(--ink-2); }
+.how b { color: var(--ink); }

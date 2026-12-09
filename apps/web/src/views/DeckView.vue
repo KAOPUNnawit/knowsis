@@ -4,6 +4,7 @@ import { type DeckPdfKind, deckPdfFile, deckSlug } from '@knowsis/engines';
 import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, jobNumbers, newDeckJob, nextDeckStage, runDeck } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import HowItWorks from '../components/HowItWorks.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import MadeWith from '../components/MadeWith.vue';
 import SampleDecks from '../components/SampleDecks.vue';
@@ -306,6 +307,7 @@ async function downloadZip() {
   <p v-if="job?.done.includes('factcheck') && publishLock" class="inset lock" role="status">{{ publishLock }}</p>
 
   <p v-if="busy && !job" class="inset" role="status">{{ busy }}</p>
+  <HowItWorks v-if="!job || starting" pillar="deck" :open="!job" />
   <section v-if="!job || starting" class="sheet pad start" aria-labelledby="deck-start-h">
     <h2 id="deck-start-h">Start from your course files</h2>
     <p class="muted">Each PDF is drawn in this browser. The files and their pages stay on this device; only the models in your Preset see them.</p>

@@ -25,6 +25,7 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
+import HowItWorks from '../components/HowItWorks.vue';
 import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
@@ -316,6 +317,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
     </div>
   </header>
 
+  <HowItWorks v-if="!job || starting || checked || localFile" pillar="lecture" :open="!job" />
   <form v-if="!job || starting || checked || localFile" class="sheet pad start" @submit.prevent="check">
     <label class="field">
       <span>{{ canFetch ? 'YouTube link, or any lecture link' : 'YouTube link' }}</span>
