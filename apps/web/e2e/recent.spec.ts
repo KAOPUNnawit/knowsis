@@ -283,14 +283,16 @@ for (const kind of ['deck', 'case', 'spot'] as const) {
   });
 }
 
-test('a handout this tab deletes leaves the list with no change of screen', async ({ page }) => {
+test('a handout this tab deletes leaves the list with no change of screen, and its Undo brings the row back', async ({ page }) => {
   await seed(page, [{ save: 'saveJob', job: handout('h-x1') }]);
   await expect(recent(page).getByRole('link')).toHaveCount(1);
   await page.evaluate(async () => {
     const store = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
-    await store.deleteJob((await store.loadJob('h-x1'))!);
+    (window as never as { undo: unknown }).undo = await store.deleteJob((await store.loadJob('h-x1'))!);
   });
   await expect(recent(page)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as never as { undo: () => Promise<string> }).undo())).toBe('restored');
+  await expect(recent(page).getByRole('link')).toHaveCount(1);
 });
 
 for (const kind of ['handout', 'deck', 'lecture', 'case', 'spot'] as const) {
