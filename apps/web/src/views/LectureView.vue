@@ -29,13 +29,14 @@ import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
-import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture } from '../jobs.ts';
+import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing } from '../jobs.ts';
 import { followRun, runOnce } from '../runs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
 const route = useRoute();
 const link = ref('');
 const job = ref<LectureJob>();
+showing(job);
 const starting = ref(false);
 const checked = ref<{ videoId: string; url: string; title?: string; channel?: string }>();
 const error = ref<string>();

@@ -3,12 +3,13 @@ import { checkPublishGate } from '@knowsis/core';
 import { CASE_STAGES, type CaseJob, type CaseStage, type LectureSource, jobNumbers, newCaseJob, nextCaseStage, runCase } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import MadeWith from '../components/MadeWith.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import { gateway } from '../ai.ts';
 import { casePdfHtml, caseRepoName, caseSiteFiles, caseUrl, checkCasePdfSize } from '../cases.ts';
 import { errorText } from '../errors.ts';
 import { download, printCasePdf } from '../files.ts';
-import { fileBytes, listCases, opened, putFile, saveCase } from '../jobs.ts';
+import { fileBytes, listCases, opened, putFile, saveCase, showing } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
@@ -24,6 +25,7 @@ const STAGE_TEXT: Record<CaseStage, [string, string]> = {
 
 const route = useRoute();
 const job = ref<CaseJob>();
+showing(job);
 const starting = ref(false);
 const files = ref<File[]>([]);
 const course = ref('');
@@ -317,6 +319,8 @@ function downloadZip() {
       </section>
     </div>
   </div>
+
+  <MadeWith v-if="!job || starting" kind="case" />
 
   <dialog v-if="job" ref="pdfDialog" class="sheet pad modal" aria-labelledby="case-pdf-h">
     <div class="stack">

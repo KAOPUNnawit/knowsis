@@ -5,12 +5,13 @@ import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, jobNumbe
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import PublishDialog from '../components/PublishDialog.vue';
+import MadeWith from '../components/MadeWith.vue';
 import SampleDecks from '../components/SampleDecks.vue';
 import { gateway } from '../ai.ts';
 import { checkDeckPdfName, deckPdfHtml, deckRepoName, deckSiteFiles, deckUrl } from '../decks.ts';
 import { errorText } from '../errors.ts';
 import { download, printDeckPdf } from '../files.ts';
-import { fileBytes, listDecks, opened, putFile, saveDeck } from '../jobs.ts';
+import { fileBytes, listDecks, opened, putFile, saveDeck, showing } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
@@ -29,6 +30,7 @@ const STAGE_TEXT: Record<DeckStage, [string, string]> = {
 
 const route = useRoute();
 const job = ref<DeckJob>();
+showing(job);
 const starting = ref(false);
 const files = ref<File[]>([]);
 const paperFiles = ref<File[]>([]);
@@ -408,6 +410,8 @@ async function downloadZip() {
       </section>
     </div>
   </div>
+
+  <MadeWith v-if="!job || starting" kind="deck" />
 
   <PublishDialog
     v-if="job"
