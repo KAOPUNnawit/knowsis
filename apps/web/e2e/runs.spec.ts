@@ -146,7 +146,7 @@ test('a turn that ends well leaves no reason from the turn before, on its screen
   fail = false;
   await page.getByRole('button', { name: /^Continue/ }).click();
   // The chapters come with the turn's last save, and the note for a file lecture when the turn has ended.
-  const chapters = page.getByRole('heading', { name: 'Chapters' });
+  const chapters = page.getByRole('heading', { name: 'Chapters', exact: true });
   const ended = page.getByText('To play the recording beside the transcript');
   await expect(chapters).toBeVisible();
   await expect(ended).toBeVisible();
