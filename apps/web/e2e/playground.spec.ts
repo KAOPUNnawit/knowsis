@@ -3,15 +3,16 @@ import { createServer } from 'node:http';
 import { dirname, extname, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { CORS, claudeJson, connect } from './fixtures.ts';
+import { CORS, claudeJson, connect, holdDatabase } from './fixtures.ts';
 
 interface Reply { write: Array<{ path: string; content: string }>; remove?: string[]; libraries?: string[]; summary: string }
 
-/** A fake coder: answers each request with the next reply, and keeps every request body for the test to read. */
-async function fakeCoder(page: Page, replies: Reply[]): Promise<string[]> {
+/** A fake coder: answers each request with the next reply once `ready` settles, and keeps every request body for the test to read. */
+async function fakeCoder(page: Page, replies: Reply[], ready?: Promise<void>): Promise<string[]> {
   const bodies: string[] = [];
-  await page.route('https://api.anthropic.com/**', (route) => {
+  await page.route('https://api.anthropic.com/**', async (route) => {
     bodies.push(route.request().postData() ?? '');
+    await ready;
     const reply = replies.shift();
     return reply
       ? route.fulfill({ json: claudeJson({ remove: [], libraries: [], ...reply }), headers: CORS })
@@ -100,28 +101,67 @@ test('a saved site waits for Run the site, after a reload and when picked from t
   await expect(page.locator('iframe[title="Site preview"]')).toHaveCount(0);
 });
 
+/** The Playground's saved sites, one older site, load only when the test lets them, as on a stalled disk. */
+const slowSavedSites = (page: Page) =>
+  holdDatabase(page, 'synapse-playground', 'workspaces', {
+    'p-older': { id: 'p-older', title: 'An older site', createdAt: '2026-01-01T00:00:00.000Z', files: { 'index.html': '<h1>Older</h1>' }, turns: [], errors: [] },
+  });
+
 test('a site written before the saved sites have loaded stays open when they load', async ({ page }) => {
   await connect(page);
-  // A slow disk, made on purpose: the test holds the database open and asks for a newer version, so the Playground's own
-  // open, which reads the saved sites, waits behind that request until the test closes its connection.
-  await page.addInitScript(() => {
-    if (window !== window.top) return;
-    const older = { id: 'p-older', title: 'An older site', createdAt: '2026-01-01T00:00:00.000Z', files: { 'index.html': '<h1>Older</h1>' }, turns: [], errors: [] };
-    const held = indexedDB.open('synapse-playground', 1);
-    held.onupgradeneeded = () => held.result.createObjectStore('workspaces').put(older, older.id);
-    held.onsuccess = () => Object.assign(window, { loadSavedSites: () => held.result.close() });
-    indexedDB.open('synapse-playground', 2);
-  });
+  const loadSavedSites = await slowSavedSites(page);
   await fakeCoder(page, [{ write: counter('Cranial nerves'), summary: 'Made a counter.' }]);
   await page.goto('#/playground');
   await ask(page, 'A counter titled Cranial nerves');
   await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
 
-  await page.evaluate(() => (window as unknown as { loadSavedSites: () => void }).loadSavedSites());
-  // The list shows both sites only after the read that started when the Playground opened has landed.
+  await loadSavedSites();
   await expect(page.getByLabel('Saved sites')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('A counter titled Cranial nerves');
   await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
+});
+
+test('New site pressed before the saved sites have loaded keeps the empty form when they load', async ({ page }) => {
+  await connect(page);
+  const loadSavedSites = await slowSavedSites(page);
+  await fakeCoder(page, [{ write: counter('Cranial nerves'), summary: 'Made a counter.' }]);
+  await page.goto('#/playground');
+  await ask(page, 'A counter titled Cranial nerves');
+  await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
+  await page.getByRole('button', { name: 'New site' }).click();
+
+  await loadSavedSites();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Playground');
+  await expect(page.getByText('The site appears here as soon as the coder has written it.')).toBeVisible();
+  await expect(page.locator('iframe[title="Site preview"]')).toHaveCount(0);
+});
+
+test('a first message sent before the saved sites have loaded keeps the screen on it while the coder writes', async ({ page }) => {
+  await connect(page);
+  const loadSavedSites = await slowSavedSites(page);
+  let answer!: () => void;
+  await fakeCoder(page, [{ write: counter('Cranial nerves'), summary: 'Made a counter.' }], new Promise((resolve) => (answer = resolve)));
+  await page.goto('#/playground');
+  await ask(page, 'A counter titled Cranial nerves');
+  await expect(page.getByRole('button', { name: 'Writing the site…' })).toBeVisible();
+
+  await loadSavedSites();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Playground');
+  await expect(page.getByRole('button', { name: 'Writing the site…' })).toBeVisible();
+  answer();
+  await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
+});
+
+test('a template opened before the saved sites have loaded stays open when they load', async ({ page }) => {
+  await connect(page);
+  const loadSavedSites = await slowSavedSites(page);
+  await page.goto('#/playground');
+  await page.getByRole('button', { name: 'Start with Flashcards' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Flashcards');
+
+  await loadSavedSites();
+  await expect(page.getByLabel('Saved sites')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Flashcards');
 });
 
 test('a first message that starts with a long link does not widen the page', async ({ page }) => {
@@ -457,8 +497,10 @@ test('the ZIP of a site runs from a plain static server as it does in the previe
   await fakeCoder(page, [{ write: MAZE, libraries: ['three'], summary: 'Made a maze.' }]);
   await page.goto('#/playground');
   await ask(page, 'A maze with a ball');
-  const shown = await frameOf(page).locator('#out').innerText();
-  expect(shown).toMatch(/^three r\d+ x=0\.346$/);
+  // main.js fills #out after three.js loads, so the text is read once it is there; the served copy must show the same.
+  const out = frameOf(page).locator('#out');
+  await expect(out).toHaveText(/^three r\d+ x=0\.346$/);
+  const shown = await out.innerText();
 
   await page.getByRole('button', { name: 'Publish' }).click();
   await expect(page.getByRole('dialog')).toContainText('add a GitHub token');

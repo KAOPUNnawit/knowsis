@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect, deckPdf, geminiJson, paperPdf } from './fixtures.ts';
+import { CORS, claudeJson, connect, deckPdf, geminiJson, holdDatabase, paperPdf, silenceModels } from './fixtures.ts';
 
 test.setTimeout(90_000);
 
@@ -375,4 +375,42 @@ test('shows keyboard focus on a file picker, whose input is visually hidden', as
   for (let i = 0; i < 10 && !(await onPicker()); i++) await page.keyboard.press('Tab');
   expect(await onPicker()).toBe(true);
   expect(await page.evaluate(() => getComputedStyle(document.activeElement!.parentElement!).outlineStyle)).toBe('solid');
+});
+
+test('a deck started before the saved decks have loaded stays open when they load', async ({ page, browser }) => {
+  await connect(page);
+  await silenceModels(page);
+  const loadSavedDecks = await holdDatabase(page, 'synapse-decks', 'decks');
+  await page.goto('#/tutoring');
+  await page.getByLabel('Course or block').fill('Heme I');
+  await page.getByLabel('Lecture handouts and lab manuals (PDF)').setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Build the deck' }).click();
+  const stages = page.getByRole('heading', { name: 'Stages', exact: true });
+  await expect(stages).toBeVisible({ timeout: 60_000 });
+
+  await loadSavedDecks();
+  await expect(stages).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Build the deck' })).toHaveCount(0);
+});
+
+test('a deck still being read when the saved decks load keeps its reading on screen, then opens', async ({ page, browser }) => {
+  await connect(page);
+  await silenceModels(page);
+  const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+  const older = { id: 'd-older', kind: 'deck', createdAt: '2026-01-01T00:00:00.000Z', course: 'An older deck', brand: 'Peer support', sources: [source], papers: [], done: [] };
+  const loadSavedDecks = await holdDatabase(page, 'synapse-decks', 'decks', { [older.id]: older });
+  const storePages = await holdDatabase(page, 'synapse-files', 'files');
+  await page.goto('#/tutoring');
+  await page.getByLabel('Course or block').fill('Heme I');
+  await page.getByLabel('Lecture handouts and lab manuals (PDF)').setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Build the deck' }).click();
+  const reading = page.getByRole('status').filter({ hasText: 'Heme metabolism.pdf' });
+  await expect(reading).toBeVisible({ timeout: 60_000 });
+
+  await loadSavedDecks();
+  await expect(reading).toBeVisible();
+  await expect(page.getByRole('main').getByText('An older deck')).toHaveCount(0);
+  await storePages();
+  await expect(page.getByRole('heading', { name: 'Stages', exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('main').getByText('Heme I', { exact: true })).toBeVisible();
 });

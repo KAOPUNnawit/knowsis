@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type Browser, type Page, type TestInfo, expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect, geminiRouter, spotKeyPdf } from './fixtures.ts';
+import { CORS, claudeJson, connect, geminiRouter, holdDatabase, silenceModels, spotKeyPdf } from './fixtures.ts';
 
 test.setTimeout(120_000);
 // Building reads the key and draws every handout page before the first reply: about 3 s on an idle PC, far longer on a busy one.
@@ -273,4 +273,34 @@ test('refuses a key with nothing to print before it renders any handout', async 
       }),
   );
   expect(stored).toBe(0);
+});
+
+test('a spot test started before the saved spot tests have loaded stays open when they load', async ({ page, browser }) => {
+  await silenceModels(page);
+  const loadSavedSpots = await holdDatabase(page, 'knowsis-spots', 'spots');
+  await fillForm(page, browser);
+  await page.getByRole('button', { name: 'Build the test' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mock spot 82', BUILT);
+
+  await loadSavedSpots();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mock spot 82');
+});
+
+test('a spot test still being read when the saved spot tests load keeps its form on screen, then opens', async ({ page, browser }) => {
+  await silenceModels(page);
+  const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+  const station = { page: 1, number: 1, items: [{ number: '1', stem: 'Name it.', options: ['Iron', 'Zinc'], answer: 'A' }] };
+  const older = { id: 's-older', kind: 'spot', createdAt: '2026-01-01T00:00:00.000Z', title: 'An older spot test', course: 'Heme', chapters: ['Heme'], sources: [source], written: [null], stations: [station], done: [] };
+  const loadSavedSpots = await holdDatabase(page, 'knowsis-spots', 'spots', { [older.id]: older });
+  const storePages = await holdDatabase(page, 'synapse-files', 'files');
+  await fillForm(page, browser);
+  const build = page.getByRole('button', { name: 'Build the test' });
+  await build.click();
+  await expect(build).toBeDisabled();
+
+  await loadSavedSpots();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Spot test');
+  await expect(build).toBeDisabled();
+  await storePages();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mock spot 82', BUILT);
 });

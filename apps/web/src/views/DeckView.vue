@@ -71,10 +71,15 @@ const questionsPerSection = computed(() => {
   return current.cards.map((_, i) => current.pool.filter((item) => sectionOf[item.topic - 1] === i).length);
 });
 
+// Set once the person starts a deck here, so the saved decks read as the screen opens never replace it.
+let acted = false;
+
 onMounted(async () => {
   // A deck being read is the newest deck but not saved yet, so a screen that names no deck shows that read, and then its Job.
   reading.value = route.query.job ? undefined : inHand('deck');
-  if (!reading.value) job.value = opened(await listDecks(), route.query.job);
+  if (reading.value) return;
+  const decks = await listDecks();
+  if (!acted) job.value = opened(decks, route.query.job);
 });
 
 function stageClass(stage: DeckStage) {
@@ -115,6 +120,7 @@ const pick = (event: Event) => {
 async function start(sample?: Sample) {
   const name = sample?.title ?? course.value.trim();
   if ((!sample && !files.value.length) || !name) return;
+  acted = true;
   error.value = undefined;
   const id = `d-${Date.now().toString(36)}`;
   // The read is the deck's run from its first step, so a deck screen opened meanwhile shows it and takes no second sample.

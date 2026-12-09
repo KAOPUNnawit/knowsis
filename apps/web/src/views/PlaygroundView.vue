@@ -26,11 +26,14 @@ const key = crypto.randomUUID();
 const preview = computed(() => previewDoc(files.value, key));
 const kb = (text: string) => `${Math.max(1, Math.round(text.length / 1024))} KB`;
 
+// Set once the person sends a message or picks a template here, so the saved sites read as the Playground opens never
+// replace what they started, nor the empty form New site leaves after it.
+let acted = false;
+
 onMounted(async () => {
   window.addEventListener('message', onPreviewMessage);
   saved.value = await listWorkspaces();
-  // A site the person started while the list was loading stays open.
-  ws.value ??= saved.value[0];
+  if (!acted) ws.value = saved.value[0];
 });
 onBeforeUnmount(() => window.removeEventListener('message', onPreviewMessage));
 
@@ -65,6 +68,7 @@ async function adopt(workspace: Workspace, next: string) {
 async function send() {
   const text = message.value.trim();
   if (!text || busy.value) return;
+  acted = true;
   busy.value = true;
   error.value = undefined;
   try {
@@ -85,6 +89,7 @@ async function send() {
 // A template opens as a new site with its message in the chat box, for the person to edit and send.
 async function useTemplate(card: TemplateCard) {
   if (busy.value) return;
+  acted = true;
   busy.value = true;
   error.value = undefined;
   try {

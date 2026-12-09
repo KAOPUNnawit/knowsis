@@ -38,8 +38,12 @@ const numbers = computed(() => (job.value && !next.value ? numbersLine(jobNumber
 const printLock = computed(() => (job.value ? spotPrintLock(job.value) : ''));
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
 
+// Set once the person starts a spot test here, so the saved spot tests read as the screen opens never replace it.
+let acted = false;
+
 onMounted(async () => {
-  job.value = opened(await listSpots(), route.query.job);
+  const spots = await listSpots();
+  if (!acted) job.value = opened(spots, route.query.job);
 });
 
 // The title and the chapters follow the files until the tutor edits them.
@@ -66,6 +70,7 @@ function stageNote(stage: SpotStage): string {
 async function start() {
   const names = chapters.value.split('\n').map((c) => c.trim()).filter(Boolean);
   if (!key.value || !handouts.value.length || !title.value.trim() || !course.value.trim() || !names.length) return;
+  acted = true;
   error.value = readNote.value = undefined;
   const id = `s-${Date.now().toString(36)}`;
   try {
