@@ -7,11 +7,12 @@ import { CORS, claudeJson, connect, holdDatabase } from './fixtures.ts';
 
 interface Reply { write: Array<{ path: string; content: string }>; remove?: string[]; libraries?: string[]; summary: string }
 
-/** A fake coder: answers each request with the next reply, and keeps every request body for the test to read. */
-async function fakeCoder(page: Page, replies: Reply[]): Promise<string[]> {
+/** A fake coder: answers each request with the next reply once `ready` settles, and keeps every request body for the test to read. */
+async function fakeCoder(page: Page, replies: Reply[], ready?: Promise<void>): Promise<string[]> {
   const bodies: string[] = [];
-  await page.route('https://api.anthropic.com/**', (route) => {
+  await page.route('https://api.anthropic.com/**', async (route) => {
     bodies.push(route.request().postData() ?? '');
+    await ready;
     const reply = replies.shift();
     return reply
       ? route.fulfill({ json: claudeJson({ remove: [], libraries: [], ...reply }), headers: CORS })
@@ -117,6 +118,37 @@ test('a site written before the saved sites have loaded stays open when they loa
   await loadSavedSites();
   await expect(page.getByLabel('Saved sites')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('A counter titled Cranial nerves');
+  await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
+});
+
+test('New site pressed before the saved sites have loaded keeps the empty form when they load', async ({ page }) => {
+  await connect(page);
+  const loadSavedSites = await slowSavedSites(page);
+  await fakeCoder(page, [{ write: counter('Cranial nerves'), summary: 'Made a counter.' }]);
+  await page.goto('#/playground');
+  await ask(page, 'A counter titled Cranial nerves');
+  await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
+  await page.getByRole('button', { name: 'New site' }).click();
+
+  await loadSavedSites();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Playground');
+  await expect(page.getByText('The site appears here as soon as the coder has written it.')).toBeVisible();
+  await expect(page.locator('iframe[title="Site preview"]')).toHaveCount(0);
+});
+
+test('a first message sent before the saved sites have loaded keeps the screen on it while the coder writes', async ({ page }) => {
+  await connect(page);
+  const loadSavedSites = await slowSavedSites(page);
+  let answer!: () => void;
+  await fakeCoder(page, [{ write: counter('Cranial nerves'), summary: 'Made a counter.' }], new Promise((resolve) => (answer = resolve)));
+  await page.goto('#/playground');
+  await ask(page, 'A counter titled Cranial nerves');
+  await expect(page.getByRole('button', { name: 'Writing the site…' })).toBeVisible();
+
+  await loadSavedSites();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Playground');
+  await expect(page.getByRole('button', { name: 'Writing the site…' })).toBeVisible();
+  answer();
   await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
 });
 
