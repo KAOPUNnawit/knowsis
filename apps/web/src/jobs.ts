@@ -1,7 +1,8 @@
 import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, Workspace } from '@knowsis/pipelines';
-import { createStore, get, set, del, keys } from 'idb-keyval';
+import { createStore, del, delMany, get, getMany, keys, set, setMany } from 'idb-keyval';
 import { type Ref, onScopeDispose, ref, watchEffect } from 'vue';
-import { type AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
+import { AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
+import { tryLock } from './runs.ts';
 
 // Jobs, lecture PDFs and page images live in this browser's IndexedDB, never on a server.
 const jobs = createStore('synapse-jobs', 'jobs');
@@ -33,16 +34,6 @@ export async function listJobs(): Promise<HandoutJob[]> {
   const ids = (await keys(jobs)) as string[];
   const all = await Promise.all(ids.map(loadJob));
   return all.filter((j): j is HandoutJob => Boolean(j)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
-
-export async function deleteJob(job: HandoutJob): Promise<void> {
-  await del(job.id, jobs);
-  await del(`pdf:${job.id}`, files);
-  for (const p of job.source.pages) {
-    await del(`full:${job.id}:${p.page}`, files);
-    await del(`view:${job.id}:${p.page}`, files);
-  }
-  stored.value++;
 }
 
 /** Stores a file as bytes: Safari Private Browsing refuses to store a Blob in IndexedDB. */
@@ -143,6 +134,49 @@ export const opened = <T extends { id: string }>(all: T[], id: unknown): T | und
 export async function listAllJobs(): Promise<AnyJob[]> {
   const all = [...(await listJobs()), ...(await listDecks()), ...(await listLectures()), ...(await listCases()), ...(await listSpots())];
   return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/**
+ * Removes a Job of any kind and its stored files from this browser, under the lock every run of the Job takes. A Job
+ * that a tab is running stays ('running'), and one that is no longer stored has nothing to put back ('gone'). Otherwise
+ * the answer is the Undo: it puts back the Job as it was stored and the same files ('restored'). It writes nothing when
+ * a Job with its id is stored again by then ('present'), or while another tab holds the lock ('locked'). When storage
+ * refuses a write it throws, having put nothing back.
+ */
+export type Undo = () => Promise<'restored' | 'present' | 'locked'>;
+export async function deleteJob(job: AnyJob): Promise<Undo | 'running' | 'gone'> {
+  const store = stores[job.kind];
+  const lock = `knowsis-job-${job.id}`;
+  const attempt = await tryLock(lock, async () => {
+    const record = await get(job.id, store);
+    // The caller's copy may be older than the stored Job, so the files to remove are the ones either of them names.
+    const now = AnyJob.safeParse(record);
+    const names = [...new Set([...fileKeys(job), ...(now.success ? fileKeys(now.data) : [])])];
+    const kept = { job: record, names, files: await getMany(names, files) };
+    await del(job.id, store);
+    await delMany(names, files);
+    stored.value++;
+    return kept;
+  });
+  if (attempt.locked) return 'running';
+  const kept = attempt.value;
+  if (kept.job === undefined) return 'gone';
+  return async () => {
+    const back = await tryLock(lock, async () => {
+      if ((await get(job.id, store)) !== undefined) return 'present' as const;
+      try {
+        await setMany(kept.names.flatMap((name, i): [string, unknown][] => (kept.files[i] === undefined ? [] : [[name, kept.files[i]]])), files);
+        await set(job.id, kept.job, store);
+        stored.value++;
+      } catch (e) {
+        // A write that storage refused partway leaves no file without its Job; the Undo can run again.
+        await delMany(kept.names, files).catch(() => undefined);
+        throw e;
+      }
+      return 'restored' as const;
+    });
+    return back.locked ? 'locked' : back.value;
+  };
 }
 
 /** The Job and its stored files as one ZIP. */
