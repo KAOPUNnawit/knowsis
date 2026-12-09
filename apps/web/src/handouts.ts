@@ -1,3 +1,4 @@
+import type { VerifierFamily } from '@knowsis/ai/catalog';
 import type { SpecialtyProfile } from '@knowsis/core';
 import { type HandoutJob, type LectureSource, PLAN_WAIT, type Stage, approvePlan, newHandoutJob, nextStage, runHandout, waitingFor } from '@knowsis/pipelines';
 import { reactive, ref } from 'vue';
@@ -5,20 +6,26 @@ import { gateway } from './ai.ts';
 import { DRAMAS } from './dramas.ts';
 import { errorText } from './errors.ts';
 import { pictures } from './job-zip.ts';
-import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob } from './jobs.ts';
+import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob, updateJob } from './jobs.ts';
 import { measureHandout } from './measure.ts';
 import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
 import { tryLock } from './runs.ts';
 import { type Sample, loadSample } from './samples.ts';
 
+/** The Fact-check Stage's line, by what Knowsis knows of the verifier's family, as Connections shows it. */
+export const FACTCHECK_TEXT: Record<VerifierFamily, string> = {
+  other: 'A model from another family checks every claim blind',
+  same: 'A model from the writer’s own family checks every claim blind',
+  unknown: 'The verifier checks every claim blind',
+};
 export const STAGE_TEXT: Record<Stage, [string, string]> = {
   inventory: ['Inventory and numbering', 'Printed slide numbers read from page images'],
   plan: ['Topic plan', 'Topics in the lecturer’s order, skipped pages with reasons'],
   papers: ['Past-paper pool', 'Items on this lecture, repeats merged across years'],
   pages: ['Pages', 'Cited bullets, tape targets, items and a hook'],
   build: ['Build and check', 'Page fit, diagrams and equations'],
-  factcheck: ['Fact-check', 'A model from another family checks every claim blind'],
+  factcheck: ['Fact-check', FACTCHECK_TEXT.unknown],
   review: ['Review', 'You approve, edit or reject each flag'],
   export: ['Export', 'GoodNotes PDF and study page'],
 };
@@ -85,7 +92,7 @@ async function runStages(job: HandoutJob, ui: { progress: Progress; show: (job: 
     progress: ui.progress,
     save: async (j) => {
       ui.show(j);
-      await saveJob(j);
+      await updateJob(j);
     },
   }, until);
 }
@@ -199,7 +206,7 @@ export async function approveJobPlan(id: string): Promise<ApproveResult> {
   const attempt = await tryLock(`knowsis-job-${id}`, async (): Promise<ApproveResult> => {
     const fresh = await loadJob(id);
     if (!fresh || waitingFor(fresh) !== PLAN_WAIT) return 'stale';
-    await saveJob(approvePlan(fresh));
+    await updateJob(approvePlan(fresh));
     return 'approved';
   });
   return attempt.locked ? 'locked' : attempt.value;

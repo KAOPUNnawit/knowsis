@@ -1,9 +1,13 @@
 import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate, type Review } from '@knowsis/core';
+import { factcheckReport } from '@knowsis/factcheck';
 import { describe, expect, it } from 'vitest';
+import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
+import type { PaperFile } from '../handout/papers.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { applyDeckReview, deckClaims, deckRawText, writeDeckClaim } from './factcheck.ts';
-import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { checkAnswers } from './questions.ts';
 
 const reg: LectureSource = {
   id: 'reg', name: 'Regulation of BP.pdf', pageCount: 2,
@@ -243,6 +247,118 @@ describe('deck fact-check', () => {
     expect(after.thai).toBeUndefined();
   });
 
+  /** Question R1 as an open question, its options lost, answered `answer`, with `keyAnswer` as the official key. */
+  const openR1 = (answer: string, keyAnswer: string | null = null, explanation?: string): DeckJob => {
+    const base = layered();
+    return {
+      ...base,
+      pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, options: null, keyAnswer } : item)),
+      answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer, explanation: explanation ?? a.explanation, basis: keyAnswer ? ('key' as const) : a.basis } : a))],
+    };
+  };
+  const storedR1 = (job: DeckJob) => job.answers[0]!.find((a) => a.id === 'ac-1')!;
+
+  it.each(['approx. 5 mg', 'e.g. aspirin'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
+    expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${answer}. See slide 2.`))).toMatchObject({ answer, explanation: 'See slide 2.' });
+  });
+
+  it.each(['Hep. B. See slide 2.', 'Vagus nerve. X. See slide 2.'])('refuses "Answer: %s" (shape probe), whose lone letter may end the answer or open the reason', (fix) => {
+    expect(() => writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${fix}`)).toThrow(/Answer:/);
+  });
+
+  it('saves "Hep. B" typed on a line of its own under "Answer:"', () => {
+    expect(storedR1(writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer:\nHep. B\nSee slide 2.'))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 2.' });
+  });
+
+  it.each(['Amoxicillin p.o. See slide 2. It is on the list.', 'U.S. Food and Drug Administration. See slide 2.'])('refuses "Answer: %s" (shape probe), whose dotted abbreviation may end the answer or be part of it', (fix) => {
+    expect(() => writeDeckClaim(openR1('Vagus nerve'), 'R1.a', `Answer: ${fix}`)).toThrow(/Answer:/);
+  });
+
+  it('reads an answer with a dotted abbreviation that the key repeats whole (shape probe), and keeps its Thai reasons', () => {
+    const fda = 'U.S. Food and Drug Administration';
+    const keyed = openR1(fda, fda, WHY);
+    const saved = writeDeckClaim(keyed, 'R1.a', `Answer: ${fda}. See slide 2.`);
+    expect(storedR1(saved)).toMatchObject({ answer: fda, explanation: 'See slide 2.', basis: 'key' });
+    expect(shown(saved).thai).toEqual(shown(keyed).thai);
+  });
+
+  it.each(['carotid sinus nerve มาจาก CN IX. See slide 2.', 'because slide 2 says so. See slide 2.', '2 slides say so. See slide 2.'])(
+    'refuses "Answer: Glossopharyngeal nerve. %s" (shape probe) on R1 keyed so, rather than store it glued and off the key',
+    (reason) => {
+      expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY), 'R1.a', `Answer: Glossopharyngeal nerve. ${reason}`)).toThrow(/Answer:/);
+    },
+  );
+
+  it.each(['carotid sinus nerve มาจาก CN IX', '2 slides say so'])(
+    'refuses "Answer: Glossopharyngeal nerve. %s", a line break and "See slide 2." (shape probe) on R1 keyed so, rather than store its first line as the answer',
+    (reason) => {
+      const fix = `Answer: Glossopharyngeal nerve. ${reason}\nSee slide 2.`;
+      expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY), 'R1.a', fix)).toThrow(/Answer:/);
+    },
+  );
+
+  it.each([
+    ['Glossopharyngeal nerve', 'carotid sinus nerve มาจาก CN IX. See slide 2.', 'line break'],
+    ['Hep. B', 'See slide 2.', 'full stop'],
+  ])('refuses "Answer: %s", a line break and "%s" (shape probe), and names the %s that may end the answer', (answer, reason, mark) => {
+    expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY), 'R1.a', `Answer: ${answer}\n${reason}`)).toThrow(
+      `Question R1: the ${mark} after "${answer.split('.')[0]}" may end the answer`,
+    );
+  });
+
+  it('saves an answer typed on a line of its own under "Answer:", with the reason on the next line, and keeps the key’s Thai reasons', () => {
+    const keyed = openR1('Glossopharyngeal nerve', 'Glossopharyngeal nerve', WHY);
+    const before = shown(keyed);
+    const kept = writeDeckClaim(keyed, 'R1.a', 'Answer:\nGlossopharyngeal nerve\ncarotid sinus nerve มาจาก CN IX. See slide 2.');
+    expect(storedR1(kept)).toMatchObject({ answer: 'Glossopharyngeal nerve', explanation: 'carotid sinus nerve มาจาก CN IX. See slide 2.', basis: 'key' });
+    expect([shown(kept).thai, shown(kept).say]).toEqual([before.thai, before.say]);
+    const fda = writeDeckClaim(openR1('Vagus nerve'), 'R1.a', 'Answer:\nU.S. Food and Drug Administration\nSee slide 2.');
+    expect(storedR1(fda)).toMatchObject({ answer: 'U.S. Food and Drug Administration', explanation: 'See slide 2.' });
+  });
+
+  it('refuses "B. because …" or an initial on an open item keyed B, says what to type, and saves what is typed so', () => {
+    expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. because the slide says so. See slide 3.')).toThrow('Question R1: "B." may be the letter B or an initial');
+    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer:\nB\nbecause the slide says so. See slide 3.'))).toMatchObject({ answer: 'B', basis: 'key' });
+    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', 'Answer: B. 2 doses are given.'))).toMatchObject({ answer: 'B', explanation: '2 doses are given.', basis: 'key' });
+    // An initial on such an item is refused the same way; written with no space after it, the name is saved.
+    const vagus = 'The vagus carries the aortic arch afferents.';
+    expect(() => writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', `Answer: N. vagus. ${vagus}`)).toThrow('"N." may be the letter N or an initial, as in "E. coli"');
+    expect(storedR1(writeDeckClaim(openR1('B', 'B', WHY), 'R1.a', `Answer: N.vagus. ${vagus}`))).toMatchObject({ answer: 'N.vagus', explanation: vagus, recallNote: 'The official key says B.' });
+  });
+
+  it.each([
+    ['a reason that opens with a number', 'Vagus nerve', '2 slides say so.'],
+    ['a reason that opens lower-case', 'Vagus nerve', 'because the slide says so.'],
+    ['an answer that ends in a dotted abbreviation', 'Amoxicillin p.o', 'See slide 2.'],
+    ['a reason that opens with a lone letter', 'Vagus nerve', 'X. See slide 2.'],
+  ])('refuses %s (shape probe), names its full stop, and saves the answer typed on a line of its own', (_, answer, reason) => {
+    expect(() => writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer: ${answer}. ${reason}`)).toThrow(
+      `Question R1: the full stop after "${answer}" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line.`,
+    );
+    expect(storedR1(writeDeckClaim(openR1('Glossopharyngeal nerve'), 'R1.a', `Answer:\n${answer}\n${reason}`))).toMatchObject({ answer, explanation: reason });
+  });
+
+  it('saves the Edit box of an answer stored with the key’s full stop unchanged as the answer without it, and keeps its Thai reasons', () => {
+    const stop = openR1('Glossopharyngeal nerve.', 'Glossopharyngeal nerve.', 'It carries the carotid sinus afferents.');
+    const box = deckRawText(stop, 'R1.a')!;
+    expect(box).toBe('Answer: Glossopharyngeal nerve.. It carries the carotid sinus afferents.');
+    const saved = writeDeckClaim(stop, 'R1.a', box);
+    expect(storedR1(saved)).toMatchObject({ answer: 'Glossopharyngeal nerve', explanation: 'It carries the carotid sinus afferents.', basis: 'key' });
+    expect([shown(saved).thai, shown(saved).say]).toEqual([shown(stop).thai, shown(stop).say]);
+  });
+
+  it('prints an open answer stored with the key’s full stop once, keeps its Thai reasons on a new reason, and checks it clean after a move back', () => {
+    const stop = openR1('Glossopharyngeal nerve.', 'Glossopharyngeal nerve.', 'It carries the carotid sinus afferents.');
+    const before = shown(stop);
+    expect((before.item as { ans: string }).ans).toBe('Glossopharyngeal nerve. It carries the carotid sinus afferents.');
+    const kept = shown(writeDeckClaim(stop, 'R1.a', `Answer: Glossopharyngeal nerve. ${WHY}`));
+    expect([kept.thai, kept.say]).toEqual([before.thai, before.say]);
+    const off = writeDeckClaim(stop, 'R1.a', 'Answer: Vagus nerve. The vagus carries it.');
+    const back = writeDeckClaim(off, 'R1.a', `Answer: Glossopharyngeal nerve. ${WHY}`);
+    expect(storedR1(back)).toMatchObject({ basis: 'key', recallNote: null });
+    expect(checkAnswers(back.answers[0]!, back.pool)).toEqual([]);
+  });
+
   const SAID = 'Follow the arrows from stretch to heart rate.';
   it('checks the summary, the opening, the SAY lines, a recall note and the tutor diagram, and an approved fix lands where it is read', async () => {
     const verdicts: Record<string, Verdict> = {
@@ -315,20 +431,35 @@ describe('deck fact-check', () => {
     expect(job.cards[0]![0]!.lines[1]).toBe('> BP ↑ → carotid sinus ({{CN IX}}) → {{NTS}}');
   });
 
-  it('asks again for a claim the verifier skipped, where a retry would otherwise keep its "no verdict" stand-in', async () => {
+  it('asks again at once for a claim the verifier skipped, flags it high when skipped again, and asks no third time when a stopped fact-check goes on (#245)', async () => {
     const saved: DeckJob[] = [];
     const deps = (gateway: ReturnType<typeof recordedGateway>) => ({ gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async (j: DeckJob) => void saved.push(j) });
+    const asked = (gateway: ReturnType<typeof recordedGateway>) => gateway.calls.flatMap((c) => c.content.flatMap((p) => (p.type === 'text' ? [...p.text.matchAll(/^- claim (\S+?):? /gm)].map((m) => m[1]!) : [])));
     const skipping = (request: GenerateRequest<unknown>) => ({ verdicts: verifier({})(request).verdicts.filter((v) => v.claim !== 'R-C1.l2') });
     const busy = recordedGateway({ 'factcheck.evidence': skipping, 'factcheck.outside': () => { throw new Error('The verifier is busy.'); } });
     await expect(runDeck(layered(), deps(busy))).rejects.toThrow('busy');
+    expect(asked(busy).filter((id) => id === 'R-C1.l2')).toHaveLength(2);
+    expect(asked(busy).filter((id) => id === 'R-C1.l3')).toHaveLength(1);
     expect(saved.at(-1)!.verdicts.find((v) => v.claimId === 'R-C1.l2')!.rationale).toContain('returned no verdict');
     const retry = recordedGateway({ 'factcheck.evidence': verifier({}), 'factcheck.outside': verifier({}) });
     const job = await runDeck(saved.at(-1)!, deps(retry));
-    const asked = retry.calls.flatMap((c) => c.content.flatMap((p) => (p.type === 'text' ? [...p.text.matchAll(/^- claim (\S+?):? /gm)].map((m) => m[1]!) : [])));
-    expect(asked).toContain('R-C1.l2');
-    expect(asked).not.toContain('R-C1.l3');
-    expect(job.verdicts.find((v) => v.claimId === 'R-C1.l2')!.rationale).toBe('Checked against the slide.');
-    expect(job.flags.map((f) => f.message).join('\n')).not.toContain('returned no verdict');
+    expect(asked(retry)).not.toContain('R-C1.l2');
+    expect(job.flags.find((f) => f.claimId === 'R-C1.l2')).toMatchObject({ severity: 'high', message: expect.stringContaining('returned no verdict') });
+    expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ unchecked: 1 });
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('reads the medium Flag that code before #245 saved for a claim the verifier skipped as high, so publishing waits for its Review', async () => {
+    const skipping = (request: GenerateRequest<unknown>) => ({ verdicts: verifier({})(request).verdicts.filter((v) => v.claim !== 'R-C1.l2') });
+    const gateway = recordedGateway({ 'factcheck.evidence': skipping, 'factcheck.outside': verifier({}) });
+    const done = await runDeck(layered(), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
+    // As code before #245 saved it, and as this browser loads it: the stand-in's Flag medium.
+    const id = done.flags.find((f) => f.claimId === 'R-C1.l2')!.id;
+    const old = DeckJob.parse(JSON.parse(JSON.stringify({ ...done, flags: done.flags.map((f) => (f.id === id ? { ...f, severity: 'medium' } : f)) })));
+    const review = (flagId: string): Review => ({ flagId, decision: 'reject', reviewer: 'Tutor Ploy', at: '2026-12-08T09:00:00.000Z' });
+    const others = old.flags.filter((f) => f.id !== id).map((f) => review(f.id));
+    expect(checkPublishGate(old.flags, others)).toMatchObject({ ok: false, blocking: [{ id, severity: 'high' }] });
+    expect(checkPublishGate(old.flags, [...others, review(id)]).ok).toBe(true);
   });
 
   it('tells the Review which answers follow the official key, and no others', () => {
@@ -373,6 +504,20 @@ describe('deck fact-check', () => {
     const offStop = writeDeckClaim(stop, 'R1.a', 'Answer: B. Only CN IX.')!;
     expect(stored(offStop)).toMatchObject({ basis: 'handout', recallNote: 'The official key says A.' });
     expect(stored(writeDeckClaim(offStop, 'R1.a', 'Answer: A. The vagus carries it.')!)).toMatchObject({ basis: 'key', recallNote: null });
+    // So is a key of several letters written so, which a fix names by its letters, as on main.
+    const severalStop = { ...several, pool: several.pool.map((item) => (item.id === 'ac-1' ? { ...item, keyAnswer: 'AB.' } : item)) };
+    const offSeveral = writeDeckClaim(severalStop, 'R1.a', 'Answer: B. Only CN IX.')!;
+    expect(stored(writeDeckClaim(offSeveral, 'R1.a', 'Answer: AB. Both are marked.')!)).toMatchObject({ answer: 'AB', basis: 'key', recallNote: null });
+  });
+
+  it('keeps the note an answer moved off the official key gets out of the Claims, as it says only what the key says', () => {
+    const base = layered();
+    const keyed: DeckJob = { ...base, pool: base.pool.map((item) => (item.id === 'ac-1' ? { ...item, keyAnswer: 'A' } : item)), answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, basis: 'key' as const } : a))] };
+    const notes = (job: DeckJob) => deckClaims(job).filter((c) => c.claim.id === 'R1.r').map((c) => c.claim.text);
+    expect(notes(keyed)).toEqual([`The recalled stem may have named the aortic arch. (question R1: “${STEM} Options: A. Vagus; B. Glossopharyngeal.”)`]);
+    const moved = writeDeckClaim(keyed, 'R1.a', 'Answer: B. The carotid sinus nerve is a branch of CN IX.');
+    expect(moved.answers[0]![0]!.recallNote).toBe('The official key says A.');
+    expect(notes(moved)).toEqual([]);
   });
 
   it('writing every claim’s own text back changes nothing in the deck', () => {
@@ -451,5 +596,140 @@ describe('deck fact-check', () => {
   ])('keeps a mark inside an English word on that word or drops it, never moving it into a word or number the fix adds: %s', (_, line, fix, after) => {
     const job: DeckJob = { ...layered(), cards: [[{ ...card, lines: ['## Afferent limb', line] }]] };
     expect(writeDeckClaim(job, 'R-C1.l2', fix).cards[0]![0]!.lines[1]).toBe(after);
+  });
+});
+
+describe('deck Claims a fallback writer wrote (#181)', () => {
+  // The answers are settled: the layers Stage writes section R's layers and the recording plan, then the fact-check runs.
+  const toLayer = (): DeckJob => ({ ...layered(), done: ['plan', 'cards', 'papers', 'answers'], layers: [] });
+  const videos = { videos: [{ label: 'Video 1', sections: ['R'], covers: 'Regulation of blood pressure.', minutes: '40–50 min' }] };
+  const reply = (body: string) => (checking(body) ? supportedIn(body) : body.includes('You plan the recorded videos') ? videos : layered().layers[0]);
+  const writingLayers = (body: string) => body.includes('You write the Thai layers');
+  const run = (declines?: (body: string) => boolean) => {
+    const { gateway, sent } = bestCloud(reply, declines);
+    return { sent, done: runDeck(toLayer(), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} }) };
+  };
+  // The whole deck through the real gateway: the plan and the cards, the fixture's past papers in place of reading them, then the rest.
+  const wholeReply = (body: string) =>
+    body.includes('You plan a question-first peer-tutoring deck') ? layered().plan
+    : body.includes('You write the concept cards') ? { cards: [{ title: card.title, lines: card.lines, figures: card.figures }] }
+    : body.includes('You answer the past-paper (AC) items') ? { answers: layered().answers[0] }
+    : reply(body);
+  const whole = async (declines?: (body: string) => boolean) => {
+    const { gateway, sent } = bestCloud(wholeReply, declines);
+    const deps = { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} };
+    const carded = await runDeck(newDeckJob('f1', [reg], { course: 'CVS I', brand: 'Peer support 82' }), deps, 'cards');
+    return { sent, job: await runDeck({ ...carded, done: [...carded.done, 'papers'], pool: layered().pool, answers: [null] }, deps) };
+  };
+  // The layers' Claims, in the order the fact-check sends them; R2 is unsettled, so its Thai bullet is dropped.
+  const LAYERS = ['R-C1.k1', 'R-C1.x1', 'R-C1.s', 'R1.b1', 'R1.s', 'R.big', 'R.t1', 'R.o', 'R.u1', 'R-C1.n1', 'R-C1.n2', 'R-C1.n3', 'R-C1.d'];
+  const LINES = ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7'];
+  const ANSWERS = ['R1.a', 'R1.r'];
+  // The card lines, the answer and its recall note, and the plan's blurb.
+  const OTHERS = [...LINES, ...ANSWERS, 'R.p'];
+  const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
+  const checkedBy = (job: DeckJob) => Object.fromEntries(job.verdicts.map((v) => [v.claimId, v.model]));
+  const all = (ids: string[], model: string) => Object.fromEntries(ids.map((id) => [id, model]));
+  const CLAUDE = 'anthropic:claude-opus-5-5';
+  const GEMINI = 'google:gemini-4-carbon';
+
+  it('has the layers Gemini wrote from Claude’s plan, cards and answers checked by no model, and those parts by the Preset’s verifier', async () => {
+    const { sent, job } = await whole(writingLayers);
+    expect(new Set(job.log.filter((e) => e.kind === 'fallback').map((e) => [e.stage, e.message].join(': ')))).toEqual(new Set(['layers: Claude Opus 5.5 · high effort declined; Knowsis retried it on Gemini 4 Carbon · high effort.']));
+    expect(checkedBy(job)).toEqual({ ...all(LAYERS, 'none'), ...all(OTHERS, GEMINI) });
+    expect(toGoogle(sent).filter((id) => LAYERS.includes(id))).toEqual([]);
+  });
+
+  it('has the answers Gemini wrote from Claude’s cards checked by no model, nor the layers written from them', async () => {
+    const { job } = await whole((body) => body.includes('You answer the past-paper (AC) items'));
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual(['R.answers']);
+    expect(checkedBy(job)).toEqual({ ...all([...ANSWERS, ...LAYERS], 'none'), ...all([...LINES, 'R.p'], GEMINI) });
+  });
+
+  it('has the answers written from the past paper Gemini read checked by no model, nor the layers written from them', async () => {
+    // The fixture's two items, printed in one past paper; Claude declines to read it, so Gemini does.
+    const [one, two] = layered().pool;
+    const paper: PaperFile = { id: 'p', name: 'AC70 CVS.pdf', path: '', year: 'AC70', kind: 'paper', pages: [{ page: 1, text: `1. ${one!.stem} A. ${one!.options![0]} B. ${one!.options![1]}\n2. ${two!.stem}` }] };
+    const read = { items: [one!, two!].map((item, n) => ({ number: String(n + 1), stem: item.stem, options: item.options, topic: 1, answer: null, gloss: null })) };
+    const reading = (body: string) => body.includes('You read one past-paper (AC) file');
+    const { gateway } = bestCloud((body) => (reading(body) ? read : wholeReply(body)), reading);
+    const job = await runDeck(newDeckJob('f1', [reg], { course: 'CVS I', brand: 'Peer support 82', papers: [paper] }), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual(['papers']);
+    expect(job.pool.map((item) => item.stem)).toEqual([one!.stem, two!.stem]);
+    expect(checkedBy(job)).toEqual({ ...all([...ANSWERS, ...LAYERS], 'none'), ...all([...LINES, 'R.p'], GEMINI) });
+  });
+
+  it('has the cards Gemini wrote from Claude’s plan checked by no model, nor anything written from them, and the plan’s blurb by the Preset’s verifier', async () => {
+    const { job } = await whole((body) => body.includes('You write the concept cards'));
+    expect(new Set(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit))).toEqual(new Set(['R.cards']));
+    expect(checkedBy(job)).toEqual({ ...all([...LAYERS, ...LINES, ...ANSWERS], 'none'), 'R.p': GEMINI });
+  });
+
+  it('has the blurb of a plan Gemini wrote checked by Claude, and everything written from that plan by no model', async () => {
+    const { job } = await whole((body) => body.includes('You plan a question-first peer-tutoring deck'));
+    expect(new Set(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit))).toEqual(new Set(['plan']));
+    expect(checkedBy(job)).toEqual({ ...all([...LAYERS, ...LINES, ...ANSWERS], 'none'), 'R.p': CLAUDE });
+  });
+
+  it('flags each Claim of those layers high, and keeps the publish gate closed, when Claude declines to check them too', async () => {
+    const { sent, done } = run((body) => writingLayers(body) || checking(body));
+    const job = await done;
+    const standIns = job.flags.filter((f) => f.message.endsWith('No model from another family could check this; a person must.'));
+    expect(standIns.map((f) => [f.claimId, f.severity])).toEqual(LAYERS.map((id) => [id, 'high']));
+    expect(checkPublishGate(job.flags, job.reviews)).toEqual({ ok: false, blocking: [job.flags.find((f) => f.id === 'flag-dose-R-C1.n3'), ...standIns] });
+    expect(toGoogle(sent).filter((id) => LAYERS.includes(id))).toEqual([]);
+  });
+
+  it('has no model check any Claim of a deck logged before units existed, when a fallback wrote any of it', async () => {
+    const { job: done } = await whole(writingLayers);
+    const before: DeckJob = { ...done, done: done.done.filter((s) => s !== 'factcheck'), verdicts: [], log: done.log.filter((e) => e.stage !== 'factcheck').map(({ unit: _, ...e }) => e) };
+    const { gateway, sent } = bestCloud(wholeReply);
+    const job = await runDeck(before, { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
+    expect(checkedBy(job)).toEqual(all([...LAYERS, ...OTHERS], 'none'));
+    expect(sent).toEqual([]);
+  });
+
+  // The deck as older code left a fact-check it began: Gemini checked every Claim, whoever wrote it.
+  const olderCheck = (job: DeckJob): DeckJob => ({
+    ...job,
+    done: job.done.filter((s) => s !== 'factcheck'),
+    verdicts: job.verdicts.map((v) => ({ ...v, verdict: 'supported', model: GEMINI, rationale: 'The page states it.', quote: null, fix: null })),
+  });
+  it.each([
+    ['layers', writingLayers, { ...all(LAYERS, 'none'), ...all(OTHERS, GEMINI) }, []],
+    ['plan', (body: string) => body.includes('You plan a question-first peer-tutoring deck'), { ...all([...LAYERS, ...LINES, ...ANSWERS], 'none'), 'R.p': CLAUDE }, [['api.anthropic.com', ['R.p']]]],
+  ])('asks again for each Claim written from the %s Gemini wrote that an older fact-check had Gemini check, and keeps its Verdicts on the rest', async (_, declines, checked, asked) => {
+    const { job: done } = await whole(declines);
+    const { gateway, sent } = bestCloud(wholeReply);
+    const job = await runDeck(olderCheck(done), { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} });
+    expect(sent.map((s) => [s.host, claimsIn(s.body)])).toEqual(asked);
+    expect(checkedBy(job)).toEqual(checked);
+  });
+
+  it('names the units each Claim’s text came from: its own, and those its writer read', () => {
+    const units = deckClaims(layered()).reduce<Record<string, string[]>>((all, c) => ({ ...all, [c.units.join(' ')]: [...(all[c.units.join(' ')] ?? []), c.claim.id] }), {});
+    expect(units).toEqual({
+      'plan R.cards': ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7'],
+      'plan R.cards papers R.answers R.layers': ['R-C1.k1', 'R-C1.x1', 'R-C1.n1', 'R-C1.n2', 'R-C1.n3', 'R-C1.s', 'R-C1.d', 'R1.b1', 'R1.s', 'R2.b1', 'R.big', 'R.t1', 'R.o', 'R.u1'],
+      'plan R.cards papers R.answers': ['R1.a', 'R1.r'],
+      plan: ['R.p'],
+    });
+  });
+
+  it('sends the fact-check’s requests as before, all to the Preset’s verifier, when no fallback wrote any part', async () => {
+    const { sent, done } = run();
+    const job = await done;
+    expect(job.log.filter((e) => e.kind === 'fallback')).toEqual([]);
+    expect(sent.filter((s) => checking(s.body)).map((s) => [s.host, claimsIn(s.body)])).toEqual([
+      [GOOGLE, ['R-C1.l2', 'R-C1.l3', 'R-C1.l6', 'R-C1.l7', 'R-C1.k1', 'R-C1.x1', 'R-C1.s', 'R1.a', 'R1.b1', 'R1.s', 'R1.r', 'R.p', 'R.big', 'R.t1', 'R.o', 'R.u1']],
+      [GOOGLE, ['R-C1.n1', 'R-C1.n2', 'R-C1.n3', 'R-C1.d']],
+    ]);
+  });
+
+  it('sends every request of a whole deck to the Preset’s own models, with nothing to avoid, when no fallback wrote any part', async () => {
+    const { sent, job } = await whole();
+    expect(job.log.filter((e) => e.kind === 'fallback')).toEqual([]);
+    expect(checkedBy(job)).toEqual(all([...LAYERS, ...OTHERS], GEMINI));
+    expect(new Set(sent.map((s) => s.host))).toEqual(new Set(['api.anthropic.com', GOOGLE]));
   });
 });

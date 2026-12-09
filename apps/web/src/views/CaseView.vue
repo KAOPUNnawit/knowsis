@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { checkPublishGate } from '@knowsis/core';
-import { CASE_STAGES, type CaseJob, type CaseStage, type LectureSource, newCaseJob, nextCaseStage, runCase } from '@knowsis/pipelines';
+import { CASE_STAGES, type CaseJob, type CaseStage, type LectureSource, jobNumbers, newCaseJob, nextCaseStage, runCase } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import MadeWith from '../components/MadeWith.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import { gateway } from '../ai.ts';
 import { casePdfHtml, caseRepoName, caseSiteFiles, caseUrl, checkCasePdfSize } from '../cases.ts';
 import { errorText } from '../errors.ts';
 import { download, printCasePdf } from '../files.ts';
-import { fileBytes, listCases, opened, putFile, saveCase } from '../jobs.ts';
+import { fileBytes, listCases, opened, putFile, saveCase, showing, updateJob } from '../jobs.ts';
+import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 import { followRun, runOnce } from '../runs.ts';
@@ -23,6 +25,7 @@ const STAGE_TEXT: Record<CaseStage, [string, string]> = {
 
 const route = useRoute();
 const job = ref<CaseJob>();
+showing(job);
 const starting = ref(false);
 const files = ref<File[]>([]);
 const course = ref('');
@@ -31,10 +34,12 @@ const minutes = ref<string | number>('');
 const busy = ref<string>();
 const progress = ref(0);
 const error = ref<string>();
-followRun(job, busy, progress);
+followRun(job, busy, progress, error);
 const running = computed(() => Boolean(busy.value));
 const printing = ref(false);
 const next = computed(() => (job.value ? nextCaseStage(job.value) : undefined));
+// Shown once the Studio has nothing left to run: the Review of its Flags comes next.
+const numbers = computed(() => (job.value && !next.value ? numbersLine(jobNumbers(job.value)) : undefined));
 const writtenSlides = computed(() => (job.value?.slides ?? []).filter(Boolean).length);
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
 const gateLock = (verb: 'Printing' | 'Publishing') => {
@@ -50,8 +55,12 @@ const tutorLiveUrl = computed(() => {
   return url ? new URL('tutor.html', url.endsWith('/') ? url : `${url}/`).href : '';
 });
 
+// Set once the person starts a case here, so the saved cases read as the screen opens never replace it.
+let acted = false;
+
 onMounted(async () => {
-  job.value = opened(await listCases(), route.query.job);
+  const cases = await listCases();
+  if (!acted) job.value = opened(cases, route.query.job);
 });
 
 const stageClass = (stage: CaseStage) => (job.value?.done.includes(stage) ? 'step done' : running.value && next.value === stage ? 'step now' : 'step');
@@ -73,6 +82,7 @@ const pick = (event: Event) => {
 
 async function start() {
   if (!files.value.length || !course.value.trim() || !caseText.value.trim()) return;
+  acted = true;
   error.value = undefined;
   const id = `c-${Date.now().toString(36)}`;
   try {
@@ -117,7 +127,7 @@ async function run() {
   error.value = undefined;
   try {
     busy.value = 'Starting…';
-    await runOnce(id, { list: listCases, save: saveCase }, async (current, report) =>
+    await runOnce(id, { list: listCases, save: updateJob }, async (current, report) =>
       runCase(current, {
         gateway: await gateway(),
         pdf: (s) => fileBytes(`pdf:${id}:${s}`),
@@ -197,7 +207,7 @@ async function publishPages() {
     );
     const latest = (await listCases()).find((c) => c.id === current.id) ?? current;
     const saved: CaseJob = { ...latest, published: { url, at: new Date().toISOString() } };
-    await saveCase(saved);
+    await updateJob(saved);
     if (job.value?.id === current.id) {
       stillBuilding.value = status === 'building';
       job.value = saved;
@@ -228,6 +238,7 @@ function downloadZip() {
       <p class="crumbs"><span>Case presentation</span></p>
       <h1>{{ job?.plan?.title ?? 'Case presentation' }}</h1>
       <p class="lede">Turn a case and your course files into an interactive slide deck with a tutor view, per-slide QR codes and a checked sources list.</p>
+      <p v-if="numbers" class="lede">{{ numbers }}</p>
       <p v-if="job?.published" class="lede live" role="status">
         Published at <a :href="job.published.url" target="_blank" rel="noopener">{{ job.published.url }}</a> (<a :href="tutorLiveUrl" target="_blank" rel="noopener">tutor view</a>)<template v-if="stillBuilding">; GitHub Pages is still building, so the link works in a few minutes</template>.
       </p>
@@ -242,6 +253,7 @@ function downloadZip() {
       </RouterLink>
       <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
       <button v-if="job && !starting" class="btn" type="button" :disabled="running || Boolean(publishBusy)" @click="starting = true">New case</button>
+      <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
   </header>
 
@@ -313,6 +325,8 @@ function downloadZip() {
       </section>
     </div>
   </div>
+
+  <MadeWith v-if="!job || starting" kind="case" />
 
   <dialog v-if="job" ref="pdfDialog" class="sheet pad modal" aria-labelledby="case-pdf-h">
     <div class="stack">

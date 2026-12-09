@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { type HandoutJob, STAGES, type Stage, handoutHtml, handoutNumbers, nextStage, rangeLabel } from '@knowsis/pipelines';
+import { type HandoutJob, STAGES, type Stage, handoutHtml, jobNumbers, nextStage, rangeLabel } from '@knowsis/pipelines';
 import { checkPublishGate } from '@knowsis/core';
+import { verifierFamily } from '@knowsis/ai';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import HowItWorks from '../components/HowItWorks.vue';
+import MadeWith from '../components/MadeWith.vue';
 import SampleDecks from '../components/SampleDecks.vue';
-import { preset } from '../ai.ts';
+import { preset, roles } from '../ai.ts';
+import { PROMAX } from '../brand.ts';
 import { errorText } from '../errors.ts';
 import { fitPreview, printDocument } from '../files.ts';
-import { STAGE_TEXT, current, inHand, live, lockedNotice, makeHandout, pageUrls, queueHandouts, runBatch, runJob, turns, unread } from '../handouts.ts';
-import { listJobs, loadJob, opened } from '../jobs.ts';
+import { FACTCHECK_TEXT, STAGE_TEXT, current, inHand, live, lockedNotice, makeHandout, pageUrls, queueHandouts, runBatch, runJob, turns, unread } from '../handouts.ts';
+import { listJobs, loadJob, opened, showing } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
@@ -19,6 +23,7 @@ const route = useRoute();
 const router = useRouter();
 const saved = ref<HandoutJob>();
 const job = computed(() => (saved.value ? current(saved.value) : undefined));
+showing(job);
 /** The shown Job's run in this tab, whichever screen started it. */
 const active = computed(() => (saved.value ? live[saved.value.id] : undefined));
 const subject = ref('');
@@ -111,12 +116,13 @@ function stageNote(stage: Stage): string {
   }
   if (j?.done.includes('factcheck') && stage === 'factcheck') {
     const r = factcheckReport(j.verdicts, j.flags, j.reviews);
-    return `${r.checked} claims checked; ${r.flags} ${r.flags === 1 ? 'Flag' : 'Flags'} to review`;
+    return `${r.checked} claims checked; ${r.unchecked ? `${r.unchecked} not checked by any model; ` : ''}${r.flags} ${r.flags === 1 ? 'Flag' : 'Flags'} to review`;
   }
   if (j?.done.includes('build') && stage === 'build') {
     const long = issuesFor('build').length;
     return long ? `${long} problems left to review` : 'Every page fits A4';
   }
+  if (stage === 'factcheck') return FACTCHECK_TEXT[verifierFamily(roles.value)];
   return STAGE_TEXT[stage][1];
 }
 
@@ -126,11 +132,6 @@ function pickLecture(event: Event) {
 
 function pickPapers(event: Event) {
   paperFiles.value = [...paperFiles.value, ...pickedPapers(event)];
-}
-
-function startSample(file: File) {
-  lectures.value = [file];
-  return start();
 }
 
 /** Shows each state a run saves; a new Job closes the form it was started from. */
@@ -149,8 +150,8 @@ function fail(e: unknown, what: string, before: typeof active.value) {
 }
 
 async function start(sample?: Sample) {
-  const [file, ...more] = lectures.value;
-  const lecture = sample ?? file;
+  // A sample starts alone, whatever lectures the form holds.
+  const [lecture, ...more] = sample ? [sample] : lectures.value;
   if (!lecture) return;
   error.value = undefined;
   notice.value = undefined;
@@ -208,7 +209,7 @@ const printLock = computed(() => {
   return checkPublishGate(job.value.flags, job.value.reviews).ok ? '' : 'Review the high-severity flags first';
 });
 // Shown once the Studio has nothing left to run: the handout is built and fact-checked, and the person's Review comes next.
-const numbers = computed(() => (job.value && !next.value ? numbersLine(handoutNumbers(job.value)) : undefined));
+const numbers = computed(() => (job.value && !next.value ? numbersLine(jobNumbers(job.value)) : undefined));
 const report = computed(() => (job.value?.done.includes('factcheck') ? factcheckReport(job.value.verdicts, job.value.flags, job.value.reviews) : undefined));
 const issuesFor = (stage: Stage) => job.value?.issues.filter((i) => i.stage === stage) ?? [];
 
@@ -225,8 +226,8 @@ const numberingLine = computed(() => {
   <div :data-subject="job?.subject" class="handout">
     <header class="head">
       <div>
-        <p class="crumbs"><span>Handout ProMax</span><template v-if="job"><span>/</span><span>{{ job.title }}</span></template></p>
-        <h1>{{ job ? job.title : 'Handout ProMax' }}</h1>
+        <p class="crumbs"><span>{{ PROMAX }}</span><template v-if="job"><span>/</span><span>{{ job.title }}</span></template></p>
+        <h1>{{ job ? job.title : PROMAX }}</h1>
         <p class="lede">
           <template v-if="job">{{ job.source.pageCount }} pages, {{ preset.name }} preset. </template>
           Every bullet cites its slide; nothing is published until a person has reviewed the flags.
@@ -241,10 +242,12 @@ const numberingLine = computed(() => {
         <button v-if="built && !preview" class="btn" type="button" @click="showPreview">Preview pages</button>
         <button v-if="preview" class="btn" type="button" :disabled="Boolean(printLock)" :title="printLock" @click="printHandout">Print to PDF</button>
         <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New handout</button>
+        <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
       </div>
     </header>
 
     <p v-if="reading && !job" class="inset" role="status">{{ reading.step }}</p>
+    <HowItWorks v-if="!job || starting" pillar="handout" :open="!job" />
     <section v-if="!job || starting" class="sheet pad start" aria-labelledby="start-h">
       <h2 id="start-h">Start from a lecture PDF</h2>
       <p class="muted">
@@ -256,7 +259,7 @@ const numberingLine = computed(() => {
         <input type="file" accept="application/pdf" multiple :disabled="running" @change="pickLecture" />
       </label>
       <p class="muted small">Choose 10 to 20 PDFs to queue a block: one Job each, run one at a time, each checked and reviewed on its own.</p>
-      <SampleDecks :disabled="running" @pick="startSample" />
+      <SampleDecks :disabled="running" @pick="start" />
       <div class="field">
         <span id="papers-l">Past papers and answer keys (optional)</span>
         <p class="muted small">PDFs or photos. Choose files, or a course folder from the AC drive so its MDCU year folders give each paper its year. A typed spot-test key with “spot” in its name, one station a page and the answers in colour, adds its stations to the handout; name a mock test “mock spot 82”.</p>
@@ -404,6 +407,7 @@ const numberingLine = computed(() => {
                   {{ report.checked }} claims checked blind by {{ report.model || 'the verifier' }}: {{ report.supported }} supported,
                   {{ report.contradicted }} contradicted, {{ report.unsupported + report.uncertain }} unsupported or uncertain.
                 </span>
+                <span v-if="report.unchecked" class="meta">{{ report.unchecked }} {{ report.unchecked === 1 ? 'claim' : 'claims' }} not checked by any model.</span>
                 <span class="meta">{{ report.flags }} {{ report.flags === 1 ? 'Flag' : 'Flags' }}, {{ report.open }} still to review ({{ report.openHigh }} high).</span>
               </div>
             </div>
@@ -425,6 +429,8 @@ const numberingLine = computed(() => {
       <div class="section-h"><h2 id="preview-h">Pages</h2><span class="muted">The A4 handout as it prints; use Print to PDF for GoodNotes</span></div>
       <iframe ref="frame" class="preview" title="Handout preview" :srcdoc="preview" @load="fitPreview(frame)"></iframe>
     </section>
+
+    <MadeWith v-if="!job || starting" kind="handout" />
   </div>
 </template>
 

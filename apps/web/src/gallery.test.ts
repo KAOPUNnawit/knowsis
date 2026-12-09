@@ -1,14 +1,14 @@
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { GALLERY, parseGallery } from './gallery.ts';
+import { GALLERY, byCourse, parseGallery } from './gallery.ts';
 
-const example = { id: 'a-deck', kind: 'deck', title: 'A deck', line: 'One line.', url: 'https://example.org/a-deck/' };
+const example = { id: 'a-deck', kind: 'deck', title: 'A deck', line: 'One line.', url: 'https://example.org/a-deck/', term: 'Y1_1', course: '3000266 CVS SYS I' };
 const collection = { id: 'anki', title: 'Anki', holds: 'Anki decks.', url: 'https://drive.google.com/drive/folders/1AbC_d-9' };
 
 describe('data/gallery.json', () => {
   it('holds the five collections and an example of each kind, with one thumbnail for each example and none left over', () => {
     expect(GALLERY.collections.map((c) => c.id)).toEqual(['handouts', 'ac-learning', 'past-papers', 'past-years', 'anki']);
-    expect(new Set(GALLERY.examples.map((e) => e.kind))).toEqual(new Set(['handout', 'deck', 'case', 'game']));
+    expect(new Set(GALLERY.examples.map((e) => e.kind))).toEqual(new Set(['handout', 'deck', 'case', 'game', 'flashcard']));
     const drawn = readdirSync(new URL('../public/gallery/', import.meta.url)).sort();
     expect(drawn).toEqual(GALLERY.examples.map((e) => `${e.id}.jpg`).sort());
   });
@@ -32,5 +32,21 @@ describe('data/gallery.json', () => {
     expect(bad({ collections: [{ ...collection, url: 'https://evil.example/drive.google.com/drive/folders/abc' }], examples: [] })).toThrow('collections.0.url');
     expect(bad({ collections: [], examples: [{ ...example, kind: 'spot' }] })).toThrow('examples.0.kind');
     expect(bad({ collections: [{ ...collection, id: 'a-deck' }], examples: [example] })).toThrow('data/gallery.json: the id "a-deck" is used twice');
+  });
+
+  it('names the field when a term or a course is not written as the AC drive writes it', () => {
+    const bad = (over: object) => () => parseGallery({ collections: [], examples: [{ ...example, ...over }] });
+    expect(bad({ term: 'Year 1' })).toThrow('data/gallery.json: examples.0.term: a term is a year and a semester, such as Y1_2');
+    expect(bad({ course: 'CVS SYS I' })).toThrow('data/gallery.json: examples.0.course: a course is its seven-digit code and its name, such as 3000266 CVS SYS I');
+  });
+
+  it('groups examples by year and semester, then by course, each in order, and leaves empty groups out', () => {
+    const e = (id: string, term: string, course: string) => ({ ...example, id, term, course }) as (typeof GALLERY.examples)[number];
+    const grouped = byCourse([e('d', 'Y2_1', '3000364 PRINC IMMU'), e('b', 'Y1_1', '3000266 CVS SYS I'), e('a', 'Y1_1', '3000264 RESP SYS I'), e('c', 'Y1_1', '3000266 CVS SYS I')]);
+    expect(grouped.map((t) => [t.label, t.courses.map((c) => [c.course, c.examples.map((x) => x.id)])])).toEqual([
+      ['Year 1 · Semester 1', [['3000264 RESP SYS I', ['a']], ['3000266 CVS SYS I', ['b', 'c']]]],
+      ['Year 2 · Semester 1', [['3000364 PRINC IMMU', ['d']]]],
+    ]);
+    expect(byCourse([])).toEqual([]);
   });
 });

@@ -1,10 +1,11 @@
 import type { Gateway } from '@knowsis/ai';
 import { Flag, JobEvent, Review } from '@knowsis/core';
-import { CheckedVerdict } from '@knowsis/factcheck';
+import { CheckedVerdict, standInFlagsHigh } from '@knowsis/factcheck';
 import type { SpotTestDoc } from '@knowsis/engines';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
 import { LectureSource } from '../handout/source.ts';
+import { spentField, timeStage } from '../spent.ts';
 import { SpotStation } from './station.ts';
 import { factcheckSpot, keyNote, spotFlags } from './factcheck.ts';
 import { type PageRef, WrittenStation, writeStation } from './write.ts';
@@ -30,6 +31,8 @@ export const SpotJob = z.object({
   /** The lecture handouts. */
   sources: z.array(LectureSource),
   done: z.array(z.enum(SPOT_STAGES)),
+  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
+  spent: spentField(SPOT_STAGES),
   /** One entry per station; null until written, so a reload resumes mid-Stage. */
   written: z.array(WrittenStation.nullable()),
   verdicts: z.array(CheckedVerdict).default([]),
@@ -37,7 +40,7 @@ export const SpotJob = z.object({
   reviews: z.array(Review).default([]),
   issues: z.array(SpotIssue).default([]),
   log: z.array(JobEvent).default([]),
-});
+}).overwrite(standInFlagsHigh);
 export type SpotJob = z.infer<typeof SpotJob>;
 
 export interface SpotDeps {
@@ -70,9 +73,10 @@ export function newSpotJob(
   return SpotJob.parse({ id, kind: 'spot', createdAt: (now ?? new Date()).toISOString(), title, course, chapters, stations: kept, sources, done: [], written: kept.map(() => null), issues });
 }
 
-const logged = (job: SpotJob, stage: SpotStage, answers: Parameters<typeof logAnswers>[1], deps: SpotDeps) => [
+/** A Stage's answers as log lines, each naming the station it wrote, such as "s3", so the fact-check knows who wrote it. */
+const logged = (job: SpotJob, stage: SpotStage, answers: Parameters<typeof logAnswers>[1], deps: SpotDeps, unit: string) => [
   ...job.log,
-  ...logAnswers('pages', answers, deps.now?.() ?? new Date()).map((e) => ({ ...e, stage })),
+  ...logAnswers('pages', answers, deps.now?.() ?? new Date(), unit).map((e) => ({ ...e, stage })),
 ];
 
 const RUNNERS: Record<SpotStage, (job: SpotJob, deps: SpotDeps) => Promise<SpotJob>> = {
@@ -93,7 +97,7 @@ const RUNNERS: Record<SpotStage, (job: SpotJob, deps: SpotDeps) => Promise<SpotJ
         ...current,
         written: current.written.map((w, k) => (k === i ? written : w)),
         issues: [...current.issues, ...problems.map((message) => ({ station: station.number, message }))],
-        log: logged(current, 'write', answers, deps),
+        log: logged(current, 'write', answers, deps, `s${station.number}`),
       };
       await deps.save(current);
     }
@@ -108,8 +112,7 @@ export const nextSpotStage = (job: SpotJob) => SPOT_STAGES.find((s) => !job.done
 export async function runSpot(job: SpotJob, deps: SpotDeps, until?: SpotStage): Promise<SpotJob> {
   let current = job;
   for (let stage = nextSpotStage(current); stage; stage = nextSpotStage(current)) {
-    current = await RUNNERS[stage](current, deps);
-    current = { ...current, done: [...current.done, stage] };
+    current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage](current, d))), done: [...current.done, stage] };
     await deps.save(current);
     if (stage === until) break;
   }

@@ -4,10 +4,10 @@ Knowsis looks like the material it makes: a quiet clinical-paper workspace with 
 
 ## Rules
 
-- **Colour:** `--paper`, `--sheet`, `--ink`, `--ink-2`, `--rule` carry the page. `--accent` is neutral slate until a course is in view; then `data-subject` (cvs, gi, resp, ns, renal, endo, msk, repro, immuno) sets it, exactly as on the handouts. Verdict colours (`--ok`, `--warn`, `--bad`) always come with a word, never colour alone.
+- **Colour:** `--paper`, `--sheet`, `--ink`, `--ink-2`, `--rule` carry the page. `--accent` is neutral slate until a course is in view; then `data-subject` (cvs, gi, resp, ns, renal, endo, msk, repro, immuno) sets it, exactly as on the handouts. Verdict colours (`--ok`, `--warn`, `--bad`) always come with a word, never colour alone. `--live` (#1e5288) marks work in progress.
 - **Type:** Bai Jamjuree for headings, IBM Plex Sans with IBM Plex Sans Thai for text, IBM Plex Mono for slide numbers, timestamps, AC tags and table headers.
 - **Signature:** documents are drawn as small handout pages (`.leaf`): a 4 px accent rule on top, square corners and a dotted notes margin, like the A4 pages they stand for.
-- **Restraint:** no gradients, drop shadows, pill badges, emoji or rounded-everything. Borders are 1 px hairlines; one primary (ink) button per view. A set of equal choices is the exception: each of Home's three ways to start, and each row of the Library, has its own.
+- **Restraint:** no gradients, drop shadows, pill badges, emoji or rounded-everything. Borders are 1 px hairlines; one primary (ink) button per view. A set of equal choices is the exception: each of Home's three ways to start, and each row of the Library, has its own. The only motion is the running dot's pulse, which stops under `prefers-reduced-motion`.
 - **Real content:** screens show real course names, slide ranges and AC tags, and sample data is labelled "sample data".
 - **Access:** real buttons, links and labels, 44 px touch targets, 4.5:1 text contrast, Thai text marked `lang="th"`.
 

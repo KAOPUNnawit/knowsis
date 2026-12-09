@@ -5,9 +5,11 @@ import { GALLERY, KINDS, type Kind } from '../gallery.ts';
 
 // A collection is shown once the owner has given its Drive folder; the page never has a dead button.
 const collections = GALLERY.collections.filter((c) => c.url);
-const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => GALLERY.examples.some((e) => e.kind === k));
+// The handouts and the decks; Miscellaneous has the cases, games and flashcards.
+const examples = GALLERY.examples.filter((e) => e.kind === 'handout' || e.kind === 'deck');
+const kinds = (Object.keys(KINDS) as Kind[]).filter((k) => examples.some((e) => e.kind === k));
 const kind = ref<Kind>();
-const shown = computed(() => GALLERY.examples.filter((e) => !kind.value || e.kind === kind.value));
+const shown = computed(() => examples.filter((e) => !kind.value || e.kind === kind.value));
 </script>
 
 <template>

@@ -29,7 +29,8 @@ function recordedModels(page: Page, opts: { crashOnSecondTopic2: boolean }) {
       if (topic === 2 && opts.crashOnSecondTopic2 && calls.page[2] === 2) {
         // The tab closes while the second Job is writing its second topic: the first topic is saved, the second is lost in flight.
         calls.aborted++;
-        void page.reload();
+        // The reload is over once the new page is there: the test ends before a slow font lets it finish loading.
+        void page.reload({ waitUntil: 'commit' });
         return route.abort().catch(() => {});
       }
       return claude(route);

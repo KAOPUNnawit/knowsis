@@ -4,16 +4,18 @@ import { openMenu } from './fixtures.ts';
 
 type Data = { collections: Array<{ id: string; title: string; holds: string; url: string | null }>; examples: Array<{ id: string; kind: string; title: string; url: string }> };
 const DATA = JSON.parse(readFileSync(new URL('../../../data/gallery.json', import.meta.url), 'utf8')) as Data;
+// The Gallery shows the handouts and the decks; Miscellaneous has the rest.
+const SHOWN = DATA.examples.filter((e) => e.kind === 'handout' || e.kind === 'deck');
 const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 // The dev server serves the data file as a module, so a test can give the Studio its own.
 const serve = (page: Page, data: unknown) => page.route(/\/data\/gallery\.json/, (route) => route.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(data)}` }));
 
-test('shows every example as one link with its picture, opening in a new tab, and no collection that has no address', async ({ page }) => {
+test('shows every handout and deck as one link with its picture, opening in a new tab, and no collection that has no address', async ({ page }) => {
   await page.goto('#/gallery');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gallery');
   const cards = page.locator('.shots a');
-  await expect(cards).toHaveCount(DATA.examples.length);
-  for (const [i, example] of DATA.examples.entries()) {
+  await expect(cards).toHaveCount(SHOWN.length);
+  for (const [i, example] of SHOWN.entries()) {
     const card = cards.nth(i);
     await expect(card).toHaveAttribute('href', example.url);
     await expect(card).toHaveAttribute('target', '_blank');
@@ -29,14 +31,14 @@ test('shows every example as one link with its picture, opening in a new tab, an
 test('filters the examples by kind, and All brings them back', async ({ page }) => {
   await page.goto('#/gallery');
   const filter = page.getByRole('group', { name: 'Kind of material' });
-  await expect(filter.getByRole('button')).toHaveText(['All', 'Handouts', 'Decks', 'Cases', 'Games']);
+  await expect(filter.getByRole('button')).toHaveText(['All', 'Handouts', 'Decks']);
   await filter.getByRole('button', { name: 'Decks' }).click();
   await expect(filter.getByRole('button', { name: 'Decks' })).toHaveAttribute('aria-pressed', 'true');
   const decks = DATA.examples.filter((e) => e.kind === 'deck');
   await expect(page.locator('.shots a h3')).toHaveText(decks.map((e) => e.title));
   await expect(page.locator('.shots .tag')).toHaveText(decks.map(() => 'Deck'));
   await filter.getByRole('button', { name: 'All' }).click();
-  await expect(page.locator('.shots a')).toHaveCount(DATA.examples.length);
+  await expect(page.locator('.shots a')).toHaveCount(SHOWN.length);
 });
 
 test('shows a collection once it has a Drive folder, and opens that folder in a new tab', async ({ page }) => {
@@ -77,7 +79,7 @@ test('at 390 px every filter button is a 44 px target on one line, and a long wo
 test('a browser without URL.canParse still opens the Studio', async ({ page }) => {
   await page.addInitScript(() => Reflect.deleteProperty(URL, 'canParse'));
   await page.goto('#/gallery');
-  await expect(page.locator('.shots a')).toHaveCount(DATA.examples.length);
+  await expect(page.locator('.shots a')).toHaveCount(SHOWN.length);
 });
 
 test('a bad data file stops the Studio as it starts and names the field', async ({ page }) => {

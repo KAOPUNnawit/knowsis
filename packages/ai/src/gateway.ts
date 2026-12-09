@@ -5,7 +5,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { Role } from '@knowsis/core';
 import { APICallError, NoObjectGeneratedError, Output, generateText, type LanguageModel, type UserContent } from 'ai';
 import { z } from 'zod';
-import { type Connections, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice, findModel } from './catalog.ts';
+import { type Connections, MODELS, type ModelChoice, PROVIDERS, type ProviderId, type Roles, canRead, describeChoice, familyOf, findModel } from './catalog.ts';
 
 /** A PDF page as text plus an optional image, for models that cannot read PDF files. */
 export type PdfPage = { page: number; text: string; image?: Uint8Array };
@@ -26,6 +26,12 @@ export interface GenerateRequest<T> {
   system: string;
   content: Part[];
   signal?: AbortSignal;
+  /**
+   * Model families the answer must not come from, such as the family that wrote the text a verifier checks (ADR 0004).
+   * The first model of another family among the Role's model, its fallback, the writer, the writer's fallback and the
+   * planner answers, and the next one is its fallback.
+   */
+  avoid?: readonly string[];
 }
 
 export interface Answer<T> {
@@ -64,11 +70,13 @@ export type Problem =
   | 'no-credit'
   | 'rate-limit'
   | 'no-model'
+  | 'no-role'
   | 'not-running'
   | 'small-context'
   | 'offline'
   | 'provider-down'
   | 'refused'
+  | 'same-family'
   | 'bad-output'
   | 'too-large'
   | 'unknown';
@@ -77,16 +85,37 @@ export class GatewayError extends Error {
   constructor(
     readonly problem: Problem,
     message: string,
-    readonly provider: ProviderId,
+    readonly provider?: ProviderId,
   ) {
     super(message);
     this.name = 'GatewayError';
   }
 }
 
+const ANY = 'add an AI key or a local model';
+const SEES = 'add an AI key or a local model that reads images';
+/** The providers whose models watch a YouTube link. No local model does, so there is none to pick by hand. */
+const WATCHES = [...new Set(MODELS.filter((m) => m.inputs.includes('youtube')).map((m) => PROVIDERS[m.provider]))].join(' or ');
+/** What a Role does and what fills it, for the sentence a person reads when nothing connected can. */
+const UNFILLED: Record<Role, { does: string; fix: string }> = {
+  planner: { does: 'plan', fix: `${ANY}, or pick a planner model` },
+  writer: { does: 'write', fix: `${ANY}, or pick a writer model` },
+  verifier: { does: 'check claims', fix: `${SEES}, or pick a verifier model` },
+  transcriber: { does: 'transcribe a Lecture link', fix: `add a ${WATCHES} key` },
+  vision: { does: 'read page images', fix: `${SEES}, or pick a vision model` },
+  coder: { does: 'build Playground apps', fix: `${ANY}, or pick a coder model` },
+  fast: { does: 'do small jobs', fix: `${ANY}, or pick a fast model` },
+};
+
+function noRole(role: Role): GatewayError {
+  const { does, fix } = UNFILLED[role];
+  return new GatewayError('no-role', `Nothing you connected can ${does} yet. In AI connections, ${fix}.`);
+}
+
 export interface GatewayOptions {
   connections: Connections;
-  roles: Roles;
+  /** A Role absent here is one nothing connected could fill. A request for it throws `no-role`; the other Roles run. */
+  roles: Partial<Roles>;
   fallbacks?: Partial<Roles>;
   fetch?: typeof globalThis.fetch;
 }
@@ -180,6 +209,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
   return {
     async browse(request) {
       const choice = roles[request.role];
+      if (!choice) throw noRole(request.role);
       const tools = webTools(choice);
       if (!tools) return { data: [], model: choice, usage: { input: 0, output: 0 } };
       try {
@@ -199,11 +229,15 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
       }
     },
     async generate(request) {
-      const primary = roles[request.role];
+      const { role, avoid } = request;
+      const own = roles[role];
+      // An unfilled Role has no model to ask, whichever families the request avoids.
+      if (!own) throw noRole(role);
+      const [primary, fallback] = avoid?.length ? otherFamilies(avoid, [own, fallbacks[role], roles.writer, fallbacks.writer, roles.planner]) : [own, fallbacks[role]];
+      if (!primary) throw new GatewayError('same-family', `No model in this Preset comes from a family other than ${avoid?.join(' or ')}.`, own.provider);
       try {
         return await call(primary, request);
       } catch (error) {
-        const fallback = fallbacks[request.role];
         if (!(error instanceof GatewayError && error.problem === 'refused') || !fallback) throw error;
         const answer = await call(fallback, request);
         return { ...answer, fellBack: { from: primary, by: 'knowsis' } };
@@ -211,6 +245,10 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     },
   };
 }
+
+/** The models of none of these families, in order, each model once. */
+const otherFamilies = (avoid: readonly string[], choices: Array<ModelChoice | undefined>): ModelChoice[] =>
+  choices.filter((c, i): c is ModelChoice => !!c && !avoid.includes(familyOf(c)) && choices.findIndex((d) => d?.provider === c.provider && d.model === c.model) === i);
 
 /** A quota that a short wait does not bring back: the day's, one the key never had, or an account with no money in it. */
 const SPENT = /per[-_ ]?day|limit: 0\b|insufficient_quota|billing_not_active|spending cap|credit balance|credits are depleted/;

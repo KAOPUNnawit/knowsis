@@ -1,13 +1,27 @@
 import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, Workspace } from '@knowsis/pipelines';
-import { createStore, get, set, del, keys } from 'idb-keyval';
-import { type AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
+import { createStore, del, delMany, get, getMany, keys, promisifyRequest, set, setMany } from 'idb-keyval';
+import { type Ref, onScopeDispose, ref, watchEffect } from 'vue';
+import { AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
+import { tryLock } from './runs.ts';
 
 // Jobs, lecture PDFs and page images live in this browser's IndexedDB, never on a server.
 const jobs = createStore('synapse-jobs', 'jobs');
 const files = createStore('synapse-files', 'files');
 
+/** Counts the Jobs this tab has saved, removed or imported, so a list of Jobs knows to read them again. */
+export const stored = ref(0);
+
+/** The Job the screen in view shows, which its address may not name: a Job made on another Job's screen leaves the address as it was. */
+export const shown = ref<string>();
+/** A Job's screen says which Job it shows, for as long as it is in view. */
+export function showing(job: Readonly<Ref<{ id: string } | undefined>>): void {
+  watchEffect(() => (shown.value = job.value?.id));
+  onScopeDispose(() => (shown.value = undefined));
+}
+
 export async function saveJob(job: HandoutJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), jobs);
+  stored.value++;
 }
 
 export async function loadJob(id: string): Promise<HandoutJob | undefined> {
@@ -20,15 +34,6 @@ export async function listJobs(): Promise<HandoutJob[]> {
   const ids = (await keys(jobs)) as string[];
   const all = await Promise.all(ids.map(loadJob));
   return all.filter((j): j is HandoutJob => Boolean(j)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
-
-export async function deleteJob(job: HandoutJob): Promise<void> {
-  await del(job.id, jobs);
-  await del(`pdf:${job.id}`, files);
-  for (const p of job.source.pages) {
-    await del(`full:${job.id}:${p.page}`, files);
-    await del(`view:${job.id}:${p.page}`, files);
-  }
 }
 
 /** Stores a file as bytes: Safari Private Browsing refuses to store a Blob in IndexedDB. */
@@ -55,6 +60,7 @@ const lectures = createStore('synapse-lectures', 'lectures');
 
 export async function saveLecture(job: LectureJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), lectures);
+  stored.value++;
 }
 
 export async function listLectures(): Promise<LectureJob[]> {
@@ -67,6 +73,7 @@ const decks = createStore('synapse-decks', 'decks');
 
 export async function saveDeck(job: DeckJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), decks);
+  stored.value++;
 }
 
 export async function listDecks(): Promise<DeckJob[]> {
@@ -91,6 +98,7 @@ const cases = createStore('knowsis-cases', 'cases');
 
 export async function saveCase(job: CaseJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), cases);
+  stored.value++;
 }
 
 export async function listCases(): Promise<CaseJob[]> {
@@ -103,6 +111,7 @@ const spots = createStore('knowsis-spots', 'spots');
 
 export async function saveSpot(job: SpotJob): Promise<void> {
   await set(job.id, JSON.parse(JSON.stringify(job)), spots);
+  stored.value++;
 }
 
 export async function listSpots(): Promise<SpotJob[]> {
@@ -112,6 +121,39 @@ export async function listSpots(): Promise<SpotJob[]> {
 }
 
 const stores = { handout: jobs, deck: decks, lecture: lectures, case: cases, spot: spots } as const;
+
+/** The id of the Job a save was refused for, because another tab deleted it. A screen says so while it is in view. */
+export const deleted = ref<string>();
+export const DELETED = 'This Job was deleted in this browser, so nothing more is saved for it.';
+export class JobDeleted extends Error {
+  constructor() {
+    super(DELETED);
+  }
+}
+
+/**
+ * Saves a Job over the one this browser stores, and refuses when none is: a Job another tab deleted must not come back
+ * without its files. The check and the write are one transaction, so a delete falls wholly before or after it. The save
+ * writers above also create a Job, so a Job's first save, and a test's seed, uses them.
+ */
+export async function updateJob(job: AnyJob): Promise<void> {
+  const record = JSON.parse(JSON.stringify(job));
+  const saved = await stores[job.kind]('readwrite', async (store) => {
+    if (!(await promisifyRequest(store.count(job.id)))) return false;
+    store.put(record, job.id);
+    await promisifyRequest(store.transaction);
+    return true;
+  });
+  stored.value++;
+  if (saved) return;
+  deleted.value = job.id;
+  throw new JobDeleted();
+}
+
+/** For a save whose screen has no line of its own for a failure: the line above the screen already says the Job was deleted. */
+export const unlessDeleted = (error: unknown): void => {
+  if (!(error instanceof JobDeleted)) throw error;
+};
 
 /** What each kind of Job is called, the screen that opens it, and the title a person knows it by. */
 export const JOB_KIND = { handout: 'Handout', deck: 'Deck', lecture: 'Lecture', case: 'Case', spot: 'Spot test' } as const;
@@ -125,6 +167,49 @@ export const opened = <T extends { id: string }>(all: T[], id: unknown): T | und
 export async function listAllJobs(): Promise<AnyJob[]> {
   const all = [...(await listJobs()), ...(await listDecks()), ...(await listLectures()), ...(await listCases()), ...(await listSpots())];
   return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/**
+ * Removes a Job of any kind and its stored files from this browser, under the lock every run of the Job takes. A Job
+ * that a tab is running stays ('running'), and one that is no longer stored has nothing to put back ('gone'). Otherwise
+ * the answer is the Undo: it puts back the Job as it was stored and the same files ('restored'). It writes nothing when
+ * a Job with its id is stored again by then ('present'), or while another tab holds the lock ('locked'). When storage
+ * refuses a write it throws, having put nothing back.
+ */
+export type Undo = () => Promise<'restored' | 'present' | 'locked'>;
+export async function deleteJob(job: AnyJob): Promise<Undo | 'running' | 'gone'> {
+  const store = stores[job.kind];
+  const lock = `knowsis-job-${job.id}`;
+  const attempt = await tryLock(lock, async () => {
+    const record = await get(job.id, store);
+    // The caller's copy may be older than the stored Job, so the files to remove are the ones either of them names.
+    const now = AnyJob.safeParse(record);
+    const names = [...new Set([...fileKeys(job), ...(now.success ? fileKeys(now.data) : [])])];
+    const kept = { job: record, names, files: await getMany(names, files) };
+    await del(job.id, store);
+    await delMany(names, files);
+    stored.value++;
+    return kept;
+  });
+  if (attempt.locked) return 'running';
+  const kept = attempt.value;
+  if (kept.job === undefined) return 'gone';
+  return async () => {
+    const back = await tryLock(lock, async () => {
+      if ((await get(job.id, store)) !== undefined) return 'present' as const;
+      try {
+        await setMany(kept.names.flatMap((name, i): [string, unknown][] => (kept.files[i] === undefined ? [] : [[name, kept.files[i]]])), files);
+        await set(job.id, kept.job, store);
+        stored.value++;
+      } catch (e) {
+        // A write that storage refused partway leaves no file without its Job; the Undo can run again.
+        await delMany(kept.names, files).catch(() => undefined);
+        throw e;
+      }
+      return 'restored' as const;
+    });
+    return back.locked ? 'locked' : back.value;
+  };
 }
 
 /** The Job and its stored files as one ZIP. */
@@ -148,5 +233,6 @@ export async function importJob(zip: Blob, replace: (job: AnyJob) => boolean): P
   if ((await get(job.id, stores[job.kind])) && !replace(job)) return undefined;
   for (const [key, bytes] of incoming) await putFile(key, bytes);
   await set(job.id, job, stores[job.kind]);
+  stored.value++;
   return job;
 }

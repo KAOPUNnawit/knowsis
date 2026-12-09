@@ -3,9 +3,9 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 // Hash routes so the static build works on GitHub Pages without a server rewrite.
 export const router = createRouter({
   history: createWebHashHistory(),
-  // A new screen opens at its top. Back and Forward return to the place that was left, and a change of the address on
-  // one screen (another Job, a query taken away) leaves the page where it is.
-  scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: 0 }),
+  // A new screen opens at its top, and so does another Job on the same screen. Back and Forward return to the place
+  // that was left, and any other change of the address on one screen (a query taken away) leaves the page where it is.
+  scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path && to.query.job === from.query.job ? false : { top: 0 }),
   routes: [
     { path: '/', name: 'home', component: () => import('./views/HomeView.vue') },
     { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue') },
@@ -19,6 +19,7 @@ export const router = createRouter({
     { path: '/spot/review', name: 'spot-review', component: () => import('./views/SpotReviewView.vue') },
     { path: '/playground', name: 'playground', component: () => import('./views/PlaygroundView.vue') },
     { path: '/gallery', name: 'gallery', component: () => import('./views/GalleryView.vue') },
+    { path: '/misc', name: 'misc', component: () => import('./views/MiscView.vue') },
     { path: '/review', name: 'review', component: () => import('./views/ReviewView.vue') },
     { path: '/connections', name: 'connections', component: () => import('./views/ConnectionsView.vue') },
   ],

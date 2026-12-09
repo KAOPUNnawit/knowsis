@@ -12,7 +12,7 @@ export default {
   ...base,
   testDir: '$root/apps/web/e2e',
   outputDir: '$root/apps/web/.audit/test-results',
-  use: { ...base.use, baseURL: url },
+  use: { ...base.use, baseURL: url, proxy: { ...base.use!.proxy!, server: 'http://localhost:$port' } },
   webServer: { ...base.webServer, cwd: '$root/apps/web', command: 'pnpm exec vite --port $port --strictPort', url },
 };
 EOF

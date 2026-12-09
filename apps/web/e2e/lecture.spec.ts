@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, geminiJson, geminiRouter } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, geminiJson, geminiRouter, holdDatabase, silenceModels } from './fixtures.ts';
 
 const ANALYSIS = {
   title: 'CVS EP.1 สรีรวิทยา',
@@ -31,7 +31,9 @@ async function fakeYouTube(page: Page, oembed: { status: number; json?: unknown 
     route.fulfill({
       contentType: 'text/javascript',
       body: `window.__seeks = [];
+window.__players = 0;
 window.YT = { Player: function (el, opts) {
+  window.__players++;
   el.textContent = 'video ' + opts.videoId;
   this.seekTo = function (s) { window.__seeks.push(s); };
   this.playVideo = function () {};
@@ -89,7 +91,8 @@ test('turns a YouTube lecture into a transcript, chapters, quiz and flags that s
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  // On Windows the browser stores copied text with CRLF line endings, as Windows apps expect; a paste gives LF back.
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(process.platform === 'win32' ? text.replaceAll('\n', '\r\n') : text);
   expect(text).toContain('15:05 Ca²⁺ ทำให้ threshold potential สูงขึ้น');
   expect(text).toMatch(/^0:00 Intro$/m);
   expect(text).not.toMatch(/[<>]/);
@@ -271,25 +274,8 @@ test('two flags on one transcript line can each be decided', async ({ page }) =>
   await expect(page.getByText('Amber marks: 2 flagged moments, 0 still to decide.')).toBeVisible();
 });
 
-test('checks a session against a handout: each Flag shows its handout page, and only a fix can be pinned', async ({ page }) => {
-  await connect(page);
-  const listing = {
-    statements: [
-      { time: '15:05', quote: 'hypercalcemia', claim: 'Hypercalcemia blocks excitability like hyperkalemia', pages: [2] },
-      { time: '20:00', quote: 'QT ยาวขึ้น', claim: 'Hypocalcemia lengthens the QT interval', pages: [1] },
-    ],
-  };
-  const verdicts = [
-    { claim: 's1', verdict: 'contradicted', rationale: 'Page 2 says calcium raises the threshold.', quote: 'Ca raises the threshold potential', fix: 'Ca²⁺ raises the threshold potential.' },
-    { claim: 's2', verdict: 'uncertain', rationale: 'Page 1 names QT without saying which way it moves.', quote: null, fix: null },
-  ];
-  const sent: string[] = [];
-  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(listing), headers: CORS }));
-  await page.route('https://generativelanguage.googleapis.com/**', (route) => {
-    const raw = route.request().postData() ?? '';
-    sent.push(raw);
-    return route.fulfill({ json: geminiJson({ verdicts: verdicts.filter((v) => raw.includes(`claim ${v.claim}`)) }), headers: CORS });
-  });
+/** A finished lecture `l-check` of two statements and the handout `h-cvs` whose pages cover them, with a newer handout beside it. */
+async function seedHandoutCheck(page: Page) {
   await page.goto('#/library');
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await page.evaluate(async () => {
@@ -310,6 +296,28 @@ test('checks a session against a handout: each Flag shows its handout page, and 
       reviews: [], log: [],
     } as never);
   });
+}
+
+test('checks a session against a handout: each Flag shows its handout page, and only a fix can be pinned', async ({ page }) => {
+  await connect(page);
+  const listing = {
+    statements: [
+      { time: '15:05', quote: 'hypercalcemia', claim: 'Hypercalcemia blocks excitability like hyperkalemia', pages: [2] },
+      { time: '20:00', quote: 'QT ยาวขึ้น', claim: 'Hypocalcemia lengthens the QT interval', pages: [1] },
+    ],
+  };
+  const verdicts = [
+    { claim: 's1', verdict: 'contradicted', rationale: 'Page 2 says calcium raises the threshold.', quote: 'Ca raises the threshold potential', fix: 'Ca²⁺ raises the threshold potential.' },
+    { claim: 's2', verdict: 'uncertain', rationale: 'Page 1 names QT without saying which way it moves.', quote: null, fix: null },
+  ];
+  const sent: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(listing), headers: CORS }));
+  await page.route('https://generativelanguage.googleapis.com/**', (route) => {
+    const raw = route.request().postData() ?? '';
+    sent.push(raw);
+    return route.fulfill({ json: geminiJson({ verdicts: verdicts.filter((v) => raw.includes(`claim ${v.claim}`)) }), headers: CORS });
+  });
+  await seedHandoutCheck(page);
   await page.goto('#/lecture?job=l-check');
   await page.getByRole('button', { name: /^Flags/ }).click();
   await page.getByLabel('Handout to check against').selectOption('h-cvs');
@@ -334,4 +342,120 @@ test('checks a session against a handout: each Flag shows its handout page, and 
   await page.reload();
   await page.getByRole('button', { name: /^Flags/ }).click();
   await expect(page.getByLabel('Handout to check against')).toHaveValue('h-cvs');
+});
+
+test('a statement the verifier leaves out twice is not counted as checked, and its Flag says no model checked it', async ({ page }) => {
+  await connect(page);
+  const listing = {
+    statements: [
+      { time: '15:05', quote: 'hypercalcemia', claim: 'Hypercalcemia blocks excitability like hyperkalemia', pages: [2] },
+      { time: '20:00', quote: 'QT ยาวขึ้น', claim: 'Hypocalcemia lengthens the QT interval', pages: [1] },
+    ],
+  };
+  const s1 = { claim: 's1', verdict: 'contradicted', rationale: 'Page 2 says calcium raises the threshold.', quote: 'Ca raises the threshold potential', fix: 'Ca²⁺ raises the threshold potential.' };
+  const asked: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(listing), headers: CORS }));
+  // The verifier answers for the first statement and never for the second, however often it is asked.
+  await page.route('https://generativelanguage.googleapis.com/**', (route) => {
+    const raw = route.request().postData() ?? '';
+    asked.push(raw);
+    return route.fulfill({ json: geminiJson({ verdicts: raw.includes('claim s1') ? [s1] : [] }), headers: CORS });
+  });
+  await seedHandoutCheck(page);
+  await page.goto('#/lecture?job=l-check');
+  await page.getByRole('button', { name: /^Flags/ }).click();
+  await page.getByLabel('Handout to check against').selectOption('h-cvs');
+  await page.getByRole('button', { name: 'Check against this handout' }).click();
+  await expect(page.getByText('1 statement not checked by any model.')).toBeVisible();
+  await expect(page.getByText('Checked 1 of the 2 statements the handout covers.')).toBeVisible();
+  // The second statement was asked for twice.
+  expect(asked.filter((r) => r.includes('claim s2'))).toHaveLength(2);
+  const row = page.locator('.qrow').filter({ hasText: 'QT ยาวขึ้น' });
+  await expect(row).toContainText('Not checked by any model');
+  await expect(row).not.toContainText('The handout does not settle it');
+  await page.getByRole('button', { name: 'Transcript' }).click();
+  await expect(page.locator('.tx-line .fix').filter({ hasText: 'Not checked by any model' })).toHaveCount(1);
+  await expect(page.locator('.tx-line .fix').filter({ hasText: 'The handout does not settle it' })).toHaveCount(0);
+});
+
+/** A YouTube that plays one video, and saved lectures, one older one with its own video, that load only when the test lets them. */
+async function slowSavedLectures(page: Page) {
+  await connect(page);
+  await silenceModels(page);
+  await fakeYouTube(page, { status: 200, json: { title: 'CVS EP.1 Physiology', author_name: 'Academic MDCU82' } });
+  const older = { id: 'l-older', kind: 'lecture', createdAt: '2026-01-01T00:00:00.000Z', url: 'https://www.youtube.com/watch?v=OLDERVIDEO1', videoId: 'OLDERVIDEO1', title: 'An older lecture', durationSec: 600, done: [] };
+  return holdDatabase(page, 'synapse-lectures', 'lectures', { [older.id]: older });
+}
+
+async function checkLink(page: Page) {
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
+}
+
+test('a lecture started before the saved lectures have loaded stays open when they load, and its video does not reload', async ({ page }) => {
+  const loadSavedLectures = await slowSavedLectures(page);
+  await checkLink(page);
+  await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 Physiology');
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 Physiology');
+  await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __players: number }).__players)).toBe(1);
+});
+
+test('a link checked before the saved lectures have loaded keeps its video when they load, and starts that lecture', async ({ page }) => {
+  const loadSavedLectures = await slowSavedLectures(page);
+  await checkLink(page);
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
+  await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 Physiology');
+  await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
+});
+
+test('a lecture file picked before the saved lectures have loaded stays when they load', async ({ page }) => {
+  const loadSavedLectures = await slowSavedLectures(page);
+  await page.route('http://127.0.0.1:8780/**', (route) =>
+    route.fulfill({ json: new URL(route.request().url()).pathname === '/health' ? { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis Local' } : { gpus: [], auto: 'whisper.cpp-vulkan', whisperCpp: ['vulkan'] }, headers: CORS }),
+  );
+  await page.goto('#/lecture');
+  await page.getByLabel('Lecture file', { exact: true }).setInputFiles({ name: 'NS tutoring.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a real video') });
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('button', { name: 'Start: transcribe on this computer' })).toBeVisible();
+  await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
+});
+
+test('a link the Companion is still fetching when the saved lectures load stays, and its lecture opens without the older video', async ({ page }) => {
+  const loadSavedLectures = await slowSavedLectures(page);
+  let fetched!: () => void;
+  const done = new Promise<void>((resolve) => (fetched = resolve));
+  let polls = 0;
+  await page.route('http://127.0.0.1:8780/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis Local' }, headers: CORS });
+    if (path === '/capabilities') return route.fulfill({ json: { gpus: [], auto: 'faster-whisper-cpu', whisperCpp: [], cookieBrowsers: ['chrome'] }, headers: CORS });
+    if (route.request().method() === 'POST') return route.fulfill({ json: { id: 'job1' }, headers: CORS });
+    if (++polls === 1) return route.fulfill({ json: { status: 'running', progress: 0.5, message: 'Downloading from Google Drive: 50%', segments: [], title: null, durationSec: null }, headers: CORS });
+    await done;
+    return route.fulfill({ json: { status: 'done', progress: 1, message: 'Done', title: 'NS EP.10', durationSec: 180, segments: [{ start: 0, end: 4, text: 'one' }] }, headers: CORS });
+  });
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing');
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  const fetching = page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' });
+  await expect(fetching).toBeVisible({ timeout: 10_000 });
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(fetching).toBeVisible();
+  fetched();
+  await expect(page.getByText('NS EP.10 · 3:00 · transcribed on this computer by the Companion')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
 });

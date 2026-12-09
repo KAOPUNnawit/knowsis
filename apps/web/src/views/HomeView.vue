@@ -1,59 +1,82 @@
 <script setup lang="ts">
-import { type Connections, PROVIDERS, describeChoice } from '@knowsis/ai/catalog';
-import { computed, onMounted, ref } from 'vue';
+import { type Connections, type ModelChoice, PROVIDERS } from '@knowsis/ai/catalog';
+import type { Role } from '@knowsis/core';
+import { computed, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import ExampleCard from '../components/ExampleCard.vue';
 import PillarArt from '../components/PillarArt.vue';
-import { ai, anyConnection, roles } from '../ai.ts';
-import { GALLERY, KINDS, type Kind } from '../gallery.ts';
+import { ai, anyConnection, doing, roles, unfilled } from '../ai.ts';
+import { KNOWSIS, PROMAX } from '../brand.ts';
+import { GALLERY, type Kind } from '../gallery.ts';
 import type { AnyJob } from '../job-zip.ts';
-import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs } from '../jobs.ts';
+import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs, stored } from '../jobs.ts';
 import { judge, judging } from '../judge.ts';
+import { madeJobs, madeLine } from '../numbers.ts';
 import { SAMPLES } from '../samples.ts';
 
 // The providers a Role runs on that are not connected. Judge mode runs every Role on Knowsis's account, and the
 // Companion is a helper on this computer, not a connection.
 const missing = computed(() => {
-  const unmet = Object.values(roles.value).filter((c) => !judging.value && c.provider !== 'companion' && !ai.connections[c.provider as keyof Connections]);
+  const unmet = Object.values(roles.value).filter((c): c is ModelChoice => !!c && !judging.value && c.provider !== 'companion' && !ai.connections[c.provider as keyof Connections]);
   return [...new Set(unmet.map((c) => PROVIDERS[c.provider]))];
 });
+
+// Automatic names only what is connected, so a Role it cannot fill is the thing to say. A handout calls the planner,
+// writer, verifier and vision; the transcriber stops only a Lecture link, so it is a note on Ready, not a stop.
+const HANDOUT: Role[] = ['planner', 'writer', 'verifier', 'vision'];
+const stuck = computed(() => unfilled.value.filter((role) => HANDOUT.includes(role)));
+const noTranscriber = computed(() => unfilled.value.includes('transcriber'));
+// What stops a sample handout first, or undefined when one can run. The status line says it; the samples wait for it.
+const stop = computed(() => (!anyConnection.value ? 'connect' : missing.value.length ? 'missing' : stuck.value.length ? 'stuck' : undefined));
 
 const example = (kind: Kind) => GALLERY.examples.find((e) => e.kind === kind);
 // The three ways to start from a lecture, in the README's order. Each accent is one of the handout template's subject colours.
 const PILLARS = [
   { id: 'lecture', accent: 'resp', to: '/lecture', name: 'Lecture', from: 'From a lecture video', gets: 'Captions, chapters, a summary, and a quiz that jumps to the moment each idea was taught.', example: undefined },
   { id: 'deck', accent: 'ns', to: '/tutoring', name: 'Peer Tutoring Studio', from: 'From handouts and past papers', gets: 'A student deck, a tutor deck and print-ready PDFs, built around the questions the exam asks.', example: example('deck') },
-  { id: 'handout', accent: 'cvs', to: '/handout', name: 'Handout ProMax', from: 'From a lecture PDF', gets: 'A GoodNotes-ready handout: cited bullets, terms to tape over, diagrams and past-paper items.', example: example('handout') },
+  { id: 'handout', accent: 'cvs', to: '/handout', name: PROMAX, from: 'From a lecture PDF', gets: 'A GoodNotes-ready handout: cited bullets, terms to tape over, diagrams and past-paper items.', example: example('handout') },
 ] as const;
 const TOOLS = [
   { to: '/case', name: 'Case presentation', line: 'An interactive case deck with a tutor view.' },
   { to: '/spot', name: 'Spot test', line: 'A printable spot test from an answer key.' },
   { to: '/playground', name: 'Playground', line: 'A game or study tool from an idea in plain words.' },
 ];
-// One finished example of each kind; the Gallery has the rest.
-const shots = (Object.keys(KINDS) as Kind[]).flatMap((kind) => example(kind) ?? []);
+// One finished example of four kinds; each feature's start screen and Miscellaneous have the rest.
+const shots = (['handout', 'deck', 'case', 'game'] as const).flatMap((kind) => example(kind) ?? []);
 
+// The newest three Jobs to continue, and what the made ones add up to; read again when this tab stores or removes a Job.
 const recent = ref<AnyJob[]>([]);
-onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
+const made = ref<string>();
+watch(
+  stored,
+  async () => {
+    const all = await listAllJobs();
+    recent.value = all.slice(0, 3);
+    made.value = madeLine(madeJobs(all));
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
   <header class="hero">
-    <p class="eyebrow">Knowsis Studio</p>
+    <p class="eyebrow">{{ KNOWSIS }} Studio</p>
     <h1>What do you want to make today?</h1>
     <p class="lede">Start from your own lecture. Every claim cites its source, a second AI checks it, and nothing is shared until you approve it.</p>
     <!-- Nothing is said until the site has answered whether this is a judge's session, so a judge never sees "First step". -->
     <p class="status">
       <template v-if="judge.state === 'checking'" />
       <template v-else-if="judging"><span class="v v-ok">Judge mode</span><span>The AI runs on Knowsis’s account. Tap a sample to watch a handout build.</span></template>
-      <template v-else-if="!anyConnection"><span class="v v-warn">First step</span><span>No AI is connected yet. <RouterLink to="/connections">Connect an AI</RouterLink> with a key or a local model.</span></template>
-      <template v-else-if="missing.length"><span class="v v-warn">One more step</span><span>Your models run on {{ missing.join(' and ') }}, which {{ missing.length > 1 ? 'are' : 'is' }} not connected. <RouterLink to="/connections">Connect {{ missing.length > 1 ? 'them' : 'it' }} or pick another Preset</RouterLink>.</span></template>
-      <template v-else><span class="v v-ok">Ready</span><span>{{ describeChoice(roles.writer) }} writes, {{ describeChoice(roles.verifier) }} checks.</span></template>
+      <template v-else-if="stop === 'connect'"><span class="v v-warn">First step</span><span>No AI is connected yet. <RouterLink to="/connections">Connect an AI</RouterLink> with a key or a local model.</span></template>
+      <template v-else-if="stop === 'missing'"><span class="v v-warn">One more step</span><span>Your models run on {{ missing.join(' and ') }}, which {{ missing.length > 1 ? 'are' : 'is' }} not connected. <RouterLink to="/connections">Connect {{ missing.length > 1 ? 'them' : 'it' }} or pick another Preset</RouterLink>.</span></template>
+      <template v-else-if="stop === 'stuck'"><span class="v v-warn">One more step</span><span>Nothing you connected can fill the {{ stuck.length > 1 ? `${stuck.slice(0, -1).join(', ')} and ${stuck.at(-1)}` : stuck[0] }}. <RouterLink to="/connections">Connect another AI or test your local model</RouterLink>.</span></template>
+      <template v-else><span class="v v-ok">Ready</span><span>{{ doing('writer') }}, {{ doing('verifier') }}.<template v-if="noTranscriber"> No transcriber yet: a Lecture link needs a Google Gemini key.</template></span></template>
     </p>
-    <p v-if="judge.state !== 'checking' && anyConnection && !missing.length" class="try">
+    <p v-if="judge.state !== 'checking' && !stop" class="try">
       <span>Try a sample handout:</span>
       <RouterLink v-for="s in SAMPLES" :key="s.id" class="btn" :to="{ path: '/handout', query: { sample: s.id } }" :aria-label="`Try the ${s.label} sample handout`">{{ s.label }}</RouterLink>
     </p>
+    <p v-if="made" class="made">{{ made }}</p>
   </header>
 
   <section aria-labelledby="pillars-h">
@@ -94,7 +117,7 @@ onMounted(async () => (recent.value = (await listAllJobs()).slice(0, 3)));
   <section class="section" aria-labelledby="examples-h">
     <div class="section-h">
       <h2 id="examples-h">Finished examples</h2>
-      <RouterLink class="btn" to="/gallery">See all {{ GALLERY.examples.length }} in the Gallery</RouterLink>
+      <RouterLink class="btn" to="/misc">Cases, games and flashcards</RouterLink>
     </div>
     <ul class="shots">
       <li v-for="e in shots" :key="e.id">

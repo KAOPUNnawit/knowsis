@@ -19,10 +19,11 @@ import { useRoute } from 'vue-router';
 import FlagReview, { type ReviewedClaim } from '../components/FlagReview.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import { modelLabel, roles } from '../ai.ts';
+import { PROMAX } from '../brand.ts';
 import { download, fileStem, fitPreview, jobFile, printDocument, studyPage } from '../files.ts';
 import { sendToAnki } from '../anki.ts';
 import { pictures } from '../job-zip.ts';
-import { fileBytes, fileUrl, listJobs, loadJob, saveJob } from '../jobs.ts';
+import { fileBytes, fileUrl, listJobs, loadJob, unlessDeleted, updateJob } from '../jobs.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 
 const route = useRoute();
@@ -69,7 +70,7 @@ const where = (f: Flag) => {
 async function decide(review: Review) {
   if (!job.value) return;
   job.value = applyReview(job.value, review);
-  await saveJob(job.value);
+  await updateJob(job.value);
   await renderPreview();
 }
 
@@ -94,7 +95,7 @@ function scrollPreview() {
 watch(job, (j) => j && !preview.value && renderPreview(), { immediate: true });
 watch(selected, scrollPreview);
 
-const models = () => ({ writer: describeChoice(roles.value.writer), verifier: modelLabel(job.value?.verdicts[0]?.model) ?? 'Code checks' });
+const models = () => ({ writer: roles.value.writer ? describeChoice(roles.value.writer) : 'No writer connected', label: (model: string) => modelLabel(model) ?? model });
 
 function downloadReport() {
   if (!job.value) return;
@@ -156,7 +157,7 @@ async function publishPages() {
     const status = await publishToPages(publishing.token, { owner, repo: repo.value, description: 'Lecture handouts made with Knowsis', files: await siteFiles(next) }, (text) => (busy.value = text));
     stillBuilding.value = status === 'building';
     job.value = exported(next);
-    await saveJob(job.value);
+    await updateJob(job.value);
     await renderPreview();
     dialog.value?.close();
   } catch (error) {
@@ -216,7 +217,7 @@ async function downloadZip() {
   try {
     download(`${fileStem(current)}-handout.zip`, new Blob([siteZip(await siteFiles(current), 'handout').slice()], { type: 'application/zip' }));
     job.value = exported(current);
-    await saveJob(job.value);
+    await updateJob(job.value).catch(unlessDeleted);
   } finally {
     busy.value = undefined;
   }
@@ -227,7 +228,7 @@ async function downloadZip() {
   <template v-if="job">
     <header class="head" :data-subject="job.subject">
       <div>
-        <p class="crumbs"><RouterLink to="/handout">Handout ProMax</RouterLink><span>/</span><span>Review</span></p>
+        <p class="crumbs"><RouterLink to="/handout">{{ PROMAX }}</RouterLink><span>/</span><span>Review</span></p>
         <h1>{{ job.plan?.lecture?.title ?? job.title }}</h1>
         <p class="lede">
           {{ job.flags.length }} {{ job.flags.length === 1 ? 'flag' : 'flags' }}, {{ open }} still to review.
@@ -318,7 +319,7 @@ async function downloadZip() {
   <section v-else class="sheet pad stack">
     <h1>Review</h1>
     <p class="muted">No handout is waiting for review. Flags appear here after a handout’s fact-check.</p>
-    <RouterLink class="btn" to="/handout">Go to Handout ProMax</RouterLink>
+    <RouterLink class="btn" to="/handout">Go to {{ PROMAX }}</RouterLink>
   </section>
 </template>
 

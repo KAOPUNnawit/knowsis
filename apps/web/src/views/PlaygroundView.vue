@@ -2,6 +2,7 @@
 import { describeChoice } from '@knowsis/ai/catalog';
 import { type Library, type Workspace, codeTurn, newWorkspace, openTemplate, previewDoc, previewError, recordError, siteFiles } from '@knowsis/pipelines';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import MadeWith from '../components/MadeWith.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import { anyConnection, gateway, roles } from '../ai.ts';
 import { download } from '../files.ts';
@@ -25,10 +26,14 @@ const key = crypto.randomUUID();
 const preview = computed(() => previewDoc(files.value, key));
 const kb = (text: string) => `${Math.max(1, Math.round(text.length / 1024))} KB`;
 
+// Set once the person sends a message or picks a template here, so the saved sites read as the Playground opens never
+// replace what they started, nor the empty form New site leaves after it.
+let acted = false;
+
 onMounted(async () => {
   window.addEventListener('message', onPreviewMessage);
   saved.value = await listWorkspaces();
-  ws.value = saved.value[0];
+  if (!acted) ws.value = saved.value[0];
 });
 onBeforeUnmount(() => window.removeEventListener('message', onPreviewMessage));
 
@@ -63,6 +68,7 @@ async function adopt(workspace: Workspace, next: string) {
 async function send() {
   const text = message.value.trim();
   if (!text || busy.value) return;
+  acted = true;
   busy.value = true;
   error.value = undefined;
   try {
@@ -83,6 +89,7 @@ async function send() {
 // A template opens as a new site with its message in the chat box, for the person to edit and send.
 async function useTemplate(card: TemplateCard) {
   if (busy.value) return;
+  acted = true;
   busy.value = true;
   error.value = undefined;
   try {
@@ -162,6 +169,7 @@ async function publishPages() {
 function downloadZip() {
   download(`${siteName()}.zip`, new Blob([siteZip(site(), 'site').slice()], { type: 'application/zip' }));
 }
+const canCode = computed(() => anyConnection.value && !!roles.value.coder);
 </script>
 
 <template>
@@ -170,7 +178,7 @@ function downloadZip() {
       <p class="crumbs"><span>Playground</span></p>
       <h1>{{ ws?.title ?? 'Playground' }}</h1>
       <p class="lede">
-        Describe a game or a study tool in plain English. {{ describeChoice(roles.coder) }} writes a small site that runs in a sandboxed preview, and you change it by chatting.
+        Describe a game or a study tool in plain English. {{ roles.coder ? describeChoice(roles.coder) : 'A coder model' }} writes a small site that runs in a sandboxed preview, and you change it by chatting.
       </p>
     </div>
     <div class="actions">
@@ -185,7 +193,7 @@ function downloadZip() {
     Published at <a :href="published.url" target="_blank" rel="noopener">{{ published.url }}</a><template v-if="published.building">; GitHub Pages is still building, so the link works in a few minutes</template>.
   </p>
 
-  <p v-if="!anyConnection" class="inset">The coder needs a model. Add a key or a local model in <RouterLink to="/connections">AI connections</RouterLink>.</p>
+  <p v-if="!canCode" class="inset">The coder needs a model. Add a key or a local model in <RouterLink to="/connections">AI connections</RouterLink>.</p>
 
   <div class="pg">
     <div class="sheet preview" :class="{ empty: !('index.html' in files) }">
@@ -226,7 +234,7 @@ function downloadZip() {
             <span>Describe the site or the change</span>
             <textarea v-model="message" class="select" rows="3" :disabled="busy" required></textarea>
           </label>
-          <div class="actions"><button class="btn btn-primary" type="submit" :disabled="busy || !anyConnection">{{ busy ? 'Writing the site…' : 'Send' }}</button></div>
+          <div class="actions"><button class="btn btn-primary" type="submit" :disabled="busy || !canCode">{{ busy ? 'Writing the site…' : 'Send' }}</button></div>
         </form>
       </section>
 
@@ -242,6 +250,8 @@ function downloadZip() {
       </section>
     </div>
   </div>
+
+  <MadeWith v-if="!('index.html' in files)" :kind="['game', 'flashcard']" />
 
   <PublishDialog
     ref="dialog"

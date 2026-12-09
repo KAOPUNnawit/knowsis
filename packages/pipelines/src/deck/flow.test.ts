@@ -1,11 +1,13 @@
 import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { checkPublishGate, type Review } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
+import flowApp from '../../../engines/src/deck/flow-app.js?raw';
+import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { checkCards, writeCards } from './cards.ts';
 import { applyDeckReview, deckClaims, deckRawText, flowRuleFlags } from './factcheck.ts';
 import { type DeckFlow, DeckFlow as DeckFlowSchema, type ModelDeckFlow, checkDeckFlow, cutoffInSlide, isSafeFlowId } from './flow.ts';
-import { type DeckJob, DeckJob as DeckJobSchema, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { type DeckDeps, type DeckJob, DeckJob as DeckJobSchema, deckDoc, newDeckJob, runDeck } from './job.ts';
 
 const SLIDE_TEXT = 'Pure-tone audiogram: Bone conduction normal when BC ≤ 25 dB HL. Air-bone gap ≥ 10 dB indicates mixed loss; < 10 dB indicates sensorineural loss.';
 
@@ -122,13 +124,14 @@ describe('checkDeckFlow (flowtest)', () => {
   });
 });
 
+const cardWithFlow = {
+  title: 'Pure-tone audiogram',
+  lines: ['> {{Bone conduction}} tests cochlea; {{air conduction}} tests whole path', '- Gap >= 10 dB → {{mixed}} loss', '---', '@flow:audiogram'],
+  figures: [{ page: 2, caption: 'Audiogram decision chart' }],
+};
+
 describe('deck cards and pipeline wiring with flowcharts', () => {
   const section = { id: 'S', short: 'Sound', title: 'Pure-tone audiometry', kind: 'Lecture' as const, blurb: 'Reading audiograms.', source: 'aud', from: 1, to: 2 };
-  const cardWithFlow = {
-    title: 'Pure-tone audiogram',
-    lines: ['> {{Bone conduction}} tests cochlea; {{air conduction}} tests whole path', '- Gap >= 10 dB → {{mixed}} loss', '---', '@flow:audiogram'],
-    figures: [{ page: 2, caption: 'Audiogram decision chart' }],
-  };
 
   it('accepts @flow:<id> when a matching valid flow exists, and sends broken flowcharts back for repair', async () => {
     expect(checkCards([cardWithFlow], section, [validModelFlow()], audioSource)).toEqual([]);
@@ -224,6 +227,7 @@ describe('deck fact-check with flowcharts', () => {
     for (const c of flowClaims) {
       expect(c.claim.citations).toEqual([{ locator: { kind: 'page', sourceId: 'aud', page: 2 } }]);
       expect(c.claim.outsideKnowledge).toBe(false);
+      expect(c.units).toEqual(['plan', 'S.cards']);
     }
     expect(flowClaims.find((c) => c.claim.id === 'S-C1.fn.audiogram.snhl')!.claim.text).toBe('Sensorineural hearing loss (flowchart “Reading a pure-tone audiogram”, outcome box)');
     expect(flowClaims.find((c) => c.claim.id === 'S-C1.fnn.audiogram.snhl')!.claim.text).toBe('Inner ear or CN VIII affected. (flowchart “Reading a pure-tone audiogram”, note on box “Sensorineural hearing loss”)');
@@ -298,5 +302,197 @@ describe('deck fact-check with flowcharts', () => {
     const noFlow = baseJob();
     expect(flowRuleFlags(noFlow)).toEqual([]);
     expect(deckClaims(noFlow).some((c) => c.claim.id.includes('.f'))).toBe(false);
+  });
+});
+
+describe('deck flowcharts a fallback writer wrote (#181)', () => {
+  const at = (id: string, from: number, to: number) => ({ id, short: 'Sound', title: 'Pure-tone audiometry', kind: 'Lecture' as const, blurb: 'Reading audiograms.', source: 'aud', from, to });
+  // Page 3 repeats the audiogram slide, so a second section can draw the flowchart from a slide of its own.
+  const source: LectureSource = { ...audioSource, pageCount: 3, pages: [...audioSource.pages, { page: 3, text: SLIDE_TEXT, landscape: true }] };
+  // Section T's cards writer draws the flowchart from page 3; `placesT` says whether T's card places it.
+  const reply = (sections: Array<ReturnType<typeof at>>, placesT = true) => (body: string) =>
+    checking(body) ? supportedIn(body)
+    : body.includes('You plan a question-first peer-tutoring deck') ? { sections }
+    : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, lines: placesT ? cardWithFlow.lines : cardWithFlow.lines.slice(0, 2), figures: [{ page: 3, caption: 'Audiogram decision chart' }] }], flows: [{ ...validModelFlow(), page: 3 }] }
+    : { cards: [cardWithFlow], flows: [validModelFlow()] };
+  /**
+   * The plan and the cards through the real gateway, Claude declining what `declines` picks; then the fact-check, with no
+   * answers or layers. A `planned` deck starts with its plan in place and no plan writer logged. `flow` is every flowchart Claim.
+   */
+  const run = async (sections: Array<ReturnType<typeof at>>, declines: (body: string) => boolean, { placesT = true, planned = false, answer = reply(sections, placesT) } = {}) => {
+    const { gateway, sent } = bestCloud(answer, declines);
+    const deps: DeckDeps = { gateway, pdf: async () => new Uint8Array([1]), image: async () => new Uint8Array([2]), save: async () => {} };
+    const fresh = newDeckJob('f4', [source], { course: 'NS I', brand: 'Peer support 82' });
+    const carded = await runDeck(planned ? { ...fresh, done: ['plan'], plan: { sections }, cards: sections.map(() => null) } : fresh, deps, 'cards');
+    const job = await runDeck({ ...carded, done: [...carded.done, 'papers', 'answers', 'layers'], answers: sections.map(() => []), layers: sections.map(() => null) }, deps);
+    return { sent, job, flow: deckClaims(job).map((c) => c.claim.id).filter((id) => /\.f(?:n|nn|e|cv|ce)\./.test(id)) };
+  };
+  const checkedBy = (job: DeckJob, ids: string[]) => Object.fromEntries(job.verdicts.filter((v) => ids.includes(v.claimId)).map((v) => [v.claimId, v.model]));
+  const toGoogle = (sent: Array<{ host: string; body: string }>) => sent.filter((s) => s.host === GOOGLE).flatMap((s) => claimsIn(s.body));
+
+  it.each([
+    ['plan', 'You plan a question-first peer-tutoring deck', 'plan'],
+    ['cards', 'You write the concept cards', 'S.cards'],
+  ])('has the flowchart written from the %s Gemini wrote checked by no model', async (_, prompt, unit) => {
+    const { sent, job, flow } = await run([at('S', 1, 2)], (body) => body.includes(prompt));
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual([unit]);
+    expect(flow).toHaveLength(18);
+    expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'none'])));
+    expect(toGoogle(sent).filter((id) => flow.includes(id))).toEqual([]);
+  });
+
+  it('has the flowchart Gemini wrote for section T checked by no model, though section S’s card names that flowchart’s id first', async () => {
+    // Both card writers name their flowchart "audiogram"; Claude declines section T's cards, so Gemini writes them and T's flowchart.
+    const { sent, job, flow } = await run([at('S', 1, 2), at('T', 3, 3)], (body) => body.includes('You write the concept cards') && body.includes('Section T, Lecture'));
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual(['T.cards']);
+    expect(job.flows!.map((f) => f.cite.page)).toEqual([2, 3]);
+    expect(flow).toHaveLength(36);
+    expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'none'])));
+    expect(toGoogle(sent).filter((id) => flow.includes(id))).toEqual([]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  /** The slide each card's flowchart cites, as the deck's flowchart widget finds it from the card's `@flow:` line. */
+  const shown = (job: DeckJob) => {
+    const doc = deckDoc(job, (s, p) => `img/${s}-${p}.jpg`);
+    const win: Record<string, unknown> = { PRINT: true, DECK_FLOWS: doc.flows };
+    new Function('window', flowApp)(win);
+    const chart = (win.FLOWS as { printHtml: (id: string) => string }).printHtml;
+    return Object.fromEntries(doc.sections.flatMap((s) => s.items.flatMap((item) => (item.t === 'c' ? item.lines : []).flatMap((line) => {
+      const id = /^@flow:(\w+)$/.exec(line)?.[1];
+      return id ? [[item.id, /<span>([^<]*)<\/span>/.exec(chart(id))?.[1]]] : [];
+    }))));
+  };
+  /** How many flowchart Claims the verifier got, by the section their label names, the page they cite and the pages of evidence sent with them. */
+  const flowChecks = (job: DeckJob, sent: Array<{ body: string }>) => {
+    const section = new Map(deckClaims(job).map((c) => [c.claim.id, c.label.split(',')[0]]));
+    const seen: Record<string, number> = {};
+    for (const { body } of sent.filter((s) => checking(s.body))) {
+      const evidence = [...body.matchAll(/Evidence: PDF page (\d+)/g)].map((m) => m[1]).join(' and ');
+      for (const [, id, page] of body.matchAll(/- claim ([\w.-]+\.f(?:n|nn|e|cv|ce)\.[\w.-]+) \(cites PDF page (\d+)\)/g)) {
+        const key = `${section.get(id!)}: cites page ${page}, sent with pages ${evidence}`;
+        seen[key] = (seen[key] ?? 0) + 1;
+      }
+    }
+    return seen;
+  };
+
+  it.each([
+    ['in plan order', ['S', 'T']],
+    ['when T is planned first', ['T', 'S']],
+  ])('keeps both flowcharts when sections S and T name theirs alike (%s), shows each on its own card and checks each against its own pages', async (_, order) => {
+    const sections = order.map((id) => (id === 'S' ? at('S', 1, 2) : at('T', 3, 3)));
+    const { sent, job } = await run(sections, () => false);
+    expect(job.flows!.map((f) => f.cite.page).sort()).toEqual([2, 3]);
+    expect(shown(job)).toEqual({ 'S-C1': 'Sound slides.pdf, p.2', 'T-C1': 'Sound slides.pdf, p.3' });
+    expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 18 });
+    expect(job.issues).toEqual([]);
+    expect(job.flags).toEqual([]);
+  });
+
+  it('gives section T’s flowchart an id of its own, apart from every id T drew and short enough for the deck to load again', async () => {
+    // Both sections name a flowchart with the longest id allowed, and T draws a second one under a shorter form of it.
+    const long = 'a'.repeat(41);
+    const drawn = (id: string, page: number) => ({ ...validModelFlow(), id, page });
+    const placed = (id: string, page: number) => ({ ...cardWithFlow, lines: [...cardWithFlow.lines.slice(0, 3), `@flow:${id}`], figures: [{ page, caption: 'Audiogram decision chart' }] });
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [placed(long, 3)], flows: [drawn(long, 3), drawn(`${long.slice(0, 36)}_2`, 3)] }
+      : { cards: [placed(long, 2)], flows: [drawn(long, 2)] };
+    const { sent, job, flow } = await run([at('S', 1, 2), at('T', 3, 3)], () => false, { planned: true, answer });
+    expect(DeckJobSchema.safeParse(JSON.parse(JSON.stringify(job))).success).toBe(true);
+    expect(shown(job)).toEqual({ 'S-C1': 'Sound slides.pdf, p.2', 'T-C1': 'Sound slides.pdf, p.3' });
+    expect(new Set(flow).size).toBe(54);
+    expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 36 });
+  });
+
+  it.each([
+    ['alone', [at('S', 1, 3)], [2, 3], { 'S-C1': 'Sound slides.pdf, p.2' }, [['audiogram', 2], ['audiogram_2', 3]], { 'Section S: cites page 2, sent with pages 1 and 2 and 3': 18, 'Section S: cites page 3, sent with pages 1 and 2 and 3': 18 }, 'Section S: Flowchart "audiogram_2" was drawn under the same id as flowchart "audiogram" in this section, so it has an id of its own and no card shows it.'],
+    ['after section S drew that id', [at('S', 1, 2), at('T', 3, 3)], [3, 3], { 'S-C1': 'Sound slides.pdf, p.2', 'T-C1': 'Sound slides.pdf, p.3' }, [['audiogram', 2], ['audiogram_2', 3], ['audiogram_3', 3]], { 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 36 }, 'Section T: Flowchart "audiogram_3" was drawn under the same id as flowchart "audiogram_2" in this section, so it has an id of its own and no card shows it.'],
+  ] as const)('stores two flowcharts the last section draws under one id in every reply apart, so no two flowcharts or Claims share an id (%s)', async (_, sections, pages, cards, stored, checks, flag) => {
+    // The last section's writer draws the audiogram flowchart twice, from the pages given, and places "@flow:audiogram" once.
+    const last = sections.at(-1)!.id;
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes(`Section ${last}, Lecture`) ? { cards: [{ ...cardWithFlow, figures: [{ page: pages[0], caption: 'Audiogram decision chart' }] }], flows: pages.map((page) => ({ ...validModelFlow(), page })) }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { sent, job } = await run([...sections], () => false, { planned: true, answer });
+    expect(job.flows!.map((f) => [f.id, f.cite.page])).toEqual(stored);
+    expect(shown(job)).toEqual(cards);
+    const ids = deckClaims(job).map((c) => c.claim.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(flowChecks(job, sent)).toEqual(checks);
+    expect(job.flags.map((f) => [f.severity, f.message])).toEqual([['medium', flag]]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(true);
+  });
+
+  it.each([
+    ['in plan order', ['S', 'T'], 'audiogram_2'],
+    ['when T is planned first', ['T', 'S'], 'audiogram'],
+  ])('shows section S’s flowchart on no card of section T whose line names it, and keeps its Claims with S (%s)', async (_, order, line) => {
+    // Section T's card places "@flow:audiogram" through every repair, though T draws no flowchart.
+    const sections = order.map((id) => (id === 'S' ? at('S', 1, 2) : at('T', 3, 3)));
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, figures: [{ page: 3, caption: 'Audiogram decision chart' }] }] }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { sent, job } = await run(sections, () => false, { planned: true, answer });
+    expect(shown(job)).toEqual({ 'S-C1': 'Sound slides.pdf, p.2', 'T-C1': undefined });
+    expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18 });
+    expect(job.issues).toEqual([{ stage: 'cards', section: 'T', message: `card 1 ("Pure-tone audiogram") places "@flow:${line}", but a card has no flow widget. Remove that line.` }]);
+    expect(job.flags.filter((f) => f.severity === 'high').map((f) => f.message)).toEqual([`Card T-C1 places "@flow:${line}", but no flowchart with id "${line}" exists in this deck.`]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('leaves a section T line that places none of T’s flowcharts naming none, though T’s own flowchart moves', async () => {
+    // T draws "audiogram", whose id S has, and places it and "@flow:audiogram_2", which T never draws, through every repair.
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, lines: [...cardWithFlow.lines, '@flow:audiogram_2'], figures: [{ page: 3, caption: 'Audiogram decision chart' }] }], flows: [{ ...validModelFlow(), page: 3 }] }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { job } = await run([at('S', 1, 2), at('T', 3, 3)], () => false, { planned: true, answer });
+    expect(job.flows!.map((f) => [f.id, f.cite.page])).toEqual([['audiogram', 2], ['audiogram_3', 3]]);
+    expect(job.issues).toEqual([{ stage: 'cards', section: 'T', message: 'card 1 ("Pure-tone audiogram") places "@flow:audiogram_2", which matches no flowchart in this section.' }]);
+    expect(job.flags.filter((f) => f.severity === 'high').map((f) => f.message)).toEqual(['Card T-C1 places "@flow:audiogram_2", but no flowchart with id "audiogram_2" exists in this deck.']);
+  });
+
+  it('names section T’s flowchart by the id it is stored under in the cards issue that lasts through every repair', async () => {
+    // T's flowchart moves to "audiogram_2", and every reply keeps a cut-off its slide lacks.
+    const lacking = { ...validModelFlow(), page: 3, edges: validModelFlow().edges.map((e, k) => (k === 2 ? { ...e, cutoff: '≥ 99 dB' } : e)) };
+    const answer = (body: string) =>
+      checking(body) ? supportedIn(body)
+      : body.includes('Section T, Lecture') ? { cards: [{ ...cardWithFlow, figures: [{ page: 3, caption: 'Audiogram decision chart' }] }], flows: [lacking] }
+      : { cards: [cardWithFlow], flows: [validModelFlow()] };
+    const { job } = await run([at('S', 1, 2), at('T', 3, 3)], () => false, { planned: true, answer });
+    const lacks = 'Flowchart "audiogram_2": cut-off "≥ 99 dB" on edge "q2 -> mix" does not appear in cited slide p.3 text.';
+    expect(job.issues).toEqual([{ stage: 'cards', section: 'T', message: lacks }]);
+    expect(job.flags.map((f) => [f.severity, f.message])).toEqual([['medium', `Section T: ${lacks}`], ['high', lacks]]);
+  });
+
+  // Section T draws its flowchart but places it on no card, and gives it the id of the one S's card places; the deck keeps
+  // both (#267). The plan is in place, so the cards' writers alone decide who may check either flowchart.
+  const unplaced = { placesT: false, planned: true };
+  it.each([
+    ['T', (body: string) => body.includes('Section T, Lecture'), 'T.cards'],
+    ['S', (body: string) => !body.includes('Section T, Lecture'), 'S.cards'],
+  ])('has the flowchart section T placed on no card checked by no model, and flagged high, when Gemini wrote section %s’s cards', async (_, section, unit) => {
+    const { sent, job, flow } = await run([at('S', 1, 2), at('T', 3, 3)], (body) => body.includes('You write the concept cards') && section(body), unplaced);
+    expect(job.log.filter((e) => e.kind === 'fallback').map((e) => e.unit)).toEqual([unit]);
+    expect(job.flows!.map((f) => f.cite.page)).toEqual([2, 3]);
+    expect(flow).toHaveLength(36);
+    expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'none'])));
+    expect(Object.fromEntries(job.flags.filter((f) => flow.includes(f.claimId!)).map((f) => [f.claimId, f.severity]))).toEqual(Object.fromEntries(flow.map((id) => [id, 'high'])));
+    expect(sent.flatMap((s) => claimsIn(s.body)).filter((id) => flow.includes(id))).toEqual([]);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
+  });
+
+  it('sends the flowchart section T placed on no card to the Preset’s verifier, as before, when no fallback wrote any part', async () => {
+    const { sent, job, flow } = await run([at('S', 1, 2), at('T', 3, 3)], () => false, unplaced);
+    expect(job.log.filter((e) => e.kind === 'fallback')).toEqual([]);
+    expect(job.flows!.map((f) => f.cite.page)).toEqual([2, 3]);
+    expect(flowChecks(job, sent)).toEqual({ 'Section S: cites page 2, sent with pages 1 and 2': 18, 'Section T: cites page 3, sent with pages 3': 18 });
+    expect(checkedBy(job, flow)).toEqual(Object.fromEntries(flow.map((id) => [id, 'google:gemini-4-carbon'])));
+    expect(toGoogle(sent).filter((id) => flow.includes(id))).toEqual(flow);
+    expect(checkPublishGate(job.flags, job.reviews).ok).toBe(true);
   });
 });

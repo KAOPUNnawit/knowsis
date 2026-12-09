@@ -12,6 +12,7 @@
   "dependencies": {
     "@knowsis/ai": "workspace:*",
     "@knowsis/core": "workspace:*",
+    "@knowsis/factcheck": "workspace:*",
     "@knowsis/pipelines": "workspace:*",
     "zod": "^4.6.7"
   },

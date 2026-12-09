@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { describeChoice } from '@knowsis/ai/catalog';
 import type { Flag } from '@knowsis/core';
+import { isStandIn } from '@knowsis/factcheck';
 import {
   FETCH_ON_THIS_COMPUTER,
+  LECTURE_STAGES,
   type LectureJob,
   type Segment,
   checkAgainstHandout,
   checkLectureLink,
   fileLectureJob,
   handoutTerms,
+  jobNumbers,
   lectureDescription,
   newLectureJob,
   notesHtml,
@@ -22,22 +25,25 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
+import HowItWorks from '../components/HowItWorks.vue';
 import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
-import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture } from '../jobs.ts';
+import { numbersLine } from '../numbers.ts';
+import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, unlessDeleted, updateJob } from '../jobs.ts';
 import { followRun, runOnce } from '../runs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
 const route = useRoute();
 const link = ref('');
 const job = ref<LectureJob>();
+showing(job);
 const starting = ref(false);
 const checked = ref<{ videoId: string; url: string; title?: string; channel?: string }>();
 const error = ref<string>();
 const busy = ref<string>();
 const progress = ref(0);
-followRun(job, busy, progress);
+followRun(job, busy, progress, error);
 const tab = ref<'transcript' | 'summary' | 'glossary' | 'quiz' | 'flags' | 'kit'>('transcript');
 const showDescription = ref(false);
 const quizAt = ref(0);
@@ -54,6 +60,9 @@ let player: VideoPlayer | undefined;
 const lecture = computed(() => job.value?.lecture);
 const flags = computed(() => lecture.value?.flags ?? []);
 const reviewOf = (f: Flag) => job.value?.reviews.find((r) => r.flagId === f.id);
+/** The statements of the handout check that no model judged: their Verdicts are stand-ins. */
+const unchecked = computed(() => new Set((job.value?.check?.verdicts ?? []).filter(isStandIn).map((v) => v.claimId)));
+const kindOf = (f: Flag) => (unchecked.value.has(f.claimId ?? '') ? 'Not checked by any model' : (KIND[f.kind] ?? f.kind));
 const flagsAt = (start: number) => flags.value.filter((f) => f.locator?.kind === 'time' && f.locator.start === start);
 const undecided = computed(() => flags.value.filter((f) => !reviewOf(f)).length);
 const description = computed(() => (job.value ? lectureDescription(job.value) : ''));
@@ -62,15 +71,20 @@ const t = (sec: number) => stamp(Math.floor(sec));
 const canFetch = computed(() => !!local.capabilities?.cookieBrowsers);
 const browserName = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
+// Set once the person checks a link, picks a file or has the Companion fetch a link here, so the saved lectures read as
+// the screen opens never replace what they started, nor its video.
+let acted = false;
+
 onMounted(async () => {
   void detectCompanion();
   const saved = await listJobs();
   sources.value = saved.map((j) => ({ id: j.id, title: j.plan?.lecture?.title ?? j.title }));
   handouts.value = sources.value.map((s, i) => ({ ...s, terms: handoutTerms(saved[i]!) })).filter((h) => h.terms.length);
-  job.value = opened(await listLectures(), route.query.job);
+  const lectures = await listLectures();
+  if (!acted) job.value = opened(lectures, route.query.job);
   // The handout a check already ran against comes first, so reopening the screen never starts that check over by default.
   checkWith.value = saved.find((j) => j.source.id === job.value?.check?.sourceId)?.id ?? job.value?.handout?.id ?? sources.value[0]?.id ?? '';
-  if (job.value?.videoId) await mountPlayer(job.value.videoId);
+  if (!acted && job.value?.videoId) await mountPlayer(job.value.videoId);
 });
 
 function attachFile(file: File | undefined) {
@@ -82,6 +96,7 @@ function attachFile(file: File | undefined) {
 }
 
 function pickFile(event: Event) {
+  acted = true;
   localFile.value = (event.target as HTMLInputElement).files?.[0];
   checked.value = undefined;
   job.value = undefined;
@@ -111,6 +126,7 @@ async function startFile() {
 
 /** Knowsis Local: the Companion fetches the link (Drive, MDCU E-Learning, HLS, a file, a YouTube video you can watch signed in) and transcribes it. */
 async function startLink() {
+  acted = true;
   error.value = undefined;
   checked.value = undefined;
   try {
@@ -160,6 +176,7 @@ function seek(sec: number) {
 }
 
 async function check() {
+  acted = true;
   error.value = undefined;
   checked.value = undefined;
   if (canFetch.value && !youtubeId(link.value)) {
@@ -205,7 +222,7 @@ async function run() {
   error.value = undefined;
   try {
     busy.value = 'Starting…';
-    await runOnce(id, { list: listLectures, save: saveLecture }, async (current, report) => runLecture(current, { gateway: await gateway(), ...report }));
+    await runOnce(id, { list: listLectures, save: updateJob }, async (current, report) => runLecture(current, { gateway: await gateway(), ...report }));
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -223,7 +240,7 @@ async function checkHandout() {
     busy.value = 'Starting…';
     const saved = await loadJob(handout.id);
     if (!saved) throw new Error('That handout is no longer saved in this browser.');
-    await runOnce(id, { list: listLectures, save: saveLecture }, async (current, report) =>
+    await runOnce(id, { list: listLectures, save: updateJob }, async (current, report) =>
       checkAgainstHandout(current, saved.source, { gateway: await gateway(), image: (page) => fileBytes(`full:${handout.id}:${page}`), ...report }),
     );
   } catch (e) {
@@ -237,7 +254,7 @@ async function decide(flag: Flag, decision: 'approve' | 'reject') {
   if (!job.value) return;
   const reviewer = localStorage.getItem('synapse.reviewer') || 'Tutor';
   job.value = reviewLectureFlag(job.value, { flagId: flag.id, decision, reviewer, at: new Date().toISOString() });
-  await saveLecture(job.value);
+  await updateJob(job.value).catch(unlessDeleted);
 }
 
 function answer(option: number) {
@@ -267,6 +284,13 @@ const KIND: Record<string, string> = {
   uncertain: 'The handout does not settle it',
 };
 const page = (f: Flag) => (f.evidence?.kind === 'page' ? ` · handout page ${f.evidence.page}` : '');
+// A Lecture has no Verdicts, and its Flags are those of its Lecture Format file. The Companion transcribes outside the
+// Stages, so such a transcript has no time: the line then gives none, where the analysis alone would read far too short.
+const numbers = computed(() => {
+  const j = job.value;
+  if (!j || !LECTURE_STAGES.every((s) => j.done.includes(s))) return undefined;
+  return numbersLine(jobNumbers({ ...j, flags: flags.value, spent: j.spent.transcribe === undefined ? {} : j.spent }));
+});
 const resumable = computed(() => job.value && !job.value.done.includes('analyze') && !busy.value);
 </script>
 
@@ -279,13 +303,14 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         <template v-if="job">
           <template v-if="job.source === 'file'">{{ job.url }} · {{ t(job.durationSec) }} · transcribed on this computer by the Companion</template>
           <template v-else>
-            {{ job.channel ? `${job.channel} on YouTube` : 'YouTube' }} · {{ t(job.durationSec) }} · Thai with English terms ·
-            transcribed by {{ describeChoice(roles.transcriber) }}<template v-if="job.handout">
+            {{ job.channel ? `${job.channel} on YouTube` : 'YouTube' }} · {{ t(job.durationSec) }} · Thai with English terms<template v-if="roles.transcriber"> ·
+            transcribed by {{ describeChoice(roles.transcriber) }}</template><template v-if="job.handout">
               · {{ job.handout.terms.length }} key terms from “{{ job.handout.title }}” as spelling hints</template>
           </template>
         </template>
         <template v-else>Paste a public YouTube lecture to get a transcript, chapters, a summary, a quiz that jumps to its moment and flagged errors.</template>
       </p>
+      <p v-if="numbers" class="lede">{{ numbers }}</p>
     </div>
     <div v-if="job" class="actions">
       <template v-if="lecture">
@@ -296,9 +321,11 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         <button class="btn" type="button" @click="printNotes">Print notes to PDF</button>
       </template>
       <button v-if="!starting" class="btn" type="button" :disabled="!!busy" @click="starting = true">New lecture</button>
+      <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
   </header>
 
+  <HowItWorks v-if="!job || starting || checked || localFile" pillar="lecture" :open="!job" />
   <form v-if="!job || starting || checked || localFile" class="sheet pad start" @submit.prevent="check">
     <label class="field">
       <span>{{ canFetch ? 'YouTube link, or any lecture link' : 'YouTube link' }}</span>
@@ -417,7 +444,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
           <button class="ts num link" type="button" :aria-label="`Play from ${t(s.start)}`" @click="seek(s.start)">{{ t(s.start) }}</button>
           <span lang="th" class="said" @click="seek(s.start)">{{ s.text }}</span>
           <div v-for="f in flagsAt(s.start)" :key="f.id" class="fix">
-            <span class="top"><span class="v v-warn">{{ KIND[f.kind] ?? f.kind }}</span><span class="sev">{{ f.severity }}{{ page(f) }}</span></span>
+            <span class="top"><span class="v v-warn">{{ kindOf(f) }}</span><span class="sev">{{ f.severity }}{{ page(f) }}</span></span>
             <p lang="th">{{ f.suggestion ?? f.message }}</p>
             <div v-if="!reviewOf(f)" class="actions">
               <button v-if="f.suggestion" class="btn btn-primary" type="button" @click="decide(f, 'approve')">Approve and pin</button>
@@ -458,10 +485,11 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
             <button class="btn" type="button" :disabled="!checkWith || !!busy" @click="checkHandout">Check against this handout</button>
           </div>
           <span class="muted small">A second model sees each statement with only the handout pages that cover it. Another handout starts the check over.</span>
-          <span v-if="job?.check" class="muted small">Checked {{ job.check.verdicts.length }} of the {{ job.check.statements.filter((s) => s.pages.length).length }} statements the handout covers.</span>
+          <span v-if="job?.check" class="muted small">Checked {{ job.check.verdicts.length - unchecked.size }} of the {{ job.check.statements.filter((s) => s.pages.length).length }} statements the handout covers.</span>
+          <span v-if="unchecked.size" class="muted small">{{ unchecked.size }} {{ unchecked.size === 1 ? 'statement' : 'statements' }} not checked by any model.</span>
         </div>
         <div v-for="f in flags" :key="f.id" class="qrow">
-          <p><button class="link mono" type="button" @click="seek((f.locator as { start: number }).start)">{{ t((f.locator as { start: number }).start) }}</button> <span class="v v-warn">{{ KIND[f.kind] ?? f.kind }}</span> {{ f.severity }}{{ page(f) }}</p>
+          <p><button class="link mono" type="button" @click="seek((f.locator as { start: number }).start)">{{ t((f.locator as { start: number }).start) }}</button> <span class="v v-warn">{{ kindOf(f) }}</span> {{ f.severity }}{{ page(f) }}</p>
           <p lang="th" class="small">{{ f.message }}</p>
           <p v-if="f.suggestion" lang="th" class="small"><b>Fix:</b> {{ f.suggestion }}</p>
           <span v-if="reviewOf(f)" class="v v-ok">{{ reviewOf(f)!.decision === 'reject' ? 'Dismissed' : 'Pinned' }}</span>
