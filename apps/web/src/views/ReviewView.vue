@@ -19,6 +19,7 @@ import { useRoute } from 'vue-router';
 import FlagReview, { type ReviewedClaim } from '../components/FlagReview.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import { modelLabel, roles } from '../ai.ts';
+import { PROMAX } from '../brand.ts';
 import { download, fileStem, fitPreview, jobFile, printDocument, studyPage } from '../files.ts';
 import { sendToAnki } from '../anki.ts';
 import { pictures } from '../job-zip.ts';
@@ -227,7 +228,7 @@ async function downloadZip() {
   <template v-if="job">
     <header class="head" :data-subject="job.subject">
       <div>
-        <p class="crumbs"><RouterLink to="/handout">Handout ProMax</RouterLink><span>/</span><span>Review</span></p>
+        <p class="crumbs"><RouterLink to="/handout">{{ PROMAX }}</RouterLink><span>/</span><span>Review</span></p>
         <h1>{{ job.plan?.lecture?.title ?? job.title }}</h1>
         <p class="lede">
           {{ job.flags.length }} {{ job.flags.length === 1 ? 'flag' : 'flags' }}, {{ open }} still to review.
@@ -318,7 +319,7 @@ async function downloadZip() {
   <section v-else class="sheet pad stack">
     <h1>Review</h1>
     <p class="muted">No handout is waiting for review. Flags appear here after a handout’s fact-check.</p>
-    <RouterLink class="btn" to="/handout">Go to Handout ProMax</RouterLink>
+    <RouterLink class="btn" to="/handout">Go to {{ PROMAX }}</RouterLink>
   </section>
 </template>
 

@@ -23,7 +23,7 @@ test('shows Knowsis Web when no Companion answers', async ({ page }) => {
   await openMenu(page);
   await expect(page.getByText('Knowsis Web')).toBeVisible();
   // Each probe with no Companion logs an error in the console, so other screens do not probe again.
-  for (const screen of ['Peer Tutoring Studio', 'Handout ProMax', 'Playground', 'Case presentation', 'Miscellaneous']) {
+  for (const screen of ['Peer Tutoring Studio', 'Handout ProMax™', 'Playground', 'Case presentation', 'Miscellaneous']) {
     const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: screen });
     await openMenu(page);
     await link.click();

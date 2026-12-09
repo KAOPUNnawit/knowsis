@@ -13,7 +13,7 @@ test('a new screen opens at its top, and Back returns to the place that was left
   const left = await top(page);
   expect(left).toBeGreaterThan(400);
   await start.click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax', { timeout: 15_000 });
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax™', { timeout: 15_000 });
   await expect(page.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 });
   expect(await top(page)).toBe(0);
 

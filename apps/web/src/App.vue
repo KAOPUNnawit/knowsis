@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
 import { anyConnection, doing, preset } from './ai.ts';
+import { KNOWSIS, PROMAX } from './brand.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
@@ -57,7 +58,7 @@ const main = [
   { to: '/', label: 'Home' },
   { to: '/lecture', label: 'Lecture' },
   { to: '/tutoring', label: 'Peer Tutoring Studio' },
-  { to: '/handout', label: 'Handout ProMax' },
+  { to: '/handout', label: PROMAX },
   { to: '/case', label: 'Case presentation' },
   { to: '/spot', label: 'Spot test' },
   { to: '/playground', label: 'Playground' },
@@ -72,7 +73,7 @@ const main = [
       <div class="brand">
         <!-- eslint-disable-next-line vue/no-v-html -- the shapes come from our own favicon.svg -->
         <svg width="24" height="24" :viewBox="MARK.viewBox" fill="currentColor" aria-hidden="true" v-html="MARK.shapes" />
-        Knowsis
+        {{ KNOWSIS }}
         <button ref="menuButton" class="btn menu" type="button" :aria-expanded="menuOpen" aria-controls="side-menu" @click="menuOpen = !menuOpen">Menu</button>
       </div>
       <div id="side-menu" class="side-menu" :class="{ open: menuOpen }">

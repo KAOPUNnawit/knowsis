@@ -7,7 +7,7 @@ const of = (kinds: readonly string[]) => DATA.examples.filter((e) => kinds.inclu
 const made = (page: Page) => page.getByRole('region', { name: 'Made with this' });
 
 const STARTS = [
-  ['#/handout', 'Handout ProMax', ['handout']],
+  ['#/handout', 'Handout ProMax™', ['handout']],
   ['#/tutoring', 'Deck builder', ['deck']],
   ['#/case', 'Case presentation', ['case']],
   ['#/playground', 'Playground', ['game', 'flashcard']],
