@@ -152,6 +152,18 @@ test('a first message sent before the saved sites have loaded keeps the screen o
   await expect(frameOf(page).getByRole('heading', { name: 'Cranial nerves' })).toBeVisible();
 });
 
+test('a template opened before the saved sites have loaded stays open when they load', async ({ page }) => {
+  await connect(page);
+  const loadSavedSites = await slowSavedSites(page);
+  await page.goto('#/playground');
+  await page.getByRole('button', { name: 'Start with Flashcards' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Flashcards');
+
+  await loadSavedSites();
+  await expect(page.getByLabel('Saved sites')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Flashcards');
+});
+
 test('a first message that starts with a long link does not widen the page', async ({ page }) => {
   await connect(page);
   await fakeCoder(page, [{ write: counter('Nerves'), summary: 'Made flashcards.' }]);
