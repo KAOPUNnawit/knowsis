@@ -43,6 +43,10 @@ NO_BACKEND = (
     "No speech-to-text backend is installed. To install one, run this in the companion folder:\n"
     "  uv sync --extra asr"
 )
+NO_HUB = (
+    "whisper.cpp finds its model files with huggingface_hub, which is not installed. To install it, "
+    "run this in the companion folder:\n  uv sync --extra asr"
+)
 
 
 @dataclass
@@ -100,7 +104,8 @@ def resolve_backend(backend: str) -> str | None:
         return backend
     if hardware.has_nvidia() and hardware.cuda_status()[0]:
         return "faster-whisper-cuda"
-    installed = whisper_cpp_variants()
+    # A whisper.cpp build runs only with huggingface_hub (the asr extra), which finds its model files.
+    installed = whisper_cpp_variants() if importlib.util.find_spec("huggingface_hub") else []
     if hardware.has_amd() or hardware.has_nvidia():
         for kind in ("rocm", "vulkan"):
             if any(v.startswith(kind) for v in installed):
@@ -244,7 +249,10 @@ _PROGRESS_RE = re.compile(r"progress\s*=\s*(\d+)%")
 
 
 def _hf_file(spec: str) -> str:
-    from huggingface_hub import hf_hub_download
+    try:
+        from huggingface_hub import hf_hub_download
+    except ImportError:
+        raise RuntimeError(NO_HUB) from None
 
     repo, filename = spec.split("::", 1)
     return hf_hub_download(repo, filename)

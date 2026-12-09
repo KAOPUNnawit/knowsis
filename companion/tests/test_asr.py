@@ -1,5 +1,6 @@
-"""Which speech-to-text backend `auto` picks, on a machine with none installed."""
+"""Which speech-to-text backend `auto` picks, on a machine with none or only some of them installed."""
 
+import platform
 import sys
 
 import pytest
@@ -39,3 +40,31 @@ def test_the_local_api_reports_the_message_instead_of_a_module_error(tmp_path):
 def test_auto_still_picks_the_cpu_when_faster_whisper_is_installed(monkeypatch):
     monkeypatch.setattr(asr.importlib.util, "find_spec", lambda name: object())
     assert asr.resolve_backend("auto") == "faster-whisper-cpu"
+
+
+def radeon_with_builds(monkeypatch, tmp_path, *variants):
+    """An AMD card and whisper.cpp builds under tools/whisper-cpp/, as setup_whisper_cpp.py leaves them."""
+    root = tmp_path / "whisper-cpp"
+    for variant in variants:
+        (root / variant).mkdir(parents=True)
+        (root / variant / ("whisper-cli.exe" if platform.system() == "Windows" else "whisper-cli")).touch()
+    monkeypatch.setattr(asr, "WHISPER_CPP_DIR", root)
+    monkeypatch.setattr(asr.hardware, "gpu_names", lambda: ("AMD Radeon RX 9070 XT",))
+    monkeypatch.delenv("WHISPER_CPP_CLI", raising=False)
+
+
+def test_doctor_does_not_offer_a_whisper_cpp_build_without_huggingface_hub(monkeypatch, tmp_path, capsys):
+    radeon_with_builds(monkeypatch, tmp_path, "vulkan")
+    monkeypatch.setitem(sys.modules, "huggingface_hub", None)  # the light install: no asr extra
+    assert main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "whisper.cpp builds installed: vulkan" in out
+    assert "auto backend -> whisper.cpp" not in out
+    assert INSTALL in out
+
+
+def test_a_chosen_whisper_cpp_build_without_huggingface_hub_names_the_install_command(monkeypatch, tmp_path):
+    radeon_with_builds(monkeypatch, tmp_path, "vulkan")
+    monkeypatch.setitem(sys.modules, "huggingface_hub", None)
+    with pytest.raises(RuntimeError, match=INSTALL):
+        asr.transcribe(tmp_path / "audio.wav", asr.AsrOptions(backend="whisper.cpp-vulkan"), lambda f, m: None)
