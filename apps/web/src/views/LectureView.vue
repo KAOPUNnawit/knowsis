@@ -70,15 +70,20 @@ const t = (sec: number) => stamp(Math.floor(sec));
 const canFetch = computed(() => !!local.capabilities?.cookieBrowsers);
 const browserName = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
+// Set once the person checks a link, picks a file or has the Companion fetch a link here, so the saved lectures read as
+// the screen opens never replace what they started, nor its video.
+let acted = false;
+
 onMounted(async () => {
   void detectCompanion();
   const saved = await listJobs();
   sources.value = saved.map((j) => ({ id: j.id, title: j.plan?.lecture?.title ?? j.title }));
   handouts.value = sources.value.map((s, i) => ({ ...s, terms: handoutTerms(saved[i]!) })).filter((h) => h.terms.length);
-  job.value = opened(await listLectures(), route.query.job);
+  const lectures = await listLectures();
+  if (!acted) job.value = opened(lectures, route.query.job);
   // The handout a check already ran against comes first, so reopening the screen never starts that check over by default.
   checkWith.value = saved.find((j) => j.source.id === job.value?.check?.sourceId)?.id ?? job.value?.handout?.id ?? sources.value[0]?.id ?? '';
-  if (job.value?.videoId) await mountPlayer(job.value.videoId);
+  if (!acted && job.value?.videoId) await mountPlayer(job.value.videoId);
 });
 
 function attachFile(file: File | undefined) {
@@ -90,6 +95,7 @@ function attachFile(file: File | undefined) {
 }
 
 function pickFile(event: Event) {
+  acted = true;
   localFile.value = (event.target as HTMLInputElement).files?.[0];
   checked.value = undefined;
   job.value = undefined;
@@ -119,6 +125,7 @@ async function startFile() {
 
 /** Knowsis Local: the Companion fetches the link (Drive, MDCU E-Learning, HLS, a file, a YouTube video you can watch signed in) and transcribes it. */
 async function startLink() {
+  acted = true;
   error.value = undefined;
   checked.value = undefined;
   try {
@@ -168,6 +175,7 @@ function seek(sec: number) {
 }
 
 async function check() {
+  acted = true;
   error.value = undefined;
   checked.value = undefined;
   if (canFetch.value && !youtubeId(link.value)) {

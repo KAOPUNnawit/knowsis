@@ -55,8 +55,12 @@ const tutorLiveUrl = computed(() => {
   return url ? new URL('tutor.html', url.endsWith('/') ? url : `${url}/`).href : '';
 });
 
+// Set once the person starts a case here, so the saved cases read as the screen opens never replace it.
+let acted = false;
+
 onMounted(async () => {
-  job.value = opened(await listCases(), route.query.job);
+  const cases = await listCases();
+  if (!acted) job.value = opened(cases, route.query.job);
 });
 
 const stageClass = (stage: CaseStage) => (job.value?.done.includes(stage) ? 'step done' : running.value && next.value === stage ? 'step now' : 'step');
@@ -78,6 +82,7 @@ const pick = (event: Event) => {
 
 async function start() {
   if (!files.value.length || !course.value.trim() || !caseText.value.trim()) return;
+  acted = true;
   error.value = undefined;
   const id = `c-${Date.now().toString(36)}`;
   try {
