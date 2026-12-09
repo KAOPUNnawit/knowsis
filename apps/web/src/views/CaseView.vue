@@ -9,7 +9,7 @@ import { gateway } from '../ai.ts';
 import { casePdfHtml, caseRepoName, caseSiteFiles, caseUrl, checkCasePdfSize } from '../cases.ts';
 import { errorText } from '../errors.ts';
 import { download, printCasePdf } from '../files.ts';
-import { fileBytes, listCases, opened, putFile, saveCase, showing } from '../jobs.ts';
+import { fileBytes, listCases, opened, putFile, saveCase, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
@@ -122,7 +122,7 @@ async function run() {
   error.value = undefined;
   try {
     busy.value = 'Starting…';
-    await runOnce(id, { list: listCases, save: saveCase }, async (current, report) =>
+    await runOnce(id, { list: listCases, save: updateJob }, async (current, report) =>
       runCase(current, {
         gateway: await gateway(),
         pdf: (s) => fileBytes(`pdf:${id}:${s}`),
@@ -202,7 +202,7 @@ async function publishPages() {
     );
     const latest = (await listCases()).find((c) => c.id === current.id) ?? current;
     const saved: CaseJob = { ...latest, published: { url, at: new Date().toISOString() } };
-    await saveCase(saved);
+    await updateJob(saved);
     if (job.value?.id === current.id) {
       stillBuilding.value = status === 'building';
       job.value = saved;

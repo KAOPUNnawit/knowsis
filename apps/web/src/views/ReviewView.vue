@@ -22,7 +22,7 @@ import { modelLabel, roles } from '../ai.ts';
 import { download, fileStem, fitPreview, jobFile, printDocument, studyPage } from '../files.ts';
 import { sendToAnki } from '../anki.ts';
 import { pictures } from '../job-zip.ts';
-import { fileBytes, fileUrl, listJobs, loadJob, saveJob } from '../jobs.ts';
+import { fileBytes, fileUrl, listJobs, loadJob, unlessDeleted, updateJob } from '../jobs.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 
 const route = useRoute();
@@ -69,7 +69,7 @@ const where = (f: Flag) => {
 async function decide(review: Review) {
   if (!job.value) return;
   job.value = applyReview(job.value, review);
-  await saveJob(job.value);
+  await updateJob(job.value);
   await renderPreview();
 }
 
@@ -156,7 +156,7 @@ async function publishPages() {
     const status = await publishToPages(publishing.token, { owner, repo: repo.value, description: 'Lecture handouts made with Knowsis', files: await siteFiles(next) }, (text) => (busy.value = text));
     stillBuilding.value = status === 'building';
     job.value = exported(next);
-    await saveJob(job.value);
+    await updateJob(job.value);
     await renderPreview();
     dialog.value?.close();
   } catch (error) {
@@ -216,7 +216,7 @@ async function downloadZip() {
   try {
     download(`${fileStem(current)}-handout.zip`, new Blob([siteZip(await siteFiles(current), 'handout').slice()], { type: 'application/zip' }));
     job.value = exported(current);
-    await saveJob(job.value);
+    await updateJob(job.value).catch(unlessDeleted);
   } finally {
     busy.value = undefined;
   }
