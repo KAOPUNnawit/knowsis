@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import FlagReview, { type ReviewedClaim } from '../components/FlagReview.vue';
 import { caseUrl } from '../cases.ts';
-import { listCases, saveCase } from '../jobs.ts';
+import { listCases, updateJob } from '../jobs.ts';
 
 const route = useRoute();
 const job = ref<CaseJob>();
@@ -43,7 +43,7 @@ const where = (f: Flag) => (f.claimId && claims.value.get(f.claimId)?.label) || 
 async function decide(review: Review) {
   if (!job.value) return;
   job.value = applyCaseReview(job.value, review);
-  await saveCase(job.value);
+  await updateJob(job.value);
   renderPreview();
 }
 

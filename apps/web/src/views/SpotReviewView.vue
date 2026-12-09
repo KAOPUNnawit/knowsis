@@ -4,7 +4,7 @@ import { type SpotJob, applySpotReview, spotClaims, spotRawText } from '@knowsis
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import FlagReview, { type ReviewedClaim } from '../components/FlagReview.vue';
-import { listSpots, saveSpot } from '../jobs.ts';
+import { listSpots, updateJob } from '../jobs.ts';
 import { spotPrintLock } from '../spots.ts';
 
 const route = useRoute();
@@ -35,7 +35,7 @@ const where = (f: Flag) => (f.claimId && claims.value.get(f.claimId)?.label) || 
 async function decide(review: Review) {
   if (!job.value) return;
   job.value = applySpotReview(job.value, review);
-  await saveSpot(job.value);
+  await updateJob(job.value);
 }
 </script>
 

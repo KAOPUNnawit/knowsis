@@ -1,5 +1,5 @@
 import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, Workspace } from '@knowsis/pipelines';
-import { createStore, del, delMany, get, getMany, keys, set, setMany } from 'idb-keyval';
+import { createStore, del, delMany, get, getMany, keys, promisifyRequest, set, setMany } from 'idb-keyval';
 import { type Ref, onScopeDispose, ref, watchEffect } from 'vue';
 import { AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';
 import { tryLock } from './runs.ts';
@@ -121,6 +121,34 @@ export async function listSpots(): Promise<SpotJob[]> {
 }
 
 const stores = { handout: jobs, deck: decks, lecture: lectures, case: cases, spot: spots } as const;
+
+/** The id of the Job a save was refused for, because another tab deleted it. A screen says so while it is in view. */
+export const deleted = ref<string>();
+export const DELETED = 'This Job was deleted in this browser, so nothing more is saved for it.';
+export class JobDeleted extends Error {
+  constructor() {
+    super(DELETED);
+  }
+}
+
+/**
+ * Saves a Job over the one this browser stores, and refuses when none is: a Job another tab deleted must not come back
+ * without its files. The check and the write are one transaction, so a delete falls wholly before or after it. The save
+ * writers above also create a Job, so a Job's first save, and a test's seed, uses them.
+ */
+export async function updateJob(job: AnyJob): Promise<void> {
+  const record = JSON.parse(JSON.stringify(job));
+  const saved = await stores[job.kind]('readwrite', async (store) => {
+    if (!(await promisifyRequest(store.count(job.id)))) return false;
+    store.put(record, job.id);
+    await promisifyRequest(store.transaction);
+    return true;
+  });
+  stored.value++;
+  if (saved) return;
+  deleted.value = job.id;
+  throw new JobDeleted();
+}
 
 /** What each kind of Job is called, the screen that opens it, and the title a person knows it by. */
 export const JOB_KIND = { handout: 'Handout', deck: 'Deck', lecture: 'Lecture', case: 'Case', spot: 'Spot test' } as const;

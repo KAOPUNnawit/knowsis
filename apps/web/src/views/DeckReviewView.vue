@@ -5,7 +5,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import FlagReview, { type ReviewedClaim } from '../components/FlagReview.vue';
 import { deckUrl } from '../decks.ts';
-import { listDecks, saveDeck } from '../jobs.ts';
+import { listDecks, updateJob } from '../jobs.ts';
 
 const route = useRoute();
 const job = ref<DeckJob>();
@@ -36,7 +36,7 @@ const where = (f: Flag) => (f.claimId && claims.value.get(f.claimId)?.label) || 
 async function decide(review: Review) {
   if (!job.value) return;
   job.value = applyDeckReview(job.value, review);
-  await saveDeck(job.value);
+  await updateJob(job.value);
   await renderDeck();
 }
 
