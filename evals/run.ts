@@ -102,7 +102,7 @@ export async function runSeededSet(set: SeededSet, file: JobFile, preset: Preset
     runs.push({
       label: `${condition}: ${describeChoice(roles.verifier)}`,
       tokens: sum(checked.log.slice(planted.log.length)),
-      score: scoreSeeded(checked.flags, set.seeded),
+      score: scoreSeeded(checked.flags, set.seeded, checked.verdicts),
     });
   }
   return runs;

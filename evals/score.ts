@@ -1,4 +1,5 @@
 import type { Flag } from '@knowsis/core';
+import { type CheckedVerdict, isStandIn } from '@knowsis/factcheck';
 import type { KnownIssue, LectureSet, Seeded, SeededSet } from './sets.ts';
 
 const secs = (t: string) => t.split(':').map(Number).reduce((total, n) => total * 60 + n, 0);
@@ -43,9 +44,13 @@ export interface SeededScore {
   precision: number | undefined;
 }
 
-/** A seeded error is found when the verifier raises a Flag on the Claim it was planted in. Rule Flags do not count. */
-export function scoreSeeded(flags: Flag[], seeded: Seeded[]): SeededScore {
-  const verifier = flags.filter((f) => f.origin === 'verifier');
+/**
+ * A seeded error is found when the verifier raises a Flag on the Claim it was planted in. Rule Flags do not count, nor the
+ * Flag of a stand-in Verdict, which no model judged.
+ */
+export function scoreSeeded(flags: Flag[], seeded: Seeded[], verdicts: CheckedVerdict[]): SeededScore {
+  const unjudged = new Set(verdicts.filter(isStandIn).map((v) => v.claimId));
+  const verifier = flags.filter((f) => f.origin === 'verifier' && !unjudged.has(f.claimId ?? ''));
   const planted = new Set(seeded.map((s) => s.claim));
   const onPlanted = (f: Flag) => f.claimId !== undefined && planted.has(f.claimId);
   const rows = seeded.map((s) => ({ seeded: s, found: verifier.find((f) => f.claimId === s.claim) }));
@@ -113,7 +118,7 @@ export function seededScorecard(set: SeededSet, run: { preset: string; writtenBy
         `- **${r.label}**: found ${r.score.rows.filter((x) => x.found).length} of ${r.score.rows.length} (${pct(r.score.recall)}), precision ${pct(r.score.precision)}, extra Flags ${r.score.extra.length}. Tokens: ${tokens(r.tokens)}.`,
     ),
     '',
-    'A seeded error counts as found when the verifier raises a Flag on the Claim it was planted in. Precision is the share of the verifier’s Flags that sit on a planted Claim. An extra Flag can still be a real problem in the handout, so a person reads them below.',
+    'A seeded error counts as found when the verifier raises a Flag on the Claim it was planted in; a Claim no model judged is not a find. Precision is the share of the verifier’s Flags that sit on a planted Claim. An extra Flag can still be a real problem in the handout, so a person reads them below.',
     '',
     `| # | Seeded error | Claim | ${runs.map((r) => r.label).join(' | ')} |`,
     `| --- | --- | --- | ${runs.map(() => '---').join(' | ')} |`,

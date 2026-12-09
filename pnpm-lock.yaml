@@ -87,6 +87,9 @@ importers:
       '@knowsis/core':
         specifier: workspace:*
         version: link:../packages/core
+      '@knowsis/factcheck':
+        specifier: workspace:*
+        version: link:../packages/factcheck
       '@knowsis/pipelines':
         specifier: workspace:*
         version: link:../packages/pipelines

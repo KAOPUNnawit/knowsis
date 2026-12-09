@@ -30,6 +30,6 @@ Before it calls any model, the run refuses a seeded error with no `checkedBy`, a
 ## How a scorecard counts
 
 - **Lecture:** a known correction is found when a Flag starts within `toleranceSec` (45 seconds) of one of its times. Each Flag finds at most one correction. Read each found row, because its Flag must name the same mistake.
-- **Seeded errors:** an error is found when the verifier raises a Flag on the Claim it was planted in. Rule Flags do not count. Precision is the share of the verifier's Flags that sit on a planted Claim. An extra Flag can be a real problem in the handout, so a person reads them.
+- **Seeded errors:** an error is found when the verifier raises a Flag on the Claim it was planted in. Rule Flags do not count, nor the Flag of a Claim no model judged. Precision is the share of the verifier's Flags that sit on a planted Claim. An extra Flag can be a real problem in the handout, so a person reads them.
 
 Each scorecard records the models that answered and the tokens each run used.

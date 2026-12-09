@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { describeChoice } from '@knowsis/ai/catalog';
 import type { Flag } from '@knowsis/core';
+import { isStandIn } from '@knowsis/factcheck';
 import {
   FETCH_ON_THIS_COMPUTER,
   LECTURE_STAGES,
@@ -58,6 +59,9 @@ let player: VideoPlayer | undefined;
 const lecture = computed(() => job.value?.lecture);
 const flags = computed(() => lecture.value?.flags ?? []);
 const reviewOf = (f: Flag) => job.value?.reviews.find((r) => r.flagId === f.id);
+/** The statements of the handout check that no model judged: their Verdicts are stand-ins. */
+const unchecked = computed(() => new Set((job.value?.check?.verdicts ?? []).filter(isStandIn).map((v) => v.claimId)));
+const kindOf = (f: Flag) => (unchecked.value.has(f.claimId ?? '') ? 'Not checked by any model' : (KIND[f.kind] ?? f.kind));
 const flagsAt = (start: number) => flags.value.filter((f) => f.locator?.kind === 'time' && f.locator.start === start);
 const undecided = computed(() => flags.value.filter((f) => !reviewOf(f)).length);
 const description = computed(() => (job.value ? lectureDescription(job.value) : ''));
@@ -429,7 +433,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
           <button class="ts num link" type="button" :aria-label="`Play from ${t(s.start)}`" @click="seek(s.start)">{{ t(s.start) }}</button>
           <span lang="th" class="said" @click="seek(s.start)">{{ s.text }}</span>
           <div v-for="f in flagsAt(s.start)" :key="f.id" class="fix">
-            <span class="top"><span class="v v-warn">{{ KIND[f.kind] ?? f.kind }}</span><span class="sev">{{ f.severity }}{{ page(f) }}</span></span>
+            <span class="top"><span class="v v-warn">{{ kindOf(f) }}</span><span class="sev">{{ f.severity }}{{ page(f) }}</span></span>
             <p lang="th">{{ f.suggestion ?? f.message }}</p>
             <div v-if="!reviewOf(f)" class="actions">
               <button v-if="f.suggestion" class="btn btn-primary" type="button" @click="decide(f, 'approve')">Approve and pin</button>
@@ -470,10 +474,11 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
             <button class="btn" type="button" :disabled="!checkWith || !!busy" @click="checkHandout">Check against this handout</button>
           </div>
           <span class="muted small">A second model sees each statement with only the handout pages that cover it. Another handout starts the check over.</span>
-          <span v-if="job?.check" class="muted small">Checked {{ job.check.verdicts.length }} of the {{ job.check.statements.filter((s) => s.pages.length).length }} statements the handout covers.</span>
+          <span v-if="job?.check" class="muted small">Checked {{ job.check.verdicts.length - unchecked.size }} of the {{ job.check.statements.filter((s) => s.pages.length).length }} statements the handout covers.</span>
+          <span v-if="unchecked.size" class="muted small">{{ unchecked.size }} {{ unchecked.size === 1 ? 'statement' : 'statements' }} not checked by any model.</span>
         </div>
         <div v-for="f in flags" :key="f.id" class="qrow">
-          <p><button class="link mono" type="button" @click="seek((f.locator as { start: number }).start)">{{ t((f.locator as { start: number }).start) }}</button> <span class="v v-warn">{{ KIND[f.kind] ?? f.kind }}</span> {{ f.severity }}{{ page(f) }}</p>
+          <p><button class="link mono" type="button" @click="seek((f.locator as { start: number }).start)">{{ t((f.locator as { start: number }).start) }}</button> <span class="v v-warn">{{ kindOf(f) }}</span> {{ f.severity }}{{ page(f) }}</p>
           <p lang="th" class="small">{{ f.message }}</p>
           <p v-if="f.suggestion" lang="th" class="small"><b>Fix:</b> {{ f.suggestion }}</p>
           <span v-if="reviewOf(f)" class="v v-ok">{{ reviewOf(f)!.decision === 'reject' ? 'Dismissed' : 'Pinned' }}</span>
