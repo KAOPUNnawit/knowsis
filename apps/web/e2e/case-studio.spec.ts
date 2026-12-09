@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { CORS, claudeJson, connect, deckPdf, geminiJson } from './fixtures.ts';
+import { CORS, claudeJson, connect, deckPdf, geminiJson, holdDatabase, silenceModels } from './fixtures.ts';
 
 test.setTimeout(120_000);
 
@@ -376,4 +376,44 @@ test('keeps PublishDialog locked while gate is closed and preserves a mid-publis
   await page.getByRole('link', { name: 'See the Review' }).click();
   await expect(page.locator('.flag').first()).toContainText('Edited');
   await expect(page.locator('.flag').first()).toContainText('Arterial occlusion halts distal perfusion immediately.');
+});
+
+test('a case started before the saved cases have loaded stays open when they load', async ({ page, browser }) => {
+  await connect(page);
+  await silenceModels(page);
+  const loadSavedCases = await holdDatabase(page, 'knowsis-cases', 'cases');
+  await page.goto('#/case');
+  await page.getByLabel('Course or activity').fill('CVS I · Case 4');
+  await page.getByLabel('Case text (verbatim)').fill(CASE_TEXT);
+  await page.getByLabel('Course files (PDF)').setInputFiles({ name: 'Microcirculation.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Build the case' }).click();
+  const stages = page.getByRole('heading', { name: 'Stages', exact: true });
+  await expect(stages).toBeVisible({ timeout: 60_000 });
+
+  await loadSavedCases();
+  await expect(stages).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Build the case' })).toHaveCount(0);
+});
+
+test('a case still being read when the saved cases load keeps its form on screen, then opens', async ({ page, browser }) => {
+  await connect(page);
+  await silenceModels(page);
+  const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+  const older = { id: 'c-older', kind: 'case', createdAt: '2026-01-01T00:00:00.000Z', course: 'An older case', text: 'A case.', sources: [source], done: [] };
+  const loadSavedCases = await holdDatabase(page, 'knowsis-cases', 'cases', { [older.id]: older });
+  const storePages = await holdDatabase(page, 'synapse-files', 'files');
+  await page.goto('#/case');
+  await page.getByLabel('Course or activity').fill('CVS I · Case 4');
+  await page.getByLabel('Case text (verbatim)').fill(CASE_TEXT);
+  await page.getByLabel('Course files (PDF)').setInputFiles({ name: 'Microcirculation.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  const build = page.getByRole('button', { name: 'Build the case' });
+  await build.click();
+  await expect(build).toBeDisabled();
+
+  await loadSavedCases();
+  await expect(build).toBeDisabled();
+  await expect(page.getByRole('main').getByText('An older case')).toHaveCount(0);
+  await storePages();
+  await expect(page.getByRole('heading', { name: 'Stages', exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('main').getByText('CVS I · Case 4', { exact: true })).toBeVisible();
 });
