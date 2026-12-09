@@ -37,7 +37,7 @@ jobs:
       # --with-deps installs system libraries with sudo; a self-hosted runner has them already (docs/ci.md).
       - run: pnpm --filter @knowsis/web exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium webkit
       - run: pnpm --filter @knowsis/web test:e2e
-      # Playwright keeps a trace of each failed test, and the next run on a self-hosted runner replaces the folder (#300).
+      # Playwright keeps a trace of each failed test, and the next run's checkout on a self-hosted runner deletes them (#300).
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
