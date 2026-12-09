@@ -312,6 +312,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         <button class="btn" type="button" @click="printNotes">Print notes to PDF</button>
       </template>
       <button v-if="!starting" class="btn" type="button" :disabled="!!busy" @click="starting = true">New lecture</button>
+      <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
   </header>
 

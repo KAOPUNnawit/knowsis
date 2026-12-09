@@ -152,6 +152,7 @@ async function print() {
       </RouterLink>
       <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
       <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New test</button>
+      <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
   </header>
 
