@@ -6,7 +6,7 @@ import { RouterLink } from 'vue-router';
 import ExampleCard from '../components/ExampleCard.vue';
 import PillarArt from '../components/PillarArt.vue';
 import { ai, anyConnection, doing, roles, unfilled } from '../ai.ts';
-import { GALLERY, KINDS, type Kind } from '../gallery.ts';
+import { GALLERY, type Kind } from '../gallery.ts';
 import type { AnyJob } from '../job-zip.ts';
 import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs, stored } from '../jobs.ts';
 import { judge, judging } from '../judge.ts';
@@ -40,8 +40,8 @@ const TOOLS = [
   { to: '/spot', name: 'Spot test', line: 'A printable spot test from an answer key.' },
   { to: '/playground', name: 'Playground', line: 'A game or study tool from an idea in plain words.' },
 ];
-// One finished example of each kind; the Gallery has the rest.
-const shots = (Object.keys(KINDS) as Kind[]).flatMap((kind) => example(kind) ?? []);
+// One finished example of four kinds; each feature's start screen and Miscellaneous have the rest.
+const shots = (['handout', 'deck', 'case', 'game'] as const).flatMap((kind) => example(kind) ?? []);
 
 // The newest three Jobs to continue, and what the made ones add up to; read again when this tab stores or removes a Job.
 const recent = ref<AnyJob[]>([]);
@@ -116,7 +116,7 @@ watch(
   <section class="section" aria-labelledby="examples-h">
     <div class="section-h">
       <h2 id="examples-h">Finished examples</h2>
-      <RouterLink class="btn" to="/gallery">See all {{ GALLERY.examples.length }} in the Gallery</RouterLink>
+      <RouterLink class="btn" to="/misc">Cases, games and flashcards</RouterLink>
     </div>
     <ul class="shots">
       <li v-for="e in shots" :key="e.id">

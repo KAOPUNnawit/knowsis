@@ -154,6 +154,8 @@ kbd { padding: 1px 6px; border: 1px solid var(--rule-2); border-bottom-width: 2p
 .shot:hover { border-color: var(--ink-2); }
 .shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--rule); background: var(--inset); }
 .shot > :not(img) { margin: 0 14px; }
+/* Under a subject heading a card's title is an h4, and looks as its h3 does. */
+.shot h4 { font: 600 15.5px/1.35 var(--f-display); letter-spacing: -0.005em; text-wrap: balance; }
 .shot .tag { align-self: flex-start; margin-top: 8px; }
 .shot p { font-size: 13.5px; color: var(--ink-2); }
 
