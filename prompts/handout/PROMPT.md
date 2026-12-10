@@ -131,6 +131,7 @@ Add an AI-generated Mermaid diagram only when the topic's slides teach a structu
   ```
 - Use Mermaid `flowchart` syntax. Use `flowchart LR` for wide linear pathways or horizontal trees. Use `flowchart TD` for short decision trees or step-down failure ladders up to 4 or 5 levels deep so text stays large on A4.
 - Keep every diagram compact: 4 to 10 nodes, short labels of 2 to 5 words, and short edge labels such as `Yes`, `No`, `deficient`, `lead inhibits`, or an enzyme name. Use `<br/>` or `\n` for a brief second line inside a node, never full prose sentences. Avoid raw `<` or `>` in Mermaid node or edge labels because strict SVG rendering escapes them to `&lt;` and `&gt;`, so write `under 2`, `over 1000`, `≤`, or `≥` instead. Avoid long crossing back-edges that stretch the graph wide and shrink fonts.
+- Never join facts in a node label with ` · `. Use `, ` between names of the same kind, `; ` between attributes, or the node's brief second line.
 - Mark outcome, disease, or failure boxes with `class A,B dx`. The template styles `.dx` with the page's subject accent automatically, so omit `classDef` colors and use no decorative icons.
 - Keep all `<span class="k">` tape targets in the bullets, never inside Mermaid syntax. Keep every bullet self-standing too, and never write "see the diagram above" in a bullet.
 
@@ -140,6 +141,11 @@ Add an AI-generated Mermaid diagram only when the topic's slides teach a structu
 - Cover 80 to 90 percent of the substantive content of the topic's slides: definitions, mechanisms, classifications, cut-offs, key numbers and clinical links. Cut decoration, history and repetition.
 - Budget per page: about 80 to 120 words of bullets in two to four subtopics, because the lecture's pages take the top of the page.
 - One fact per bullet. Each item of a list, step of a pathway or level of a hierarchy gets its own bullet. A short list of bare names that is one fact may stay on one bullet.
+- Never join separate facts with ` · `. Students read the pieces as one fact, and the line is hard to scan.
+  - Facts that share a subject go as sub-bullets under a short head: `<li>Proton pumps:<ul><li>Complexes I, III and IV pump H⁺</li><li>Complex II pumps none</li></ul></li>`.
+  - Unrelated facts go in separate bullets.
+  - Never put a fact under a head that doesn't cover it.
+  - This holds for bullets, m.) and x.) lines, [USMLE] lines, key explanations and the drama line. Only metadata keeps the dot: source tags (AC70 · AC74 · AC81), the header (Slides 31–34 · p. 4), the cover's counts and its key of marks.
 - Put a contrast or elaboration (whereas, while, unlike, in contrast) on a continuation line inside the same bullet: `<br>* whereas …`. Drop the comma that joined it.
 - Every bullet stands alone. Never write "as shown above", "this slide", "the figure", "the diagram", "the table above", "in the image", "on the right", "on the left" or "as discussed earlier". Where a slide's meaning sits in a picture, write what the picture shows.
 - Put a synonym, abbreviation or eponym in round brackets right after the term: tight junctions (zonula occludens). Never write "also known as" or "which is also called".
@@ -273,6 +279,7 @@ Run it before you hand anything over, and fix every failure.
 - Every handout page that is not skipped sits in exactly one slide box, whole, with `data-page` equal to its position in the PDF. In FILE MODE every box shows its image.
 - Every AI-generated diagram clarifies a pathway, decision tree, or branching map without duplicating a clear slide figure, stays grounded in that topic's slides, and carries the AI-generated notice. It contains no `<span class="k">` targets and renders with readable text and no `data-mermaid-error`.
 - Every bullet traces to a slide in the page's range. No bullet points at a slide, a figure or the deck.
+- No bullet, aid line, key line, drama line or diagram label joins separate facts with ` · `. Sub-points sit in a nested list under their head.
 - Every target is one to five words in `<span class="k">`, two or three per subtopic. No target is printed in the title or the heading above it, and no plain copy of a target remains on its page.
 - Every enzyme sits in ⟨ ⟩, every process in { }, and no heading carries that markup.
 - Every math or chemical equation renders cleanly via MathJax (`data-math="yes"`, no `data-math-error`, no `[data-mjx-error]`) or valid HTML `<sub>`/`<sup>`, with literal dollar signs escaped as `\$` and no MathJax syntax inside Mermaid blocks.
@@ -399,6 +406,8 @@ h3 { font-size: .78em; letter-spacing: .07em; text-transform: uppercase; margin:
 ul { margin: 0; padding-left: 1.15em }
 li { margin: var(--li-gap) 0 }
 ul > li::marker { color: var(--accent) }
+li > ul > li { margin: .3mm 0 }
+li > ul > li::marker { color: #8c96a6 }
 .k { font-weight: 700; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: .85pt; text-underline-offset: 1.7pt; white-space: nowrap }
 .k:has(mjx-container) { text-decoration: none; border-bottom: .85pt solid var(--accent); padding-bottom: .5pt }
 mjx-container[display="true"] { margin: 1.4mm 0 !important; max-width: 100% }
@@ -463,7 +472,7 @@ mjx-container svg { max-width: 100% }
       <a href="https://drive.google.com/drive/folders/FOLDER_ID"><!-- inline QR SVG of this address --><span>All Hematology handouts · Google Drive</span></a>
     </div>
   </div>
-  <p class="about" lang="th"><b>วิธีใช้:</b> สไลด์อาจารย์ครบทุกหน้าที่มีเนื้อหา วางเต็มหน้าไว้ด้านบน (ข้ามเฉพาะหน้าที่ไม่มีเนื้อหา เช่น หน้าปก สารบัญ หน้าคั่น และหน้าขอบคุณ) ใต้สไลด์มีสรุปทุกหน้า เน้นจุดสำคัญ จุดหลอก (x.) และ mnemonic (m.) มี AC + Spot ที่ตรงกับเรื่องนั้นไม่เกิน 5 ข้อ (ไม่ได้เอามาทั้งหมด แค่ให้รู้ว่าจุดไหนสำคัญ) และบอกว่าเรื่องนั้นอยู่ในซีรีส์หมอเรื่องไหน ตอนไหน เผื่อเคยดูจะได้เชื่อมโยงง่าย เอาไว้ใช้ตอนเรียนเลย<br><b>AI ใช้แค่ 3 อย่าง:</b> 1. OCR สไลด์แล้วเรียบเรียงให้อ่านง่าย ย่อ และ highlight โดยไม่เอาข้อมูลนอกสไลด์มาใส่ใน bullet 2. ทำ flowchart สรุปจากสไลด์ 3. จับ AC ให้ตรงหน้า เฉลยย่อจากของรุ่นพี่ ถ้าเฉลยขัดกับสไลด์จะ flag ไว้ ทั้งหมดเป็น workflow หลายขั้น มีสคริปต์ตรวจทุกหน้า ไม่ใช่แค่ถาม AI ความรู้นอกสไลด์มีแค่ในบรรทัด m.) x.) [USMLE] กับคำอธิบายเฉลย และสไลด์จริงอยู่หน้าเดียวกันให้เทียบได้เสมอ</p>
+  <p class="about" lang="th"><b>วิธีใช้:</b> สไลด์อาจารย์ครบทุกหน้าที่มีเนื้อหา วางเต็มหน้าไว้ด้านบน (ข้ามเฉพาะหน้าที่ไม่มีเนื้อหา เช่น หน้าปก สารบัญ หน้าคั่น และหน้าขอบคุณ) ใต้สไลด์มีสรุปทุกหน้า เน้นจุดสำคัญ จุดหลอก (x.) และ mnemonic (m.) มี AC + Spot ที่ตรงกับเรื่องนั้นไม่เกิน 5 ข้อ (ไม่ได้เอามาทั้งหมด แค่ให้รู้ว่าจุดไหนสำคัญ) และบอกว่าเรื่องนั้นอยู่ในซีรีส์หมอเรื่องไหน ตอนไหน เผื่อเคยดูจะได้เชื่อมโยงง่าย เอาไว้ใช้ตอนเรียนเลย<br><b>AI ใช้แค่ 3 อย่าง:</b> 1. OCR สไลด์แล้วเรียบเรียงให้อ่านง่าย ย่อ และ highlight โดยไม่เอาข้อมูลนอกสไลด์มาใส่ใน bullet 2. ทำ flowchart สรุปจากสไลด์ 3. จับ AC ให้ตรงหน้า เฉลยย่อจากของรุ่นพี่ ถ้าเฉลยขัดกับสไลด์จะ flag ไว้<br>*ทั้งหมดเป็น workflow หลายขั้น เขียนด้วย Python และ Swift มีสคริปต์ตรวจทุกหน้า ใช้ข้อมูลที่อยู่ใน slide เท่านั้น และใช้ AI อีกตัว cross-check งานของตัวแรกอีกที เพื่อความถูกต้องของเนื้อหา</p>
   <table class="toc">
     <tr><th>#</th><th>Topic</th><th>Slides</th><th>Page</th></tr>
     <tr><td>1</td><td>Heme synthesis steps and their sites</td><td>2–10</td><td>2</td></tr>
@@ -508,7 +517,7 @@ flowchart LR
   URO --> PROTO["Protoporphyrin<br/>⟨Ferrochelatase⟩ → Heme"]
   ALA -.->|"lead inhibits"| LP["Lead poisoning<br/>basophilic stippling"]
   PROTO -.->|"lead inhibits"| LP
-  PBG -.->|"deficient"| AIP["AIP · spares skin<br/>pain, neuropathy, port-wine urine"]
+  PBG -.->|"deficient"| AIP["AIP<br/>pain, neuropathy, port-wine urine; skin spared"]
   URO -.->|"deficient"| PCT["PCT<br/>blistering on sun-exposed skin"]
   class LP,AIP,PCT dx
     </pre>
