@@ -59,8 +59,20 @@ def test_doctor_does_not_offer_a_whisper_cpp_build_without_huggingface_hub(monke
     assert main(["doctor"]) == 0
     out = capsys.readouterr().out
     assert "whisper.cpp builds installed: vulkan" in out
-    assert "auto backend -> whisper.cpp" not in out
+    assert "auto backend -> whisper.cpp-" not in out
+    assert "No speech-to-text backend is installed" not in out  # a build is installed; what is missing is the library
+    assert "huggingface_hub" in out
     assert INSTALL in out
+
+
+def test_transcribe_auto_names_huggingface_hub_when_only_that_is_missing(monkeypatch, tmp_path):
+    radeon_with_builds(monkeypatch, tmp_path, "vulkan")
+    monkeypatch.setitem(sys.modules, "huggingface_hub", None)
+    with pytest.raises(RuntimeError, match="huggingface_hub"):
+        asr.transcribe(tmp_path / "audio.wav", asr.AsrOptions(), lambda f, m: None)
+    with pytest.raises(SystemExit) as exit:
+        main(["transcribe", str(tmp_path / "lecture.mp4"), "--out", str(tmp_path / "out")])
+    assert "huggingface_hub" in str(exit.value.code)
 
 
 def test_a_chosen_whisper_cpp_build_without_huggingface_hub_names_the_install_command(monkeypatch, tmp_path):
@@ -77,5 +89,5 @@ def test_a_chosen_whisper_cpp_build_without_huggingface_hub_names_the_install_co
 def test_on_amd_auto_runs_the_rocm_build_when_there_is_one(monkeypatch, tmp_path, builds, picked):
     # RX 9070 XT, 10 min of Thai: the ROCm build took about 170 s, the Vulkan build about 425 s (#9).
     radeon_with_builds(monkeypatch, tmp_path, *builds)
-    monkeypatch.setattr(asr.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(asr.importlib.util, "find_spec", lambda name: object() if name == "huggingface_hub" else None)
     assert asr.resolve_backend("auto") == picked
