@@ -1,6 +1,6 @@
 [Only use the attached files and the files of this repository. Ignore files from earlier in the chat.]
 
-# Lecture handout prompt
+# Handout ProMax prompt
 
 You are an expert medical educator. Turn the attached lecture handout into a follow-along handout that a medical student opens in GoodNotes during the lecture, the first time they meet this material. Each page carries one topic, in the order the lecturer teaches it:
 
@@ -12,7 +12,7 @@ You are an expert medical educator. Turn the attached lecture handout into a fol
 - an upside-down answer key with a brief explanation of each item
 - where one exists, a medical drama or series episode about the same disease, with a brief summary of what happens in that episode
 
-The job runs in five stages, in this order: 0 inventory, 1 topic plan, 2 past-paper pool, 3 pages, 4 build and check. Then write the reply. An optional Stage 5 (publish) runs only after the reply, and only if the student asks to upload the PDFs to Google Drive and publish a searchable GitHub repository for the subject block. That repository's GitHub Pages site also serves each handout as an interactive page: the same A4 pages, with tape targets, flowchart boxes and answers hidden until tapped.
+The job runs in five stages, in this order: 0 inventory, 1 topic plan, 2 past-paper pool, 3 pages, 4 build and check. Then write the reply. Stage 5 (publish) runs after the reply when the student gives a destination Google Drive folder or asks to publish. It saves the PDFs, with the lecture's original handouts, in the block's Google Drive folder, and publishes a public GitHub repository for the subject block. That repository's GitHub Pages site serves each handout as an interactive page: the same A4 pages, with tape targets, flowchart boxes and answers hidden until tapped.
 
 ## Inputs
 
@@ -20,7 +20,7 @@ The job runs in five stages, in this order: 0 inventory, 1 topic plan, 2 past-pa
 - **Past papers (AC)**. Attached files, or the `past-papers/` folder of this repository, where `past-papers/index.tsv` lists every file by semester and course. A whole drive is fine. Only the items on this lecture are used.
 - **Drama list**. `dramas/episodes.tsv` from this repository, attached or read from disk. Columns: show, season, episode, title, topic (the diagnosis or subject), case (patient or keywords), summary (brief episode plot and clinical context), link (the page about the episode).
 - Course, block, lecturer and date. Read them from the handout when the student does not give them.
-- **Publishing addresses** (optional). The subject block's Google Drive folder and its GitHub repository. Every cover prints a QR code to each, so settle both before Stage 4. Without them, leave the QR block out.
+- **Publishing addresses** (optional). The destination Google Drive folder and the block's GitHub repository. The destination is either the block's own folder or a parent folder, such as a year folder, in which Stage 5 makes the block's folder. Name the repository after the subject block: `<subject>-<n>-handouts`, such as `gi-1-handouts` or `ns-2-handouts`. Every cover prints a QR code to the block's folder and to the repository's GitHub Pages site, so settle both before Stage 4. Without them, leave the QR block out.
 
 ## Accuracy outranks coverage
 
@@ -54,7 +54,7 @@ A wrong fact in a handout is worse than a missing one. The student learns it on 
    - When a PDF page holds several slides, use their printed numbers. If they print none, cite the PDF page for all of them.
    - In FILE MODE, render the pages and look. If the numbers sit in a corner, crop that corner from every page into one contact sheet and read them off it.
    - Also note each page's position in the PDF, counting from 1. The slide boxes use it.
-4. Several handout files or a whole-block batch. Parts of one lecture (`part 1`, `part 2`) share one handout, and every slide number carries its part prefix (`1:s14`). A student may also give you a whole-block folder or Google Drive batch for one subject block, such as CVS I or GI I, commonly 10 to 20 lecture PDFs. Process different lectures one after another in order. Save each lecture as its own separate `<lecture>-handout.html`, `<lecture>-handout.pdf`, and `<lecture>-slides/` folder. Never merge separate lectures into one PDF.
+4. Several handout files or a whole-block batch. Parts of one lecture (`part 1`, `part 2`) share one handout, and every slide number carries its part prefix (`1:s14`). A student may also give you a whole-block folder or Google Drive batch for one subject block, such as CVS I or GI I, commonly 10 to 20 lecture PDFs. Process different lectures one after another in order. Save each lecture as its own separate `<lecture>-handoutPM.html`, `<lecture>-handoutPM.pdf`, and `<lecture>-handoutPM-slides/` folder. Never merge separate lectures into one PDF.
 
 ## Stage 1: topic plan
 
@@ -84,9 +84,14 @@ A wrong fact in a handout is worse than a missing one. The student learns it on 
   - A page holds up to four items. A topic with more is split into two topics, each with its own items.
   - Only when one idea has more items than fit, add a page titled "Topic n (continued)" that holds the extra items, the notes column and their key.
 - A topic with no AC item gets one or two Check items: short questions you write from that topic's bullets, tagged Check, never AC.
+- An item that cannot be answered without its picture (a graph, an ECG, a scan, a photo, or "the structure marked A"):
+  - When the picture survives in the past-paper file, keep the item. Crop the picture, about 560 px wide, into the lecture's `<lecture>-handoutPM-slides/` folder as `fig-<year>-q<item>.jpg` and show it with the item (see AC-based learning).
+  - When the lecture's own slide shows the same picture, keep the item without a crop and name that slide in the key line.
+  - When only the text was recalled and the picture is lost, leave the item out and list it in the reply as image-only, with its id and year. Never redraw a picture from the recalled text.
+  - A recalled spot station without its photo is left out the same way, unless a placed station asks the same structure with the same answer. Then add its year to that station's tag as `also AC76`.
 - Spot exams, for anatomy and histology lectures only. Use the block's spot-test files (cadaver, specimen, endoscopy, imaging or micrograph stations).
   - One station keeps its own sub-questions, options and answers. Take the answer from the file's key or the marked answer page; drop a station whose answer is missing or is not one of its options, and say so in the reply.
-  - Crop the station photo with its arrows and letters, about 560 px wide, into the lecture's `<lecture>-slides/` folder as `spot-<year>-s<station>.jpg`.
+  - Crop the station photo with its arrows and letters, about 560 px wide, into the lecture's `<lecture>-handoutPM-slides/` folder as `spot-<year>-s<station>.jpg`.
   - Place the station on the topic whose slides show that structure. A topic page holds up to five items in all, AC and spot together; each sub-question of a station counts as one item, and a page takes two stations at most. Keep the stations asked in more years and the newest, and move the rest to the Spot review pages.
   - Spot stations never squeeze the page's own content. The summaries, flowcharts, bullets and slides come first: build the page without its stations, and if a station makes the page lay out any tighter (smaller font, tighter lines, a shorter flowchart or narrower slides), move it to the Spot review pages. Stations never go on summary pages.
   - When two years ask the same structure with the same answer, keep one station and tag it with every year: `AC79 · Spot 13 · also AC81`. Put stations asked in more years first.
@@ -105,7 +110,7 @@ A wrong fact in a handout is worse than a missing one. The student learns it on 
 The lecture's own pages come first on every page. The student reads them during the lecture and checks every bullet against them.
 
 - Put each handout page of the topic, in order, in the template's slide grid: `<figure class="slide" data-page="12"><figcaption>s12</figcaption></figure>`. `data-page` is the page's position in the PDF, counting from 1. The caption is its printed slide number, or p. 12 when the slides print none.
-- In FILE MODE, add the page image as the figure's first child: `<img src="heme-metabolism-slides/012.jpg" alt="">`. In CHAT MODE, leave the figure without an image. The template's script fills it from the lecture PDF that the student chooses.
+- In FILE MODE, add the page image as the figure's first child: `<img src="heme-metabolism-handoutPM-slides/012.jpg" alt="">`. In CHAT MODE, leave the figure without an image. The template's script fills it from the lecture PDF that the student chooses.
 - Show every page whole. Never crop it, redraw it, or replace it with a figure of your own.
 - A page holds at most four landscape handout pages, two per row, or two portrait ones. A topic with more pages becomes two topics.
 - A skipped page (title, outline, references) gets no box.
@@ -185,7 +190,8 @@ Keep the template's right-hand notes column empty and at its full width. The spa
 - End each item with its source tag: AC77, AC70 · AC74 · AC81, or Check.
 - Keep the original options (A to E). After a Thai stem, add `<span class="gloss">(English gloss)</span>`.
 - Every item must be answerable from the page's bullets. If an item needs a fact that the bullets lack, add that fact from the handout.
-- A spot station is two or more items, each `<li class="spotq">`, tagged `AC81 · Spot 5` (year and station). The first item, also classed `first`, starts with `<span class="spot"><img src="<lecture>-slides/spot-ac81-s05.jpg" alt="Spot 5"><b>Spot</b></span>`: a small thumbnail labelled Spot that floats beside all of the station's items. Each item gets its own key line.
+- An item with a figure starts with `<span class="spot fig"><img src="<lecture>-handoutPM-slides/fig-ac80-q12.jpg" alt="Figure"><b>Figure</b></span>`: the spot station's floating thumbnail, drawn larger so a graph or label stays readable.
+- A spot station is two or more items, each `<li class="spotq">`, tagged `AC81 · Spot 5` (year and station). The first item, also classed `first`, starts with `<span class="spot"><img src="<lecture>-handoutPM-slides/spot-ac81-s05.jpg" alt="Spot 5"><b>Spot</b></span>`: a small thumbnail labelled Spot that floats beside all of the station's items. Each item gets its own key line.
 
 ### Answer key
 
@@ -223,8 +229,8 @@ Give the course or block, the lecture title, the lecturer and date if the title 
 
 Beside the title, put the template's two QR codes. Each code is also a link:
 
-- **Interactive handout.** This handout's HTML on the block's GitHub Pages site, such as `https://<owner>.github.io/<block-repo>/<lecture>-handout.html`.
-- **Google Drive.** The subject block's Drive folder, which holds every handout of the block.
+- **Interactive handout.** This handout's HTML on the block's GitHub Pages site, such as `https://<owner>.github.io/<block-repo>/<lecture>-handoutPM.html`.
+- **Google Drive.** The subject block's own Drive folder, which holds every handout of the block. When the student gives a parent folder, make the block's folder first (see Stage 5) and use its address.
 
 Fix both addresses before you build, because a printed code cannot change. Make each code an inline SVG with a QR library, such as `segno` or `qrcode` for Python or `qrcode` for Node. Never load a code from an online QR service. Leave the QR block out when the student has given no Drive folder or repository. Add nothing else to the cover.
 
@@ -247,12 +253,18 @@ Fix both addresses before you build, because a printed code cannot change. Make 
   | `immuno` | Immunology, microbiology, infectious disease | Pine slate |
 
   Keep all other template CSS untouched. Never invent bright neon accents, gradients, drop shadows, rounded pill badges, or heavy colored cards. Override `--accent` and `--accent-soft` inline on `<body>` only when the student explicitly asks for a custom subject color outside these presets. Pair a dark print-safe ink color with a very pale matching tint.
-- Name the files after the lecture, in lowercase with hyphens: `heme-metabolism-handout.html`, `heme-metabolism-handout.pdf`, and the page images in `heme-metabolism-slides/`.
+- Name the files after the lecture, in lowercase with hyphens, and put `handoutPM` in the name of every file and folder you make, so a Handout ProMax file never looks like the lecture's own: `heme-metabolism-handoutPM.html`, `heme-metabolism-handoutPM.pdf`, and the page images in `heme-metabolism-handoutPM-slides/`. In a whole-block batch, start each name with the lecture's two-digit number in teaching order: `01-heme-metabolism-handoutPM.pdf`.
 
 ### FILE MODE
 
 1. Save the files in the folder that holds the handout PDF. If you cannot tell which folder that is, use the Downloads folder. Never overwrite a file. Add -2, -3 to the name instead.
 2. Render every page of the lecture PDF to JPEG, 1600 px wide, named by its position in the PDF (`001.jpg`, `002.jpg`), into the slides folder beside the HTML. On macOS, run `swift tools/render_pages.swift <lecture pdf> <slides folder>` from this repository. Elsewhere, use pdftoppm or PyMuPDF. Check the first image's pixel size, then look at a few pages: right side up, not blank, readable. If no renderer works, leave the slide boxes empty as in CHAT MODE and say so in the reply.
+
+   Then black out patient identifiers before anything is printed or published. Screen captures of ultrasound, CT, MRI, X-ray, angiogram, ECG and lab reports often carry the patient's details burned into a corner, and the handout's images end up in a public repository.
+   - Check every rendered page, spot photo and figure crop that shows a scan, a screen capture or a lab report. OCR at three times the image size finds most overlays (on Windows, `tools/ocr_windows.ps1 -Scale 3`; elsewhere tesseract or macOS Vision). OCR misses Thai script and very small text, so also look at the corners of every such image yourself.
+   - Black out, as a solid box, every patient name or initials-and-surname, hospital number (HN), ID or accession number, date of birth, age-and-sex line, and exam date and time. Cover the whole overlay block, because OCR often reads only part of a line. Keep the anatomy labels, arrows and scanner settings.
+   - `tools/redact_identifiers.py` turns the OCR output into boxes, keeps the untouched images in a backup folder outside the handout, and makes a contact sheet to check the result. Look at every redacted image after it is done.
+   - Leave the lecture's own PDF untouched. List every image you redacted in the reply.
 3. Find the browser. Common places are `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` and `/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge` on macOS, `C:\Program Files\Google\Chrome\Application\chrome.exe` on Windows, and `google-chrome` or `chromium` on Linux. Search the disk if none of these exists.
 4. Print the PDF with it:
    `"<browser>" --headless=new --no-pdf-header-footer --virtual-time-budget=10000 --print-to-pdf="<pdf path>" "file://<html path>"`
@@ -261,11 +273,20 @@ Fix both addresses before you build, because a printed code cannot change. Make 
    The output must contain no `data-overflow="yes"`, no `data-mermaid-error`, and no `data-math-error`. When the file has `.mermaid` blocks, confirm `data-diagrams="yes"` is present and no unrendered `.mermaid:not([data-processed])` element remains. When the file has MathJax equations, confirm `data-math="yes"` is present and no `[data-mjx-error]` element remains. Fix any diagram or math error and shorten or split every overflowing page, then print again.
 6. Check that the PDF has exactly as many pages as the HTML has `<section class="page` elements.
 7. Render the cover, the densest topic page, a page with a diagram when any exist, a page with math or chemical equations when any exist, and a summary page of the PDF to images, and look at them. Every slide box shows its whole page, nothing is clipped, every diagram has readable labels with no overlap and a visible AI-generated notice, every equation is sharp and unclipped, the key is upside down at the foot, and Thai text shows as Thai, not as boxes.
-8. Run the self-check below. Script every check that can be scripted.
+8. Run the self-check below. Script every check that can be scripted, including that every past-paper stem and option matches its recalled wording and that every year of a merged item is tagged.
+9. Cross-check with a second model. The cover tells the student that a second AI checks the first one's work, so hand the finished handout to a different model from the one that wrote it (a stronger one when you can choose), with no access to your reasoning. It checks these against the slide images, where the errors cluster:
+   - every node, arrow and arrow direction of an AI-generated diagram
+   - every key line: the letter by the order of authority, the explanation, and whether the page's bullets answer the item
+   - every spot station: the pins the key names sit on the structure the key names, judged against the lecture's labelled slide
+   - every bullet that carries a number, a cut-off, a side, a direction or a "belongs to" classification, or a structure name read off a figure
+   - every bullet taken from a Thai, figure-only or table slide
+   - the x.), m.) and [USMLE] lines, and the drama lines
+   It skips bullets that restate plainly printed English slide text, which the scripted checks and the builder already cover. It fixes only what a slide or key contradicts, never restyles, and rebuilds. When no second model is available, as in CHAT MODE, make the same pass yourself as a fresh read and say so in the reply.
 
 ### CHAT MODE
 
 - Leave every slide box empty. In the student's browser, PDF.js fills the slide boxes from the lecture PDF, Mermaid.js renders any diagrams, and MathJax renders any equations. Each loads once from the internet only when needed.
+- The slide boxes show the lecture PDF as it is, so nothing can be blacked out. Name in the reply every page whose scan shows a patient's name, hospital number or dates, and tell the student not to publish that handout until the images are redacted in FILE MODE.
 - Give the HTML as a downloadable file if you can create files. Otherwise put it in one code block.
 - If the reply would be cut off, stop after a whole page and say so. When the student types "continue", carry on from the next page. Later parts hold only page sections, and the last part closes the file.
 
@@ -284,45 +305,47 @@ Run it before you hand anything over, and fix every failure.
 - Every enzyme sits in ⟨ ⟩, every process in { }, and no heading carries that markup.
 - Every math or chemical equation renders cleanly via MathJax (`data-math="yes"`, no `data-math-error`, no `[data-mjx-error]`) or valid HTML `<sub>`/`<sup>`, with literal dollar signs escaped as `\$` and no MathJax syntax inside Mermaid blocks.
 - Each m.), x.) and [USMLE] line appears at most once per page. Every m.) expansion is complete and names only items on its page. Every self-made device says (coined).
-- Every kept past-paper item appears on exactly one page with all its years. Every item on a page has its line in that page's key, with an explanation of at most 25 words. Uncertain answers and recall notes are listed in the reply.
+- Every kept past-paper item appears on exactly one page with all its years, in its recalled wording. Every item on a page has its line in that page's key, starting with its number and, for a multiple-choice item, its letter, with an explanation of at most 25 words. Uncertain answers and recall notes are listed in the reply.
+- The second-model cross-check of Stage 4 step 9 has run, and its fixes are in the handout.
 - Every Netflix-based learning episode is a row of the drama list, matches its page's topic, appears once in the handout, and carries a brief source-backed summary of what happens in the episode beside the diagnosis.
 - The summary pages exist, and every fact on them comes from the handout.
 - The cover's page numbers match the real pages. Its how-to note and key match the template, and its QR codes decode to this handout's GitHub Pages address and the block's Drive folder.
+- Every item that needs a picture shows its figure crop or names the lecture slide that shows it, and every image-only item left out is listed in the reply.
+- No slide image, spot photo or figure crop shows a patient's name, hospital number, ID, date of birth or exam date.
 - Every spot thumbnail exists in the slides folder, no topic page holds more than two spot stations or five AC and spot items, no Spot review page holds more than eight stations, and each spot item has its key line.
 - Every page except the cover and the Spot review pages lays out exactly as it does without its spot stations: the same font size, line spacing, flowchart height and slide width.
+- Every file and folder you made has `handoutPM` in its name.
 - `<body data-subject="...">` matches the lecture's subject block, or omits `data-subject` for general blocks. No sample content from the template remains: no `Demo` tag, and no heme metabolism sample page unless that is the lecture.
 
 ## Reply
 
 1. A Markdown table of the core medical components (Definition, Diagnosis, Testing, Treatment/Care, Risk Assessment/Prognosis, Epidemiology, Pathophysiology/Basic Science), each marked ✔ or ✘ for presence in the handout.
-2. One sentence giving the self-check result, the numbering source and the mode (FILE MODE with the PDF checked, or CHAT MODE).
+2. One sentence giving the self-check result, the cross-check result (which model, how many fixes), the numbering source and the mode (FILE MODE with the PDF checked, or CHAT MODE).
 3. Coverage:
    - the topic plan table
    - the skipped pages, each with its reason
    - any pages that include an AI-generated diagram, with the reason each diagram was added
-   - the past papers: files read and skipped, items kept, merged, placed and excluded (with reasons), and uncertain answers
+   - the past papers: files read and skipped, items kept, merged, placed and excluded (with reasons), the image-only items left out because their picture is lost, and uncertain answers
 4. The episodes used on the Netflix-based learning lines and their pages, a note that each was checked against the drama list, and any episode whose summary could not be expanded because neither a `summary` column nor web access was available.
-5. Flags: slide errors, conflicts between sources, recall notes.
+5. Flags: slide errors, conflicts between sources, recall notes, and every image in which you blacked out patient identifiers.
 6. The files. In FILE MODE give the paths of the HTML and the PDF. In CHAT MODE give the HTML and these steps: open the file in Chrome or Edge, choose the lecture PDF in the bar at the top, and wait for "All pages placed". Then choose Print, then Save as PDF, paper size A4, margins None, background graphics on, headers and footers off. Tell the student that a page marked TOO LONG in the print preview needs splitting, and that they can ask you to split it by its topic number.
-7. Optional publishing offer. Ask whether the student wants to run Stage 5 to upload each finished handout as a separate PDF to Google Drive and create or update one searchable GitHub repository for the subject block, whose GitHub Pages site serves the interactive handouts that the cover QR codes open. Note that you can guide them through connecting Google Drive or GitHub if either connection is not set up yet.
+7. Publishing. When the student gave a destination Google Drive folder or asked to publish, run Stage 5 and report what it saved and published. Otherwise ask whether the student wants it, and note that you can guide them through connecting Google Drive or GitHub if either is not set up yet.
 
-## Stage 5: publish to Google Drive and GitHub (optional)
+## Stage 5: publish to Google Drive and GitHub
 
-Stage 5 is always optional. Never upload files, change Google Drive sharing, create a repository, or push to GitHub unless the student says yes.
+Run Stage 5 after the reply when the student gives a destination Google Drive folder or asks to publish. Without either, ask first. Never change a Drive folder's sharing settings, and never delete a file the student put in the Drive folder or the repository.
 
-### Confirm before writing
+### Settle the targets
 
-Before you create or upload anything, ask the student to confirm three choices:
-
-1. The target Google Drive folder name and sharing setting. Use one folder per subject block, such as `GI I Handouts` or `CVS I Handouts`, and ask whether sharing should stay restricted to specific people or allow anyone with the link to view.
-2. The GitHub repository name and visibility. Use one repository per subject block, such as `gi-1-handouts` or `cvs-1-handouts`. Default to private for course material unless the student chooses public. Say that GitHub Pages, which serves the interactive handouts the QR codes open, needs a public repository on a free account, and that anyone with a page's link can view it, lecture pages included.
-3. Which finished PDFs to upload. If a file or block repository already exists, ask whether to update existing entries or skip duplicates.
+1. **The block's Drive folder.** When the destination the student gives is a parent folder, such as a year folder that holds other blocks, make one folder inside it named after the subject block, such as `GI I` or `NS II`. When the destination already is the block's folder, use it. Inside the block's folder, make a folder named `Original handouts`.
+2. **The block's repository.** One public repository per subject block, named `<subject>-<n>-handouts`, such as `gi-1-handouts`, `ns-2-handouts` or `kub-1-handouts`. GitHub Pages, which serves the interactive handouts the QR codes open, needs a public repository on a free account. Tell the student that anyone with a page's link can view it, lecture pages included.
+3. **Existing files.** If a handout or the repository already exists, update it in place.
 
 ### Check connections first
 
 Test both connections before trying to publish. Never assume a tool is signed in.
 
-- **Google Drive.** Test whether a Google Drive plugin, MCP server, or CLI is installed and signed in, such as `gdrive` or `rclone` with a configured Drive remote.
+- **Google Drive.** Test whether a Google Drive plugin, MCP server, or CLI is installed and signed in, such as `gdrive` or `rclone` with a configured Drive remote. Google Drive for desktop also works: when the Drive is mounted as a folder on this computer, such as `G:\My Drive`, a file copied into it is uploaded. Its local database (`metadata_sqlite_db` in the Google DriveFS folder, table `items`, columns `id` and `local_title`) gives a folder's ID once Drive has synced it.
 - **GitHub.** Run `gh auth status`, or check whether a signed-in GitHub plugin or MCP server is available.
 
 ### Guide missing setup
@@ -338,8 +361,9 @@ If either connection is missing, stop and walk the student through connecting it
 
 ### Upload and publish the block repository
 
-- Upload each handout PDF as a separate individual file in the block's Google Drive folder in lecture order, for example `01-gi-hormones-handout.pdf`. Record every file's Google Drive file ID and view link.
-- Create or update one GitHub repository per subject block, such as `CVS I` or `GI I`. Commit each handout's HTML with its `<lecture>-slides/` folder, and turn on GitHub Pages from the default branch's root (`gh api repos/<owner>/<repo>/pages -X POST -f 'source[branch]=main' -f 'source[path]=/'`), so every cover's interactive QR code opens its page. Never commit the PDFs. They stay in Google Drive, so the repository stays small and text-searchable.
+- Upload each handout PDF as a separate individual file in the block's Google Drive folder in lecture order, for example `01-gi-hormones-handoutPM.pdf`. Record every file's Google Drive file ID and view link.
+- Copy every original lecture PDF that the handouts were made from into the block folder's `Original handouts` folder, under its own file name. These copies are the lecture's own files and keep any patient identifiers their scans show; when Stage 4 redacted images, tell the student which original PDFs still contain them.
+- Create or update the block's public GitHub repository (`gh repo create <owner>/<repo> --public`). Commit each handout's HTML with its `<lecture>-handoutPM-slides/` folder, and turn on GitHub Pages from the default branch's root (`gh api repos/<owner>/<repo>/pages -X POST -f 'source[branch]=main' -f 'source[path]=/'`), so every cover's interactive QR code opens its page. Never commit the PDFs. They stay in Google Drive, so the repository stays small and text-searchable.
 - Make each published page interactive with the study layer:
   - Copy `study/study.css` and `study/study.js` from this prompt's repository (public copy: https://github.com/KAOPUNnawit/gi-1-handouts/tree/main/study) into the block repository's `study/` folder.
   - In each published copy of a handout, and only there, add `<link rel="stylesheet" href="study/study.css?v=HASH">` and `<script src="study/study.js?v=HASH" defer></script>` before `</head>`. Take HASH from the two files' content, so a changed file is never served from cache. The local HTML that the PDFs print from stays without them.
@@ -348,10 +372,10 @@ If either connection is missing, stop and walk the student through connecting it
   - Revealed items are saved per handout in the browser's localStorage. **Reset progress** asks to confirm, then hides everything again and clears the saved state.
   - Pages scale down to the screen width on phones, and printing the web page shows everything.
 - Write a searchable `README.md` in the block repository that includes:
-  - the block name, course code, lecture count, and Google Drive folder link
+  - the block name, course code, lecture count, and the block's Google Drive folder link
   - a Markdown table with one row per lecture listing lecture number, lecture title, lecturer, key topics covered, page count, AC years, an **Interactive** link to its GitHub Pages address, a **View** link (`https://drive.google.com/file/d/<FILE_ID>/view`), and a **Download PDF** link (`https://drive.google.com/uc?export=download&id=<FILE_ID>`)
   - a per-lecture topic list from each handout's cover table of contents, in `README.md` or `TOPICS.md`, so searching a disease, drug, hormone, or mechanism on GitHub jumps straight to the matching downloadable PDF
-- Verify before finishing. Confirm that every uploaded PDF has a non-empty Drive file ID, every row in `README.md` links to its matching Drive file, every Interactive link returns HTTP 200 with its slide images and `study/` files, no PDF is staged in the repository, and `gh repo view` confirms the repository is live.
+- Verify before finishing. Confirm that every file you made has `handoutPM` in its name, every original lecture PDF sits in `Original handouts`, every uploaded PDF has a non-empty Drive file ID, every row in `README.md` links to its matching Drive file, every Interactive link returns HTTP 200 with its slide images and `study/` files, every committed image is the redacted version, no PDF is staged in the repository, and `gh repo view` confirms the repository is live.
 
 ## Template
 
@@ -451,6 +475,7 @@ mjx-container svg { max-width: 100% }
 .qs > li.spotq.first { clear: right }
 .spot { float: right; margin: .3mm 0 .5mm 2mm; position: relative; line-height: 0 }
 .spot img { display: block; height: 16mm; width: auto; max-width: 30mm; object-fit: contain; border: .4pt solid var(--rule); border-radius: .8mm; background: #fff }
+.spot.fig img { height: 30mm; max-width: 46mm }
 .spot b { position: absolute; left: 0; top: 0; background: var(--accent); color: #fff; font-size: .62em; line-height: 1.35; padding: 0 1mm; border-radius: .8mm 0 .8mm 0 }
 .about { font-size: .8em; line-height: 1.4 }
 </style>
@@ -468,7 +493,7 @@ mjx-container svg { max-width: 100% }
   <p class="meta">3 topics · 6 past-paper items from AC70–AC81 · 1 summary page</p>
   </div>
     <div class="qr">
-      <a href="https://OWNER.github.io/BLOCK-REPO/heme-metabolism-handout.html"><!-- inline QR SVG of this address --><span>Interactive handout</span></a>
+      <a href="https://OWNER.github.io/BLOCK-REPO/heme-metabolism-handoutPM.html"><!-- inline QR SVG of this address --><span>Interactive handout</span></a>
       <a href="https://drive.google.com/drive/folders/FOLDER_ID"><!-- inline QR SVG of this address --><span>All Hematology handouts · Google Drive</span></a>
     </div>
   </div>
