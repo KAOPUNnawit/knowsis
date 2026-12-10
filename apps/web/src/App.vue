@@ -23,6 +23,7 @@ const reopened = ref(0);
 let wanted: string | undefined;
 // A screen opened again is a new mount at the address in view, where the router's scroll rule keeps the place.
 function reopen() {
+  wanted = route.fullPath;
   reopened.value++;
   scrollTo(0, 0);
 }
@@ -43,8 +44,9 @@ async function onLink(event: MouseEvent) {
   // the Job out of it and mount the screen again, and whatever is half typed there would be lost. So the click is
   // stopped, and the router is told to stay: that calls off a screen that is still loading from an earlier click.
   // After Back, or an address typed in, the address already names the screen that is loading, and that screen comes.
+  // Before any screen has opened, as when the first one failed to load, no link is the screen in view.
   const plain = event.button === 0 && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
-  if (plain && link.href === `${location.href.split('#')[0]}#${route.path}`) {
+  if (plain && route.matched.length && link.href === `${location.href.split('#')[0]}#${route.path}`) {
     event.preventDefault();
     if (router.options.history.location === route.fullPath) {
       wanted = route.fullPath;
@@ -64,17 +66,14 @@ function closeOnLeaving(event: FocusEvent) {
 // so and offers the address again. The line goes once any screen opens.
 const unloaded = ref<string>();
 router.beforeEach((to) => void (wanted = to.fullPath));
-router.onError((error, to, from) => {
+router.onError((error, to) => {
   console.error(error);
   if (to.fullPath !== wanted) return;
   unloaded.value = to.fullPath;
-  // An address typed in stays in the bar when its screen fails. It goes back to the screen in view, as the router
-  // already puts it back after Back or Forward. On a first load there is no screen in view, and the address stays.
-  if (from !== START_LOCATION && router.options.history.location !== from.fullPath) router.options.history.replace(from.fullPath);
 });
 function retry() {
   const to = unloaded.value!;
-  // On a first load the address is still in the bar: it is taken again, not added a second time.
+  // An address typed in, or asked for on a first load, is still in the bar: it is taken again, not added a second time.
   const again = router.options.history.location === to ? router.replace(to) : router.push(to);
   // The failure is told by the line; the promise says it a second time.
   again.catch(() => undefined);
