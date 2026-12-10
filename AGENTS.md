@@ -45,7 +45,7 @@ pnpm lecture <link or file> --duration 1:38:05   # a Lecture Format file in ./le
 cd companion && uv sync --extra dev && uv run pytest && uv run ruff check
 uv run knowsis-companion doctor          # GPU and backend report
 uv run knowsis-companion transcribe <file> --backend auto
-uv run knowsis-companion serve           # Knowsis Local API on 127.0.0.1:8780
+uv run knowsis-companion serve           # the Knowsis App's API on 127.0.0.1:8780
 SET=cvs-ep1 PRESET=balanced pnpm --filter @knowsis/evals eval   # live and paid; see evals/README.md
 ```
 

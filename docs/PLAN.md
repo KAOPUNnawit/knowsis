@@ -90,7 +90,7 @@ Every pipeline asks for a role (writer, verifier, transcriber), never a specific
 Three ways to run the same pipelines:
 
 - **Knowsis Web:** the app on Vercel (knowsis.vercel.app). Keys stay in your browser. Handouts, decks, Anki, Playground and public YouTube lectures work with no install.
-- **Knowsis Local:** one installer puts the same app on localhost with the Companion. It adds any-source video, local Whisper, local models, ChatGPT sign-in, folder access for large past-paper drives, and batch runs.
+- **Knowsis™ App:** one installer puts the same app on localhost with the Companion. It adds any-source video, local Whisper, local models, ChatGPT sign-in, folder access for large past-paper drives, and batch runs.
 - **Skill Pack:** the pipelines as SKILL.md files for agents people already pay for. Output matches the app because both use the same prompts, schemas and engines.
 
 ## Model gateway

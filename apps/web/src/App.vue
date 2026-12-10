@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
 import { anyConnection, doing, preset } from './ai.ts';
-import { KNOWSIS, PROMAX } from './brand.ts';
+import { APP, KNOWSIS, PROMAX } from './brand.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
@@ -146,7 +146,7 @@ watch(() => route.path, (path) => inGroup(path) && (groupOpen.value = true));
             <span>Add a key or a local model to start.</span>
           </template>
           <span v-if="judging" class="mode on" role="status">Judge mode: AI runs on Knowsis’s account</span>
-          <span v-else class="mode" :class="{ on: local.version }">{{ local.version ? `Knowsis Local · Companion ${local.version}` : 'Knowsis Web' }}</span>
+          <span v-else class="mode" :class="{ on: local.version }">{{ local.version ? `${APP} · Companion ${local.version}` : 'Knowsis Web' }}</span>
           <RouterLink to="/connections">AI connections</RouterLink>
         </div>
       </div>
