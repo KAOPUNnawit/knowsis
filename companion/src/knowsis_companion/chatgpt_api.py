@@ -3,13 +3,21 @@
 Knowsis Studio sends OpenAI's Responses request here and the Companion sends it on with the person's token, which
 never reaches the Studio. Every call is streamed from OpenAI and nothing is stored there (`store: false`), as OpenAI
 asks of apps on a person's computer. No request, answer or token is logged.
+
+The calls to OpenAI are async and hold no thread, so a silent model never keeps the Companion's other routes waiting,
+and a caller that leaves a stream closes the call to OpenAI at once.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
-from typing import Iterator
+import math
+import re
+from concurrent.futures import ThreadPoolExecutor
+from typing import AsyncIterator
 
+import anyio
 import httpx
 
 from .chatgpt import NO_PLAN, ChatGPT, SignInError, Unavailable
@@ -19,11 +27,18 @@ API = "https://api.openai.com/v1"
 # left out, so a caller that sets a temperature still gets an answer.
 UNSUPPORTED = ("background", "conversation", "max_output_tokens", "max_tool_calls", "metadata", "moderation", "multi_agent", "previous_response_id", "prompt", "prompt_cache_retention", "safety_identifier", "temperature", "top_logprobs", "top_p", "truncation", "user")
 WAIT = httpx.Timeout(30, read=600)  # a model may think for minutes between two events
+DEADLINE = 1800  # seconds one model call may take in all: the wait above is per read, and a trickle never trips it
+BODY_LIMIT = 64 * 2**20  # bytes of one request from the Studio
+EVENT_LIMIT = 32 * 2**20  # bytes of one of OpenAI's events, for a caller that asked for no stream
+# Threads for the sign-in's file and its renewals, apart from the pool that the Companion's other routes run in.
+SIGN_IN_THREADS = ThreadPoolExecutor(4, thread_name_prefix="chatgpt-sign-in")
 
 AGAIN = "OpenAI did not accept the ChatGPT sign-in. Sign out in Knowsis, then sign in with ChatGPT again."
 LATER = "ChatGPT plan usage is not available for now. Try again in a moment."
 CLOSED = "OpenAI refused ChatGPT plan usage for this app. Sign out and sign in with ChatGPT again; if it stays, use an API key."
 CUT = "OpenAI's answer stopped before it was complete. Try again."
+LONG = f"OpenAI's answer took more than {DEADLINE // 60} minutes, so the Companion stopped it. Try again."
+SHAPE = 'Send a JSON object whose "input" is a list of items.'
 # OpenAI's codes for plan usage, with the status it answers them with, in Knowsis's words.
 BY_CODE = {
     "subscription_sharing_user_not_eligible": (403, "ChatGPT plan usage is not available for this account or workspace. Use an API key or another Connection."),
@@ -52,65 +67,106 @@ class Refused(Exception):
 
 
 def _refused(status: int | None, problem: object, token: str, otherwise: str) -> Refused:
-    """OpenAI's refusal in Knowsis's words. Its own message is repeated only for a code not known here, and only when
-    it is short and holds no token. `status` is OpenAI's, or None for a failure inside a stream."""
+    """OpenAI's refusal in Knowsis's words. Its own message is repeated only for a code not known here. Its message,
+    code and param are kept only when short and free of the token. `status` is OpenAI's, or None inside a stream."""
     problem = problem if isinstance(problem, dict) else {}
     error = problem["error"] if isinstance(problem.get("error"), dict) else problem
-    code, param, message = (error.get(key) if isinstance(error.get(key), str) and len(error[key]) <= 300 else None for key in ("code", "param", "message"))
+    code, param, message = (error.get(key) if isinstance(error.get(key), str) and len(error[key]) <= 300 and token not in error[key] else None for key in ("code", "param", "message"))
     known = BY_CODE.get(code)
-    said = known[1] if known else BY_STATUS.get(status) or otherwise + (f" It said: {message}" if message and token not in message else "")
+    said = known[1] if known else BY_STATUS.get(status) or otherwise + (f" It said: {message}" if message else "")
     return Refused(status if status and status >= 400 else known[0] if known else 502, said, code, param)
 
 
-def _json(answer: httpx.Response) -> object:
+async def _close(answer: httpx.Response) -> None:
+    with anyio.CancelScope(shield=True):  # closed even when the caller that left cancelled this call
+        await answer.aclose()
+
+
+async def _json(answer: httpx.Response) -> object:
     """An answer's whole body as JSON, or None when it is something else. The answer is closed either way."""
     try:
-        return json.loads(answer.read())
+        return json.loads(await answer.aread())
     except ValueError:
         return None
     finally:
-        answer.close()
+        await _close(answer)
 
 
-def _open(signin: ChatGPT, method: str, url: str, body: dict | None = None) -> tuple[httpx.Response, str]:
+async def _open(signin: ChatGPT, method: str, url: str, body: dict | None = None) -> tuple[httpx.Response, str]:
     """Sends one call with the person's token and answers OpenAI's open 200. A 401 renews the token once, whatever
-    this computer's clock says of it, and the call is sent once more; a redirect is never followed."""
+    this computer's clock says of it, and the call is sent once more; a redirect is never followed. A 401 to a token
+    this Companion got in the last minute is answered as it is, so a page that tries again and again does not renew."""
     refused = None
     while True:
         try:
-            token = signin.access_token(refused)
+            token = await asyncio.get_running_loop().run_in_executor(SIGN_IN_THREADS, signin.access_token, refused)
         except SignInError as error:
             raise Refused(403 if str(error) == NO_PLAN else 401, str(error)) from None
         except Unavailable as error:
             raise Refused(503, str(error)) from None
         try:
-            answer = signin.http.send(signin.http.build_request(method, url, json=body, headers={"Authorization": f"Bearer {token}"}, timeout=WAIT), stream=True)
+            answer = await signin.api.send(signin.api.build_request(method, url, json=body, headers={"Authorization": f"Bearer {token}"}, timeout=WAIT), stream=True)
             if answer.status_code == 200:
                 return answer, token
-            problem = _json(answer)
+            problem = await _json(answer)
         except httpx.HTTPError:
             raise Refused(502, "OpenAI could not be reached. Check the connection, then try again.") from None
-        if answer.status_code != 401 or refused:
+        if answer.status_code != 401 or refused or signin.renewed_lately(token):
             raise _refused(answer.status_code, problem, token, f"OpenAI did not take this request ({answer.status_code}).")
         refused = token
 
 
-def _events(answer: httpx.Response) -> Iterator[bytes]:
-    """OpenAI's events as they arrive. A connection that breaks ends in an error event, so the caller is told."""
+async def _chunks(answer: httpx.Response, until: float) -> AsyncIterator[bytes]:
+    """The answer's bytes as they arrive; TimeoutError once the call has run past its deadline."""
+    chunks = answer.aiter_bytes()
+    while True:
+        with anyio.fail_after(max(until - anyio.current_time(), 0)):
+            chunk = await anext(chunks, None)
+        if chunk is None:
+            return
+        yield chunk
+
+
+async def _events(answer: httpx.Response, until: float) -> AsyncIterator[bytes]:
+    """OpenAI's events as they arrive. A connection that breaks or a call past its deadline ends in an error event,
+    after a blank line so that a break in the middle of a line cannot hide it. A caller that leaves closes the call."""
     try:
-        yield from answer.iter_bytes()
-    except httpx.HTTPError:
-        yield f"event: error\ndata: {json.dumps({'type': 'error', 'code': 'stream_cut', 'message': CUT})}\n\n".encode()
+        async for chunk in _chunks(answer, until):
+            yield chunk
+    except (httpx.HTTPError, TimeoutError) as error:
+        said = LONG if isinstance(error, TimeoutError) else CUT
+        yield f"\n\nevent: error\ndata: {json.dumps({'type': 'error', 'code': 'stream_cut', 'message': said})}\n\n".encode()
     finally:
-        answer.close()
+        await _close(answer)
 
 
-def _whole(answer: httpx.Response, token: str) -> dict:
+async def _data(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """The data of each event by the SSE rules: its `data:` lines joined by newlines, given at the blank line that
+    ends the event. An event of more than EVENT_LIMIT bytes is refused, not held."""
+    buffer, data, after_cr = bytearray(), [], False
+    async for chunk in chunks:
+        chunk, after_cr = chunk[1:] if after_cr and chunk[:1] == b"\n" else chunk, False  # a \r\n split in two
+        buffer += chunk
+        if len(buffer) + sum(map(len, data)) > EVENT_LIMIT:
+            raise Refused(502, "OpenAI's answer was too large for the Companion to read. Try again, or ask for a stream.")
+        if b"\n" not in chunk and b"\r" not in chunk:
+            continue
+        *lines, rest = re.split(rb"\r\n|\r|\n", buffer)
+        buffer, after_cr = bytearray(rest), buffer.endswith(b"\r")
+        for line in lines:
+            if not line and data:
+                yield b"\n".join(data)
+                data = []
+            elif line.startswith(b"data:"):
+                data.append(line[6 if line.startswith(b"data: ") else 5 :])
+
+
+async def _whole(answer: httpx.Response, token: str, until: float) -> dict:
     """The finished response, for a caller that asked for no stream. Only response.completed is an answer."""
     try:
-        for line in answer.iter_lines():
+        async for data in _data(_chunks(answer, until)):
             try:
-                event = json.loads(line[5:]) if line.startswith("data:") else None
+                event = json.loads(data)
             except ValueError:
                 continue
             kind = event.get("type") if isinstance(event, dict) else None
@@ -120,26 +176,45 @@ def _whole(answer: httpx.Response, token: str) -> dict:
                 raise _refused(None, event.get("response") if kind != "error" else event, token, "OpenAI could not finish this answer.")
     except httpx.HTTPError:
         pass
+    except TimeoutError:
+        raise Refused(504, LONG) from None
     finally:
-        answer.close()
+        await _close(answer)
     raise Refused(502, CUT)
 
 
-def responses(signin: ChatGPT, body: object) -> dict | Iterator[bytes]:
-    """One Responses call on the person's plan: OpenAI's events when the caller asked for a stream, else the response."""
+def _finite(number: str) -> float:
+    if not math.isfinite(value := float(number)):  # NaN, Infinity and 1e999: OpenAI's JSON has none of them
+        raise ValueError(number)
+    return value
+
+
+async def responses(signin: ChatGPT, chunks: AsyncIterator[bytes]) -> dict | AsyncIterator[bytes]:
+    """One Responses call on the person's plan: OpenAI's events when the caller asked for a stream, else the response.
+    The request is read and checked before any token is taken."""
+    raw = bytearray()
+    async for chunk in chunks:
+        raw += chunk
+        if len(raw) > BODY_LIMIT:
+            raise Refused(413, f"This request is larger than {BODY_LIMIT // 2**20} MB, the most the Companion sends to OpenAI.")
+    try:
+        body = json.loads(raw, parse_constant=_finite, parse_float=_finite)
+    except (ValueError, RecursionError):
+        body = None
     if not isinstance(body, dict) or not isinstance(body.get("input"), list):
-        raise Refused(400, 'Send a JSON object whose "input" is a list of items.')
+        raise Refused(400, SHAPE)
     if any(isinstance(item, dict) and item.get("role") == "system" for item in body["input"]):
         raise Refused(400, 'Put system text in "instructions": OpenAI refuses an input item whose role is "system" on ChatGPT plan usage.')
+    until = anyio.current_time() + DEADLINE
     sent = {key: value for key, value in body.items() if key not in UNSUPPORTED} | {"store": False, "stream": True}
-    answer, token = _open(signin, "POST", f"{API}/responses", sent)
-    return _events(answer) if body.get("stream") is True else _whole(answer, token)
+    answer, token = await _open(signin, "POST", f"{API}/responses", sent)
+    return _events(answer, until) if body.get("stream") is True else await _whole(answer, token, until)
 
 
-def models(signin: ChatGPT) -> dict:
+async def models(signin: ChatGPT) -> dict:
     """The models OpenAI lists for the signed-in account."""
     try:
-        listed = _json(_open(signin, "GET", f"{API}/models")[0])
+        listed = await _json((await _open(signin, "GET", f"{API}/models"))[0])
     except httpx.HTTPError:
         listed = None
     if not isinstance(listed, dict) or not isinstance(listed.get("models"), list):

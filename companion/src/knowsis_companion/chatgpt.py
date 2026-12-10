@@ -43,11 +43,14 @@ REFRESH_BEFORE = 300  # seconds of an access token's hour left when it is replac
 ATTEMPT_LASTS = 600  # seconds a started sign-in waits for its callback
 ATTEMPT_ALONE = 30  # seconds in which no other sign-in may take its place
 LOCK_WAIT = 60  # seconds to wait for another Companion that holds the sign-in's file
+SIGN_OUT_WAIT = 5  # seconds sign-out waits for it before it says so
+RENEWED_LATELY = 60  # seconds in which a 401 to a token this Companion just got renews nothing
 
 NOT_STARTED = "This sign-in was not started here, or it was used or left too long. Start it again from Knowsis."
 UNCHECKED = "OpenAI's answer could not be checked, so nobody was signed in. Start it again from Knowsis."
 NO_PLAN = "This sign-in does not include ChatGPT plan usage. Sign in again and allow it, or use an API key."
 FILE = "The ChatGPT sign-in could not be saved or read on this computer. Try again in a moment."
+BUSY = "The ChatGPT sign-in's file is in use by another Knowsis App on this computer. Try again in a moment."
 STR, NUM, OPT = (str,), (int, float), (str, type(None))
 
 
@@ -89,30 +92,38 @@ class ChatGPT:
         self.redirect_uri = redirect_uri
         self.path = Path(home or os.environ.get("KNOWSIS_HOME") or Path.home() / ".knowsis").expanduser().resolve() / "chatgpt.json"
         self.http = http or httpx.Client(timeout=30)
+        self.api = httpx.AsyncClient()  # model calls (chatgpt_api.py)
         self.now, self.browser = now, browser or webbrowser.open
         self.pending: dict | None = None
         # One lock for the file and the attempt: a reader never meets a half-made write, and two requests never
         # send the same rotating refresh token. A second lock, a file beside the sign-in's, holds across processes.
         self.lock = threading.Lock()
         self.across = filelock.FileLock(self.path.with_name("chatgpt.lock"), timeout=LOCK_WAIT)
+        self.renewed = ("", 0.0)  # the access token this Companion got last from a renewal, and when
+        self.unsaved: dict | None = None  # a renewal the file could not take, kept here until it does
 
     @contextmanager
-    def _held(self):
+    def _held(self, wait: float | None = None):
         """One caller at a time on the sign-in's file, in this Companion and in any other that shares the folder:
-        the second one waits, then reads what the first one wrote."""
-        with self.lock:
-            try:
-                self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                self.across.acquire()
-            except OSError:  # filelock's Timeout is one
-                raise Unavailable(FILE) from None
-            try:
+        the second one waits, then reads what the first one wrote. The file lock holds across threads too, and the
+        lock in this process is taken only once it is held, so the status never waits behind a waiter."""
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self.across.acquire(timeout=LOCK_WAIT if wait is None else wait)
+        except filelock.Timeout:
+            raise Unavailable(BUSY) from None
+        except OSError:
+            raise Unavailable(FILE) from None
+        try:
+            with self.lock:
                 yield
-            finally:
-                self.across.release()
+        finally:
+            self.across.release()
 
     def _read(self) -> dict:
         """The saved sign-in. A file the Companion would not have written is set aside beside it, never written over."""
+        if self.unsaved:
+            return dict(self.unsaved)
         try:
             try:
                 state = json.loads(_patiently(self.path.read_bytes))
@@ -143,10 +154,22 @@ class ChatGPT:
                     out.flush()
                     os.fsync(out.fileno())  # on the disk before it replaces the file before
                 _patiently(os.replace, temporary, self.path)
+                self.unsaved = None
             finally:
                 Path(temporary).unlink(missing_ok=True)  # a write that failed leaves no second copy of the tokens
         except OSError:
             raise Unavailable(FILE) from None
+
+    def _keep(self, state: dict) -> None:
+        """Writes a renewal. OpenAI has already spent the refresh token before it, so when the file cannot take it the
+        new tokens stay here, are used, and are written on the next call."""
+        try:
+            self._write(state)
+        except Unavailable:
+            self.unsaved = state
+
+    def renewed_lately(self, token: str) -> bool:
+        return self.renewed[0] == token and self.now() - self.renewed[1] < RENEWED_LATELY
 
     def status(self) -> dict:
         with self.lock:
@@ -248,6 +271,8 @@ class ChatGPT:
         """
         with self._held():
             state = self._read()
+            if self.unsaved:
+                self._keep(state)
             tokens = state.get("tokens")
             if not tokens:
                 raise SignInError("Sign in with ChatGPT first.")
@@ -264,7 +289,8 @@ class ChatGPT:
             body = answer.json()
             if answer.status_code == 200:
                 tokens = self._kept(body, state["tokens"])
-                self._write({**state, "tokens": tokens})
+                self.renewed = (tokens["access_token"], self.now())
+                self._keep({**state, "tokens": tokens})
                 return tokens
         except (httpx.HTTPError, ValueError):
             raise Unavailable("OpenAI could not be reached to renew the ChatGPT sign-in. Try again in a moment.") from None
@@ -284,7 +310,7 @@ class ChatGPT:
         False when OpenAI did not confirm: the tokens are gone from this computer either way. The client id and the
         host id stay, because OpenAI keeps the registration and the next sign-in names it.
         """
-        with self._held():
+        with self._held(SIGN_OUT_WAIT):  # then it says the file is in use, and changes nothing
             self.pending = None
             state = self._read()
             tokens = state.pop("tokens", None)

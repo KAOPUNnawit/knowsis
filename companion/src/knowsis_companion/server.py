@@ -8,7 +8,6 @@ file on this computer. It answers only to this computer's own names, so a domain
 from __future__ import annotations
 
 import html
-import json
 import logging
 import os
 import shutil
@@ -22,7 +21,6 @@ from typing import Callable
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
-from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__, chatgpt_api, hardware, sources
@@ -239,10 +237,11 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
     def chatgpt_sign_out() -> dict:
         return {"signedIn": False, "revoked": signin.sign_out()}
 
-    def from_knowsis(request: Request) -> None:
+    async def from_knowsis(request: Request) -> None:
         # The two routes below spend the person's ChatGPT plan, so they answer only a page of Knowsis. A request that
         # names no origin (a program on this computer, or an image or a link on any page) is refused here, unlike on
-        # the rest of the Companion.
+        # the rest of the Companion. This check and the two routes are async: they never wait in the thread pool that
+        # /health and the other routes need.
         if request.headers.get("origin") not in allowed:
             raise chatgpt_api.Refused(403, "Only Knowsis Studio may use the ChatGPT sign-in for AI through the Companion.")
 
@@ -252,16 +251,12 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
 
     @app.post("/chatgpt/v1/responses", dependencies=[Depends(from_knowsis)])
     async def chatgpt_responses(request: Request):
-        try:
-            body = json.loads(await request.body())
-        except ValueError:
-            body = None
-        answer = await run_in_threadpool(chatgpt_api.responses, signin, body)
+        answer = await chatgpt_api.responses(signin, request.stream())
         return answer if isinstance(answer, dict) else StreamingResponse(answer, media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
     @app.get("/chatgpt/v1/models", dependencies=[Depends(from_knowsis)])
-    def chatgpt_models() -> dict:
-        return chatgpt_api.models(signin)
+    async def chatgpt_models() -> dict:
+        return await chatgpt_api.models(signin)
 
     return app
 

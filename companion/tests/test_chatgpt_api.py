@@ -422,6 +422,18 @@ def test_while_openai_refuses_every_token_the_sign_in_is_renewed_once_a_minute_a
     assert refreshes(openai) == 2 and len(openai.asked) == 33
 
 
+def test_twenty_calls_at_once_all_answer_and_renew_the_sign_in_once(c, openai, clock):
+    clock.t += 3600
+    openai.slow = 0.2
+    got: list[int] = []
+    calls = [threading.Thread(target=lambda: got.append(c.post("/chatgpt/v1/responses", json=ASK, headers=FROM).status_code), daemon=True) for _ in range(20)]
+    for one in calls:
+        one.start()
+    for one in calls:
+        one.join(20)
+    assert got == [200] * 20 and refreshes(openai) == 1
+
+
 def sse_events(stream: bytes) -> list[str]:
     """The data of each event, as a browser's SSE parser reads it."""
     events, data = [], []
