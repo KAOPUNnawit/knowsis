@@ -250,7 +250,7 @@ describe('pages and build Stages', () => {
     const taken = await runHandout(written, retry.deps, 'build');
     expect(taken.pages[1]).toEqual(clean);
     expect(taken.issues).toEqual([]);
-    expect(JSON.stringify(retry.gateway.calls[0]!.content)).toContain('never merge bullets with \\" · \\"');
+    expect(JSON.stringify(retry.gateway.calls[0]!.content)).toContain('never join facts with \\" · \\"');
   });
 
   it('keeps a page that stays too long as an issue after two shortenings', async () => {

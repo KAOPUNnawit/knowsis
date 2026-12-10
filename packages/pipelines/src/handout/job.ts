@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
 import { handoutClaims, issueFlag } from './claims.ts';
 import { type DramaRow, PlacedHook, hookCandidates, pickHooks } from './hooks.ts';
+import { JOINS_FACTS } from '../one-fact.ts';
 import { readNumbering } from './numbering.ts';
 import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummaries, writeTopicPage } from './pages.ts';
 import { PaperFile, PaperReport, PoolItem, buildPool, capPerTopic, readPaper, topicOutline } from './papers.ts';
@@ -396,8 +397,9 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       for (const { topic } of fixable) {
         const answer = await shortenTopicPage(deps.gateway, pages[topic]!, current.plan!.topics[topic]!);
         calls.push(...logAnswers('build', [answer], clock(deps), `t${topic + 1}`));
-        // A shortened page that breaks a citation rule is worse than a long one: keep the long one.
-        if (checkTopicPage(answer.data, current.plan!.topics[topic]!).every((p) => !p.includes('cites PDF page'))) {
+        // A shortened page that breaks a citation rule or joins facts with " · " is worse than a long one: keep the long one.
+        const items = current.pool.filter((item) => item.topic === topic + 1);
+        if (checkTopicPage(answer.data, current.plan!.topics[topic]!, items).every((p) => !p.includes('cites PDF page') && !p.includes(JOINS_FACTS))) {
           pages[topic] = answer.data;
           notes.push(`Topic ${topic + 1} ran long; the writer shortened it.`);
         }

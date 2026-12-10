@@ -289,7 +289,7 @@ export async function shortenTopicPage(gateway: Gateway, page: TopicPage, topic:
     content: [
       {
         type: 'text',
-        text: `This page for "${topic.title}" is too long for one A4 page even at the smallest type. Return it with about a quarter fewer words: merge or drop the least examinable bullets, drop the diagram or a memory aid before dropping a key fact, and keep every remaining bullet's pages.\n\n${JSON.stringify(page)}`,
+        text: `This page for "${topic.title}" is too long for one A4 page even at the smallest type. Return it with about a quarter fewer words: merge or drop the least examinable bullets (a merged bullet still holds one fact, so never join facts with " · "), drop the diagram or a memory aid before dropping a key fact, and keep every remaining bullet's pages.\n\n${JSON.stringify(page)}`,
       },
     ],
   });
