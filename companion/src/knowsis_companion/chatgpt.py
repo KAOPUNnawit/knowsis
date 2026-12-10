@@ -194,7 +194,7 @@ class ChatGPT:
                     raise ValueError
             except httpx.HTTPError:
                 raise Unavailable("OpenAI could not be reached. Check the connection, then start the sign-in again.") from None
-            except (jwt.PyJWTError, KeyError, ValueError, TypeError, AttributeError):
+            except (jwt.PyJWTError, KeyError, ValueError, TypeError):
                 raise SignInError(UNCHECKED) from None
             if "tokens" in state and state["account"]["sub"] != who["sub"]:
                 raise SignInError("Another ChatGPT account is signed in here. Sign out in Knowsis first, then sign in again.")

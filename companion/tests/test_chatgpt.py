@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from knowsis_companion import chatgpt
 from knowsis_companion.chatgpt import ChatGPT, SignInError, Unavailable
-from knowsis_companion.server import HideSignInCode, create_app
+from knowsis_companion.server import HideSignInCode, create_app, serve
 
 REDIRECT = "http://127.0.0.1:8780/auth/callback"
 CLIENT = "oaiapp_issued123"
@@ -462,6 +462,12 @@ def test_the_real_app_sends_the_browser_back_to_127_0_0_1_on_its_own_port(monkey
         c = TestClient(create_app(**args), base_url="http://127.0.0.1:8780")
         assert c.post("/chatgpt/sign-in").json() == {"started": True}
         assert query(no_real_browser[-1])["redirect_uri"] == f"http://127.0.0.1:{port}/auth/callback"
+    # The serve command hands its port on.
+    served = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **options: served.append(app))
+    serve(port=9001)
+    assert TestClient(served[0], base_url="http://127.0.0.1:9001").post("/chatgpt/sign-in").json() == {"started": True}
+    assert query(no_real_browser[-1])["redirect_uri"] == "http://127.0.0.1:9001/auth/callback"
 
 
 def test_the_email_on_the_page_is_text_not_markup(signin, openai):
