@@ -18,6 +18,7 @@ void detectCompanion();
 void checkJudge();
 
 const route = useRoute();
+const router = useRouter();
 // On a phone the sidebar is a bar with a Menu button. The menu closes when a link is chosen, on Escape, on a tap on the
 // screen below, when focus moves on to that screen, and when the browser goes back or forward. The first screen
 // finishing its load does not close it, so a menu opened meanwhile stays open.
@@ -38,8 +39,19 @@ function onKey(event: KeyboardEvent) {
 // Escape closes the menu wherever the focus is, so the key is heard on the page while the menu is open.
 watch(menuOpen, (open) => (open ? document.addEventListener('keydown', onKey) : document.removeEventListener('keydown', onKey)));
 // Heard before the link itself hears the click: a screen already loaded opens at once, and that closes the menu first.
-async function closeOnLink(event: MouseEvent) {
-  if (!menuOpen.value || !(event.target as Element).closest('a')) return;
+async function onLink(event: MouseEvent) {
+  const link = (event.target as Element).closest('a');
+  if (!link) return;
+  // A link to the bare address of the screen in view asks for nothing new. Followed from a Job's address it would take
+  // the Job out of it and mount the screen again, and whatever is half typed there would be lost. So the click is
+  // stopped, and the router is told to stay: that calls off a screen that is still loading from an earlier click.
+  // After Back, or an address typed in, the address already names the screen that is loading, and that screen comes.
+  const plain = event.button === 0 && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
+  if (plain && link.href === `${location.href.split('#')[0]}#${route.path}`) {
+    event.preventDefault();
+    if (router.options.history.location === route.fullPath) void router.push(route.fullPath);
+  }
+  if (!menuOpen.value) return;
   menuOpen.value = false;
   // The chosen link is hidden with the menu; the focus goes on to the screen, not back to the top of the page.
   await nextTick();
@@ -67,14 +79,14 @@ const main = [
   { to: '/case', label: 'Case presentation' },
   { to: '/spot', label: 'Spot test' },
   { to: '/playground', label: 'Playground' },
-  { to: '/gallery', label: 'Gallery' },
+  { to: '/mdcu', label: 'For MDCU' },
   { to: '/misc', label: 'Miscellaneous' },
 ];
 </script>
 
 <template>
   <div class="app">
-    <aside class="side" aria-label="Knowsis" @click.capture="closeOnLink" @focusout="closeOnLeaving">
+    <aside class="side" aria-label="Knowsis" @click.capture="onLink" @focusout="closeOnLeaving">
       <div class="brand">
         <!-- eslint-disable-next-line vue/no-v-html -- the shapes come from our own favicon.svg -->
         <svg width="24" height="24" :viewBox="MARK.viewBox" fill="currentColor" aria-hidden="true" v-html="MARK.shapes" />

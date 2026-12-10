@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
 import { handoutClaims, issueFlag } from './claims.ts';
 import { type DramaRow, PlacedHook, hookCandidates, pickHooks } from './hooks.ts';
+import { JOINS_FACTS } from '../one-fact.ts';
 import { readNumbering } from './numbering.ts';
 import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummaries, writeTopicPage } from './pages.ts';
 import { PaperFile, PaperReport, PoolItem, buildPool, capPerTopic, readPaper, topicOutline } from './papers.ts';
@@ -347,8 +348,8 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     current = { ...current, flags: [...current.flags.filter((f) => f.kind !== 'answer-uncertain'), ...uncertain] };
     const written = current.pages.flatMap((p) => (p ? [p] : []));
     if (current.summaries.length === 0) {
-      const { summaries, answers } = await writeSummaries(deps.gateway, { topics: plan.topics, pages: written });
-      current = { ...current, summaries, log: [...current.log, ...logAnswers('pages', answers, clock(deps), 'sum')] };
+      const { summaries, problems, answers } = await writeSummaries(deps.gateway, { topics: plan.topics, pages: written });
+      current = { ...current, summaries, issues: [...current.issues, ...problems.map((message) => ({ stage: 'pages' as const, message: `Summary pages: ${message}` }))], log: [...current.log, ...logAnswers('pages', answers, clock(deps), 'sum')] };
       await deps.save(current);
     }
     if (job.profile.hooks && deps.dramas?.length && current.hooks.length === 0) {
@@ -396,8 +397,19 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       for (const { topic } of fixable) {
         const answer = await shortenTopicPage(deps.gateway, pages[topic]!, current.plan!.topics[topic]!);
         calls.push(...logAnswers('build', [answer], clock(deps), `t${topic + 1}`));
-        // A shortened page that breaks a citation rule is worse than a long one: keep the long one.
-        if (checkTopicPage(answer.data, current.plan!.topics[topic]!).every((p) => !p.includes('cites PDF page'))) {
+        // A shortened page that newly breaks a citation rule or newly joins facts with " · " is worse than a long one:
+        // keep the long one. A citation problem or dotted text the long page already has does not count against the
+        // shorter page, as many times as the long page has it. Dotted text is told by the words its problem quotes (the
+        // first 80 characters) and its fix hint, so rewording the bullet or stem it hangs on changes nothing.
+        const items = current.pool.filter((item) => item.topic === topic + 1);
+        const worse = (page: TopicPage) =>
+          checkTopicPage(page, current.plan!.topics[topic]!, items)
+            .filter((p) => p.includes('cites PDF page') || p.includes(JOINS_FACTS))
+            .map((p) => (p.includes(JOINS_FACTS) ? p.slice(p.indexOf(JOINS_FACTS)) : p));
+        const had = worse(pages[topic]!);
+        const now = worse(answer.data);
+        const count = (list: string[], p: string) => list.filter((q) => q === p).length;
+        if (now.every((p) => count(now, p) <= count(had, p))) {
           pages[topic] = answer.data;
           notes.push(`Topic ${topic + 1} ran long; the writer shortened it.`);
         }

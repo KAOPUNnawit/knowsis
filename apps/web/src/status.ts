@@ -44,3 +44,21 @@ export function jobStatus(job: AnyJob, run: Run = {}): JobStatus {
   const open = kind.open(job);
   return open ? { state: 'review', open } : { state: 'done' };
 }
+
+/** What a Job's status says at the right end of its Recent row, how that reads, and what a screen reader or a notification says of it. */
+export function statusWords(status: JobStatus): { note?: string; tone?: string; words: string } {
+  switch (status.state) {
+    case 'running':
+      return { words: status.fraction === undefined ? 'running' : `running, ${Math.round(status.fraction * 100)} percent` };
+    case 'stopped':
+      return { note: 'Stopped', tone: 'bad', words: `Stopped: ${status.reason}` };
+    case 'waiting':
+      return { note: 'Approve plan', tone: 'warn', words: 'Approve plan' };
+    case 'review':
+      return { note: `Review ${status.open}`, tone: 'warn', words: `Review ${status.open} open ${status.open === 1 ? 'Flag' : 'Flags'}` };
+    case 'paused':
+      return { note: `${status.done} of ${status.of}`, words: `${status.done} of ${status.of} Stages done` };
+    case 'done':
+      return { words: 'done' };
+  }
+}

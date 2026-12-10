@@ -10,7 +10,7 @@ const handout = (id: string, flags = 0, title = 'Heme', createdAt = at(0)) => ({
 });
 const deck = (id: string) => ({ id, kind: 'deck', createdAt: new Date().toISOString(), course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [] });
 
-/** Stores Jobs with the files of their source, then opens the Gallery with the menu open. */
+/** Stores Jobs with the files of their source, then opens the For MDCU screen with the menu open. */
 async function seed(page: Page, jobs: Array<{ save: 'saveJob' | 'saveDeck' | 'saveLecture' | 'saveCase' | 'saveSpot'; job: { id: string } }>) {
   await connect(page);
   await page.goto('#/library');
@@ -23,8 +23,8 @@ async function seed(page: Page, jobs: Array<{ save: 'saveJob' | 'saveDeck' | 'sa
       await store[save](job);
     }
   }, jobs);
-  await page.goto('#/gallery');
-  await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
+  await page.goto('#/mdcu');
+  await expect(page.getByRole('heading', { name: 'For MDCU', level: 1 })).toBeVisible();
   await openMenu(page);
 }
 
@@ -180,8 +180,8 @@ test('a long model name breaks inside the sidebar and leaves it its width', asyn
 
 test('with no Jobs the sidebar has no history', async ({ page }) => {
   await connect(page);
-  await page.goto('#/gallery');
-  await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
+  await page.goto('#/mdcu');
+  await expect(page.getByRole('heading', { name: 'For MDCU', level: 1 })).toBeVisible();
   await openMenu(page);
   await expect(recent(page)).toHaveCount(0);
 });
@@ -259,6 +259,74 @@ for (const address of ['#/tutoring?job=d-k1', '#/tutoring']) {
   });
 }
 
+test('the menu’s own link to the screen in view leaves the screen, its address and a half-typed form alone', async ({ page }) => {
+  await seed(page, [{ save: 'saveDeck', job: deck('d-k1') }, { save: 'saveDeck', job: { ...deck('d-k2'), course: 'Renal I', createdAt: at(5) } }]);
+  await page.goto('#/library');
+  await page.goto('#/tutoring?job=d-k1');
+  await page.getByRole('button', { name: 'New deck' }).click();
+  const course = page.getByLabel('Course or block');
+  await course.fill('Heme I');
+  await openMenu(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Peer Tutoring Studio' }).click();
+  await expect(course).toHaveValue('Heme I');
+  await expect(page).toHaveURL(/#\/tutoring\?job=d-k1$/);
+
+  // Another Job named in the address still opens on this screen, and Back goes to the screen before this one.
+  await openMenu(page);
+  await recent(page).getByRole('link', { name: /^Renal I, Deck/ }).click();
+  await expect(page).toHaveURL(/#\/tutoring\?job=d-k2$/);
+  await expect(course).toHaveCount(0);
+  await openMenu(page);
+  await expect(recent(page).getByRole('link', { name: /^Renal I, Deck/ })).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/tutoring\?job=d-k1$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/library$/);
+});
+
+test('the link to the screen in view, pressed while another screen is still loading, stays on the screen in view', async ({ page }) => {
+  await seed(page, [{ save: 'saveDeck', job: deck('d-k1') }]);
+  await page.goto('#/tutoring?job=d-k1');
+  await page.getByRole('button', { name: 'New deck' }).click();
+  const course = page.getByLabel('Course or block');
+  await course.fill('Heme I');
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/MiscView\.vue/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const links = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
+  await openMenu(page);
+  await links.filter({ hasText: 'Miscellaneous' }).click();
+  await openMenu(page);
+  await links.filter({ hasText: 'Peer Tutoring Studio' }).click();
+  release();
+  // The held screen would open about now, were it still wanted.
+  await page.waitForTimeout(1500);
+  await expect(page).toHaveURL(/#\/tutoring\?job=d-k1$/);
+  await expect(course).toHaveValue('Heme I');
+});
+
+test('the link to the screen in view does not call off a screen the address already names', async ({ page }) => {
+  await seed(page, [{ save: 'saveDeck', job: deck('d-k1') }]);
+  await page.goto('#/tutoring?job=d-k1');
+  await expect(page.getByRole('button', { name: 'New deck' })).toBeVisible();
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/MiscView\.vue/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  // The address moves first, as it does on Back or when it is typed; the screen it names is still loading.
+  await page.evaluate(() => (location.hash = '#/misc'));
+  await openMenu(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link').filter({ hasText: 'Peer Tutoring Studio' }).click();
+  release();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Miscellaneous');
+  await expect(page).toHaveURL(/#\/misc$/);
+});
+
 // A saved Job of each kind, its screen, and the function that saves it.
 const KINDS = {
   deck: { screen: 'tutoring', save: 'saveDeck', title: 'CVS I', job: { course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [] } },
@@ -274,8 +342,8 @@ const full = (kind: keyof typeof KINDS, id: string) => ({ id, kind, createdAt: a
 for (const kind of ['deck', 'case', 'spot'] as const) {
   test(`a ${kind} this tab stores changes its row with no change of screen`, async ({ page }) => {
     await connect(page);
-    await page.goto('#/gallery');
-    await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
+    await page.goto('#/mdcu');
+    await expect(page.getByRole('heading', { name: 'For MDCU', level: 1 })).toBeVisible();
     await openMenu(page);
     await expect(recent(page)).toHaveCount(0);
     await page.evaluate(async ({ save, job }) => (await import(/* @vite-ignore */ '/knowsis/src/jobs.ts'))[save](job as never), { save: KINDS[kind].save, job: full(kind, 's-1') });

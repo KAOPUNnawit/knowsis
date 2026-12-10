@@ -5,6 +5,7 @@ import type { PaperFile } from '../handout/papers.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
 import { checkAnswers } from './questions.ts';
+import { expectRule } from '../one-fact.fixture.ts';
 
 const reg: LectureSource = {
   id: 'reg', name: 'Regulation of BP.pdf', pageCount: 3,
@@ -228,6 +229,18 @@ describe('deck questions', () => {
     const html = renderDeck(deckDoc(done, (s, p) => `img/${s}-${p}.jpg`), 'student');
     expect(html).toContain('"t":"q","id":"R1","src":"AC70 · AC72","core":true,"keep":true');
     expect(html).toContain('"a":1,"ex":"The carotid sinus nerve is a branch of CN IX."');
+  });
+
+  it('tells the answers writer the one-fact rule', async () => {
+    const gateway = recordedGateway({
+      'deck.plan': [plan],
+      'deck.cards': [cards],
+      'deck.papers': [{ items: [{ number: '1', stem: STEM, options: OPTS, topic: 1, answer: null, gloss: null }] }],
+      'deck.answers': [{ answers: [{ id: 'ac-1', answer: 'B', explanation: 'The carotid sinus nerve is a branch of CN IX.', basis: 'handout', recallNote: null, core: true }] }],
+    });
+    const job = newDeckJob('q3', [reg], { course: 'CVS I', brand: 'Peer support 82', papers: [paper('AC70', 'AC70 CVS.pdf')] });
+    await runDeck(job, deps(gateway), 'answers');
+    expectRule(gateway.calls, 'deck.answers');
   });
 
   it('keeps an official key and shows an uncertain answer as uncertain, never as a guessed letter', () => {

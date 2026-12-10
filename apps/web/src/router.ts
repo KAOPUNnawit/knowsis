@@ -18,7 +18,9 @@ export const router = createRouter({
     { path: '/spot', name: 'spot', component: () => import('./views/SpotView.vue') },
     { path: '/spot/review', name: 'spot-review', component: () => import('./views/SpotReviewView.vue') },
     { path: '/playground', name: 'playground', component: () => import('./views/PlaygroundView.vue') },
-    { path: '/gallery', name: 'gallery', component: () => import('./views/GalleryView.vue') },
+    { path: '/mdcu', name: 'mdcu', component: () => import('./views/MdcuView.vue') },
+    // The screen was the Gallery; an old link still opens it.
+    { path: '/gallery', redirect: '/mdcu' },
     { path: '/misc', name: 'misc', component: () => import('./views/MiscView.vue') },
     { path: '/review', name: 'review', component: () => import('./views/ReviewView.vue') },
     { path: '/guide', name: 'guide', component: () => import('./views/GuideView.vue') },

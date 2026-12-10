@@ -203,6 +203,10 @@ describe('deck fact-check', () => {
     expect(after.item).toMatchObject({ flag: 'The recalled stem may have named the aortic arch.' });
     expect(before.thai).toBeDefined();
     expect(after.thai).toEqual(before.thai);
+    // Typed in the line form, the fix keeps them too.
+    const typed = shown(await decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', 'Answer:\nCN X\nThe vagus carries the aortic arch afferents.', open));
+    expect((typed.item as { ans: string }).ans).toContain('CN <b>X</b>');
+    expect(typed.thai).toEqual(before.thai);
   });
 
   it('keeps an open item’s marked answer and Thai reasons when a fix repeats an answer with a full stop inside without its marks', async () => {
