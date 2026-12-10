@@ -398,9 +398,13 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
         const answer = await shortenTopicPage(deps.gateway, pages[topic]!, current.plan!.topics[topic]!);
         calls.push(...logAnswers('build', [answer], clock(deps), `t${topic + 1}`));
         // A shortened page that newly breaks a citation rule or newly joins facts with " · " is worse than a long one:
-        // keep the long one. A problem the long page already has does not count against the shorter page.
+        // keep the long one. A citation problem or dotted text the long page already has does not count against the
+        // shorter page; dotted text is told by its own words, so rewording the bullet or stem it hangs on changes nothing.
         const items = current.pool.filter((item) => item.topic === topic + 1);
-        const worse = (page: TopicPage) => checkTopicPage(page, current.plan!.topics[topic]!, items).filter((p) => p.includes('cites PDF page') || p.includes(JOINS_FACTS));
+        const worse = (page: TopicPage) =>
+          checkTopicPage(page, current.plan!.topics[topic]!, items)
+            .filter((p) => p.includes('cites PDF page') || p.includes(JOINS_FACTS))
+            .map((p) => (p.includes(JOINS_FACTS) ? p.slice(p.indexOf(JOINS_FACTS)) : p));
         const had = new Set(worse(pages[topic]!));
         if (worse(answer.data).every((p) => had.has(p))) {
           pages[topic] = answer.data;
