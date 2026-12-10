@@ -7,12 +7,14 @@ import logging
 import os
 import threading
 import time
+import webbrowser
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi.testclient import TestClient
 
 from knowsis_companion import chatgpt
@@ -24,6 +26,8 @@ CLIENT = "oaiapp_issued123"
 FULL = "chatgpt.tokens.use.direct email offline_access openid profile resource.invoke"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+RSA_JWK = {**jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key(), as_dict=True), "kid": "k1"}
+EC_JWK = {**jwt.algorithms.ECAlgorithm.to_jwk(ec.generate_private_key(ec.SECP256R1()).public_key(), as_dict=True), "kid": "k1"}
 
 
 class FakeOpenAI:
@@ -33,9 +37,12 @@ class FakeOpenAI:
         self.calls: list[tuple[str, dict]] = []
         self.issued = 0
         self.scope = FULL
-        self.id_token: dict = {}  # claims to change in the next ID token; "key" swaps the signing key
+        self.id_token: dict = {}  # claims to change in the next ID token (None leaves one out); "key" swaps the signing key
+        self.exchange = None  # given the usual answer to a code exchange, answers the body to send instead
+        self.jwks: object = {"keys": [RSA_JWK]}
         self.refresh: tuple[int, dict] | Exception | None = None  # what the next refresh answers, when not a success
-        self.revoke: list[int] = [200]
+        self.revoke: int | Exception = 200
+        self.on_revoke = lambda: None
         self.slow = 0.0
         self.nonce = ""
 
@@ -43,6 +50,7 @@ class FakeOpenAI:
         self.issued += 1
         claims = {"iss": chatgpt.ISSUER, "aud": CLIENT, "sub": "user-abc", "email": "ploy@example.com", "nonce": self.nonce, "iat": int(time.time()), "exp": int(time.time()) + 600}
         claims.update({k: v for k, v in self.id_token.items() if k != "key"})
+        claims = {k: v for k, v in claims.items() if v is not None}
         signed = jwt.encode(claims, self.id_token.get("key", KEY), algorithm="RS256", headers={"kid": "k1"})
         return {"access_token": f"access-{self.issued}", "refresh_token": f"refresh-{self.issued}", "id_token": signed, "token_type": "Bearer", "expires_in": 3600, "scope": self.scope}
 
@@ -51,9 +59,12 @@ class FakeOpenAI:
         form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
         self.calls.append((url, form))
         if url == chatgpt.JWKS:
-            return httpx.Response(200, json={"keys": [{**jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key(), as_dict=True), "kid": "k1"}]})
+            return httpx.Response(200, json=self.jwks)
         if url == chatgpt.REVOKE:
-            return httpx.Response(self.revoke.pop(0) if len(self.revoke) > 1 else self.revoke[0])
+            self.on_revoke()
+            if isinstance(self.revoke, Exception):
+                raise self.revoke
+            return httpx.Response(self.revoke)
         assert url == chatgpt.TOKEN and request.headers["content-type"] == "application/x-www-form-urlencoded"
         if form["grant_type"] == "refresh_token":
             time.sleep(self.slow)
@@ -61,6 +72,9 @@ class FakeOpenAI:
                 raise self.refresh
             if self.refresh:
                 return httpx.Response(self.refresh[0], json=self.refresh[1])
+        elif self.exchange:
+            body = self.exchange(self.tokens())
+            return httpx.Response(200, content=body if isinstance(body, bytes) else json.dumps(body).encode())
         return httpx.Response(200, json=self.tokens())
 
     def to(self, url: str) -> list[dict]:
@@ -85,18 +99,35 @@ def clock():
     return Clock()
 
 
+@pytest.fixture(autouse=True)
+def no_real_browser(monkeypatch):
+    """No test opens a browser on this computer: the addresses the default browser would have opened are kept here."""
+    seen: list[str] = []
+    monkeypatch.setattr(webbrowser, "open", lambda url, *a, **k: seen.append(url) or True)
+    return seen
+
+
 @pytest.fixture
 def signin(openai, clock, tmp_path):
-    return ChatGPT(REDIRECT, home=tmp_path, http=httpx.Client(transport=httpx.MockTransport(openai)), now=clock, sleep=lambda s: None)
+    s = ChatGPT(REDIRECT, home=tmp_path, http=httpx.Client(transport=httpx.MockTransport(openai)), now=clock, browser=lambda url: s.opened.append(url) or True)
+    s.opened = []  # what the Companion sent to the person's browser; nothing else ever sees these addresses
+    return s
 
 
 def query(url: str) -> dict:
     return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
 
 
+def ask(signin: ChatGPT) -> dict:
+    """Starts a sign-in and reads what the browser was sent to OpenAI's page with."""
+    assert signin.begin() is True
+    assert signin.opened[-1].startswith("https://auth.openai.com/api/accounts/authorize?")
+    return query(signin.opened[-1])
+
+
 def sign_in(signin: ChatGPT, openai: FakeOpenAI, **callback) -> dict:
     """Starts a sign-in and comes back from OpenAI's page with a code, as the browser does."""
-    asked = query(signin.begin())
+    asked = ask(signin)
     openai.nonce = asked["nonce"]
     signin.finish({"code": "code-1", "state": asked["state"], "client_id": CLIENT, "scope": openai.scope, **callback})
     return asked
@@ -107,17 +138,15 @@ def stored(tmp_path) -> dict:
 
 
 def test_the_first_sign_in_registers_this_computer_under_knowsis_s_own_name(signin):
-    url = signin.begin()
-    assert url.startswith("https://auth.openai.com/api/accounts/authorize?")
-    asked = query(url)
+    asked = ask(signin)
     assert asked.keys() == {"client_id", "agent_name_hint", "ext_agent_host_id", "response_type", "redirect_uri", "scope", "resource", "state", "nonce", "code_challenge_method", "code_challenge"}
     assert asked["client_id"] == "dynamic_agent_client" and asked["agent_name_hint"] == "Knowsis"
     assert asked["ext_agent_host_id"].startswith("urn:uuid:") and len(asked["ext_agent_host_id"]) == 45
     assert asked["response_type"] == "code" and asked["code_challenge_method"] == "S256"
-    assert asked["redirect_uri"] == REDIRECT and "localhost" not in url
+    assert asked["redirect_uri"] == REDIRECT and "localhost" not in signin.opened[-1]
     assert asked["scope"] == "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
     assert asked["resource"] == "https://api.openai.com/v1"
-    again = query(signin.begin())
+    again = ask(signin)
     assert again["ext_agent_host_id"] == asked["ext_agent_host_id"]
     assert all(again[k] != asked[k] and len(again[k]) >= 43 for k in ("state", "nonce", "code_challenge"))
 
@@ -143,7 +172,7 @@ def test_a_finished_sign_in_exchanges_the_code_once_and_keeps_the_tokens_in_one_
 
 def test_a_return_sign_in_names_the_client_openai_issued_and_no_app_name(signin, openai):
     first = sign_in(signin, openai)
-    asked = query(signin.begin())
+    asked = ask(signin)
     assert asked["client_id"] == CLIENT and "agent_name_hint" not in asked
     assert asked["ext_agent_host_id"] == first["ext_agent_host_id"]
     # OpenAI may leave the client id out of a return callback.
@@ -155,7 +184,7 @@ def test_a_return_sign_in_names_the_client_openai_issued_and_no_app_name(signin,
 def test_a_callback_with_a_state_that_was_not_asked_for_does_nothing_and_a_state_works_once(signin, openai):
     with pytest.raises(SignInError):
         signin.finish({"code": "code-x", "state": "guessed", "client_id": CLIENT})
-    asked = query(signin.begin())
+    asked = ask(signin)
     openai.nonce = asked["nonce"]
     for wrong in ({"code": "code-x", "state": "guessed", "client_id": CLIENT}, {"code": "code-x", "client_id": CLIENT}):
         with pytest.raises(SignInError):
@@ -170,7 +199,7 @@ def test_a_callback_with_a_state_that_was_not_asked_for_does_nothing_and_a_state
 
 
 def test_an_attempt_left_for_ten_minutes_is_over(signin, openai, clock):
-    asked = query(signin.begin())
+    asked = ask(signin)
     clock.t += 601
     with pytest.raises(SignInError):
         signin.finish({"code": "code-1", "state": asked["state"], "client_id": CLIENT})
@@ -178,7 +207,7 @@ def test_an_attempt_left_for_ten_minutes_is_over(signin, openai, clock):
 
 
 def test_a_declined_consent_exchanges_nothing(signin, openai):
-    asked = query(signin.begin())
+    asked = ask(signin)
     with pytest.raises(SignInError, match="declined"):
         signin.finish({"error": "access_denied", "state": asked["state"]})
     assert openai.calls == [] and signin.status()["signedIn"] is False
@@ -186,14 +215,14 @@ def test_a_declined_consent_exchanges_nothing(signin, openai):
 
 def test_a_callback_for_another_client_than_the_saved_one_is_refused(signin, openai):
     sign_in(signin, openai)
-    asked = query(signin.begin())
+    asked = ask(signin)
     with pytest.raises(SignInError):
         signin.finish({"code": "code-2", "state": asked["state"], "client_id": "oaiapp_someone_else"})
     assert len(openai.to(chatgpt.TOKEN)) == 1 and signin.access_token() == "access-1"
 
 
 def test_a_first_callback_that_names_no_client_is_refused(signin, openai):
-    asked = query(signin.begin())
+    asked = ask(signin)
     with pytest.raises(SignInError):
         signin.finish({"code": "code-1", "state": asked["state"]})
     assert openai.calls == []
@@ -288,21 +317,39 @@ def test_signing_out_revokes_the_refresh_token_and_keeps_only_what_a_later_sign_
     assert signin.sign_out() is True and len(openai.to(chatgpt.REVOKE)) == 1
 
 
-def test_signing_out_tries_again_and_says_when_openai_never_confirmed(signin, openai, tmp_path):
+@pytest.mark.parametrize("answer, confirmed", [(200, True), (204, True), (302, False), (400, False), (503, False), (httpx.ConnectError("offline"), False)], ids=["200", "204", "302", "400", "503", "offline"])
+def test_signing_out_clears_this_computer_first_then_asks_openai_once_and_says_whether_it_confirmed(signin, openai, tmp_path, answer, confirmed):
     sign_in(signin, openai)
-    openai.revoke = [503, 200]
-    assert signin.sign_out() is True and len(openai.to(chatgpt.REVOKE)) == 2
+    openai.revoke = answer
+    during = []
+    openai.on_revoke = lambda: during.append(("tokens" in stored(tmp_path), signin.lock.locked()))
+    assert signin.sign_out() is confirmed
+    # The tokens were gone and other requests could go on before OpenAI was asked, and it was asked once.
+    assert during == [(False, False)] and "tokens" not in stored(tmp_path)
+
+
+def test_signing_out_cancels_a_sign_in_still_waiting_for_its_callback(signin, openai):
+    late = ask(signin)
+    assert signin.sign_out() is True
+    with pytest.raises(SignInError):
+        signin.finish({"code": "code-1", "state": late["state"], "client_id": CLIENT})
     sign_in(signin, openai)
-    openai.revoke = [503]
-    assert signin.sign_out() is False
-    assert len(openai.to(chatgpt.REVOKE)) == 2 + 3 and "tokens" not in stored(tmp_path)
+    late = ask(signin)
+    signin.sign_out()
+    with pytest.raises(SignInError):
+        signin.finish({"code": "code-2", "state": late["state"], "client_id": CLIENT})
+    assert signin.status()["signedIn"] is False and len(openai.to(chatgpt.TOKEN)) == 1
 
 
 def test_the_token_file_lives_under_knowsis_home_when_that_is_set(monkeypatch, tmp_path):
     monkeypatch.setenv("KNOWSIS_HOME", str(tmp_path / "mine"))
     assert ChatGPT(REDIRECT).path == tmp_path / "mine" / "chatgpt.json"
+    monkeypatch.setenv("KNOWSIS_HOME", "~/kh")
+    assert ChatGPT(REDIRECT).path == (Path.home() / "kh" / "chatgpt.json").resolve()
+    monkeypatch.setenv("KNOWSIS_HOME", "relative-home")
+    assert ChatGPT(REDIRECT).path == Path.cwd().resolve() / "relative-home" / "chatgpt.json"
     monkeypatch.delenv("KNOWSIS_HOME")
-    assert ChatGPT(REDIRECT).path.parent.name == ".knowsis"
+    assert ChatGPT(REDIRECT).path == (Path.home() / ".knowsis" / "chatgpt.json").resolve()
 
 
 # The local API.
@@ -319,7 +366,9 @@ def test_the_api_signs_in_and_out_and_no_answer_or_log_line_holds_a_token_or_the
     c = api(signin)
     assert c.get("/chatgpt", headers={"Origin": KNOWSIS}).json() == {"signedIn": False, "email": None, "planUsage": False}
     start = c.post("/chatgpt/sign-in", headers={"Origin": KNOWSIS})
-    asked = query(start.json()["url"])
+    # The address of OpenAI's page carries the attempt's state, so only the browser gets it.
+    assert start.json() == {"started": True} and len(signin.opened) == 1
+    asked = query(signin.opened[0])
     openai.nonce = asked["nonce"]
     page = c.get("/auth/callback", params={"code": "code-1", "state": asked["state"], "client_id": CLIENT, "scope": FULL})
     assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
@@ -332,8 +381,8 @@ def test_the_api_signs_in_and_out_and_no_answer_or_log_line_holds_a_token_or_the
     # The test's own client logs the addresses it asks for; every other line is the Companion's.
     logged = [r.getMessage() for r in caplog.records if "http://127.0.0.1:8780" not in r.getMessage()]
     assert any("auth.openai.com" in line for line in logged)
-    said = " ".join([start.text.replace(start.json()["url"], ""), page.text, status.text, out.text, *logged])
-    for secret in ("access-1", "refresh-1", "code-1", asked["state"], asked["nonce"], "eyJ"):
+    said = " ".join([start.text, page.text, status.text, out.text, *logged])
+    for secret in ("access-1", "refresh-1", "code-1", asked["state"], asked["nonce"], asked["code_challenge"], "authorize", "eyJ"):
         assert secret not in said
 
 
@@ -349,7 +398,7 @@ def test_another_website_can_neither_start_a_sign_in_nor_sign_the_person_out_nor
     sign_in(signin, openai)
     c = api(signin)
     for evil in ("https://evil.example", "null"):
-        assert c.post("/chatgpt/sign-in", headers={"Origin": evil}).status_code == 403
+        assert c.post("/chatgpt/sign-in", headers={"Origin": evil}).status_code == 403 and len(signin.opened) == 1
         assert c.post("/chatgpt/sign-out", headers={"Origin": evil}).status_code == 403
         read = c.get("/chatgpt", headers={"Origin": evil})
         assert read.status_code == 403 and "ploy" not in read.text
@@ -374,3 +423,260 @@ def test_the_server_s_own_log_leaves_the_code_out_of_the_callback_s_address():
     assert record.getMessage() == '127.0.0.1:5000 - "GET /auth/callback HTTP/1.1" 200'
     other = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d', ("127.0.0.1:5000", "GET", "/transcribe/abc?x=1", "1.1", 200), None)
     assert HideSignInCode().filter(other) is True and "/transcribe/abc?x=1" in other.getMessage()
+
+
+# After the review of PR #372.
+
+
+def test_a_sign_in_is_never_answered_with_its_address_and_a_browser_that_does_not_open_leaves_no_attempt(signin, openai):
+    seen = []
+    signin.browser = lambda url: seen.append(url) and False
+    c = api(signin)
+    start = c.post("/chatgpt/sign-in", headers={"Origin": KNOWSIS})
+    assert start.json() == {"started": False, "detail": "The Companion could not open a browser on this computer."}
+    late = query(seen[0])
+    assert c.get("/auth/callback", params={"code": "code-1", "state": late["state"], "client_id": CLIENT}).status_code == 400
+
+    def no_browser(url):
+        raise webbrowser.Error("no browser")
+
+    signin.browser = no_browser
+    assert c.post("/chatgpt/sign-in").json()["started"] is False and openai.calls == []
+
+
+def test_the_callback_answers_whatever_origin_the_browser_names_and_the_state_alone_guards_it(signin, openai):
+    c = api(signin)
+    asked = ask(signin)
+    openai.nonce = asked["nonce"]
+    wrong = c.get("/auth/callback", params={"code": "code-1", "state": "guessed", "client_id": CLIENT}, headers={"Origin": "https://auth.openai.com"})
+    assert wrong.status_code == 400 and "not started here" in wrong.text
+    page = c.get("/auth/callback", params={"code": "code-1", "state": asked["state"], "client_id": CLIENT}, headers={"Origin": "https://auth.openai.com"})
+    assert page.status_code == 200 and "Signed in as ploy@example.com" in page.text
+    assert "access-control-allow-origin" not in page.headers
+    assert c.get("/chatgpt", headers={"Origin": "https://auth.openai.com"}).status_code == 403
+
+
+def test_the_real_app_sends_the_browser_back_to_127_0_0_1_on_its_own_port(monkeypatch, tmp_path, no_real_browser):
+    monkeypatch.setenv("KNOWSIS_HOME", str(tmp_path))
+    for port, args in ((8780, {}), (9000, {"port": 9000})):
+        c = TestClient(create_app(**args), base_url="http://127.0.0.1:8780")
+        assert c.post("/chatgpt/sign-in").json() == {"started": True}
+        assert query(no_real_browser[-1])["redirect_uri"] == f"http://127.0.0.1:{port}/auth/callback"
+
+
+def test_the_email_on_the_page_is_text_not_markup(signin, openai):
+    openai.id_token = {"email": "<b>ploy</b>@example.com"}
+    asked = ask(signin)
+    openai.nonce = asked["nonce"]
+    page = api(signin).get("/auth/callback", params={"code": "code-1", "state": asked["state"], "client_id": CLIENT})
+    assert "Signed in as &lt;b&gt;ploy&lt;/b&gt;@example.com" in page.text and "<b>" not in page.text
+
+
+@pytest.mark.parametrize("missing", ["exp", "nonce", "sub"])
+def test_an_id_token_without_an_end_a_nonce_or_a_subject_signs_nobody_in(signin, openai, tmp_path, missing):
+    openai.id_token = {missing: None}
+    with pytest.raises(SignInError, match="could not be checked"):
+        sign_in(signin, openai)
+    assert stored(tmp_path).keys() == {"host_id"}
+
+
+MALFORMED = {
+    "no refresh token": lambda t: {k: v for k, v in t.items() if k != "refresh_token"},
+    "expires_in as text": lambda t: {**t, "expires_in": "3600"},
+    "expires_in null": lambda t: {**t, "expires_in": None},
+    "expires_in true": lambda t: {**t, "expires_in": True},
+    "access token null": lambda t: {**t, "access_token": None},
+    "id token null": lambda t: {**t, "id_token": None},
+    "scope a list": lambda t: {**t, "scope": ["openid"]},
+    "a list": lambda t: [t],
+    "not json": lambda t: b"<html>",
+}
+
+
+@pytest.mark.parametrize("answer", MALFORMED.values(), ids=MALFORMED.keys())
+def test_a_token_answer_of_another_shape_signs_nobody_in_and_the_page_says_so(signin, openai, tmp_path, answer):
+    openai.exchange = answer
+    asked = ask(signin)
+    openai.nonce = asked["nonce"]
+    page = api(signin).get("/auth/callback", params={"code": "code-1", "state": asked["state"], "client_id": CLIENT})
+    assert page.status_code == 400 and "could not be checked" in page.text
+    assert stored(tmp_path).keys() == {"host_id"}
+
+
+@pytest.mark.parametrize("keys", [{"keys": [EC_JWK]}, [RSA_JWK], {"keys": "k1"}, {}], ids=["an EC key under the kid", "a list", "keys as text", "empty"])
+def test_keys_of_another_shape_sign_nobody_in(signin, openai, tmp_path, keys):
+    openai.jwks = keys
+    with pytest.raises(SignInError, match="could not be checked"):
+        sign_in(signin, openai)
+    assert stored(tmp_path).keys() == {"host_id"}
+
+
+def test_a_token_answer_without_a_scope_is_a_sign_in_without_plan_usage(signin, openai):
+    openai.exchange = lambda t: {**t, "scope": None}
+    sign_in(signin, openai)
+    assert signin.status() == {"signedIn": True, "email": "ploy@example.com", "planUsage": False}
+
+
+def test_a_first_callback_naming_the_shared_first_client_is_refused(signin, openai, tmp_path):
+    asked = ask(signin)
+    with pytest.raises(SignInError):
+        signin.finish({"code": "code-1", "state": asked["state"], "client_id": "dynamic_agent_client"})
+    assert openai.calls == [] and stored(tmp_path).keys() == {"host_id"}
+
+
+def test_a_return_sign_in_as_another_account_is_refused_until_the_person_signs_out(signin, openai, tmp_path):
+    sign_in(signin, openai)
+    openai.id_token = {"sub": "user-other", "email": "other@example.com"}
+    with pytest.raises(SignInError, match="Sign out"):
+        sign_in(signin, openai)
+    assert stored(tmp_path)["account"]["sub"] == "user-abc" and stored(tmp_path)["tokens"]["refresh_token"] == "refresh-1"
+    signin.sign_out()
+    sign_in(signin, openai)
+    assert signin.status()["email"] == "other@example.com"
+
+
+REFRESH_FOR_NOW = {
+    "a 5xx that names a terminal code": (503, {"error": "invalid_grant"}),
+    "an error that is a list": (400, {"error": ["invalid_grant"]}),
+    "200 and a list": (200, [1]),
+    "200 and nothing": (200, {}),
+    "200 and expires_in null": (200, {"access_token": "A2", "refresh_token": "R2", "expires_in": None}),
+    "200 and expires_in as text": (200, {"access_token": "A2", "refresh_token": "R2", "expires_in": "3600"}),
+    "200 and a refresh token that is not text": (200, {"access_token": "A2", "refresh_token": 5, "expires_in": 3600}),
+}
+
+
+@pytest.mark.parametrize("answer", REFRESH_FOR_NOW.values(), ids=REFRESH_FOR_NOW.keys())
+def test_a_refresh_answer_of_another_shape_keeps_the_sign_in(signin, openai, clock, tmp_path, answer):
+    sign_in(signin, openai)
+    clock.t += 3600
+    openai.refresh = answer
+    with pytest.raises(Unavailable):
+        signin.access_token()
+    assert stored(tmp_path)["tokens"]["refresh_token"] == "refresh-1"
+
+
+def test_a_refresh_answer_without_a_new_refresh_token_or_scope_keeps_the_ones_before(signin, openai, clock, tmp_path):
+    sign_in(signin, openai)
+    clock.t += 3600
+    openai.refresh = (200, {"access_token": "A2", "expires_in": 3600, "scope": None})
+    assert signin.access_token() == "A2"
+    assert stored(tmp_path)["tokens"] == {"access_token": "A2", "refresh_token": "refresh-1", "token_type": "Bearer", "expires_at": clock.t + 3600, "scopes": FULL.split()}
+
+
+def test_a_refresh_that_drops_plan_usage_gives_no_token(signin, openai, clock):
+    sign_in(signin, openai)
+    clock.t += 3600
+    openai.scope = "openid email"
+    with pytest.raises(SignInError, match="plan"):
+        signin.access_token()
+    assert signin.status() == {"signedIn": True, "email": "ploy@example.com", "planUsage": False}
+    assert [f["grant_type"] for f in openai.to(chatgpt.TOKEN)] == ["authorization_code", "refresh_token"]
+
+
+# The file.
+
+
+def held(monkeypatch, times: float) -> list:
+    """Makes replacing chatgpt.json fail the way Windows does while another program holds the file."""
+    real, tries = os.replace, []
+
+    def replace(source, target):
+        if Path(target).name == "chatgpt.json":
+            tries.append(source)
+            if len(tries) <= times:
+                raise PermissionError(5, "Access is denied")
+        return real(source, target)
+
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    return tries
+
+
+def test_a_file_another_program_holds_for_a_moment_is_written_on_a_later_try(signin, openai, tmp_path, monkeypatch):
+    ask(signin)
+    tries = held(monkeypatch, 2)
+    sign_in(signin, openai)
+    assert len(tries) == 3 and stored(tmp_path)["tokens"]["refresh_token"] == "refresh-1"
+    assert [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"]
+
+
+def test_a_file_that_cannot_be_written_leaves_no_copy_of_the_tokens_and_the_page_says_so(signin, openai, clock, tmp_path, monkeypatch):
+    asked = ask(signin)
+    openai.nonce = asked["nonce"]
+    tries = held(monkeypatch, float("inf"))
+    page = api(signin).get("/auth/callback", params={"code": "code-1", "state": asked["state"], "client_id": CLIENT})
+    assert page.status_code == 502 and "could not be saved" in page.text and len(tries) > 1
+    assert [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"] and stored(tmp_path).keys() == {"host_id"}
+    monkeypatch.undo()
+    sign_in(signin, openai)
+    clock.t += 3600
+    held(monkeypatch, float("inf"))
+    with pytest.raises(Unavailable):
+        signin.access_token()
+    answer = api(signin).post("/chatgpt/sign-out")
+    assert answer.status_code == 503 and "could not be saved" in answer.json()["detail"]
+    assert [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"]
+
+
+def test_reading_who_is_signed_in_never_trips_a_write(signin, openai, clock, tmp_path):
+    sign_in(signin, openai)
+    stop, wrong = threading.Event(), []
+
+    def read():
+        while not stop.is_set():
+            try:
+                wrong.extend([] if signin.status()["signedIn"] else ["read as signed out"])
+            except Exception as error:  # noqa: BLE001
+                wrong.append(repr(error))
+
+    readers = [threading.Thread(target=read) for _ in range(3)]
+    for r in readers:
+        r.start()
+    try:
+        for n in range(150):
+            clock.t += 3600
+            assert signin.access_token() == f"access-{n + 2}"
+    finally:
+        stop.set()
+        for r in readers:
+            r.join()
+    assert wrong == [] and [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"]
+
+
+GOOD = {"host_id": "urn:uuid:11111111-2222-3333-4444-555555555555", "client_id": CLIENT, "account": {"sub": "user-abc", "email": "ploy@example.com"}, "tokens": {"access_token": "access-9", "refresh_token": "refresh-9", "token_type": "Bearer", "expires_at": 1_800_003_600.0, "scopes": FULL.split()}}
+BROKEN = {
+    "a list": b"[]",
+    "text": b'"x"',
+    "empty": b"",
+    "not json": b"{not json",
+    "half written": json.dumps(GOOD).encode()[:-5],
+    "not utf-8": b'{"host_id": "\xff\xfe"}',
+    "tokens with nothing in them": b'{"tokens": {}}',
+    "tokens without an account": json.dumps({**GOOD, "account": None}).encode(),
+    "tokens without a client": json.dumps({k: v for k, v in GOOD.items() if k != "client_id"}).encode(),
+    "an end time that is text": json.dumps({**GOOD, "tokens": {**GOOD["tokens"], "expires_at": "soon"}}).encode(),
+    "a host id that is a number": b'{"host_id": 5}',
+}
+
+
+@pytest.mark.parametrize("content", BROKEN.values(), ids=BROKEN.keys())
+def test_a_file_the_companion_would_not_have_written_is_set_aside_and_never_written_over(signin, openai, tmp_path, content):
+    (tmp_path / "chatgpt.json").write_bytes(content)
+    answer = api(signin).get("/chatgpt")
+    assert answer.status_code == 200 and answer.json() == {"signedIn": False, "email": None, "planUsage": False}
+    with pytest.raises(SignInError):
+        signin.access_token()
+    ask(signin)
+    [aside] = [p for p in tmp_path.iterdir() if p.name != "chatgpt.json"]
+    assert aside.name.startswith("chatgpt.broken-") and aside.read_bytes() == content
+    assert stored(tmp_path).keys() == {"host_id"} and openai.calls == []
+
+
+def test_a_good_file_is_read_as_it_is_and_an_account_of_null_is_no_account(signin, tmp_path):
+    (tmp_path / "chatgpt.json").write_text(json.dumps(GOOD), encoding="utf-8")
+    assert signin.status() == {"signedIn": True, "email": "ploy@example.com", "planUsage": True}
+    assert signin.access_token() == "access-9"
+    (tmp_path / "chatgpt.json").write_text('{"host_id": "urn:uuid:1", "account": null}', encoding="utf-8")
+    assert signin.status()["signedIn"] is False and ask(signin)["ext_agent_host_id"] == "urn:uuid:1"
+    assert [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"]
