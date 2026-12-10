@@ -58,7 +58,7 @@ export const PROVIDERS: Record<ProviderId, string> = {
   openai: 'OpenAI',
   openrouter: 'OpenRouter',
   local: 'Models on your computer',
-  companion: 'Knowsis Local',
+  companion: 'Knowsis™ App',
 };
 
 export function findModel(choice: ModelChoice): ModelInfo | undefined {

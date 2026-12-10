@@ -224,7 +224,7 @@ if confirm "Add a Gemini API key now?"; then
 fi
 
 stage "OpenAI API key (optional)"
-say "Only needed for OpenAI models. ChatGPT plans use Sign in with ChatGPT in Knowsis Local instead."
+say "Only needed for OpenAI models. ChatGPT plans use Sign in with ChatGPT in the Knowsis App instead."
 if confirm "Add an OpenAI API key now?"; then
   open_url "https://platform.openai.com/api-keys"
   step "Choose Create new secret key, name it knowsis-dev, and copy it (it starts with sk-)."

@@ -1,3 +1,5 @@
-// The two names as the Studio writes them where each stands as a name. A sentence that mentions one in passing stays plain.
+// The three names as the Studio writes them where each stands as a name. A sentence that mentions one in passing stays plain.
 export const KNOWSIS = 'Knowsis™';
 export const PROMAX = 'Handout ProMax™';
+/** Knowsis on a person's own computer, with the Companion: the downloadable version. A sentence says "the Knowsis App". */
+export const APP = 'Knowsis™ App';

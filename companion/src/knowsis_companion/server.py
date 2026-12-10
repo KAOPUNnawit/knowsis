@@ -92,7 +92,7 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
 
     @app.get("/health")
     def health() -> dict:
-        return {"ok": True, "name": "knowsis-companion", "version": __version__, "runMode": "Knowsis Local"}
+        return {"ok": True, "name": "knowsis-companion", "version": __version__, "runMode": "Knowsis App"}
 
     @app.get("/capabilities")
     def capabilities() -> dict:

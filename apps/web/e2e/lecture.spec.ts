@@ -125,7 +125,7 @@ test('explains that a private video needs the file or the Companion', async ({ p
 
   await page.getByLabel('YouTube link').fill('https://drive.google.com/file/d/1abcdefghijklmnopqrstuvwxyz/view');
   await page.getByRole('button', { name: 'Check link' }).click();
-  await expect(page.getByRole('alert')).toContainText('or another site, use Knowsis Local');
+  await expect(page.getByRole('alert')).toContainText('or another site, use the Knowsis App');
 });
 
 test('spells the transcript from a linked handout, adds a glossary and exports the notes with their timestamps', async ({ page, context, browser }) => {
@@ -444,7 +444,7 @@ test('with nothing typed, the Lecture screen opens the newest saved lecture and 
 test('a lecture file picked before the saved lectures have loaded stays when they load', async ({ page }) => {
   const loadSavedLectures = await slowSavedLectures(page);
   await page.route('http://127.0.0.1:8780/**', (route) =>
-    route.fulfill({ json: new URL(route.request().url()).pathname === '/health' ? { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis Local' } : { gpus: [], auto: 'whisper.cpp-vulkan', whisperCpp: ['vulkan'] }, headers: CORS }),
+    route.fulfill({ json: new URL(route.request().url()).pathname === '/health' ? { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis App' } : { gpus: [], auto: 'whisper.cpp-vulkan', whisperCpp: ['vulkan'] }, headers: CORS }),
   );
   await page.goto('#/lecture');
   await page.getByLabel('Lecture file', { exact: true }).setInputFiles({ name: 'NS tutoring.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a real video') });
@@ -462,7 +462,7 @@ test('a link the Companion is still fetching when the saved lectures load stays,
   let polls = 0;
   await page.route('http://127.0.0.1:8780/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis Local' }, headers: CORS });
+    if (path === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis App' }, headers: CORS });
     if (path === '/capabilities') return route.fulfill({ json: { gpus: [], auto: 'faster-whisper-cpu', whisperCpp: [], cookieBrowsers: ['chrome'] }, headers: CORS });
     if (route.request().method() === 'POST') return route.fulfill({ json: { id: 'job1' }, headers: CORS });
     if (++polls === 1) return route.fulfill({ json: { status: 'running', progress: 0.5, message: 'Downloading from Google Drive: 50%', segments: [], title: null, durationSec: null }, headers: CORS });
