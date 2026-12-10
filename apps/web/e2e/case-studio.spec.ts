@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { CORS, claudeJson, connect, deckPdf, geminiJson, holdDatabase, silenceModels } from './fixtures.ts';
+import { CORS, claudeJson, connect, deckPdf, everShown, geminiJson, holdDatabase, silenceModels } from './fixtures.ts';
 
 test.setTimeout(120_000);
 
@@ -417,4 +417,36 @@ test('a case still being read when the saved cases load keeps its form on screen
   await storePages();
   await expect(page.getByRole('heading', { name: 'Stages', exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('main').getByText('CVS I · Case 4', { exact: true })).toBeVisible();
+});
+
+const olderCase = {
+  id: 'c-older', kind: 'case', createdAt: '2026-01-01T00:00:00.000Z', course: 'An older case', text: 'A case.', done: [],
+  sources: [{ id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] }],
+};
+
+test('a case form filled before the saved cases have loaded stays when they load', async ({ page, browser }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older case');
+  const loadSavedCases = await holdDatabase(page, 'knowsis-cases', 'cases', { [olderCase.id]: olderCase });
+  await page.goto('#/case');
+  await page.getByLabel('Course or activity').fill('CVS I · Case 4');
+  await page.getByLabel('Case text (verbatim)').fill(CASE_TEXT);
+  await page.getByLabel('Course files (PDF)').setInputFiles({ name: 'Microcirculation.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+
+  await loadSavedCases();
+  await expect(page.getByLabel('Course or activity')).toHaveValue('CVS I · Case 4');
+  await expect(page.getByRole('button', { name: 'Build the case' })).toBeEnabled();
+  expect(await olderShown()).toBe(false);
+});
+
+test('a target duration typed before the saved cases have loaded stays when they load', async ({ page }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older case');
+  const loadSavedCases = await holdDatabase(page, 'knowsis-cases', 'cases', { [olderCase.id]: olderCase });
+  await page.goto('#/case');
+  await page.getByLabel('Target duration in minutes (optional)').fill('7');
+
+  await loadSavedCases();
+  await expect(page.getByLabel('Target duration in minutes (optional)')).toHaveValue('7');
+  expect(await olderShown()).toBe(false);
 });
