@@ -49,8 +49,8 @@ const LETTERS = 'ABCDEFGH';
 const TITLE = /(?:^|\s)(?:St|Dr|Mt|Mr|Mrs|Ms|Prof)$/;
 /** Abbreviations no answer ends with, so their full stop is the answer's: "e.g. aspirin", "approx. 5 mg". */
 const LEAD = /(?:^|\s)(?:e\.g|i\.e|approx|vs)$/;
-/** Some shortened words an answer may end with or go on past, as in "Staph. Aureus infection" or "Hep. B vaccine". */
-const SHORT = /(?:^|\s)(?:Staph|Strep|Hep|Vit)$/;
+/** Some shortened words an answer may end with or go on past, as in "Staph. Aureus infection", "Hep. B vaccine" or "MRSA (Staph. Aureus)". */
+const SHORT = /(?:^|[\s(])(?:Staph|Strep|Hep|Vit)$/;
 /** Some words that take a letter or numeral as a name ("Vitamin K", "CN X"), so the full stop after it ends the answer; one left out only costs a refusal. */
 const LETTERED = /(?:^|\s)(?:Vitamin|Vit\.?|Factor|Hepatitis|Hep\.?|Type|CN|Category|Group|Class|Grade|Stage|Protein|Hemophilia|Haemophilia|Influenza) \p{Lu}$/u;
 
@@ -60,10 +60,11 @@ const LETTERED = /(?:^|\s)(?:Vitamin|Vit\.?|Factor|Hepatitis|Hep\.?|Type|CN|Cate
  * word, the initial in "E. coli". It may end the answer or be part of it after a dotted abbreviation ("U.S. Food …",
  * "p.o. See …"), and before any other lower-case word, as after a lone capital later in the answer ("Vitamin K. because
  * …", "Infection with B. fragilis"), a number, or a lone capital that ends a sentence, a line or the text ("Hep. B. See
- * …", "Vagus nerve. X. See …"). Before any other word it is short, which may also end the answer or be part of it, after
- * a lone capital later in the answer that no `LETTERED` word names ("Treat H. Pylori", not "Vitamin K. See …"), a `SHORT`
- * word, or Thai consonants with no vowel, as an abbreviation is written ("มก.", "ซม."); as that word may open the reason,
- * a line of its own does not tell which. Otherwise it ends it.
+ * …", "Vagus nerve. X. See …"). Before any other word it is short in three places: after a lone capital that follows a
+ * space or "(" and that no `LETTERED` word names ("Treat H. Pylori", not "Vitamin K. See …"), after a `SHORT` word, and
+ * after a Thai word written with the letters ก to ฮ only, as an abbreviation is ("มก.", "ซม."). A short full stop may
+ * end the answer or be part of it, and the word after it may open the reason, so a line of its own does not tell which.
+ * Otherwise it ends the answer.
  */
 function fullStop(said: string, at: number): 'part' | 'either' | 'short' | 'ends' {
   const before = said.slice(0, at);
