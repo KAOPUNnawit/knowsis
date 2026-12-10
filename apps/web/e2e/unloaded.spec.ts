@@ -47,15 +47,91 @@ test('the line goes when the person opens another screen instead', async ({ page
   await expect(line(page)).toHaveCount(0);
 });
 
-test('an address typed for a screen whose code cannot be fetched says so too, and Try again opens it', async ({ page }) => {
+test('an address typed for a screen whose code cannot be fetched says so too, goes back to the screen in view, and Try again opens it', async ({ page }) => {
   await page.goto('#/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
   const back = await dropped(page);
+  const logged: string[] = [];
+  page.on('console', (message) => message.type() === 'error' && logged.push(message.text()));
   await page.evaluate(() => (location.hash = '#/lecture'));
   await expect(line(page)).toBeVisible();
+  // The address names the screen in view again, and why the other one failed is in the console for whoever looks.
+  await expect(page).toHaveURL(/#\/$/);
+  expect(logged.join('\n')).toContain('LectureView');
   back();
   await line(page).getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
   await expect(page).toHaveURL(/#\/lecture$/);
   await expect(line(page)).toHaveCount(0);
+});
+
+/** The Lecture screen's code fails only when `fail()` is called, as on a connection that drops while it loads. */
+async function slow(page: Page) {
+  let fail = () => {};
+  const failed = new Promise<void>((done) => (fail = done));
+  await page.route(/LectureView\.vue/, async (route) => {
+    await failed;
+    await route.abort('connectionfailed');
+  });
+  return fail;
+}
+
+test('a screen that fails after the person has opened another one says nothing', async ({ page }) => {
+  await page.goto('#/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  const fail = await slow(page);
+  await openMenu(page);
+  await lecture(page).click();
+  await openMenu(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Peer Tutoring Studio' }).click();
+  await expect(page).toHaveURL(/#\/tutoring$/);
+  const failure = page.waitForEvent('requestfailed', (request) => /LectureView/.test(request.url()));
+  fail();
+  await failure;
+  // Long enough for the line to come, were it coming.
+  await page.waitForTimeout(1000);
+  await expect(line(page)).toHaveCount(0);
+});
+
+test('a screen that fails after the person has pressed the link to the screen in view says nothing', async ({ page }) => {
+  await page.goto('#/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  const fail = await slow(page);
+  await openMenu(page);
+  await lecture(page).click();
+  await openMenu(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home', exact: true }).click();
+  const failure = page.waitForEvent('requestfailed', (request) => /LectureView/.test(request.url()));
+  fail();
+  await failure;
+  await page.waitForTimeout(1000);
+  await expect(line(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/$/);
+});
+
+test('the line sits beside the Library’s Undo line, and covers neither it nor its button', async ({ page }) => {
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 420 });
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.evaluate(async () => {
+    const { saveDeck } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+    // More Jobs than the window holds, so both lines hold to its bottom.
+    for (let n = 1; n <= 9; n++) await saveDeck({ id: `d-u${n}`, kind: 'deck', createdAt: `2026-12-0${n}T09:00:00.000Z`, course: `Heme ${n}`, brand: 'Peer support', sources: [source], papers: [], done: [] } as never);
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Delete Heme 9' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  const undo = page.locator('.toast').getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeVisible();
+  await dropped(page);
+  await openMenu(page);
+  await lecture(page).click();
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(line(page)).toBeInViewport({ ratio: 1 });
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  // Where the page stands, with no scroll to help: a press on the middle of each button reaches that button.
+  for (const button of [undo, line(page).getByRole('button', { name: 'Try again' })]) {
+    expect(await button.evaluate((el) => { const box = el.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el; })).toBe(true);
+  }
 });
