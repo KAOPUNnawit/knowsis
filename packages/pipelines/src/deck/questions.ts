@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AcKey, checkAcKeys } from '../handout/pages.ts';
 import type { PoolItem } from '../handout/papers.ts';
 import { type LectureSource, pagePicture } from '../handout/source.ts';
+import { ONE_FACT_RULE } from '../one-fact.ts';
 import type { ConceptCard } from './cards.ts';
 import type { Section } from './plan.ts';
 
@@ -24,7 +25,7 @@ const SYSTEM = `You answer the past-paper (AC) items of one section of a questio
 Give one answer line per item, by its id:
 - answer: the letter for a multiple-choice item, or the short answer for an open question.
 - Answers follow this order of authority: (1) the official key when one is given: basis "key", and keep the key's answer even when you disagree, adding a recall note such as "the recalled key says B, but the lecture supports C"; (2) the section's pages: basis "handout"; (3) settled textbook knowledge: basis "textbook", ending the explanation with "(not in the handout)"; (4) otherwise answer "answer uncertain" with basis "uncertain".
-- explanation: at most 25 words in English: why the answer is right and, for a multiple-choice item, why the most tempting wrong option is wrong.
+- explanation: at most 25 words in English: why the answer is right and, for a multiple-choice item, why the most tempting wrong option is wrong. ${ONE_FACT_RULE} Write it as separate sentences.
 - recallNote: when the recalled wording or key is doubtful, teach the accurate point in the explanation and say here what is doubtful; never fix a past-paper item silently. Otherwise null.
 - core: mark about half of the section's items as core, the ones done on the video. Every section with items needs some core ones.`;
 

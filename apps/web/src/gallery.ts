@@ -28,6 +28,8 @@ function isHttps(address: string): boolean {
 const Collection = z.object({
   id: Id,
   title: Text,
+  /** When a student reaches for it, in Thai, as the owner says it. */
+  when: Text,
   holds: Text,
   /** null until the owner gives the folder's address; a collection without one is not shown. */
   url: z.string().regex(/^https:\/\/drive\.google\.com\/drive\/(u\/\d+\/)?folders\/[\w-]+(\?[\w=&-]*)?$/, 'a collection opens a Google Drive folder').nullable(),

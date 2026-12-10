@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { GALLERY, byCourse, parseGallery } from './gallery.ts';
 
 const example = { id: 'a-deck', kind: 'deck', title: 'A deck', line: 'One line.', url: 'https://example.org/a-deck/', term: 'Y1_1', course: '3000266 CVS SYS I' };
-const collection = { id: 'anki', title: 'Anki', holds: 'Anki decks.', url: 'https://drive.google.com/drive/folders/1AbC_d-9' };
+const collection = { id: 'anki', title: 'Anki', when: 'ใช้ทวน', holds: 'Anki decks.', url: 'https://drive.google.com/drive/folders/1AbC_d-9' };
 
 describe('data/gallery.json', () => {
-  it('holds the five collections and an example of each kind, with one thumbnail for each example and none left over', () => {
-    expect(GALLERY.collections.map((c) => c.id)).toEqual(['handouts', 'ac-learning', 'past-papers', 'past-years', 'anki']);
+  it('holds the two Drive folders of the For MDCU screen and an example of each kind, with one thumbnail for each example and none left over', () => {
+    expect(GALLERY.collections.map((c) => [c.id, c.when])).toEqual([['handouts', 'ใช้ตอนเรียน'], ['ac-learning', 'ใช้ทวนก่อนสอบ']]);
+    for (const c of GALLERY.collections) expect(c.url).toMatch(/^https:\/\/drive\.google\.com\/drive\/folders\/[\w-]+$/);
     expect(new Set(GALLERY.examples.map((e) => e.kind))).toEqual(new Set(['handout', 'deck', 'case', 'game', 'flashcard']));
     const drawn = readdirSync(new URL('../public/gallery/', import.meta.url)).sort();
     expect(drawn).toEqual(GALLERY.examples.map((e) => `${e.id}.jpg`).sort());

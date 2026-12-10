@@ -1,10 +1,7 @@
 {
   "collections": [
-    { "id": "handouts", "title": "Pre-made Handout ProMax", "holds": "Finished handouts, ready to print or to open in GoodNotes.", "url": null },
-    { "id": "ac-learning", "title": "AC-based learning", "holds": "Peer-tutoring files built around past exam questions.", "url": null },
-    { "id": "past-papers", "title": "All past papers", "holds": "Past exam papers, by year.", "url": null },
-    { "id": "past-years", "title": "All past-year handouts and slides", "holds": "Handouts and lecture slides from earlier years.", "url": null },
-    { "id": "anki", "title": "Anki", "holds": "Anki decks to import.", "url": null }
+    { "id": "handouts", "title": "Handout ProMax™", "when": "ใช้ตอนเรียน", "holds": "Finished handouts, ready to print or to open in GoodNotes.", "url": "https://drive.google.com/drive/folders/1pSN6UJhmNthGmB15O5l3GPxrtWTMAgv6" },
+    { "id": "ac-learning", "title": "AC-based learning", "when": "ใช้ทวนก่อนสอบ", "holds": "Peer-tutoring files built around past exam questions.", "url": "https://drive.google.com/drive/folders/1iS1T_DfCpy1PlZjsWlb9vyscM7nGNWkS" }
   ],
   "examples": [
     { "id": "gi-1-handouts", "kind": "handout", "term": "Y1_2", "course": "3000268 ALIMENTARY SYS I", "title": "GI I handouts", "line": "Follow-along handouts for 19 lectures of the GI block, with tape-ready bullets and past-paper items.", "url": "https://kaopunnawit.github.io/gi-1-handouts/" },

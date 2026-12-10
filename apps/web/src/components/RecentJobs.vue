@@ -2,12 +2,25 @@
 import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { current, live } from '../handouts.ts';
-import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs, shown, stored } from '../jobs.ts';
+import { JOB_KIND, jobTitle, jobTo, listAllJobs, shown, stored } from '../jobs.ts';
 import { type AnyJob } from '../job-zip.ts';
 import { tabRuns } from '../runs.ts';
-import { type JobStatus, jobStatus } from '../status.ts';
+import { askToNotify, canNotify, permission } from '../notify.ts';
+import { jobStatus, statusWords } from '../status.ts';
 
 const LIMIT = 5;
+// The button goes once the browser has an answer; the keyboard's place moves to the link above it, not to the top of the page.
+// A screen reader hears the answer once, from a line that stays once it is there: the line a person sees comes and goes
+// with each Job. It is not on the page before the press, so a screen's own status line stays the only one.
+const guide = ref<{ $el: HTMLElement }>();
+const TOLD = 'You will be told when it finishes';
+const said = ref('');
+async function ask() {
+  await askToNotify();
+  if (permission.value === 'default') return;
+  guide.value?.$el.focus();
+  if (permission.value === 'granted') said.value = TOLD;
+}
 const route = useRoute();
 const router = useRouter();
 const emit = defineEmits<{ reopen: [] }>();
@@ -35,32 +48,14 @@ watch(
   { immediate: true },
 );
 
-/** What a row says at its right end, how that reads, and what a screen reader says of the Job. A running Job gets the dot. */
-function show(status: JobStatus): { note?: string; tone?: string; words: string } {
-  switch (status.state) {
-    case 'running':
-      return { words: status.fraction === undefined ? 'running' : `running, ${Math.round(status.fraction * 100)} percent` };
-    case 'stopped':
-      return { note: 'Stopped', tone: 'bad', words: `Stopped: ${status.reason}` };
-    case 'waiting':
-      return { note: 'Approve plan', tone: 'warn', words: 'Approve plan' };
-    case 'review':
-      return { note: `Review ${status.open}`, tone: 'warn', words: `Review ${status.open} open ${status.open === 1 ? 'Flag' : 'Flags'}` };
-    case 'paused':
-      return { note: `${status.done} of ${status.of}`, words: `${status.done} of ${status.of} Stages done` };
-    case 'done':
-      return { words: 'done' };
-  }
-}
-
 // A handout mid-run shows the Job the runner has, as the Library does; the row follows the run without a new read.
 const rows = computed(() =>
   jobs.value.map((saved) => {
     const job = saved.kind === 'handout' ? current(saved) : saved;
     const state = jobStatus(job, saved.kind === 'handout' ? live[saved.id] : tabRuns[saved.id]);
-    const status = show(state);
+    const status = statusWords(state);
     const title = jobTitle(job);
-    return { id: saved.id, open: shown.value === saved.id, to: { path: JOB_SCREEN[saved.kind], query: { job: saved.id } }, title, running: state.state === 'running', ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };
+    return { id: saved.id, open: shown.value === saved.id, to: jobTo(saved), title, running: state.state === 'running', ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };
   }),
 );
 </script>
@@ -77,6 +72,11 @@ const rows = computed(() =>
     </nav>
     <!-- The Library is not in the menu: this opens it, to export, import, delete or put back a Job, also when there is none yet. -->
     <RouterLink class="all" to="/library">All Jobs</RouterLink>
-    <RouterLink class="all" to="/guide">Guide</RouterLink>
+    <RouterLink ref="guide" class="all" to="/guide">Guide</RouterLink>
+    <template v-if="canNotify && rows.some((row) => row.running)">
+      <button v-if="permission === 'default'" class="all" type="button" @click="ask">Tell me when it finishes</button>
+      <p v-else-if="permission === 'granted'" class="all" aria-hidden="true">{{ TOLD }}</p>
+    </template>
+    <p v-if="said" class="sr" role="status">{{ said }}</p>
   </div>
 </template>

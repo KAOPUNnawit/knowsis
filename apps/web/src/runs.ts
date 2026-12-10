@@ -1,5 +1,7 @@
 import { type Ref, computed, reactive, watch } from 'vue';
 import { errorText } from './errors.ts';
+import type { AnyJob } from './job-zip.ts';
+import { notifyRunEnded } from './notify.ts';
 
 const held = new Set<string>();
 
@@ -83,6 +85,7 @@ export async function runOnce<J extends { id: string; kind: string }>(
       runs[id]!.error = errorText(e, 'The run');
     } finally {
       runs[id]!.step = undefined;
+      notifyRunEnded(runs[id]!.job as AnyJob, runs[id]!);
     }
   });
   if (attempt.locked) throw new Error('This is already running in another tab of Knowsis.');
