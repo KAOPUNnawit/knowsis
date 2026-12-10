@@ -55,7 +55,19 @@ async function onLink(event: MouseEvent) {
 function closeOnLeaving(event: FocusEvent) {
   if (event.relatedTarget instanceof Node && !(event.currentTarget as Element).contains(event.relatedTarget)) menuOpen.value = false;
 }
-router.afterEach((_to, from) => {
+// A screen's code is fetched when the screen is first opened. When that fails the screen in view stays, so a line says
+// so and offers the address again. The line goes once any screen opens.
+const unloaded = ref<string>();
+router.onError((_error, to) => (unloaded.value = to.fullPath));
+function retry() {
+  const to = unloaded.value!;
+  // An address typed in, or reached by Back, is already in the bar: it is taken again, not added a second time.
+  const again = router.options.history.location === to ? router.replace(to) : router.push(to);
+  // The failure is told by the line; the promise says it a second time.
+  again.catch(() => undefined);
+}
+router.afterEach((_to, from, failure) => {
+  if (!failure) unloaded.value = undefined;
   if (from !== START_LOCATION) menuOpen.value = false;
 });
 // The Jobs' code stays out of the first download, so it loads beside it.
@@ -119,6 +131,10 @@ const main = [
         <p v-if="refused" class="toast" role="alert">
           {{ jobStore?.DELETED }}
           <RouterLink class="btn" to="/library">Open the Library</RouterLink>
+        </p>
+        <p v-if="unloaded" class="toast" role="alert">
+          That screen did not load. Check the connection and try again, or reload the page if it keeps failing.
+          <button class="btn" type="button" @click="retry">Try again</button>
         </p>
       </div>
     </main>
