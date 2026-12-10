@@ -1,6 +1,6 @@
 # Lecture review prompt
 
-Review a lecture or tutoring recording from its timestamped transcript: a topic map, a YouTube description and the statements an expert would flag. Copied from video-transcription-misconcept-detector (analyze.py) at c98ff473; see ../PROVENANCE.md.
+Review a lecture or tutoring recording from its timestamped transcript: a topic map, a YouTube description and the statements an expert would flag. Copied from video-transcription-misconcept-detector (analyze.py) at 20e12f07; see ../PROVENANCE.md.
 
 ## Instructions
 
@@ -28,6 +28,7 @@ Rules:
 - Precision over volume: report real problems only, each once. An empty issue list is fine.
 - In each issue, quote a few words as transcribed, explain the problem, and give the correct version a lecturer could say instead.
 - Sort issues by time.
+- One fact per sentence or line. Never join separate facts with " · ", because readers take the pieces as one fact. In summaries, problems and corrections, give each fact its own sentence. Each "• " line of the YouTube intro carries one point, and each chapter title names one part of the lecture.
 
 ## Output schema (JSON)
 

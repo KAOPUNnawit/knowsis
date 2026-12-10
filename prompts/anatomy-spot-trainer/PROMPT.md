@@ -81,6 +81,14 @@ For every structure (`notes.py`, checked against the lectures and the atlas; inv
   - In the drill, put the map **under the photo** on wide screens (the answer panel is too narrow for it), with a *Connection map ↓* link in the panel; on a phone it comes after the panel. Keep its text at 80 % or more of full size; a wide map scrolls sideways, centred on the lit box. A second map goes in a tab; *Expand* opens it full screen.
 - The lecture slide, the neighbours on the same photo (hover shows their arrow), the other photos, and the past spot stations that asked it.
 
+Write every note **one fact per line**. Never join separate facts with ` · `. Students read the pieces as one fact, and the line is hard to scan.
+
+- Facts that share a subject go as sub-bullets under a short head: under *How to find it*, one landmark or relation per sub-bullet.
+- Unrelated facts go on separate lines.
+- Never put a fact under a head that doesn't cover it.
+- A map box's `| note` is one small line with no room for a list. Use `, ` between names of the same kind and `; ` between attributes.
+- Only labels that are not facts keep the dot: the copyright note, the credit and view lines under each photo, and the drill button's counts.
+
 ## 5. The app: modes
 
 The home page mirrors the lab checklist. Give each lab a big **Drill Lab N** button: that is what most students use.
@@ -139,6 +147,7 @@ Do all of this before reporting.
 - **No printed line runs on past an arrow tip**: on every exported photo with printed labels, scan around each tip for a thin straight line of printed ink leaving it (not back along the arrow). Every hit is a bend or a hidden stretch the tracer missed; look at each one and fix the tracer, not the single view. Compare the tips before and after any tracer change on a contact sheet.
 - **No printed lines left on the photos**: look at every exported photo with printed labels at full size. A leftover line next to the arrow makes students ask which line is the answer.
 - **Every structure** has a photo (or a fallback), notes and a connection map whose lit box exists.
+- **One fact per line**: no note, Thai line or map `| note` joins separate facts with ` · `, and sub-points show as a nested list under their head in the drill and on the tutor sheet.
 - **No duplicate choice sets**: generate the four choices for every view and check that no two name the same structure.
 - **Headless Chrome**, with no JS errors, at desktop, iPad (1210 × 834) and phone (390 px) width, light and dark:
   - home, a full *Drill Lab N* round with one deliberate miss (the miss comes back, the round ends at N / N and lists it), typing mode with *I was right* and *Got it*, quiz, find it, spot exam, atlas;

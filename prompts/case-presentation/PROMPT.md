@@ -195,6 +195,11 @@ If the repo can't be reached, rebuild the same engine from the spec below.
 
 - Questions and options are in English, exam style. Past-exam questions are verbatim from the AC file.
 - Explanations (`why`) are in Thai with English medical terms. Use `→` for chains and bold the key term.
+- **One fact per line**, in `why` items, concept slides, the cover and the flowchart. Never join separate facts with ` · `. Students read the pieces as one fact, and the line is hard to scan.
+  - Facts that share a subject go as sub-bullets under a short head. A `why` item may hold a nested list: `'<b>Lactate ↑</b>:<ul><li>ขาดเลือด → anaerobic glycolysis</li><li>สะสม → metabolic acidosis</li></ul>'`.
+  - Unrelated facts go in separate `why` items or bullets.
+  - Never put a fact under a head that doesn't cover it.
+  - Flowchart boxes have no room for a list. In `t` and `sub`, use `, ` between names of the same kind and `; ` between attributes.
 - SAY lines are in English: one or two sentences to say while the slide is up.
 - The Sources and search slide is in Thai.
 
@@ -222,6 +227,7 @@ Write the checks as a puppeteer script in your scratch folder, not in the repo. 
 
 - Every slide at 1280×720, 1440×780, 1280×620, 1920×1080 and a 390×844 phone: no overflow, no broken image, no console error, QR present. Look at the screenshots yourself.
 - Decode every QR code (jsQR) and confirm it opens that slide's address.
+- Text: no `why` item, slide, cover line or flowchart box joins separate facts with ` · `, and every nested list shows as sub-bullets under its head.
 - Behaviour: a tap shows the answer at once, tap-all works, Next stops at References, the tutor view follows, Start over clears everything.
 - If a command is blocked by a safety check, don't work around it. Tell the student.
 

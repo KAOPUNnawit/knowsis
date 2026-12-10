@@ -12,6 +12,11 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   // The runner shares its PC with other test runs and local models, so there an assertion and a test get three times the default wait.
   ...(process.env.CI ? { timeout: 90_000, expect: { timeout: 15_000 } } : {}),
+  // The runner's network changes now and then, and Chromium then drops every request in flight, the dev server's
+  // included: whichever tests are loading fail, a different few each run (#352). A failed test gets one more try there.
+  // One that passes the second time is counted as flaky in the run's summary, not as passed. Only the runner retries:
+  // `scripts/pw.sh` also sets CI, and a run on a person's or an agent's own port should fail when a test does.
+  retries: process.env.GITHUB_ACTIONS ? 1 : 0,
   use: {
     baseURL: `${SERVER}/knowsis/`,
     trace: 'retain-on-failure',
