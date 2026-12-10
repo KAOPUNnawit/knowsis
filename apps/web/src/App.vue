@@ -19,8 +19,11 @@ const router = useRouter();
 // finishing its load does not close it, so a menu opened meanwhile stays open.
 const menuOpen = ref(false);
 const reopened = ref(0);
+// The address the person asked for last. A screen that fails after they have moved on says nothing.
+let wanted: string | undefined;
 // A screen opened again is a new mount at the address in view, where the router's scroll rule keeps the place.
 function reopen() {
+  wanted = route.fullPath;
   reopened.value++;
   scrollTo(0, 0);
 }
@@ -41,10 +44,14 @@ async function onLink(event: MouseEvent) {
   // the Job out of it and mount the screen again, and whatever is half typed there would be lost. So the click is
   // stopped, and the router is told to stay: that calls off a screen that is still loading from an earlier click.
   // After Back, or an address typed in, the address already names the screen that is loading, and that screen comes.
+  // Before any screen has opened, as when the first one failed to load, no link is the screen in view.
   const plain = event.button === 0 && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
-  if (plain && link.href === `${location.href.split('#')[0]}#${route.path}`) {
+  if (plain && route.matched.length && link.href === `${location.href.split('#')[0]}#${route.path}`) {
     event.preventDefault();
-    if (router.options.history.location === route.fullPath) void router.push(route.fullPath);
+    if (router.options.history.location === route.fullPath) {
+      wanted = route.fullPath;
+      void router.push(route.fullPath);
+    }
   }
   if (!menuOpen.value) return;
   menuOpen.value = false;
@@ -55,7 +62,24 @@ async function onLink(event: MouseEvent) {
 function closeOnLeaving(event: FocusEvent) {
   if (event.relatedTarget instanceof Node && !(event.currentTarget as Element).contains(event.relatedTarget)) menuOpen.value = false;
 }
-router.afterEach((_to, from) => {
+// A screen's code is fetched when the screen is first opened. When that fails the screen in view stays, so a line says
+// so and offers the address again. The line goes once any screen opens.
+const unloaded = ref<string>();
+router.beforeEach((to) => void (wanted = to.fullPath));
+router.onError((error, to) => {
+  console.error(error);
+  if (to.fullPath !== wanted) return;
+  unloaded.value = to.fullPath;
+});
+function retry() {
+  const to = unloaded.value!;
+  // An address typed in, or asked for on a first load, is still in the bar: it is taken again, not added a second time.
+  const again = router.options.history.location === to ? router.replace(to) : router.push(to);
+  // The failure is told by the line; the promise says it a second time.
+  again.catch(() => undefined);
+}
+router.afterEach((_to, from, failure) => {
+  if (!failure) unloaded.value = undefined;
   if (from !== START_LOCATION) menuOpen.value = false;
 });
 // The Jobs' code stays out of the first download, so it loads beside it.
@@ -115,11 +139,18 @@ const main = [
         <!-- A screen loads its Job once, so another Job in the address mounts it again, and so does a Recent row whose
              Job the address already names while the screen shows another. -->
         <RouterView :key="`${String(route.query.job ?? '')} ${reopened}`" />
-        <!-- Last in the screen, so it holds to the bottom of the window however far the screen is scrolled. -->
-        <p v-if="refused" class="toast" role="alert">
-          {{ jobStore?.DELETED }}
-          <RouterLink class="btn" to="/library">Open the Library</RouterLink>
-        </p>
+        <!-- Last in the screen, so the lines hold to the bottom of the window however far the screen is scrolled. A
+             screen's own line is drawn in here too, so the lines stack and none covers another. -->
+        <div id="lines" class="toasts">
+          <p v-if="refused" class="toast" role="alert">
+            {{ jobStore?.DELETED }}
+            <RouterLink class="btn" to="/library">Open the Library</RouterLink>
+          </p>
+          <p v-if="unloaded" class="toast" role="alert">
+            That screen did not load. Check the connection and try again, or reload the page if it keeps failing.
+            <button class="btn" type="button" @click="retry">Try again</button>
+          </p>
+        </div>
       </div>
     </main>
   </div>

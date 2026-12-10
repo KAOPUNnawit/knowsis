@@ -236,10 +236,13 @@ async function importZip(event: Event) {
       </div>
     </form>
   </dialog>
-  <p v-if="gone" class="toast" role="status">
-    {{ line }}
-    <button v-if="gone.undo" ref="undoEl" class="btn" type="button" :aria-disabled="undoing" @click="undo">Undo</button>
-  </p>
+  <!-- Drawn among the Studio's own lines at the bottom of the window, where they stack. -->
+  <Teleport defer to="#lines">
+    <p v-if="gone" class="toast" role="status">
+      {{ line }}
+      <button v-if="gone.undo" ref="undoEl" class="btn" type="button" :aria-disabled="undoing" @click="undo">Undo</button>
+    </p>
+  </Teleport>
 </template>
 
 <style scoped>
