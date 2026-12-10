@@ -3,6 +3,7 @@ import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
 import { hookCandidates, parseDramas, pickHooks } from './hooks.ts';
 import { type HandoutJob, handoutHtml, newHandoutJob, runHandout } from './job.ts';
+import { expectRule } from '../one-fact.fixture.ts';
 import { decideNumbering } from './numbering.ts';
 import gptOss20bPage from './fixtures/gpt-oss-20b-page-unchecked.json';
 import { TopicPage, checkTopicPage, writeTopicPage } from './pages.ts';
@@ -204,6 +205,16 @@ describe('pages and build Stages', () => {
     const job = await runHandout({ ...planned(), pool: [item] }, run.deps, 'pages');
     expect(handoutHtml(job)).toContain('<b>1.</b> PBG deaminase. Slide 5 names it.');
     expect(run.gateway.calls.at(2)?.content.at(-1)).toMatchObject({ text: expect.stringContaining('AC item ac-1: write its answer without a closing full stop; the page prints one.') });
+  });
+
+  it('tells the page, summary and shorten writers the one-fact rule', async () => {
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const built = deps({ 'handout.shorten': [porphyrias] }, { measure: async () => layouts.shift()! });
+    await runHandout(written, built.deps, 'build');
+    const run = deps({ 'handout.page': [synthesis, porphyrias], 'handout.summary': [summary], 'handout.hooks': [hook] });
+    await runHandout(planned(), run.deps, 'pages');
+    expectRule([...run.gateway.calls, ...built.gateway.calls], 'handout.page', 'handout.summary', 'handout.shorten');
   });
 
   it('resumes the pages Stage at the first topic still unwritten', async () => {
