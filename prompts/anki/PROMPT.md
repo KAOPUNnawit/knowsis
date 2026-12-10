@@ -224,7 +224,7 @@ Every Card Stands Alone (NEVER POINT AT THE SLIDE, THE DECK, OR A POSITION):
  - The same applies across the deck. Never write as discussed earlier, as we saw, or covered in part 1, because a card has no earlier and the reader may meet this one first.
  - The slide image on the back confirms an answer already given. It is never part of the question, and no cloze may depend on it.
 
-One Fact Per Bullet (NEVER CHAIN A LIST THROUGH COMMAS):
+One Fact Per Bullet (NEVER CHAIN A LIST THROUGH COMMAS OR DOTS):
  - A bullet carries ONE fact. Whenever the slide gives a list, a series, or a chain of nested levels, every item takes its OWN dash bullet, separated from the next by a double line break (<br><br>), exactly like any other bullet.
  - Never compress a list into one long sentence whose items are strung together by commas and full stops. A reader scanning the card has to unpick that sentence before they can answer it, and the blanks inside it lose their alignment with the items they belong to.
  - WRONG, four levels crushed into one bullet:
@@ -233,6 +233,11 @@ One Fact Per Bullet (NEVER CHAIN A LIST THROUGH COMMAS):
    - One muscle is made of many {{c1::<u>fasciculi</u>}}.<br><br>- One fascicle is made of many {{c1::<u>fibers</u>}}, which are the cells.<br><br>- One fiber is made of many {{c1::<u>myofibrils</u>}}.<br><br>- One myofibril is made of many {{c1::<u>myofilaments</u>}}.
  - This applies to every enumeration: the layers of a wall from inside out, the steps of a pathway, the members of a classification, the locations of a tissue. If the slide numbers or bullets them, so do you.
  - A short list of bare names that is one single fact may stay on one bullet, as in a location line reading external ear, auditory tube and epiglottis. The test is whether the items are separate facts to be recalled separately, or one fact that happens to have several nouns in it.
+ - THE SAME HOLDS FOR THE MIDDLE DOT. Never join separate facts with " · " in a bullet, a heading or the Extra field. Students read the pieces as one fact, and the line is hard to scan. Give each fact its own dash bullet, grouped under a bold subtopic heading when the facts share a subject. In the Extra field, give each fact its own sentence.
+ - WRONG, two facts joined by a dot:
+   - The carotid sinus is a {{c1::<u>baroreceptor</u>}} · the carotid body is a chemoreceptor.
+ - RIGHT, one fact per bullet:
+   - The carotid sinus is a {{c1::<u>baroreceptor</u>}}.<br><br>- The carotid body is a chemoreceptor.
 Continuation Lines With an Asterisk (FOR CONTRAST AND ELABORATION):
  - When a bullet carries a contrast or a further elaboration — anything introduced by whereas, while, unlike, in contrast, or a trailing clause that extends the fact — do NOT run it on after a comma. Break the line and open the continuation with an asterisk.
  - The continuation follows a SINGLE line break (<br>), not a double one, because it belongs to the bullet above it rather than starting a new bullet. Write the asterisk immediately at the start of the line, followed by a space.
@@ -364,7 +369,7 @@ Verify every line and fix any line that fails before printing the code block. Ru
  - Every slide number traces back to a number you actually read on that slide, rendered or as shown to you, or to that slide PDF page number. If you cannot point to where a number came from, the card does not ship until you re-check the source.
  - Bold tags wrap the title and the subtopic headings only, never a bullet, and no enzyme or process markup appears inside a bold heading. A cloze is the only thing that may sit inside a heading, and where one does the <b> tags still wrap the whole heading from the outside.
  - No cloze anywhere has its answer printed in the bold heading above it or in the bold card title, and any term that was moved up into a heading has been removed from the bullets beneath it or re-clozed there with [sa].
- - No bullet chains a list of separate facts through commas. Every enumerated item, every step of a sequence, and every level of a nested hierarchy sits on its own dash bullet separated by <br><br>.
+ - No bullet chains a list of separate facts through commas, and no bullet, heading or Extra field joins separate facts with " · ". Every enumerated item, every step of a sequence, and every level of a nested hierarchy sits on its own dash bullet separated by <br><br>.
  - Every contrast or elaboration introduced by whereas, while, unlike or in contrast sits on its own continuation line, opened by an asterisk after a SINGLE <br>, with no comma left joining it to the bullet above. No continuation line carries a dash.
  - Every subtopic has been scanned for a clozed term that reappears in plain text within it, and every such repeat is either marked with [sa] under the same cloze number or rewritten away.
  - Every enzyme name is wrapped in ⟨ and ⟩ and every process or pathway name is wrapped in { and }, and no ASCII < or > surrounds an enzyme anywhere in the file.
