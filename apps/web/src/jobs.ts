@@ -158,6 +158,8 @@ export const unlessDeleted = (error: unknown): void => {
 /** What each kind of Job is called, the screen that opens it, and the title a person knows it by. */
 export const JOB_KIND = { handout: 'Handout', deck: 'Deck', lecture: 'Lecture', case: 'Case', spot: 'Spot test' } as const;
 export const JOB_SCREEN = { handout: '/handout', deck: '/tutoring', lecture: '/lecture', case: '/case', spot: '/spot' } as const;
+/** Where a Job's screen is, as a Recent row links to it. */
+export const jobTo = (job: AnyJob) => ({ path: JOB_SCREEN[job.kind], query: { job: job.id } });
 export const jobTitle = (job: AnyJob) => (job.kind === 'deck' ? job.course : job.kind === 'case' ? (job.plan?.title ?? job.course) : job.title);
 
 /** The Job a screen opens: the one its link names, else the newest. */
