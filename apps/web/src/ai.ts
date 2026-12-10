@@ -14,6 +14,8 @@ const Choices = z.object({
   preset: z.string().default(AUTOMATIC_ID),
   overrides: z.partialRecord(Role, ModelChoice).default({}),
   localModels: z.array(z.string()).default([]),
+  /** The models the person's ChatGPT plan listed when it was last read (chatgpt.ts). */
+  planModels: z.array(z.string()).default([]),
 });
 type Choices = z.infer<typeof Choices>;
 
@@ -58,7 +60,7 @@ export const preset = computed<Plan>(() => {
   const named = PRESETS.find((p) => p.id === ai.choices.preset);
   if (named) return named;
   const connected = new Set(Object.keys(ai.connections).filter((p) => ai.connections[p as keyof Connections]) as ProviderId[]);
-  const { roles, fallbacks } = automaticRoles(connected, { localModels: ai.choices.localModels });
+  const { roles, fallbacks } = automaticRoles(connected, { localModels: ai.choices.localModels, planModels: ai.choices.planModels });
   return { ...AUTOMATIC, roles, fallbacks };
 });
 export const roles = computed<Partial<Roles>>(() => ({ ...preset.value.roles, ...(judging.value ? {} : ai.choices.overrides) }));

@@ -8,12 +8,15 @@ import {
   type TestableProvider,
   SAME_FAMILY_WARNING,
   describeChoice,
+  findModel,
   testConnection,
   verifierFamily,
 } from '@knowsis/ai';
 import type { Role } from '@knowsis/core';
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { AUTOMATIC, ai, choosePreset, preset, roles } from '../ai.ts';
+import { plan, readPlan, signInPlan, signOutPlan } from '../chatgpt.ts';
+import { local } from '../companion.ts';
 import { judge, judging, signIn, signOut } from '../judge.ts';
 import { PROFILES, profileId } from '../profiles.ts';
 import { TOKEN_URL, githubLogin, publishing } from '../publish.ts';
@@ -47,14 +50,15 @@ const customised = computed(() => Object.keys(ai.choices.overrides).length);
 
 const value = (c: ModelChoice) => `${c.provider}|${c.model}`;
 const connected = (provider: string) =>
-  provider === 'companion' ? false : Boolean(ai.connections[provider as TestableProvider]);
+  provider === 'companion' ? false : Boolean(ai.connections[provider as keyof typeof ai.connections]);
 
-// Every catalogued model plus any model a local server reported, grouped by provider.
+// Every catalogued model, plus any model a local server reported and the models the ChatGPT plan listed, grouped by provider.
 const groups = computed(() => {
-  const local = ai.choices.localModels
+  const listed = ai.choices.localModels
     .filter((id) => !MODELS.some((m) => m.provider === 'local' && m.id === id))
     .map((id) => ({ provider: 'local' as const, id, label: id }));
-  const all = [...MODELS, ...local];
+  const onPlan = ai.choices.planModels.map((id) => ({ provider: 'chatgpt' as const, id, label: findModel({ provider: 'chatgpt', model: id })?.label ?? id }));
+  const all = [...MODELS, ...listed, ...onPlan];
   return Object.entries(PROVIDERS).map(([provider, name]) => ({
     provider,
     label: connected(provider) || provider === 'companion' ? name : `${name} (not connected)`,
@@ -154,6 +158,18 @@ const githubStatus = computed(() =>
       : github.state === 'bad'
         ? { cls: 'v v-bad', text: 'Not working' }
         : { cls: 'tag', text: publishing.token ? 'Saved, not tested' : 'Not connected' },
+);
+
+// The ChatGPT sign-in is the Companion's, so the row has something to ask only once a Companion answers.
+watch(() => local.version, (version) => version && void readPlan().catch(() => undefined), { immediate: true });
+const planStatus = computed(() =>
+  !local.version
+    ? { cls: 'tag', text: 'Local only' }
+    : plan.state === 'waiting'
+      ? { cls: 'tag', text: 'Waiting for sign-in…' }
+      : plan.state === 'out'
+        ? { cls: 'tag', text: 'Not connected' }
+        : plan.usable ? { cls: 'v v-ok', text: 'Connected' } : { cls: 'v v-bad', text: 'No plan usage' },
 );
 
 function status(provider: TestableProvider) {
@@ -323,10 +339,15 @@ function status(provider: TestableProvider) {
         <div class="row">
           <div class="what">
             <b>ChatGPT Plus or Pro</b>
-            <span class="meta">Official Sign in with ChatGPT; comes with the Knowsis App</span>
+            <span class="meta">
+              <template v-if="plan.state === 'in'">Signed in as {{ plan.email ?? 'your ChatGPT account' }} · </template>
+              Official Sign in with ChatGPT; comes with the Knowsis App
+            </span>
+            <span v-if="plan.note" class="meta" role="status">{{ plan.note }}</span>
           </div>
-          <span class="tag">Local only</span>
-          <button class="btn" type="button" aria-disabled="true" disabled>Sign in with ChatGPT</button>
+          <span :class="planStatus.cls">{{ planStatus.text }}</span>
+          <button v-if="plan.state === 'in'" class="btn" type="button" @click="signOutPlan">Sign out</button>
+          <button v-else class="btn" type="button" :disabled="!local.version || plan.state === 'waiting'" @click="signInPlan">Continue with ChatGPT</button>
         </div>
 
         <div class="row">

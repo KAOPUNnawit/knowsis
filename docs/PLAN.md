@@ -82,7 +82,7 @@ Every pipeline asks for a role (writer, verifier, transcriber), never a specific
 | OpenAI API key | Knowsis Web and the Knowsis App | Pay as you go; Responses API, structured outputs |
 | Gemini API key | Knowsis Web and the Knowsis App | Small free tier; reads public YouTube links directly |
 | OpenRouter key | Knowsis Web and the Knowsis App | One key for many models, some free |
-| ChatGPT Plus/Pro plan | The Knowsis App | Official Sign in with ChatGPT (preview); open-source, locally hosted apps only |
+| ChatGPT Plus/Pro plan | The Knowsis App | Official Sign in with ChatGPT (preview); open-source, locally hosted apps only. The Companion signs in and holds the tokens; the Studio sends a Role's requests through it and OpenAI stores none |
 | Claude Pro/Max plan | Skill Pack inside Claude Code or claude.ai | Not allowed inside Knowsis itself |
 | Google AI Pro/Ultra plan | Skill Pack inside Antigravity or Gemini CLI | Not allowed inside Knowsis itself; account suspensions reported |
 | Ollama, LM Studio, llama.cpp, vLLM | The Knowsis App | Free; OpenAI-style API, and Ollama and llama.cpp also Anthropic-style |
