@@ -217,6 +217,26 @@ describe('pages and build Stages', () => {
     expectRule([...run.gateway.calls, ...built.gateway.calls], 'handout.page', 'handout.summary', 'handout.shorten');
   });
 
+  it('sends a summary page that joins facts with " · " back to its writer, and records an issue when the last attempt still joins them', async () => {
+    const joined = { pages: [{ ...summary.pages[0]!, sections: [{ heading: 'Heme', bullets: [{ text: '[[⟨ALA synthase⟩]] is rate limiting · needs [[vitamin B6]].', contrast: null, pages: [3] }] }] }] };
+    const quizJoined = { pages: [{ ...summary.pages[0]!, quiz: [{ ...summary.pages[0]!.quiz[0]!, explanation: 'It is the cofactor · it is made from B6.' }, summary.pages[0]!.quiz[1]!] }] };
+    const fixed = deps({ 'handout.page': [synthesis, porphyrias], 'handout.summary': [joined, quizJoined, summary], 'handout.hooks': [hook] });
+    const job = await runHandout(planned(), fixed.deps, 'pages');
+    const asked = fixed.gateway.calls.filter((c) => c.task === 'handout.summary');
+    expect(asked).toHaveLength(3);
+    expect(JSON.stringify(asked[1]!.content)).toContain('The bullet \\"[[⟨ALA synthase⟩]] is rate limiting · needs [[vitamin B6]].\\" joins facts with \\" · \\"');
+    expect(JSON.stringify(asked[2]!.content)).toContain('The explanation for \\"Quiz: Which vitamin does ALA synthase need?\\" joins facts with');
+    expect(job.summaries).toEqual(summary.pages);
+    expect(job.issues).toEqual([]);
+    const stuck = deps({ 'handout.page': [synthesis, porphyrias], 'handout.summary': [joined, joined, joined], 'handout.hooks': [hook] });
+    const left = await runHandout(planned(), stuck.deps, 'pages');
+    expect(stuck.gateway.calls.filter((c) => c.task === 'handout.summary')).toHaveLength(3);
+    expect(left.summaries).toEqual(joined.pages);
+    expect(left.issues).toHaveLength(1);
+    expect(left.issues[0]).toMatchObject({ stage: 'pages', message: expect.stringContaining('joins facts with " · "') });
+    expect(left.issues[0]).not.toHaveProperty('topic');
+  });
+
   it('resumes the pages Stage at the first topic still unwritten', async () => {
     const half = { ...planned(), pages: [synthesis, null] };
     const run = deps({ 'handout.page': [porphyrias], 'handout.summary': [summary], 'handout.hooks': [hook] });
