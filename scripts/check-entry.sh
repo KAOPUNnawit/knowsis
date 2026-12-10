@@ -1,6 +1,6 @@
 #!/bin/bash
-# Fails when the Job code, the Pipelines or the model gateway are in Knowsis Studio's first download (#278, #354). Run
-# it after `pnpm build`.
+# Fails when the Job code, the Pipelines or the model gateway are in Knowsis Studio's first download (#278, #354), or
+# when the sidebar's history brings the gateway, pdf.js or the handout runner (#361). Run it after `pnpm build`.
 # App.vue reaches jobs.ts only through import(), and handouts.ts and pdf.js sit behind the screens that use them. The
 # shell takes the catalog from @knowsis/ai/catalog and @knowsis/ai/automatic, and the Companion's address from
 # @knowsis/pipelines/companion: the two packages' own indexes bring the provider libraries and every Pipeline. A plain
@@ -34,5 +34,37 @@ if [ "$size" -gt "$ceiling" ]; then
   echo "  If the shell itself grew, raise the ceiling in scripts/check-entry.sh."
   failed=1
 fi
-[ "$failed" = 0 ] && echo "check-entry: $entry is $size bytes (ceiling $ceiling), and the Job code has its own chunk."
+
+# The sidebar's history (RecentJobs.vue) lists Jobs: it needs the Job store, not the model gateway (about 960 kB),
+# pdf.js (about 445 kB) or the handout runner (about 155 kB) (#361). Everything its chunk imports plainly, less the
+# entry, is about 495,500 bytes at #361, most of it the Pipelines that jobs.ts still brings; each of the three crosses
+# this ceiling. Lower it when the Job schemas leave the Stage code.
+history_ceiling=560000
+history="$(node -e '
+  const fs = require("fs"), dir = process.argv[1] + "/assets/", entry = process.argv[2];
+  const root = fs.readdirSync(dir).find((f) => /^RecentJobs-.{8}\.js$/.test(f));
+  if (!root) process.exit(2);
+  const seen = new Set();
+  const walk = (file) => {
+    if (seen.has(file) || !fs.existsSync(dir + file)) return;
+    seen.add(file);
+    // A plain import or re-export of another chunk; import("./x.js") is not one.
+    for (const [, next] of fs.readFileSync(dir + file, "utf8").matchAll(/(?:import|export)\s*(?:[^"\x27()]*?\bfrom\s*)?["\x27]\.\/([^"\x27]+\.js)["\x27]/g)) walk(next);
+  };
+  walk(root);
+  seen.delete(entry);
+  const sized = [...seen].map((f) => [fs.statSync(dir + f).size, f]).sort((a, b) => b[0] - a[0]);
+  console.log(sized.reduce((sum, [n]) => sum + n, 0), sized.slice(0, 4).map(([n, f]) => f + " " + n).join(", "));
+' "$dist" "${entry#assets/}")"
+if [ -z "$history" ]; then
+  echo "check-entry: $dist/assets has no RecentJobs-<hash>.js chunk, so the history is no longer a chunk of its own."
+  failed=1
+elif [ "${history%% *}" -gt "$history_ceiling" ]; then
+  echo "check-entry: the history's chunks are ${history%% *} bytes, over the ceiling of $history_ceiling bytes."
+  echo "  The largest: ${history#* }."
+  echo "  Look for a plain import of @knowsis/ai (use @knowsis/ai/contract or /catalog), handouts.ts (use"
+  echo "  handout-live.ts) or pdfjs-dist that RecentJobs.vue, jobs.ts or a module they import plainly now reaches."
+  failed=1
+fi
+[ "$failed" = 0 ] && echo "check-entry: $entry is $size bytes (ceiling $ceiling), the Job code has its own chunk, and the history's chunks are ${history%% *} bytes (ceiling $history_ceiling)."
 exit "$failed"
