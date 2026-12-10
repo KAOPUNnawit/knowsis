@@ -14,7 +14,8 @@ const PROBE_MODEL = {
   openrouter: 'openai/gpt-6-luna',
 } as const;
 
-export type TestableProvider = Exclude<ProviderId, 'companion'>;
+/** The ChatGPT plan is not tested with a request: its sign-in is the Companion's, and a test would spend the plan. */
+export type TestableProvider = Exclude<ProviderId, 'companion' | 'chatgpt'>;
 
 /** Sends one tiny request through a Connection and reports which model answered, or why it failed. */
 export async function testConnection(

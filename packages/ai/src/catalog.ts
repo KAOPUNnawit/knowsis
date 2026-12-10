@@ -3,7 +3,7 @@ import { z } from 'zod';
 import modelsJson from './models.json';
 import presetsJson from './presets.json';
 
-export const ProviderId = z.enum(['anthropic', 'google', 'openai', 'openrouter', 'local', 'companion']);
+export const ProviderId = z.enum(['anthropic', 'google', 'openai', 'openrouter', 'chatgpt', 'local', 'companion']);
 export type ProviderId = z.infer<typeof ProviderId>;
 
 export const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -45,6 +45,8 @@ export const Connections = z.object({
   google: z.union([Key, Hosted]).optional(),
   openai: z.object({ apiKey: z.string().min(1) }).optional(),
   openrouter: z.object({ apiKey: z.string().min(1) }).optional(),
+  /** A ChatGPT plan, signed in through the Companion, which holds the tokens. This is only where its Responses route is. */
+  chatgpt: z.object({ baseURL: z.url() }).optional(),
   local: z.object({ baseURL: z.url() }).optional(),
 });
 export type Connections = z.infer<typeof Connections>;
@@ -57,12 +59,15 @@ export const PROVIDERS: Record<ProviderId, string> = {
   google: 'Google Gemini',
   openai: 'OpenAI',
   openrouter: 'OpenRouter',
+  chatgpt: 'ChatGPT plan',
   local: 'Models on your computer',
   companion: 'Knowsis™ App',
 };
 
+/** A model on the ChatGPT plan is OpenAI's model of that id through another door, so the catalog's OpenAI entry describes it. */
 export function findModel(choice: ModelChoice): ModelInfo | undefined {
-  return MODELS.find((m) => m.provider === choice.provider && m.id === choice.model);
+  const provider = choice.provider === 'chatgpt' ? 'openai' : choice.provider;
+  return MODELS.find((m) => m.provider === provider && m.id === choice.model);
 }
 
 /** What a Job's logged calls would cost at the catalog's list prices; a model with no price is named, never guessed. */
@@ -73,7 +78,8 @@ export function listCost(events: { model?: string | undefined; tokens?: { input:
     if (!model || !tokens) continue;
     const at = model.indexOf(':');
     const provider = model.slice(0, at);
-    if (provider === 'local' || provider === 'companion') continue;
+    // A plan is paid by the month, not by the token.
+    if (provider === 'local' || provider === 'companion' || provider === 'chatgpt') continue;
     const price = MODELS.find((m) => m.provider === provider && m.id === model.slice(at + 1))?.price;
     if (price) usd += (tokens.input * price[0]) / 1e6 + (tokens.output * price[1]) / 1e6;
     else unpriced.add(model);
@@ -98,6 +104,8 @@ const FAMILY_PATTERNS: Array<[RegExp, string]> = [
 ];
 
 export function familyOf(choice: ModelChoice): string {
+  // Every model the plan serves is OpenAI's, whatever a new id looks like, so it never checks another GPT's writing as "another family".
+  if (choice.provider === 'chatgpt') return 'gpt';
   const known = findModel(choice);
   if (known) return known.family;
   const id = choice.model.toLowerCase();
