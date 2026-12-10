@@ -85,6 +85,8 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .recent a { font-weight: 400; }
 .recent .all { display: flex; align-items: center; min-height: 44px; padding: 0 10px; font: 500 12px var(--f-mono); color: var(--ink-2); text-decoration: none; }
 .recent .all:hover { color: var(--ink); }
+/* The quiet button under the history looks like the quiet links beside it. */
+.recent button.all { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; color: var(--ink); text-decoration: underline; }
 .recent .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent .note { flex: none; font: 500 12px var(--f-mono); color: var(--ink-2); }
 .recent .note.warn { color: var(--warn); }
