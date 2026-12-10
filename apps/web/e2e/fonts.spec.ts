@@ -12,19 +12,23 @@ function outside(page: Page): string[] {
 
 // Every weight of each family the design system draws with, and a character of the script that family is there for.
 const FACES = [
-  ...[500, 600].map((weight) => [`${weight} 16px "Bai Jamjuree"`, 'A'] as const),
-  ...[400, 500, 600, 700].map((weight) => [`${weight} 15px "IBM Plex Sans"`, 'A'] as const),
-  ...[400, 500, 600].map((weight) => [`${weight} 15px "IBM Plex Sans Thai"`, 'ก'] as const),
-  ...[500, 600].map((weight) => [`${weight} 12px "IBM Plex Mono"`, 'A'] as const),
+  ...[500, 600].map((weight) => ['Bai Jamjuree', weight, 'A'] as const),
+  ...[400, 500, 600, 700].map((weight) => ['IBM Plex Sans', weight, 'A'] as const),
+  ...[400, 500, 600].map((weight) => ['IBM Plex Sans Thai', weight, 'ก'] as const),
+  ...[500, 600].map((weight) => ['IBM Plex Mono', weight, 'A'] as const),
 ];
 
 for (const address of ['#/', 'lecture-kit.html']) {
   test(`the fonts of ${address} come from the Studio’s own address, and it asks no other server`, async ({ page }) => {
     const asked = outside(page);
     await page.goto(address);
-    for (const [font, text] of FACES) {
-      const loaded = await page.evaluate(async ([font, text]) => (await document.fonts.load(font, text)).map((face) => face.status), [font, text] as const);
-      expect(loaded, font).toContain('loaded');
+    for (const [family, weight, text] of FACES) {
+      // A browser asked for a weight it has no face for takes the nearest one, so the face that came is asked its weight.
+      const came = await page.evaluate(
+        async ([family, weight, text]) => (await document.fonts.load(`${weight} 16px "${family}"`, text)).map((face) => `${face.weight} ${face.status}`),
+        [family, weight, text] as const,
+      );
+      expect(came, `${family} ${weight}`).toContain(`${weight} loaded`);
     }
     expect(asked).toEqual([]);
   });
