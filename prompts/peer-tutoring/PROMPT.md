@@ -64,9 +64,19 @@ About 5–12 per section. Each card explains one idea that its questions test. *
   - a short bullet of a few words;
   - a small table, when comparing 3+ things (rows of 2–4 short cells);
   - a one-line exam trap.
+- **One fact per line.** Never join separate facts with ` · ` in one line. Students read the pieces as one fact, and the line is hard to scan.
+  - Facts that share a topic go as sub-points under a short head: `Proton pumps:` with `Complexes I, III, IV` and `Complex II pumps no H⁺` each on its own sub-bullet line.
+  - Unrelated facts go on separate lines: separate bullets, or separate lines in one box when they form a pair (`Liver glycogen buffers blood glucose` / `Muscle glycogen fuels contraction only`).
+  - Never put a fact under a head that doesn't cover it.
+  - Flowchart box labels are fixed-size SVG text with no room for sub-points. Use ", " between same-kind names, "; " between attributes, or one more label line if it still fits the box.
+  - This holds everywhere students or tutors read text: card lines and table cells, Thai bullets and explanations, section traps, tutor notes, flowchart panels and question stems. Only source tags (`AC70 · AC74 · AC81`) and page labels (`Quiz · <concept ID> · <title>`, footers) keep the dot, because they list metadata, not facts.
 - **Cut the minor details.** Keep only the numbers that a rule or calculation needs (cut-offs, normal ranges, formulas). Drop incidental numbers, extra lists and side facts that no question asks about.
 - **Real figures only, and always the whole slide.** Every course figure is one complete handout slide, rendered from the course PDF at about 2× so the smallest label stays sharp when zoomed. Never draw AI diagrams or invent figures.
-  - **Never crop to part of a slide.** Keep the title, every label, arrow, legend, table, caption and footnote on it, so nothing the slide says is lost. Students zoom in to read details; they cannot get back what a crop cut off.
+  - **Never crop to part of a slide.** Keep the title, every label, arrow, legend, table, caption and footnote on it, so nothing the slide says is lost.
+  - **Students zoom in themselves.** They read the PDFs in GoodNotes on an iPad and pinch-zoom to the detail they want, and the decks have click-to-zoom. So a whole slide that looks small on the page is fine; a crop is not, because they cannot get back what it cut off.
+  - **Never crop to make a figure bigger, tidier or easier to fit.** When space is short, make the whole slide smaller or move it full width under the text.
+  - **The layout must not cut it either.** Show the entire image on the card and on the PDF page: no `object-fit: cover`, no fixed-height box with hidden overflow, no thumbnail of one region.
+  - This holds wherever a handout slide appears: concept cards, question figures (`fig`), both PDFs, the Anatomy 101 deck and the spot trainer.
   - When a PDF page holds several slides (2, 4 or 6 per page), cut along that slide's own border: one entire slide per figure, nothing of its neighbours. When the slide fills the page, use the whole page, trimming only blank margin outside the slide.
   - If a card needs two parts of different slides, use both whole slides, not two crops.
   - Give each figure a caption and a source line: file short name and page, e.g. `Heart contraction & vagus lab slides, p.26`.
@@ -86,6 +96,7 @@ About 5–12 per section. Each card explains one idea that its questions test. *
   - `'@F1'` places figure 1 inline (otherwise figures go beside the text)
   - `'@X1'` places flowchart 1
   - `'---'` sends what follows full width under the text and figures (use it for flowcharts)
+  - `'Head:\n- point\n- point'` sub-points: inside any block or table cell, each `\n- ` starts a sub-bullet under the head. Use it for one fact per line. With no head (`'! \n- a\n- b'`), the box holds just the list.
 
 ### Interactive flowcharts
 
@@ -132,6 +143,7 @@ Thai med-student register: Thai sentences, English medical terms kept in English
   - 3–5 short lines, about 250–400 characters in total.
   - Each line is a bold topic, then the cause → effect chain (`<b>RAAS</b> angiotensinogen → Ang I → Ang II → หดหลอดเลือด + aldosterone`).
   - Shown as a bulleted list, not paragraphs.
+- **One fact per line here too.** Two facts under one topic become sub-points: `<b>ATP</b>:\n- ADP + Pi ได้ ~30 kJ/mol\n- AMP + PPi ได้ ~100 kJ/mol`. Unrelated facts become separate bullets, within the bullet limits above. Never join them with ` · `.
 
 ### Tutor-only layers
 
@@ -224,7 +236,9 @@ Always name every PDF file after the **exact course and topic** (never generic `
     - If it is too tall, shrink it to fit (CSS `zoom`, binary search).
     - The first concept of a section carries a section band.
   - **Include all lecture screenshots — even slides that reveal answers**: unwrap `<details class="figans">` in `print.js` so answer-revealing lecture slides render open right on the concept page. That way students can read from the lecture screenshot and fill in the numbered cloze blanks.
-  - Screenshots are **whole slides** here too, never crops. When a concept page is shrunk to fit, keep each slide at least about 80 mm wide (move it full width under the text if needed) so it stays readable in print.
+  - Screenshots are **whole slides** here too, never crops. Students open this PDF in GoodNotes on an iPad and zoom in on their own, so the slide must be complete and stay sharp when zoomed:
+    - Embed each slide at its full rendered size (about 2×). The print step must not downsample it or recompress it into blur.
+    - When a concept page is shrunk to fit, shrink the slide; never crop it. Keep each slide at least about 80 mm wide (move it full width under the text if needed) so it also stays readable in print.
   - **Cloze blanks stay empty**: each is a numbered box sized to its answer, and the answer text is **not in the file**.
   - The concept page footer says how many blanks it has, plus "answers p. X · Thai explanation p. Y".
   - The **Thai key points are not on concept pages**, because they would fill in the blanks. They go to the back.
@@ -247,7 +261,7 @@ Built from the same deck via `node print.js --tutor` (`dist/print-tutor.html`). 
 - **Concept pages** (one page per concept, scaled to fit):
   - All **cloze blanks revealed inline** (highlighted, no empty boxes).
   - **Thai key points** and the card's **SAY** box on top.
-  - All lecture screenshots open (including `figans`) and static flowcharts.
+  - All lecture screenshots open (including `figans`), as whole slides at full resolution like the AC-based learning PDF, and static flowcharts.
   - **โน้ตผู้สอน · นอกเหนือจากสไลด์** (`TUTOR_NOTES` Thai bullets + ASCII diagram) under the body.
 - **Quiz after each concept** (two columns, **all answers revealed inline**):
   - Correct option(s) highlighted in green, with the answer line, Thai explanation bullets, recall note (if any), and the **SAY** box on core questions.
@@ -347,6 +361,11 @@ git clone https://github.com/KAOPUNnawit/rs-peer-tutoring.git ref
   - `img/`
   - The branding strings
 - Keep `THAI_Q` / `THAI_CONCEPT` / `THAI_SEC` in one shared `src/thai-data.js` loaded by both pages and by `print.js`, as rs-peer-tutoring does.
+- **Sub-points** (one fact per line): `CVS.sub` in `data/lib.js` turns `'Head:\n- a\n- b'` into the head plus a nested list.
+  - Every list in both decks, the flowchart panels and both PDFs emits its items through `CVS.li`.
+  - The `lite.js` blocks and table cells go through `CVS.sub`, and the chain, trap and paragraph boxes are `div`s so they can hold a list.
+  - `check.js` rejects ` · ` with spaces in any text field except `src`.
+  - If the reference engine lacks these, port them from [cellbio-peer-tutoring](https://github.com/KAOPUNnawit/cellbio-peer-tutoring): `data/lib.js`, `data/lite.js`, the `.sub` rules at the end of `src/base.css`, and the lint in `check.js`.
 - Skip the reference's `gen.js` / `patch.js` / `old/` pipeline. Write the `data/*.js` files directly.
 
 **Data schema**, one file per section:
@@ -364,12 +383,12 @@ CVS.add({ id: "R", short: "Regulation", title: "…", kind: "Lecture", blurb: "�
   ```js
   S_('R-C4', [
     '> BP ↑ → wall stretch → carotid sinus ({{CN IX}}) + aortic arch (CN X) → {{NTS}}',
-    '> Then: vagus ↑ → HR ↓ · RVLM inhibited → sympathetic ↓ → BP back down',
-    '! Carotid sinus = {{baroreceptor}} · carotid body = chemoreceptor'
+    '> Then:\n- vagus ↑ → HR ↓\n- RVLM inhibited → sympathetic ↓ → BP back down',
+    '! \n- Carotid sinus = {{baroreceptor}}\n- Carotid body = chemoreceptor'
   ]);
   ```
 - IDs: `<section>-C<n>` for concepts and `<section><n>` for questions, in deck order.
-- `node check.js` must report no errors: unique IDs, valid answer indexes, every question after a concept, every `THAI_*` key matching a real card. It also warns when a card has fewer than 3 or more than 8 blanks, or a blank's answer shows elsewhere on the card; clear every warning.
+- `node check.js` must report no errors: unique IDs, valid answer indexes, every question after a concept, every `THAI_*` key matching a real card, no ` · ` joining facts. It also warns when a card has fewer than 3 or more than 8 blanks, or a blank's answer shows elsewhere on the card; clear every warning.
 - `node build.js all` bundles each page into one self-contained HTML file with inline CSS and JS. Images are referenced from `img/` (root pages) and `dist/img/` (pages in `dist/`).
 - Fonts (Google Fonts):
   - Bai Jamjuree (display)
@@ -382,11 +401,14 @@ Do all of this before reporting.
 
 - `node check.js`, then `node build.js all`, then `tools/pdf.sh`. All three must pass with no clipped pages and no moved cross-references.
 - **Headless Chrome screenshots**: a concept card, a revealed question and the tutor deck, at desktop width and at phone width.
+  - Include a card with sub-points: each fact sits on its own line, in the deck and on its PDF page.
   - Headless screenshots won't go narrower than about 500 px. For a true 390 px check, load the page in a 390 px iframe served over http.
   - Port 8765 is Anki's, so don't use it.
 - **Reset progress**: reveal or answer a few items, reload and see them kept, press Reset progress, reload again, and confirm that everything starts hidden and no key of the deck is left in localStorage.
 - Render 4–6 PDF pages to PNG and look at them: cover, a concept page with its quiz, a full quiz page, an answer-key page, a blank-answers page.
 - Check every course figure against its source page: each must be one entire slide with all four edges, its title and any footnote present, and nothing of a neighbouring slide. Re-render any that cut a slide off.
+- Check the slides as they are shown, not only the image files: on a concept card and on a PDF concept page, all four edges of every slide are visible.
+- Check the zoom students will use in GoodNotes: list the images embedded in each PDF (`pdfimages -list` or PyMuPDF) and confirm every slide kept its full pixel size, then render one concept page at about 4× and read the smallest label on its slide.
 
 ### Pitfalls already hit
 
@@ -399,6 +421,7 @@ Do all of this before reporting.
 - PDF text extraction splits words ("a n d") and garbles Thai. Match page markers on English phrases with spaces removed.
 - Chrome may not be in `/Applications`. Find it, or pass `CHROME=/path/to/Google Chrome`.
 - The swift tools need `swiftc`. Don't install packages without asking.
+- In `lite.js`, split table rows on spaces only (`/ *\| */`), never `\s*`. With `\s*` the split eats the newline that starts a `\n- ` cell, and the first sub-point shows as a literal "- ".
 
 ## Deploy
 
