@@ -12,7 +12,7 @@ uv run knowsis-companion transcribe lecture.mp4 --prompt "CVS physiology: excita
 
 ## Speech-to-text on AMD
 
-On an AMD card, `auto` runs the whisper.cpp ROCm build when one is installed, and the Vulkan build otherwise. Install the ROCm build for your card: `rocm-gfx120X` for RDNA4 (RX 9070 XT, 9070, 9060 XT) or `rocm-gfx110X` for RDNA3 (RX 7000). Each one brings its own HIP runtime, so you do not need to install ROCm. For any other GPU, use `--variant vulkan`.
+With the asr extra installed, `auto` on an AMD card runs the whisper.cpp ROCm build when one is installed, and the Vulkan build otherwise. Install the ROCm build for your card: `rocm-gfx120X` for RDNA4 (RX 9070 XT, 9070, 9060 XT) or `rocm-gfx110X` for RDNA3 (RX 7000). The lemonade-sdk release notes say each build bundles its ROCm runtime, so you do not need to install ROCm; only the RDNA4 build has been run here, on an RX 9070 XT. For any other GPU, use `--variant vulkan`.
 
 On an RX 9070 XT, the ROCm build transcribed 10 minutes of a Thai lecture with large-v3 in about 170 s, and the Vulkan build in about 425 s (issue #9).
 
