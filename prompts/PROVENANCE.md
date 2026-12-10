@@ -4,7 +4,7 @@ Each folder holds a source prompt copied unchanged from Punnawit Wasinrat's repo
 
 | Folder | Source repository | Commit | Committed | Visibility at copy |
 | --- | --- | --- | --- | --- |
-| `handout` | KAOPUNnawit/handout-promax-prompt (formerly lecture-handout-prompt) | f4fb5ad24a98f2b8149fb88fbaa7399a78630977 | 2026-12-10 | private |
+| `handout` | KAOPUNnawit/handout-promax-prompt (formerly lecture-handout-prompt) | ddb6afc53ad9776fa82b0e76578cc763ac68398e | 2026-12-10 | private |
 | `peer-tutoring` | KAOPUNnawit/peer-tutoring-prompt | 35cc8bbba31196fff4f0a2af44079eda1e79b638 | 2026-12-08 | private |
 | `anatomy-spot-trainer` | KAOPUNnawit/anatomy-spot-trainer-prompt | dac18c38d529e50653722bba17ff023b43319031 | 2026-12-08 | private |
 | `spot-qa` | KAOPUNnawit/demo-spot-qa-prompt | 3efeaf378a04365088c244e9626285cf84a6d58b | 2026-12-08 | private |
