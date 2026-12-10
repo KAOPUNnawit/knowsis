@@ -259,6 +259,31 @@ for (const address of ['#/tutoring?job=d-k1', '#/tutoring']) {
   });
 }
 
+test('the menu’s own link to the screen in view leaves the screen, its address and a half-typed form alone', async ({ page }) => {
+  await seed(page, [{ save: 'saveDeck', job: deck('d-k1') }, { save: 'saveDeck', job: { ...deck('d-k2'), course: 'Renal I', createdAt: at(5) } }]);
+  await page.goto('#/library');
+  await page.goto('#/tutoring?job=d-k1');
+  await page.getByRole('button', { name: 'New deck' }).click();
+  const course = page.getByLabel('Course or block');
+  await course.fill('Heme I');
+  await openMenu(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Peer Tutoring Studio' }).click();
+  await expect(course).toHaveValue('Heme I');
+  await expect(page).toHaveURL(/#\/tutoring\?job=d-k1$/);
+
+  // Another Job named in the address still opens on this screen, and Back goes to the screen before this one.
+  await openMenu(page);
+  await recent(page).getByRole('link', { name: /^Renal I, Deck/ }).click();
+  await expect(page).toHaveURL(/#\/tutoring\?job=d-k2$/);
+  await expect(course).toHaveCount(0);
+  await openMenu(page);
+  await expect(recent(page).getByRole('link', { name: /^Renal I, Deck/ })).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/tutoring\?job=d-k1$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/library$/);
+});
+
 // A saved Job of each kind, its screen, and the function that saves it.
 const KINDS = {
   deck: { screen: 'tutoring', save: 'saveDeck', title: 'CVS I', job: { course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [] } },
