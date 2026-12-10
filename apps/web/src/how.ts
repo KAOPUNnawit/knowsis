@@ -21,3 +21,12 @@ export const HOW: Record<'lecture' | 'deck' | 'handout', readonly HowStep[]> = {
     { title: 'You get', text: 'Pages to print to PDF for GoodNotes. From the Review screen you can also publish a study page, download a ZIP or make an Anki deck.' },
   ],
 };
+
+/** The five steps from nothing to a finished handout, for the Guide: what to do, and the screen where it happens. */
+export const START: readonly { title: string; text: string; to: string; link: string }[] = [
+  { title: 'Connect an AI', text: 'Add a key from Anthropic, Google Gemini, OpenAI or OpenRouter, or use a model on your computer. Keys stay on this device and go only to the provider. With two AI keys, or one OpenRouter key, the check comes from another AI family.', to: '/connections', link: 'Open AI connections' },
+  { title: 'Pick what to make', text: 'Lecture starts from a lecture video, Peer Tutoring Studio from handouts and past papers, and Handout ProMax™ from a lecture PDF. Once Home says Ready, it offers three sample handouts.', to: '/', link: 'Open Home' },
+  { title: 'Watch it build', text: 'Knowsis works through the Stages and shows each one as it goes. You can open another screen meanwhile: the sidebar lists the Job while it runs. Closing the tab stops the run; the Job keeps the Stages it finished, and its screen offers to continue. A recording the Companion is still transcribing is not kept.', to: '/library', link: 'See your Jobs' },
+  { title: 'Review the Flags', text: 'A handout or a deck shows each Flag the check raises. You approve, edit or reject it, and printing and publishing stay locked until every high-severity Flag has a decision. A Lecture marks each flagged moment on its timeline; on that line of the transcript you pin a suggested fix or dismiss the flag.', to: '/review', link: 'Open the handout Review screen' },
+  { title: 'Print or share', text: 'Print a handout to PDF for GoodNotes. From the Review screen you can also publish a study page, download a ZIP or make an Anki deck. A Lecture gives captions, notes, a YouTube description to copy and a Lecture Format file; Knowsis posts nothing to YouTube.', to: '/library', link: 'Find it in All Jobs' },
+];

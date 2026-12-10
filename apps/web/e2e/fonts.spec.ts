@@ -1,26 +1,35 @@
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 
-const SHEET = 'https://fonts.googleapis.com/**';
-
-test('the Studio draws while the fonts’ stylesheet has not answered, and takes the fonts when it does', async ({ page }) => {
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => (answer = resolve));
-  await page.route(SHEET, async (route) => {
-    await held;
-    await route.fulfill({ contentType: 'text/css', body: 'html { --fonts-in: 1; }' });
+/** Every address a page asks for that is not the Studio's own. */
+function outside(page: Page): string[] {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const { protocol, hostname } = new URL(request.url());
+    if (protocol.startsWith('http') && hostname !== 'localhost' && hostname !== '127.0.0.1') asked.push(request.url());
   });
-  // The page's load event waits for the stylesheet, so the test does not wait for it.
-  await page.goto('#/', { waitUntil: 'commit' });
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 5_000 });
-  const fontsIn = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--fonts-in').trim());
-  expect(await fontsIn()).toBe('');
+  return asked;
+}
 
-  answer();
-  await expect.poll(fontsIn).toBe('1');
-});
+// Every weight of each family the design system draws with, and a character of the script that family is there for.
+const FACES = [
+  ...[500, 600].map((weight) => ['Bai Jamjuree', weight, 'A'] as const),
+  ...[400, 500, 600, 700].map((weight) => ['IBM Plex Sans', weight, 'A'] as const),
+  ...[400, 500, 600].map((weight) => ['IBM Plex Sans Thai', weight, 'ก'] as const),
+  ...[500, 600].map((weight) => ['IBM Plex Mono', weight, 'A'] as const),
+];
 
-test('the Studio draws when the fonts’ stylesheet cannot be reached', async ({ page }) => {
-  await page.route(SHEET, (route) => route.abort('connectionfailed'));
-  await page.goto('#/', { waitUntil: 'commit' });
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 5_000 });
-});
+for (const address of ['#/', 'lecture-kit.html']) {
+  test(`the fonts of ${address} come from the Studio’s own address, and it asks no other server`, async ({ page }) => {
+    const asked = outside(page);
+    await page.goto(address);
+    for (const [family, weight, text] of FACES) {
+      // A browser asked for a weight it has no face for takes the nearest one, so the face that came is asked its weight.
+      const came = await page.evaluate(
+        async ([family, weight, text]) => (await document.fonts.load(`${weight} 16px "${family}"`, text)).map((face) => `${face.weight} ${face.status}`),
+        [family, weight, text] as const,
+      );
+      expect(came, `${family} ${weight}`).toContain(`${weight} loaded`);
+    }
+    expect(asked).toEqual([]);
+  });
+}

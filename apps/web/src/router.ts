@@ -21,6 +21,7 @@ export const router = createRouter({
     { path: '/gallery', name: 'gallery', component: () => import('./views/GalleryView.vue') },
     { path: '/misc', name: 'misc', component: () => import('./views/MiscView.vue') },
     { path: '/review', name: 'review', component: () => import('./views/ReviewView.vue') },
+    { path: '/guide', name: 'guide', component: () => import('./views/GuideView.vue') },
     { path: '/connections', name: 'connections', component: () => import('./views/ConnectionsView.vue') },
   ],
 });
