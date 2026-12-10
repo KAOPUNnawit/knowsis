@@ -211,8 +211,8 @@ async function start() {
     durationSec,
     ...(handout ? { handout } : {}),
   });
-  // As the first read does for a saved lecture: the handout picked for it is the one offered to check it against.
-  if (handout) checkWith.value = handout.id;
+  // As the first read does for a saved lecture: the handout picked for it is the one offered to check it against, or the newest when none was picked.
+  checkWith.value = handout?.id ?? sources.value[0]?.id ?? '';
   checked.value = undefined;
   await saveLecture(job.value);
   await run();
