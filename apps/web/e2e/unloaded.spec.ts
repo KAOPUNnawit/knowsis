@@ -64,7 +64,7 @@ test('an address typed for a screen whose code cannot be fetched says so too, an
   await expect(line(page)).toHaveCount(0);
 });
 
-test('Back to a screen whose code cannot be fetched says so, and the screen and the address still agree after it', async ({ page }) => {
+test('Forward to a screen whose code cannot be fetched says so, and the screen and the address still agree after it', async ({ page }) => {
   await page.goto('#/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
   await openMenu(page);
@@ -168,8 +168,16 @@ test('the line sits beside the Library’s Undo line, and covers neither it nor 
   await page.evaluate(() => scrollTo(0, 0));
   await expect(line(page)).toBeInViewport({ ratio: 1 });
   await expect(undo).toBeInViewport({ ratio: 1 });
-  // Beside a line, a press goes through to the row beneath: only the lines themselves take one.
-  expect(await page.locator('#lines').evaluate((stack) => { const box = stack.getBoundingClientRect(); return document.elementFromPoint(box.x + 4, box.y + box.height / 2) !== stack; })).toBe(true);
+  // Beside a line, a press goes through to the row beneath: only the lines themselves take one. On a phone the lines
+  // fill the stack from side to side, and there is no such place to press.
+  const beside = await page.locator('#lines').evaluate((stack) => {
+    const box = stack.getBoundingClientRect();
+    const lines = [...stack.children].map((line) => line.getBoundingClientRect());
+    const y = box.y + box.height / 2;
+    const x = [box.x + 4, box.right - 4].find((x) => !lines.some((line) => x >= line.left && x <= line.right && y >= line.top && y <= line.bottom));
+    return x === undefined ? 'no room' : document.elementFromPoint(x, y) === stack ? 'the stack' : 'the screen';
+  });
+  expect(beside).toBe(page.viewportSize()!.width < 820 ? 'no room' : 'the screen');
   // Where the page stands, with no scroll to help: a press on the middle of each button reaches that button.
   for (const button of [undo, line(page).getByRole('button', { name: 'Try again' })]) {
     expect(await button.evaluate((el) => { const box = el.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el; })).toBe(true);
