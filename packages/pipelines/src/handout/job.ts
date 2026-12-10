@@ -1,79 +1,23 @@
 import type { Answer, Gateway } from '@knowsis/ai';
 import { ModelChoice, describeChoice, familyOf } from '@knowsis/ai/catalog';
-import { Flag, JobEvent, MDCU_MEDICINE, Review, SpecialtyProfile } from '@knowsis/core';
+import { JobEvent, SpecialtyProfile } from '@knowsis/core';
 import { type AnkiDeck, type QuestionBank, ankiDeck, questionBank, renderHandout } from '@knowsis/engines';
-import { CheckedVerdict, type ClaimGroup, doseFlag, factcheckReport, noOtherFamily, standInFlagsHigh, verdictFlag, verifyClaims } from '@knowsis/factcheck';
-import { z } from 'zod';
+import { CheckedVerdict, type ClaimGroup, doseFlag, noOtherFamily, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { type Measure, toHandoutDoc, topicAtPage } from './build.ts';
 import { handoutClaims, issueFlag } from './claims.ts';
-import { type DramaRow, PlacedHook, hookCandidates, pickHooks } from './hooks.ts';
+import { type DramaRow, hookCandidates, pickHooks } from './hooks.ts';
 import { JOINS_FACTS } from '../one-fact.ts';
 import { readNumbering } from './numbering.ts';
-import { SummaryPages, TopicPage, checkTopicPage, shortenTopicPage, writeSummaries, writeTopicPage } from './pages.ts';
-import { PaperFile, PaperReport, PoolItem, buildPool, capPerTopic, readPaper, topicOutline } from './papers.ts';
-import { TopicPlan, planTopics } from './plan.ts';
-import { LectureSource, Numbering } from './source.ts';
-import { spentField, timeStage } from '../spent.ts';
-import { PlacedStation, isMock, placeStations, splitStations, spotLabel, stationId } from './spots.ts';
+import { TopicPage, checkTopicPage, shortenTopicPage, writeSummaries, writeTopicPage } from './pages.ts';
+import { PaperFile, PaperReport, buildPool, capPerTopic, readPaper, topicOutline } from './papers.ts';
+import { planTopics } from './plan.ts';
+import { HandoutJob, Issue, type RunStage, type Stage, nextStage } from './schema.ts';
+import { LectureSource } from './source.ts';
+import { timeStage } from '../spent.ts';
+import { isMock, placeStations, splitStations, spotLabel, stationId } from './spots.ts';
 
-/** The eight Stages of Handout ProMax, in order. A Stage runs only when every Stage before it is done. */
-export const STAGES = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck', 'review', 'export'] as const;
-export type Stage = (typeof STAGES)[number];
-
-/** A rule check that still fails after the model's repairs. Each becomes a Flag for the person to review (#6). */
-export const Issue = z.object({ stage: z.enum(STAGES), topic: z.number().int().optional(), message: z.string().min(1) });
-export type Issue = z.infer<typeof Issue>;
-
-/**
- * The study page's link and the Drive folder's open in a new tab, so only web links count (a ZIP from someone else can
- * say anything). The Publish form once saved any Drive link the browser called a URL, so one that is not a web link is
- * dropped, never a reason to lose the Job.
- */
-export const WebUrl = z.url({ protocol: /^https?$/ });
-
-export const HandoutJob = z.object({
-  id: z.string().min(1),
-  kind: z.literal('handout'),
-  title: z.string().min(1),
-  createdAt: z.iso.datetime(),
-  /** A subject id from the Job's profile, which sets the accent colour; none or an unknown id means neutral slate. */
-  subject: z.string().optional(),
-  /** The id of the block of lectures queued together; none for a Job made on its own and for any Job saved before batches. */
-  batch: z.string().min(1).optional(),
-  /** The Specialty profile this Job was made with, kept whole so the Job renders the same wherever it is opened. Older Jobs are MDCU medicine. */
-  profile: SpecialtyProfile.default(MDCU_MEDICINE),
-  source: LectureSource,
-  done: z.array(z.enum(STAGES)),
-  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
-  spent: spentField(STAGES),
-  numbering: Numbering.optional(),
-  plan: TopicPlan.optional(),
-  /** Past papers and answer keys the person uploaded, with their text layers. */
-  papers: z.array(PaperFile).default([]),
-  pool: z.array(PoolItem).default([]),
-  paperReport: PaperReport.optional(),
-  /** The spot-test stations that this lecture's topics teach. */
-  spots: z.array(PlacedStation).default([]),
-  /** The ids of stations that would squeeze their topic's page, so they print on the Spot review pages. */
-  spotReview: z.array(z.string()).default([]),
-  /** One entry per plan topic; null until that topic's page is written, so a reload resumes mid-Stage. */
-  pages: z.array(TopicPage.nullable()).default([]),
-  // The writer must return one or two summary pages; a Job holds none until the pages Stage writes them.
-  summaries: z.array(SummaryPages.shape.pages.element).default([]),
-  hooks: z.array(PlacedHook).default([]),
-  issues: z.array(Issue).default([]),
-  verdicts: z.array(CheckedVerdict).default([]),
-  log: z.array(JobEvent).default([]),
-  flags: z.array(Flag).default([]),
-  reviews: z.array(Review).default([]),
-  /** Where the study page went live, and the block's Drive folder if given: the cover's QR codes. */
-  published: z.object({ url: WebUrl, drive: WebUrl.optional().catch(undefined), at: z.iso.datetime() }).optional(),
-}).overwrite(standInFlagsHigh);
-export type HandoutJob = z.infer<typeof HandoutJob>;
-
-/** A Job with the page images its fact-check reads (1024 px JPEG, base64, by PDF page), as the Review screen downloads it. */
-export const JobFile = z.object({ version: z.literal(1), job: HandoutJob, images: z.record(z.string(), z.string()) });
-export type JobFile = z.infer<typeof JobFile>;
+// The Job's schema and what it waits for are in schema.ts, which a list of Jobs imports without this Stage code.
+export * from './schema.ts';
 
 export interface HandoutDeps {
   gateway: Gateway;
@@ -230,7 +174,7 @@ async function settleStations(job: HandoutJob, bare: Measure, deps: HandoutDeps)
 type Runner = (job: HandoutJob, deps: HandoutDeps) => Promise<HandoutJob>;
 const clock = (deps: HandoutDeps) => deps.now?.() ?? new Date();
 
-const RUNNERS: Partial<Record<Stage, Runner>> = {
+const RUNNERS: Partial<Record<RunStage, Runner>> = {
   async inventory(job, deps) {
     const { numbering, answers } = await readNumbering(deps.gateway, job.source, (p) => deps.image(p, 'view'));
     return { ...job, numbering, log: [...job.log, ...logAnswers('inventory', answers, clock(deps), 'numbers')] };
@@ -471,34 +415,6 @@ RUNNERS.factcheck = async (job, deps) => {
   ];
   return { ...checked(), flags };
 };
-
-/** The next Stage to run, or undefined when every Stage that exists so far is done. */
-export function nextStage(job: HandoutJob): Stage | undefined {
-  return STAGES.find((stage) => !job.done.includes(stage) && RUNNERS[stage]);
-}
-
-const PLAN_APPROVED = 'Topic plan approved by the tutor.';
-/** What `waitingFor` says of a Job whose topic plan nobody has approved yet. */
-export const PLAN_WAIT = 'approve the topic plan';
-const planApproved = (job: HandoutJob) => job.done.includes('papers') || job.log.some((e) => e.stage === 'plan' && e.message === PLAN_APPROVED);
-
-/** The Job with a log note that a person has looked at its topic plan and let the pages be written. */
-export const approvePlan = (job: HandoutJob, now = new Date()): HandoutJob => ({
-  ...job,
-  log: [...job.log, { at: now.toISOString(), stage: 'plan', kind: 'note', message: PLAN_APPROVED }],
-});
-
-/**
- * What a Job waits for a person to do, or undefined when a runner can go on with it: the topic plan before any page is
- * written, then the Review of its Flags. Each Job answers for itself, so a batch approves nothing as a whole.
- */
-export function waitingFor(job: HandoutJob): string | undefined {
-  if (!nextStage(job)) {
-    const { open } = factcheckReport(job.verdicts, job.flags, job.reviews);
-    return open ? `review ${open} flag${open === 1 ? '' : 's'}` : 'publish it';
-  }
-  return job.done.includes('plan') && !planApproved(job) ? PLAN_WAIT : undefined;
-}
 
 /**
  * Runs the Job's remaining Stages in order and saves after each one, so a closed tab resumes at the next Stage.
