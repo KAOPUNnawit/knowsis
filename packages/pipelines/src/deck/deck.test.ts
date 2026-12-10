@@ -5,6 +5,7 @@ import type { LectureSource } from '../handout/source.ts';
 import { checkCards, writeCards } from './cards.ts';
 import { type DeckJob, DeckJob as DeckJobSchema, deckDoc, deckImagePath, newDeckJob, runDeck } from './job.ts';
 import { checkSectionPlan, planSections } from './plan.ts';
+import { expectRule } from '../one-fact.fixture.ts';
 
 const source = (id: string, name: string, texts: string[]): LectureSource => ({
   id, name, pageCount: texts.length, pages: texts.map((text, i) => ({ page: i + 1, text, landscape: true })),
@@ -148,6 +149,12 @@ describe('deck Job', () => {
     expect(gateway.calls.map((c) => c.task)).toEqual(['deck.plan', 'deck.cards', 'deck.cards', 'deck.cards']);
     expect(gateway.calls.filter((c) => c.task === 'deck.cards').every((c) => c.role === 'writer')).toBe(true);
     expect(saves.some((s) => s.cards[0] && !s.cards[1])).toBe(true);
+  });
+
+  it('tells the card writer the one-fact rule', async () => {
+    const gateway = recordedGateway({ 'deck.plan': [goodPlan], 'deck.cards': [goodR, goodL] });
+    await runDeck(newDeckJob('job3', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway), 'cards');
+    expectRule(gateway.calls, 'deck.cards');
   });
 
   it('resumes at the first section without cards', async () => {
