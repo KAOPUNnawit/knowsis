@@ -7,7 +7,9 @@ description: "Builds a question-first peer-tutoring package from lecture handout
 
 Follow `references/PROMPT.md` exactly. It is the full, tested procedure; the rules below come on top of it.
 
-If GitHub cannot be reached, `references/engine/` holds part of the engine, unchanged from KAOPUNnawit/ns-peer-tutoring: the deck and notes apps (`*-app.js`, `*-body.html`), their stylesheets, `lib.js`, and `lite-engine.js`, which is `data/lite.js` up to its first card spec. Put `lib.js` and `lite-engine.js` in `data/` (the second as `lite.js`, with your card specs after the engine) and the rest in `src/`. The flowchart, build, check and print scripts are only in the repository.
+If GitHub cannot be reached, `references/engine/` holds part of the engine from KAOPUNnawit/ns-peer-tutoring: the deck and notes apps (`*-app.js`, `*-body.html`), their stylesheets, `lib.js`, and `lite-engine.js`, which is `data/lite.js` up to its first card spec. Put `lib.js` and `lite-engine.js` in `data/` (the second as `lite.js`, with your card specs after the engine) and the rest in `src/`. The flowchart, build, check and print scripts are only in the repository.
+
+The bundled engine reads sub-points: `CVS.sub` and `CVS.li` came from KAOPUNnawit/cellbio-peer-tutoring, so `'Head:\n- a\n- b'` in a card block, a table cell or a Thai list renders as the head and a nested list. `check.js` is not bundled, and neither is its " · " check. Without it, search your own text fields for " · " outside `src` tags by hand before you hand anything over, and put each fact on its own line.
 
 ## Knowsis rules
 
