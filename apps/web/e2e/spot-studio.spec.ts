@@ -288,10 +288,7 @@ test('a spot test started before the saved spot tests have loaded stays open whe
 
 test('a spot test still being read when the saved spot tests load keeps its form on screen, then opens', async ({ page, browser }) => {
   await silenceModels(page);
-  const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
-  const station = { page: 1, number: 1, items: [{ number: '1', stem: 'Name it.', options: ['Iron', 'Zinc'], answer: 'A' }] };
-  const older = { id: 's-older', kind: 'spot', createdAt: '2026-01-01T00:00:00.000Z', title: 'An older spot test', course: 'Heme', chapters: ['Heme'], sources: [source], written: [null], stations: [station], done: [] };
-  const loadSavedSpots = await holdDatabase(page, 'knowsis-spots', 'spots', { [older.id]: older });
+  const loadSavedSpots = await holdDatabase(page, 'knowsis-spots', 'spots', { [olderSpot.id]: olderSpot });
   const storePages = await holdDatabase(page, 'synapse-files', 'files');
   await fillForm(page, browser);
   const build = page.getByRole('button', { name: 'Build the test' });
@@ -305,16 +302,32 @@ test('a spot test still being read when the saved spot tests load keeps its form
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mock spot 82', BUILT);
 });
 
+const olderSpot = {
+  id: 's-older', kind: 'spot', createdAt: '2026-01-01T00:00:00.000Z', title: 'An older spot test', course: 'Heme', chapters: ['Heme'], written: [null], done: [],
+  sources: [{ id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] }],
+  stations: [{ page: 1, number: 1, items: [{ number: '1', stem: 'Name it.', options: ['Iron', 'Zinc'], answer: 'A' }] }],
+};
+
 test('a spot test form filled before the saved spot tests have loaded stays when they load', async ({ page, browser }) => {
-  const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
-  const station = { page: 1, number: 1, items: [{ number: '1', stem: 'Name it.', options: ['Iron', 'Zinc'], answer: 'A' }] };
-  const older = { id: 's-older', kind: 'spot', createdAt: '2026-01-01T00:00:00.000Z', title: 'An older spot test', course: 'Heme', chapters: ['Heme'], sources: [source], written: [null], stations: [station], done: [] };
   const olderShown = await everShown(page, 'An older spot test');
-  const loadSavedSpots = await holdDatabase(page, 'knowsis-spots', 'spots', { [older.id]: older });
+  const loadSavedSpots = await holdDatabase(page, 'knowsis-spots', 'spots', { [olderSpot.id]: olderSpot });
   await fillForm(page, browser);
 
   await loadSavedSpots();
   await expect(page.getByLabel('Title')).toHaveValue('Mock spot 82');
   await expect(page.getByRole('button', { name: 'Build the test' })).toBeEnabled();
+  expect(await olderShown()).toBe(false);
+});
+
+test('an answer key picked before the saved spot tests have loaded stays when they load', async ({ page, browser }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older spot test');
+  const loadSavedSpots = await holdDatabase(page, 'knowsis-spots', 'spots', { [olderSpot.id]: olderSpot });
+  await page.goto('#/spot');
+  const key = page.getByLabel('Answer key (PDF, one station a page)');
+  await key.setInputFiles({ name: 'Mock spot 82.pdf', mimeType: 'application/pdf', buffer: await spotKeyPdf(browser) });
+
+  await loadSavedSpots();
+  await expect(key).toHaveValue(/Mock spot 82\.pdf$/);
   expect(await olderShown()).toBe(false);
 });

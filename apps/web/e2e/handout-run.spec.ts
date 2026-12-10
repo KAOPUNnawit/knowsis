@@ -280,13 +280,16 @@ test('a screen reader hears a whole turn Stage by Stage, and nothing more after 
   expect(heard).not.toContain('Running…');
 });
 
+const olderHandout = {
+  id: 'h-older', kind: 'handout', title: 'An older handout', createdAt: '2026-01-01T00:00:00.000Z', done: [],
+  source: { id: 'h-older', name: 'Older.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] },
+};
+
 test('a handout started before the saved handouts have loaded stays on screen when they load, and no older one shows', async ({ page, browser }) => {
   await connect(page);
   await silenceModels(page);
-  const source = { id: 'h-older', name: 'Older.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
-  const older = { id: 'h-older', kind: 'handout', title: 'An older handout', createdAt: '2026-01-01T00:00:00.000Z', done: [], source };
   const olderShown = await everShown(page, 'An older handout');
-  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [older.id]: older });
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [olderHandout.id]: olderHandout });
   await page.goto('#/handout');
   await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
   // The saved handouts load while the lecture is still being read, as on a slow disk with a long PDF.
@@ -305,15 +308,41 @@ test('a handout started before the saved handouts have loaded stays on screen wh
 
 test('a lecture picked before the saved handouts have loaded stays in the form when they load', async ({ page, browser }) => {
   await connect(page);
-  const source = { id: 'h-older', name: 'Older.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
-  const older = { id: 'h-older', kind: 'handout', title: 'An older handout', createdAt: '2026-01-01T00:00:00.000Z', done: [], source };
   const olderShown = await everShown(page, 'An older handout');
-  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [older.id]: older });
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [olderHandout.id]: olderHandout });
   await page.goto('#/handout');
   await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
 
   await loadSavedHandouts();
   await expect(page.getByRole('button', { name: 'Start the handout' })).toBeEnabled();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax™');
+  expect(await olderShown()).toBe(false);
+});
+
+test('a sample tapped before the saved handouts have loaded stays on screen when they load, and no older handout shows', async ({ page }) => {
+  await connect(page);
+  await silenceModels(page);
+  const olderShown = await everShown(page, 'An older handout');
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [olderHandout.id]: olderHandout });
+  await page.goto('#/handout');
+  await page.getByRole('button', { name: 'Medicine', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /cardiac-cycle|Medicine/ })).toBeVisible({ timeout: 30_000 });
+
+  await loadSavedHandouts();
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Handout ProMax™', { timeout: 60_000 });
+  expect(await olderShown()).toBe(false);
+});
+
+test('a subject block chosen before the saved handouts have loaded stays when they load', async ({ page }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older handout');
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [olderHandout.id]: olderHandout });
+  await page.goto('#/handout');
+  const subject = page.getByLabel('Subject block (sets the accent colour)');
+  await subject.selectOption({ index: 1 });
+  const chosen = await subject.inputValue();
+
+  await loadSavedHandouts();
+  await expect(subject).toHaveValue(chosen);
   expect(await olderShown()).toBe(false);
 });

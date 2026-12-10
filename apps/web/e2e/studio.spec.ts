@@ -461,3 +461,16 @@ test('a branding line edited before the saved decks have loaded stays when they 
   await expect(page.getByLabel('Branding line')).toHaveValue('Year 2 tutors');
   expect(await olderShown()).toBe(false);
 });
+
+test('a deck file picked before the saved decks have loaded stays when they load', async ({ page, browser }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older deck');
+  const loadSavedDecks = await holdDatabase(page, 'synapse-decks', 'decks', { [olderDeck.id]: olderDeck });
+  await page.goto('#/tutoring');
+  const handouts = page.getByLabel('Lecture handouts and lab manuals (PDF)');
+  await handouts.setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+
+  await loadSavedDecks();
+  await expect(handouts).toHaveValue(/Heme metabolism\.pdf$/);
+  expect(await olderShown()).toBe(false);
+});

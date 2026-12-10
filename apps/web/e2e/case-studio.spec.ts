@@ -450,3 +450,16 @@ test('a target duration typed before the saved cases have loaded stays when they
   await expect(page.getByLabel('Target duration in minutes (optional)')).toHaveValue('7');
   expect(await olderShown()).toBe(false);
 });
+
+test('a course file picked before the saved cases have loaded stays when they load', async ({ page, browser }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older case');
+  const loadSavedCases = await holdDatabase(page, 'knowsis-cases', 'cases', { [olderCase.id]: olderCase });
+  await page.goto('#/case');
+  const files = page.getByLabel('Course files (PDF)');
+  await files.setInputFiles({ name: 'Microcirculation.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+
+  await loadSavedCases();
+  await expect(files).toHaveValue(/Microcirculation\.pdf$/);
+  expect(await olderShown()).toBe(false);
+});
