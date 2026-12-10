@@ -34,7 +34,13 @@ function onKey(event: KeyboardEvent) {
 watch(menuOpen, (open) => (open ? document.addEventListener('keydown', onKey) : document.removeEventListener('keydown', onKey)));
 // Heard before the link itself hears the click: a screen already loaded opens at once, and that closes the menu first.
 async function closeOnLink(event: MouseEvent) {
-  if (!menuOpen.value || !(event.target as Element).closest('a')) return;
+  const link = (event.target as Element).closest('a');
+  if (!link) return;
+  // A link to the screen in view that names no Job asks for nothing new. Followed, it would take the Job out of the
+  // address and mount the screen again, and whatever is half typed on it would be lost.
+  const plain = event.button === 0 && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
+  if (plain && new URL(link.href).hash.slice(1) === route.path) event.preventDefault();
+  if (!menuOpen.value) return;
   menuOpen.value = false;
   // The chosen link is hidden with the menu; the focus goes on to the screen, not back to the top of the page.
   await nextTick();
