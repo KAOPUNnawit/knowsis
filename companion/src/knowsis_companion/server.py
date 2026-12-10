@@ -106,7 +106,9 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
     @app.middleware("http")
     async def only_knowsis(request: Request, call_next):
         origin = request.headers.get("origin")
-        if origin and origin not in allowed:
+        # The browser comes back from OpenAI's page to /auth/callback and may name that page's origin. The state of
+        # the sign-in in flight guards the callback, so it answers whatever the origin.
+        if origin and origin not in allowed and request.url.path != "/auth/callback":
             return JSONResponse({"detail": f"Origin {origin} may not use the Companion."}, status_code=403)
         return await call_next(request)
 
@@ -205,9 +207,17 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
     def chatgpt_status() -> dict:
         return signin.status()
 
+    @app.exception_handler(Unavailable)
+    async def for_now(request: Request, error: Unavailable) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=503)
+
     @app.post("/chatgpt/sign-in")
     def chatgpt_sign_in() -> dict:
-        return {"url": signin.begin()}
+        # The Companion opens OpenAI's page itself. The page's address is never answered: a website or program that
+        # read it could finish the sign-in with an account of its own.
+        if signin.begin():
+            return {"started": True}
+        return {"started": False, "detail": "The Companion could not open a browser on this computer."}
 
     @app.get("/auth/callback")
     def chatgpt_callback(request: Request) -> HTMLResponse:
