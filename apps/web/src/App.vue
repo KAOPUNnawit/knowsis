@@ -6,14 +6,18 @@ import { KNOWSIS, PROMAX } from './brand.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
-// The history is not what a first screen waits for, so its code loads beside it.
+const router = useRouter();
+// The first screen's code comes first: the history and the Job store load once the router has that screen, so they
+// do not share a slow line with it. A first screen that fails to load still gets them.
+const first = router.isReady().catch(() => undefined);
+const drawn = ref(false);
+void first.then(() => (drawn.value = true));
 const RecentJobs = defineAsyncComponent(() => import('./components/RecentJobs.vue'));
 
 void detectCompanion();
 void checkJudge();
 
 const route = useRoute();
-const router = useRouter();
 // On a phone the sidebar is a bar with a Menu button. The menu closes when a link is chosen, on Escape, on a tap on the
 // screen below, when focus moves on to that screen, and when the browser goes back or forward. The first screen
 // finishing its load does not close it, so a menu opened meanwhile stays open.
@@ -82,9 +86,9 @@ router.afterEach((_to, from, failure) => {
   if (!failure) unloaded.value = undefined;
   if (from !== START_LOCATION) menuOpen.value = false;
 });
-// The Jobs' code stays out of the first download, so it loads beside it.
+// The Jobs' code stays out of the first download, and loads after the first screen's.
 const jobStore = shallowRef<typeof import('./jobs.ts')>();
-void import('./jobs.ts').then((store) => (jobStore.value = store));
+void first.then(() => import('./jobs.ts')).then((store) => (jobStore.value = store));
 
 // A save the Jobs' code refused because another tab deleted the Job; the line goes when the address changes.
 const refused = computed(() => jobStore.value?.deleted.value !== undefined);
@@ -130,7 +134,7 @@ watch(() => route.path, (path) => inGroup(path) && (groupOpen.value = true));
             </RouterLink>
           </details>
         </nav>
-        <RecentJobs @reopen="reopen" />
+        <RecentJobs v-if="drawn" @reopen="reopen" />
         <div class="model">
           <template v-if="anyConnection">
             <span class="eyebrow">Preset · {{ preset.name }}</span>
