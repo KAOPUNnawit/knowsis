@@ -639,22 +639,10 @@ def test_a_file_that_cannot_be_written_leaves_no_copy_of_the_tokens_and_the_page
     sign_in(signin, openai)
     clock.t += 3600
     held(monkeypatch, float("inf"))
-    assert signin.access_token() == "access-3"  # the renewal is kept in this Companion until the file takes it
+    with pytest.raises(Unavailable):
+        signin.access_token()
     answer = api(signin).post("/chatgpt/sign-out")
     assert answer.status_code == 503 and "could not be saved" in answer.json()["detail"]
-    assert kept(tmp_path) == ["chatgpt.json"]
-
-
-def test_a_renewal_the_file_cannot_take_is_kept_in_this_companion_and_written_on_a_later_call(signin, openai, clock, tmp_path, monkeypatch):
-    sign_in(signin, openai)
-    clock.t += 3600
-    tries = held(monkeypatch, float("inf"))
-    # OpenAI has rotated the refresh token, so the file's one is spent: the new tokens are used, never the file's.
-    assert signin.access_token() == "access-2" and stored(tmp_path)["tokens"]["refresh_token"] == "refresh-1"
-    assert signin.access_token() == "access-2" and len(tries) > 6  # each call tries the file again
-    monkeypatch.undo()
-    assert signin.access_token() == "access-2" and stored(tmp_path)["tokens"]["refresh_token"] == "refresh-2"
-    assert [form["refresh_token"] for form in openai.to(chatgpt.TOKEN) if form["grant_type"] == "refresh_token"] == ["refresh-1"]
     assert kept(tmp_path) == ["chatgpt.json"]
 
 
