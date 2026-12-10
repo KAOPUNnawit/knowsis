@@ -95,6 +95,18 @@ export function checkAcKeys(keys: AcKey[], items: PoolItem[]): string[] {
   return problems;
 }
 
+const bulletLines = (sections: WrittenSection[]) =>
+  sections.flatMap((s) => s.bullets.flatMap((b) => [{ where: `The bullet "${b.text}"`, text: b.text }, { where: `The contrast of "${b.text}"`, text: b.contrast ?? '' }]));
+const SPLIT = 'make each fact its own bullet under the same subtopic heading';
+
+/** The summary pages' one-fact rule: a bullet, its contrast or a quiz explanation that joins facts with " · ". */
+export function checkSummaries(pages: SummaryPage[]): string[] {
+  return dotProblems(
+    pages.flatMap((p) => [...bulletLines(p.sections), ...p.quiz.map((c) => ({ where: `The explanation for "${c.stem}"`, text: c.explanation }))]),
+    SPLIT,
+  );
+}
+
 /** The concept-layer rules of the handout prompt that code can check. Each problem is a sentence the writer can act on. */
 export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'from' | 'to'>, items: PoolItem[] = []): string[] {
   const problems = checkAcKeys(page.acKey, items);
@@ -152,11 +164,11 @@ export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'fr
     if (item.options && !/^[A-H]$/.test(item.answer.trim())) problems.push(`The Check item "${item.stem}" has options, so its answer must be one letter.`);
   }
   const lines = [
-    ...page.sections.flatMap((s) => s.bullets.flatMap((b) => [{ where: `The bullet "${b.text}"`, text: b.text }, { where: `The contrast of "${b.text}"`, text: b.contrast ?? '' }])),
+    ...bulletLines(page.sections),
     ...[['The m.) line', page.mnemonic], ['The x.) line', page.lookalike], ['The [USMLE] line', page.usmle]].map(([where, text]) => ({ where: where!, text: text ?? '' })),
     ...page.checks.map((c) => ({ where: `The explanation for "${c.stem}"`, text: c.explanation })),
   ];
-  return [...problems, ...dotProblems(lines, 'make each fact its own bullet under the same subtopic heading')];
+  return [...problems, ...dotProblems(lines, SPLIT)];
 }
 
 const WRITER_RULES = `You are an expert medical educator writing one page of a follow-along lecture handout that a medical student opens in GoodNotes during the lecture.
@@ -265,18 +277,23 @@ Each page ends with two or three Quiz or Think lines as Check items: a Quiz line
 export async function writeSummaries(
   gateway: Gateway,
   input: { topics: Topic[]; pages: TopicPage[] },
-): Promise<{ summaries: SummaryPage[]; answers: Answer<z.infer<typeof SummaryPages>>[] }> {
+): Promise<{ summaries: SummaryPage[]; problems: string[]; answers: Answer<z.infer<typeof SummaryPages>>[] }> {
   const digest = input.topics
     .map((t, i) => `Topic ${i + 1}: ${t.title} (PDF pages ${t.from}–${t.to})\n${JSON.stringify(input.pages[i]?.sections ?? [])}`)
     .join('\n\n');
-  const answer = await gateway.generate({
-    role: 'writer',
-    task: 'handout.summary',
-    schema: SummaryPages,
-    system: SUMMARY_RULES,
-    content: [{ type: 'text', text: `${digest}\n\nWrite the Summary pages.` }],
-  });
-  return { summaries: answer.data.pages, answers: [answer] };
+  const content: Part[] = [{ type: 'text', text: `${digest}\n\nWrite the Summary pages.` }];
+  const answers: Answer<z.infer<typeof SummaryPages>>[] = [];
+  let summaries: SummaryPage[] = [];
+  let problems: string[] = [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const repair: Part[] = attempt ? [{ type: 'text', text: `Your last pages broke these rules:\n- ${problems.join('\n- ')}\n\nYour last pages:\n${JSON.stringify({ pages: summaries })}\n\nReturn all the Summary pages again, corrected.` }] : [];
+    const answer = await gateway.generate({ role: 'writer', task: 'handout.summary', schema: SummaryPages, system: SUMMARY_RULES, content: [...content, ...repair] });
+    answers.push(answer);
+    summaries = answer.data.pages;
+    problems = checkSummaries(summaries);
+    if (problems.length === 0) break;
+  }
+  return { summaries, problems, answers };
 }
 
 /** Asks the writer to cut an overflowing page by about a quarter, keeping its facts' citations. */

@@ -348,8 +348,8 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     current = { ...current, flags: [...current.flags.filter((f) => f.kind !== 'answer-uncertain'), ...uncertain] };
     const written = current.pages.flatMap((p) => (p ? [p] : []));
     if (current.summaries.length === 0) {
-      const { summaries, answers } = await writeSummaries(deps.gateway, { topics: plan.topics, pages: written });
-      current = { ...current, summaries, log: [...current.log, ...logAnswers('pages', answers, clock(deps), 'sum')] };
+      const { summaries, problems, answers } = await writeSummaries(deps.gateway, { topics: plan.topics, pages: written });
+      current = { ...current, summaries, issues: [...current.issues, ...problems.map((message) => ({ stage: 'pages' as const, message }))], log: [...current.log, ...logAnswers('pages', answers, clock(deps), 'sum')] };
       await deps.save(current);
     }
     if (job.profile.hooks && deps.dramas?.length && current.hooks.length === 0) {
