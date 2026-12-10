@@ -10,13 +10,13 @@ function outside(page: Page): string[] {
   return asked;
 }
 
-// One weight of each family the design system names, with a character only that family draws where it matters.
+// Every weight of each family the design system draws with, and a character of the script that family is there for.
 const FACES = [
-  ['600 16px "Bai Jamjuree"', 'A'],
-  ['400 15px "IBM Plex Sans"', 'A'],
-  ['400 15px "IBM Plex Sans Thai"', 'ก'],
-  ['500 12px "IBM Plex Mono"', 'A'],
-] as const;
+  ...[500, 600].map((weight) => [`${weight} 16px "Bai Jamjuree"`, 'A'] as const),
+  ...[400, 500, 600, 700].map((weight) => [`${weight} 15px "IBM Plex Sans"`, 'A'] as const),
+  ...[400, 500, 600].map((weight) => [`${weight} 15px "IBM Plex Sans Thai"`, 'ก'] as const),
+  ...[500, 600].map((weight) => [`${weight} 12px "IBM Plex Mono"`, 'A'] as const),
+];
 
 for (const address of ['#/', 'lecture-kit.html']) {
   test(`the fonts of ${address} come from the Studio’s own address, and it asks no other server`, async ({ page }) => {
