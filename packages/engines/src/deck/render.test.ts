@@ -1,13 +1,25 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { FIXTURE, FLOW_FIXTURE, WIDE_FLOW_FIXTURE, XSS_FLOW_FIXTURE } from './deck.fixture.ts';
+import { FIXTURE, FLOW_FIXTURE, SUB_FIXTURE, WIDE_FLOW_FIXTURE, XSS_FLOW_FIXTURE } from './deck.fixture.ts';
 import flowApp from './flow-app.js?raw';
 import { type DeckDoc, deckSlug, renderDeck, renderDeckPdf } from './render.ts';
 
 const student = renderDeck(FIXTURE, 'student');
 const tutor = renderDeck(FIXTURE, 'tutor');
 const script = (html: string) => html.slice(html.indexOf('<script>'), html.lastIndexOf('</script>'));
+
+/** Runs a rendered deck's engine and data (lib.js, the sections, lite-engine.js, the card specs) as the page does, up to
+ * the deck app, and returns the bundled engine's CVS with each concept card's html as the deck shows it. */
+function engine(html: string) {
+  const code = html.slice(html.indexOf('<script>\n') + 9);
+  const page: Record<string, unknown> = {};
+  page.window = page;
+  runInNewContext(code.slice(0, code.indexOf('\n', code.indexOf('\nwindow.DECK = ') + 1)), page);
+  const CVS = page.CVS as { sections: Array<{ items: Array<{ id: string; html?: string }> }>; li: (text: string) => string };
+  return { CVS, card: (id: string) => CVS.sections.flatMap((s) => s.items).find((it) => it.id === id)!.html! };
+}
 
 describe('deck Engine', () => {
   it('names the deck after this course everywhere the source deck named its own', () => {
@@ -80,6 +92,37 @@ describe('deck Engine', () => {
     const dir = new URL('../../../../prompts/peer-tutoring/engine/', import.meta.url);
     const actual = Object.fromEntries(Object.keys(pinned).map((f) => [f, createHash('sha256').update(readFileSync(new URL(f, dir))).digest('hex')]));
     expect(actual).toEqual(pinned);
+  });
+});
+
+describe('sub-points, run with the bundled engine', () => {
+  const html = renderDeck(SUB_FIXTURE, 'student');
+  const { CVS, card } = engine(html);
+
+  it('renders a line written "Head:\\n- a\\n- b" as the head and a nested list, in a bullet and in a trap box', () => {
+    expect(card('R-C1')).toContain('<ul class="lt-pts"><li>Baroreceptors:<ul class="sub"><li>carotid sinus (<span class="cz">CN IX</span>)</li><li>aortic arch (CN X)</li></ul></li></ul>');
+    expect(card('R-C1')).toContain('<div class="lt-trap">Not the same:<ul class="sub"><li>carotid sinus = <span class="cz">baroreceptor</span></li><li>carotid body = chemoreceptor</li></ul></div>');
+  });
+
+  it('keeps the first sub-point of a table cell that starts with one, with no literal "- "', () => {
+    expect(card('R-C1')).toContain('<td>Carotid sinus</td><td><ul class="sub"><li><span class="cz">stretch</span> of the wall</li><li>signals via CN IX</li></ul></td>');
+    expect(card('R-C1')).not.toMatch(/<td>-|<li>- /);
+  });
+
+  it('renders a Thai bullet with sub-points as its head and a nested list, in every Thai list the decks draw', () => {
+    expect(CVS.li('Carotid sinus nerve:\n- มาจาก <b>CN IX</b>\n- ส่งสัญญาณไป NTS')).toBe('<li>Carotid sinus nerve:<ul class="sub"><li>มาจาก <b>CN IX</b></li><li>ส่งสัญญาณไป NTS</li></ul></li>');
+    expect(CVS.li('BP ↑ → HR ↓')).toBe('<li>BP ↑ → HR ↓</li>');
+    for (const page of [html, renderDeck(SUB_FIXTURE, 'tutor')]) expect(script(page)).not.toMatch(/'<li>' \+ (b|p|t|x) \+ '<\/li>'/);
+  });
+
+  it('renders a card with no sub-point to the same text as before; only its chain, trap and paragraph boxes are divs', () => {
+    // R-C1 of the fixture deck as the engine at ns-peer-tutoring ff3df6e rendered it, without its figure.
+    const before =
+      '<div class="two lt-two"><div class="lt"><p class="lt-chain">BP ↑ <span class="lt-ar">→</span> wall stretch <span class="lt-ar">→</span> carotid sinus (<span class="cz">CN IX</span>) + aortic arch (CN X) <span class="lt-ar">→</span> <span class="cz">NTS</span></p><p class="lt-chain">Then: vagus ↑ <span class="lt-ar">→</span> HR ↓ · sympathetic ↓ <span class="lt-ar">→</span> BP back down</p><p class="lt-trap">Carotid sinus = <span class="cz">baroreceptor</span> · carotid body = chemoreceptor</p></div><div class="lt-figs"></div></div>';
+    const plain = engine(student).card('R-C1').replace(/<figure[\s\S]*?<\/figure>/g, '');
+    const text = (h: string) => h.replace(/<[^>]+>/g, '');
+    expect(text(plain)).toBe(text(before));
+    expect(plain).toBe(before.replace(/<p (class="lt-\w+")>/g, '<div $1>').replace(/<\/p>/g, '</div>'));
   });
 });
 

@@ -110,6 +110,35 @@ export const LABEL_FIXTURE: DeckDoc = {
   },
 };
 
+/** The fixture deck written with sub-points ('Head:\n- a\n- b'): in a bullet, a trap, a table cell that starts with one, and the Thai layers. */
+export const SUB_FIXTURE: DeckDoc = {
+  ...FIXTURE,
+  key: 'cvs1-sub',
+  sections: [
+    {
+      ...FIXTURE.sections[0]!,
+      items: [
+        {
+          ...(FIXTURE.sections[0]!.items[0] as DeckConcept),
+          lines: [
+            '- Baroreceptors:\n- carotid sinus ({{CN IX}})\n- aortic arch (CN X)',
+            '| Site | Senses |',
+            '| Carotid sinus | \n- {{stretch}} of the wall\n- signals via CN IX |',
+            '! Not the same:\n- carotid sinus = {{baroreceptor}}\n- carotid body = chemoreceptor',
+          ],
+        },
+        ...FIXTURE.sections[0]!.items.slice(1),
+      ],
+    },
+  ],
+  thai: {
+    sec: { R: { big: FIXTURE.thai!.sec!.R!.big, traps: ['Carotid:\n- sinus = baroreceptor\n- body = chemoreceptor'] } },
+    concept: { 'R-C1': ['Baroreceptor สองตำแหน่ง:\n- carotid sinus\n- aortic arch'] },
+    question: { R1: ['Carotid sinus nerve:\n- มาจาก <b>CN IX</b>\n- ส่งสัญญาณไป NTS'] },
+    explain: { 'R-C1': ['<b>Baroreflex</b>:\n- BP ↑ → vagus ↑\n- HR ↓'] },
+  },
+};
+
 /** A deck with an interactive clinical flowchart on R-C1 for Engine, PDF, and Playwright tests. */
 export const FLOW_FIXTURE: DeckDoc = {
   ...FIXTURE,
