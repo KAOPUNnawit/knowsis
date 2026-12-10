@@ -1,20 +1,27 @@
 """Model calls on the person's ChatGPT plan, with OpenAI faked: no test contacts auth.openai.com or api.openai.com."""
 
+import contextlib
 import json
 import logging
 import os
+import re
+import socket
+import socketserver
 import threading
 import time
 from urllib.parse import parse_qs
 
+import anyio
 import filelock
 import httpx
 import pytest
 import test_chatgpt as signing
+import uvicorn
 from test_chatgpt import KNOWSIS, REDIRECT, FakeOpenAI, api, sign_in, stored
 
 from knowsis_companion import chatgpt, chatgpt_api
 from knowsis_companion.chatgpt import ChatGPT, SignInError, Unavailable
+from knowsis_companion.server import create_app
 
 clock, signin, no_real_browser = signing.clock, signing.signin, signing.no_real_browser
 RESPONSES, MODELS = "https://api.openai.com/v1/responses", "https://api.openai.com/v1/models"
@@ -34,6 +41,20 @@ def cut(*chunks: bytes):
     """An answer whose connection breaks after these chunks."""
     yield from chunks
     raise httpx.ReadError("the connection broke")
+
+
+class Chunks(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """An answer's chunks, for the model calls' async client as for a sync one."""
+
+    def __init__(self, chunks):
+        self.chunks = chunks
+
+    def __iter__(self):
+        yield from self.chunks
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            yield chunk
 
 
 class FakeAPI(FakeOpenAI):
@@ -57,7 +78,8 @@ class FakeAPI(FakeOpenAI):
                 return httpx.Response(answer[0], json=answer[1])
             if isinstance(answer, httpx.Response):
                 return answer
-            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=iter([answer]) if isinstance(answer, bytes) else answer)
+            stream = answer if isinstance(answer, httpx.AsyncByteStream) else Chunks(iter([answer]) if isinstance(answer, bytes) else answer)
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=stream)
         if request.url == chatgpt.TOKEN and b"grant_type=refresh_token" in request.content:
             self.before_refresh()
             sent = parse_qs(request.content.decode())["refresh_token"][0]
@@ -350,11 +372,12 @@ def test_a_refresh_token_another_companion_already_replaced_does_not_end_the_sig
 def test_a_companion_that_holds_the_file_too_long_is_not_waited_for_for_ever(signin, openai, clock, tmp_path, monkeypatch):
     sign_in(signin, openai)
     monkeypatch.setattr(chatgpt, "LOCK_WAIT", 0.2)
+    monkeypatch.setattr(chatgpt, "SIGN_OUT_WAIT", 0.2)
     waiting = second(signin, clock)
     with filelock.FileLock(tmp_path / "chatgpt.lock"):
-        with pytest.raises(Unavailable):
+        with pytest.raises(Unavailable, match="in use by another Knowsis App"):
             waiting.access_token()
-        with pytest.raises(Unavailable):
+        with pytest.raises(Unavailable, match="in use by another Knowsis App"):
             waiting.sign_out()
         assert waiting.status()["signedIn"] is True  # reading who is signed in waits for nobody
     assert waiting.access_token() == "access-1" and stored(tmp_path)["tokens"]["refresh_token"] == "refresh-1"
@@ -367,3 +390,264 @@ def test_the_file_is_on_the_disk_before_it_replaces_the_one_before(signin, opena
     monkeypatch.setattr(os, "replace", lambda a, b: order.append("replace") or replace(a, b))
     sign_in(signin, openai)
     assert order[-2:] == ["fsync", "replace"] and order.count("fsync") == order.count("replace")
+
+
+# After the review of #376.
+
+
+def test_openai_s_code_and_param_are_left_out_when_they_hold_the_token(c, openai):
+    openai.answers = [(400, {"error": {"code": "bad_access-1", "param": "header access-1", "message": "m"}})]
+    answer = c.post("/chatgpt/v1/responses", json=ASK, headers=FROM)
+    assert answer.status_code == 400 and "access-1" not in answer.text
+    assert answer.json()["error"]["code"] is None and answer.json()["error"]["param"] is None
+
+
+def test_only_a_stream_of_true_is_a_stream(c, openai):
+    answer = c.post("/chatgpt/v1/responses", json={**ASK, "stream": 1}, headers=FROM)
+    assert answer.headers["content-type"] == "application/json" and answer.json() == DONE
+
+
+def refreshes(openai) -> int:
+    return len([form for form in openai.to(chatgpt.TOKEN) if form["grant_type"] == "refresh_token"])
+
+
+def test_while_openai_refuses_every_token_the_sign_in_is_renewed_once_a_minute_and_not_once_a_call(c, openai, clock):
+    openai.answers = [(401, {"error": {"code": "invalid_token", "message": "no"}})] * 40
+    assert [c.post("/chatgpt/v1/responses", json=ASK, headers=FROM).status_code for _ in range(30)] == [401] * 30
+    # The first call renews and tries once more; the others meet a token renewed less than a minute ago, so they are
+    # answered with OpenAI's 401 at once, after one call each.
+    assert refreshes(openai) == 1 and len(openai.asked) == 31
+    clock.t += chatgpt.RENEWED_LATELY + 1
+    assert c.post("/chatgpt/v1/responses", json=ASK, headers=FROM).status_code == 401
+    assert refreshes(openai) == 2 and len(openai.asked) == 33
+
+
+def sse_events(stream: bytes) -> list[str]:
+    """The data of each event, as a browser's SSE parser reads it."""
+    events, data = [], []
+    for line in re.split(r"\r\n|\r|\n", stream.decode()):
+        if not line:
+            if data:
+                events.append("\n".join(data))
+            data = []
+        elif line.startswith("data:"):
+            data.append(line[6:] if line.startswith("data: ") else line[5:])
+    return events
+
+
+def test_a_stream_cut_in_the_middle_of_a_line_still_ends_in_an_error_event_a_parser_reads(c, openai):
+    openai.answers = [cut(sse(CREATED) + b'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","del')]
+    with c.stream("POST", "/chatgpt/v1/responses", json={**ASK, "stream": True}, headers=FROM) as answer:
+        got = b"".join(answer.iter_bytes())
+    assert json.loads(sse_events(got)[-1]) == {"type": "error", "code": "stream_cut", "message": chatgpt_api.CUT}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b'{"input": [], "x": NaN}', b'{"input": [], "x": Infinity}', b'{"input": [], "x": -Infinity}', b'{"input": [], "x": 1e999}', b'{"input": [], "x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}"],
+    ids=["NaN", "Infinity", "-Infinity", "a number too large", "nested 100 000 deep"],
+)
+def test_a_body_that_cannot_be_sent_on_as_json_is_a_400_before_any_token_is_taken(c, openai, clock, body):
+    clock.t += 3600  # a token taken now would be renewed first
+    answer = c.post("/chatgpt/v1/responses", content=body, headers={**FROM, "Content-Type": "application/json"})
+    assert answer.status_code == 400 and answer.json()["error"] == {"message": chatgpt_api.SHAPE, "type": "chatgpt_plan", "code": None, "param": None}
+    assert answer.headers["access-control-allow-origin"] == KNOWSIS
+    assert openai.asked == [] and refreshes(openai) == 0
+
+
+def test_a_request_larger_than_the_companion_sends_on_is_a_413_before_any_token_is_taken(c, openai, clock, monkeypatch):
+    monkeypatch.setattr(chatgpt_api, "BODY_LIMIT", 1000)
+    clock.t += 3600
+    answer = c.post("/chatgpt/v1/responses", json={**ASK, "input": [{"role": "user", "content": "a" * 1000}]}, headers=FROM)
+    assert answer.status_code == 413 and answer.json()["error"]["message"] == answer.json()["detail"]
+    assert openai.asked == [] and refreshes(openai) == 0
+    assert c.post("/chatgpt/v1/responses", json=ASK, headers=FROM).status_code == 200
+
+
+SPREAD = sse(CREATED) + b"event: response.completed\n" + b"".join(b"data: " + line.encode() + b"\n" for line in json.dumps(COMPLETED, indent=1).split("\n")) + b"\n"
+
+
+@pytest.mark.parametrize("line_end", [b"\n", b"\r\n", b"\r"], ids=["LF", "CRLF", "CR"])
+def test_data_spread_over_several_lines_is_one_event_whatever_the_line_ends_and_the_chunks(c, openai, line_end):
+    stream = SPREAD.replace(b"\n", line_end)
+    openai.answers = [iter([stream]), iter([stream[i : i + 1] for i in range(len(stream))])]
+    for _ in range(2):
+        answer = c.post("/chatgpt/v1/responses", json=ASK, headers=FROM)
+        assert answer.status_code == 200 and answer.json() == DONE
+
+
+def test_an_event_too_large_to_hold_is_a_502_and_not_held(c, openai, monkeypatch):
+    monkeypatch.setattr(chatgpt_api, "EVENT_LIMIT", 1000)
+    for stream in (sse(CREATED, {"type": "response.output_text.delta", "delta": "x" * 2000}, COMPLETED), iter([b"data: " + b"z" * 600, b"z" * 600, b"\n\n" + sse(COMPLETED)])):
+        openai.answers = [stream]
+        answer = c.post("/chatgpt/v1/responses", json=ASK, headers=FROM)
+        assert answer.status_code == 502 and "too large" in answer.json()["detail"]
+
+
+class Trickle(httpx.AsyncByteStream):
+    """An answer that sends a little now and then, so no single read waits long, and ends after five seconds."""
+
+    async def __aiter__(self):
+        for _ in range(50):
+            await anyio.sleep(0.1)
+            yield b": still thinking\n\n"
+        yield sse(COMPLETED)
+
+
+def test_a_call_that_runs_past_its_deadline_is_stopped_even_when_openai_keeps_sending(c, openai, monkeypatch):
+    monkeypatch.setattr(chatgpt_api, "DEADLINE", 0.5)
+    openai.answers = [Trickle(), Trickle()]
+    started = time.monotonic()
+    answer = c.post("/chatgpt/v1/responses", json=ASK, headers=FROM)
+    assert answer.status_code == 504 and answer.json()["detail"] == chatgpt_api.LONG
+    with c.stream("POST", "/chatgpt/v1/responses", json={**ASK, "stream": True}, headers=FROM) as answer:
+        got = b"".join(answer.iter_bytes())
+    assert json.loads(sse_events(got)[-1]) == {"type": "error", "code": "stream_cut", "message": chatgpt_api.LONG}
+    assert time.monotonic() - started < 3
+
+
+def within(seconds: float, act):
+    """What act answers or raises, or "still waiting" when it has done neither after this many seconds."""
+    got: list = []
+
+    def run() -> None:
+        try:
+            got.append(act())
+        except Exception as error:  # noqa: BLE001
+            got.append(error)
+
+    threading.Thread(target=run, daemon=True).start()
+    deadline = time.monotonic() + seconds
+    while not got and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return got[0] if got else "still waiting"
+
+
+def test_while_another_companion_holds_the_file_the_status_answers_at_once_and_sign_out_says_why_soon(signin, openai, clock, tmp_path):
+    sign_in(signin, openai)
+    waiting = second(signin, clock)
+    with filelock.FileLock(tmp_path / "chatgpt.lock"):
+        renewal = threading.Thread(target=waiting.access_token, daemon=True)
+        renewal.start()  # waits for the file, up to a minute
+        time.sleep(0.2)
+        assert within(1, waiting.status) == {"signedIn": True, "email": "ploy@example.com", "planUsage": True}
+        out = within(chatgpt.SIGN_OUT_WAIT + 1, waiting.sign_out)
+        assert isinstance(out, Unavailable) and str(out) == chatgpt.BUSY and "in use by another Knowsis App" in chatgpt.BUSY
+    renewal.join(5)
+    assert not renewal.is_alive() and stored(tmp_path)["tokens"]["refresh_token"] == "refresh-1"
+
+
+# A served Companion whose calls to api.openai.com go to a server on this computer that answers, then says nothing.
+
+
+class Silent(socketserver.ThreadingTCPServer):
+    daemon_threads = allow_reuse_address = True
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), SilentAnswer)
+        self.opened, self.closed, self.sockets = 0, [], []
+
+
+class SilentAnswer(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        server, peer = self.server, self.request
+        server.sockets.append(peer)
+        data = b""
+        while b"\r\n\r\n" not in data:
+            data += peer.recv(65536)
+        head, _, body = data.partition(b"\r\n\r\n")
+        while len(body) < int(re.search(rb"(?i)content-length: *(\d+)", head).group(1)):
+            body += peer.recv(65536)
+        server.opened += 1
+        if json.loads(body)["model"] == "speaks-first":
+            event = sse(CREATED)
+            peer.sendall(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n%x\r\n%s\r\n" % (len(event), event))
+        try:
+            peer.recv(1)  # nothing more is sent, so this returns when the Companion closes the connection
+        except OSError:
+            pass
+        server.closed.append(time.monotonic())
+
+
+class ToSilent(httpx.BaseTransport, httpx.AsyncBaseTransport):
+    """Sends what was meant for api.openai.com to the silent server; the sign-in's own calls stay with the fake."""
+
+    def __init__(self, port: int, fake: httpx.MockTransport):
+        self.port, self.fake, self.real, self.areal = port, fake, httpx.HTTPTransport(), httpx.AsyncHTTPTransport()
+
+    def _here(self, request: httpx.Request) -> bool:
+        if request.url.host == "api.openai.com":
+            request.url = request.url.copy_with(scheme="http", host="127.0.0.1", port=self.port)
+            return True
+        return False
+
+    def handle_request(self, request):
+        return self.real.handle_request(request) if self._here(request) else self.fake.handle_request(request)
+
+    async def handle_async_request(self, request):
+        assert self._here(request)
+        return await self.areal.handle_async_request(request)
+
+
+@pytest.fixture
+def served(signin, openai):
+    sign_in(signin, openai)
+    upstream = Silent()
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    route = ToSilent(upstream.server_address[1], httpx.MockTransport(openai))
+    signin.http, signin.api = httpx.Client(transport=route), httpx.AsyncClient(transport=route)
+    listening = socket.socket()
+    listening.bind(("127.0.0.1", 0))
+    server = uvicorn.Server(uvicorn.Config(create_app(chatgpt=signin), log_level="warning", lifespan="off", timeout_graceful_shutdown=1))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listening]}, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.01)
+    yield listening.getsockname()[1], upstream
+    server.should_exit = True
+    for peer in upstream.sockets:
+        with contextlib.suppress(OSError):
+            peer.shutdown(socket.SHUT_RDWR)
+    upstream.shutdown()
+    upstream.server_close()
+    thread.join(10)
+
+
+def call(port: int, model: str, stream: bool) -> socket.socket:
+    """A model call on a socket of its own, so the test can leave it the way a closed tab does."""
+    caller = socket.create_connection(("127.0.0.1", port))
+    body = json.dumps({"model": model, "input": [], "stream": stream}).encode()
+    caller.sendall(b"POST /chatgpt/v1/responses HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s" % (KNOWSIS.encode(), len(body), body))
+    return caller
+
+
+def until(seconds: float, done) -> None:
+    deadline = time.monotonic() + seconds
+    while not done() and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+
+def test_a_caller_that_leaves_a_stream_closes_the_call_to_openai_at_once(served):
+    port, upstream = served
+    caller = call(port, "speaks-first", True)
+    assert caller.recv(4096).startswith(b"HTTP/1.1 200")
+    caller.close()
+    left = time.monotonic()
+    until(3, lambda: upstream.closed)
+    assert upstream.closed and upstream.closed[0] - left < 1
+
+
+def test_silent_model_calls_keep_no_other_route_waiting(served):
+    port, upstream = served
+    # More calls than the threads of the pool that the Companion's other routes run in (40): fifty without a stream,
+    # whose answer never starts, and ten streams that never go on.
+    callers = [call(port, "speaks-first", True) if n % 6 == 0 else call(port, "silent", False) for n in range(60)]
+    until(10, lambda: upstream.opened == 60)
+    assert upstream.opened == 60
+    for path in ("/health", "/chatgpt"):
+        started = time.monotonic()
+        assert httpx.get(f"http://127.0.0.1:{port}{path}", timeout=5).status_code == 200 and time.monotonic() - started < 1
+    for caller in callers:
+        caller.close()
+    until(3, lambda: len(upstream.closed) >= 10)  # the ten streams the callers left
+    assert len(upstream.closed) >= 10
