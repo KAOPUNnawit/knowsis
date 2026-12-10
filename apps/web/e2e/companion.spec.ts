@@ -23,12 +23,15 @@ test('shows Knowsis Web when no Companion answers', async ({ page }) => {
   await openMenu(page);
   await expect(page.getByText('Knowsis Web')).toBeVisible();
   // Each probe with no Companion logs an error in the console, so other screens do not probe again.
-  for (const screen of ['Peer Tutoring Studio', 'Handout ProMax™', 'Playground', 'Case presentation', 'Miscellaneous']) {
-    const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: screen });
+  for (const screen of ['Peer Tutoring Studio', 'Handout ProMax™', 'Playground', 'Case presentation', 'Examples']) {
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const link = nav.getByRole('link', { name: screen });
     await openMenu(page);
+    // Playground, Case presentation and Examples sit in the Miscellaneous group, which a person opens first.
+    if (!(await link.isVisible())) await nav.getByText('Miscellaneous', { exact: true }).click();
     await link.click();
     // On a phone the menu folds once the screen opens, so the current link is read from the page, not by its role.
-    await expect(page.locator('#side-menu nav a[aria-current="page"]')).toHaveText(screen);
+    await expect(page.locator('#side-menu nav a[aria-current="page"]')).toHaveText(new RegExp(`^${screen}(\\s*Preview)?$`));
   }
   expect(probes).toBe(1);
 });

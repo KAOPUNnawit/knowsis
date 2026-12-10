@@ -41,7 +41,7 @@ const TOOLS = [
   { to: '/spot', name: 'Spot test', line: 'A printable spot test from an answer key.' },
   { to: '/playground', name: 'Playground', line: 'A game or study tool from an idea in plain words.' },
 ];
-// One finished example of four kinds; each feature's start screen and Miscellaneous have the rest.
+// One finished example of four kinds; each feature's start screen and Examples have the rest.
 const shots = (['handout', 'deck', 'case', 'game'] as const).flatMap((kind) => example(kind) ?? []);
 
 // The newest three Jobs to continue, and what the made ones add up to; read again when this tab stores or removes a Job.
@@ -100,7 +100,7 @@ watch(
     <h2 id="tools-h">More tools</h2>
     <div class="sheet rows">
       <RouterLink v-for="t in TOOLS" :key="t.to" class="row" :to="t.to">
-        <b>{{ t.name }}</b><span class="meta">{{ t.line }}</span>
+        <b>{{ t.name }}</b><span class="tag">Preview</span><span class="meta">{{ t.line }}</span>
       </RouterLink>
     </div>
   </section>

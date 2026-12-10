@@ -7,7 +7,7 @@ test('the menu has no Library and no Review; All Jobs under the history opens th
   await openMenu(page);
   const side = page.getByRole('complementary', { name: 'Knowsis' });
   await expect(side.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText([
-    'Home', 'Lecture', 'Peer Tutoring Studio', 'Handout ProMax™', 'Case presentation', 'Spot test', 'Playground', 'For MDCU', 'Miscellaneous',
+    'Home', 'For MDCU', 'Lecture', 'Peer Tutoring Studio', 'Handout ProMax™',
   ]);
   await side.getByRole('link', { name: 'All Jobs' }).click();
   await expect(page).toHaveURL(/#\/library$/);

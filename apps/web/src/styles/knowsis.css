@@ -78,6 +78,13 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .brand svg { flex: none; color: var(--ink); }
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 6px; color: var(--ink); font-weight: 500; text-decoration: none; }
+.nav .more { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 2px; }
+/* The summary keeps its marker, which says the group folds. */
+.nav .more summary { padding: 12px 10px; border-radius: 6px; font-weight: 500; line-height: 20px; cursor: pointer; }
+.nav .more summary:hover { background: var(--inset); }
+/* Smaller than the items above, which says they come second and lets the longest name keep one line beside its tag. */
+.nav .more a { gap: 6px; font-size: 14px; }
+.nav .tag { padding: 1px 4px; font-size: 10px; }
 .nav a:hover { background: var(--inset); }
 .nav a[aria-current="page"] { background: var(--sheet); box-shadow: inset 0 0 0 1px var(--rule); font-weight: 600; }
 /* The history, under a rule: one quiet line for each Job, cut short when long. A Job that is running carries a dot that pulses. */

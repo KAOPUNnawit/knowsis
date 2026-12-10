@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openMenu } from './fixtures.ts';
 
 test('on a phone the menu is a slim bar: Home comes first, and Menu opens and closes the links', async ({ page }) => {
   test.skip(page.viewportSize()!.width >= 820, 'the sidebar is always open on a wide screen');
@@ -30,8 +31,9 @@ test('on a phone the menu is a slim bar: Home comes first, and Menu opens and cl
   await expect(menu).toBeFocused();
   // Choosing a link opens its screen and closes the menu.
   await menu.click();
-  // Miscellaneous is a long screen on a phone, which the scroll below needs.
-  await links.filter({ hasText: 'Miscellaneous' }).click();
+  // Examples is a long screen on a phone, which the scroll below needs.
+  await page.getByRole('navigation', { name: 'Main' }).getByText('Miscellaneous', { exact: true }).click();
+  await links.filter({ hasText: 'Examples' }).click();
   await expect(page).toHaveURL(/#\/misc$/);
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await expect(links).toHaveCount(0);
@@ -39,7 +41,7 @@ test('on a phone the menu is a slim bar: Home comes first, and Menu opens and cl
 
   // The link to the screen that is already open closes the menu too.
   await menu.click();
-  await links.filter({ hasText: 'Miscellaneous' }).click();
+  await links.filter({ hasText: 'Examples' }).click();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
 
   // The bar stays at the top while the screen scrolls under it.
@@ -68,7 +70,7 @@ test('on a phone a menu opened while the first screen is loading stays open', as
   release();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(5);
 });
 
 test('on a phone the open menu closes when the keyboard moves past it, on Escape from the screen, and on Back', async ({ page }) => {
@@ -195,6 +197,70 @@ test('on a wide screen the sidebar is open and has no Menu button', async ({ pag
   test.skip(page.viewportSize()!.width < 820, 'a phone folds the sidebar away');
   await page.goto('#/');
   await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(5);
   await expect(page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: 'AI connections' })).toBeVisible();
+});
+
+test('the menu shows the first tools, and folds Case presentation, Spot test, Playground and Examples under Miscellaneous', async ({ page }) => {
+  await page.goto('#/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  await openMenu(page);
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const group = nav.locator('details.more');
+  await expect(nav.getByRole('link')).toHaveText(['Home', 'For MDCU', 'Lecture', 'Peer Tutoring Studio', 'Handout ProMax™']);
+  await expect(group).not.toHaveAttribute('open', '');
+  // The group follows the pillars, behind a rule.
+  const last = (await nav.getByRole('link', { name: 'Handout ProMax™' }).boundingBox())!;
+  const fold = (await group.boundingBox())!;
+  expect(fold.y).toBeGreaterThanOrEqual(last.y + last.height);
+  expect(await group.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('1px');
+
+  // Open by keyboard: the summary takes the focus, Enter opens it.
+  await group.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(group).toHaveAttribute('open', '');
+  const links = group.getByRole('link');
+  await expect(links).toHaveText([/^Case presentation\s*Preview$/, /^Spot test\s*Preview$/, /^Playground\s*Preview$/, 'Examples']);
+  await expect(group.locator('.tag')).toHaveText(['Preview', 'Preview', 'Preview']);
+
+  // Every visible target is tall enough to touch.
+  for (const target of [...(await nav.getByRole('link').all()), group.locator('summary')]) {
+    expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // Each of the four opens its screen.
+  for (const [name, heading] of [['Case presentation', 'Case presentation'], ['Spot test', 'Spot test'], ['Playground', 'Playground'], ['Examples', 'Examples']]) {
+    await openMenu(page);
+    if ((await group.getAttribute('open')) === null) await group.locator('summary').click();
+    await links.filter({ hasText: name }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+  }
+});
+
+test('the Miscellaneous group opens on a screen inside it, and the person\'s own fold stays until the next move to one of its screens', async ({ page }) => {
+  await page.goto('#/case');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Case presentation');
+  await openMenu(page);
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const group = nav.locator('details.more');
+  await expect(group).toHaveAttribute('open', '');
+  await group.locator('summary').click();
+  await expect(group).not.toHaveAttribute('open', '');
+  // Leaving to a screen outside the group keeps it as the person left it; a move to a screen of the group opens it again.
+  await nav.getByRole('link', { name: 'Home' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  await openMenu(page);
+  await expect(group).not.toHaveAttribute('open', '');
+  await page.goto('#/spot');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Spot test');
+  await openMenu(page);
+  await expect(group).toHaveAttribute('open', '');
+  // A review screen belongs to the group too: folded by hand on Spot test, it opens again there.
+  await group.locator('summary').click();
+  await expect(group).not.toHaveAttribute('open', '');
+  await page.goto('#/spot/review');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Review');
+  await openMenu(page);
+  await expect(group).toHaveAttribute('open', '');
 });

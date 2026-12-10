@@ -92,15 +92,22 @@ watch(() => route.fullPath, () => jobStore.value && (jobStore.value.deleted.valu
 
 const main = [
   { to: '/', label: 'Home' },
+  { to: '/mdcu', label: 'For MDCU' },
   { to: '/lecture', label: 'Lecture' },
   { to: '/tutoring', label: 'Peer Tutoring Studio' },
   { to: '/handout', label: PROMAX },
-  { to: '/case', label: 'Case presentation' },
-  { to: '/spot', label: 'Spot test' },
-  { to: '/playground', label: 'Playground' },
-  { to: '/mdcu', label: 'For MDCU' },
-  { to: '/misc', label: 'Miscellaneous' },
 ];
+const misc = [
+  { to: '/case', label: 'Case presentation', preview: true },
+  { to: '/spot', label: 'Spot test', preview: true },
+  { to: '/playground', label: 'Playground', preview: true },
+  { to: '/misc', label: 'Examples', preview: false },
+];
+// Folded when the Studio opens elsewhere; open on any screen of the group, review screens included. The person's own
+// fold or open stays until the route next moves to a screen of the group.
+const inGroup = (path: string) => misc.some((item) => path === item.to || path.startsWith(`${item.to}/`));
+const groupOpen = ref(inGroup(route.path));
+watch(() => route.path, (path) => inGroup(path) && (groupOpen.value = true));
 </script>
 
 <template>
@@ -116,6 +123,12 @@ const main = [
         <RouterLink class="btn btn-primary" to="/handout">New material</RouterLink>
         <nav class="nav" aria-label="Main">
           <RouterLink v-for="item in main" :key="item.to" :to="item.to">{{ item.label }}</RouterLink>
+          <details class="more" :open="groupOpen" @toggle="groupOpen = ($event.target as HTMLDetailsElement).open">
+            <summary>Miscellaneous</summary>
+            <RouterLink v-for="item in misc" :key="item.to" :to="item.to">
+              {{ item.label }}<span v-if="item.preview" class="tag">Preview</span>
+            </RouterLink>
+          </details>
         </nav>
         <RecentJobs @reopen="reopen" />
         <div class="model">

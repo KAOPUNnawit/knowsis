@@ -298,7 +298,9 @@ test('the link to the screen in view, pressed while another screen is still load
   });
   const links = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
   await openMenu(page);
-  await links.filter({ hasText: 'Miscellaneous' }).click();
+  // Examples sits in the Miscellaneous group, which is folded here.
+  await page.getByRole('navigation', { name: 'Main' }).getByText('Miscellaneous', { exact: true }).click();
+  await links.filter({ hasText: 'Examples' }).click();
   await openMenu(page);
   await links.filter({ hasText: 'Peer Tutoring Studio' }).click();
   release();
@@ -323,7 +325,7 @@ test('the link to the screen in view does not call off a screen the address alre
   await openMenu(page);
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link').filter({ hasText: 'Peer Tutoring Studio' }).click();
   release();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Miscellaneous');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Examples');
   await expect(page).toHaveURL(/#\/misc$/);
 });
 
