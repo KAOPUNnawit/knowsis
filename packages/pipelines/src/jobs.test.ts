@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
@@ -6,7 +6,8 @@ import { expect, test } from 'vitest';
 // The Studio's history lists Jobs with what src/jobs.ts exports. A bundler puts a whole module in a chunk, so a schema
 // that sits beside its Stage runners brings the runners, and through them the Engines (#361).
 const ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
-const HEAVY = [/^packages\/pipelines\/src\/\w+\/job\.ts$/, /^packages\/engines\/src\/index\.ts$/, /^packages\/ai\/src\/index\.ts$/];
+// Heavy: a Pipeline's runner module, any Engine module but the map's kinds, and the gateway with its provider libraries.
+const HEAVY = [/^packages\/pipelines\/src\/\w+\/job\.ts$/, /^packages\/engines\/src\/(?!spot\/kinds\.ts$)/, /^packages\/ai\/src\/(?:index|gateway)\.ts$/];
 
 const name = (file: string) => relative(ROOT, file).replaceAll('\\', '/');
 
@@ -17,12 +18,23 @@ function exported(spec: string): string {
   return resolve(ROOT, 'packages', pkg!, exports[`.${sub ?? ''}`]!);
 }
 
-/** The modules a module loads when it runs: each relative or @knowsis import and re-export that is not `import type`. */
+/** The file a relative import names, with or without its extension; an import that names no file fails the test. */
+function local(from: string, spec: string): string {
+  const base = resolve(dirname(from), spec.replace(/\?.*$/, ''));
+  const found = [base, `${base}.ts`, resolve(base, 'index.ts')].find((path) => existsSync(path) && statSync(path).isFile());
+  if (!found) throw new Error(`${name(from)} imports ${spec}, which names no file this test can follow.`);
+  return found;
+}
+
+/**
+ * The modules a module loads when it runs: each relative or @knowsis import and re-export that is not `import type`,
+ * in either quote style and at any indent. `import('…')` is not one: a bundler gives it a chunk of its own.
+ */
 function imports(file: string): string[] {
   if (!file.endsWith('.ts')) return [];
   const text = readFileSync(file, 'utf8');
-  return [...text.matchAll(/^(?:import|export)\s+(?!type\b)(?:[^;'"]*?\bfrom\s+)?'([^']+)'/gm)].flatMap(([, spec]) => {
-    if (spec!.startsWith('.')) return [resolve(dirname(file), spec!.replace(/\?.*$/, ''))];
+  return [...text.matchAll(/^[ \t]*(?:import|export)\s+(?!type\b)(?:[^;'"]*?\bfrom\s+)?(['"])([^'"]+)\1/gm)].flatMap(([, , spec]) => {
+    if (spec!.startsWith('.')) return [local(file, spec!)];
     return spec!.startsWith('@knowsis/') ? [exported(spec!)] : [];
   });
 }
