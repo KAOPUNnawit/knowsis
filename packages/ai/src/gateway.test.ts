@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { type Connections, PRESETS, type Roles, familyOf, listCost, verifierFamily } from './catalog.ts';
-import { GatewayError, OpenedPage, createGateway, openedPages } from './gateway.ts';
+import { type Connections, type ModelChoice, PRESETS, type Roles, familyOf, listCost, verifierFamily } from './catalog.ts';
+import { GatewayError, OpenedPage, createGateway, explain, openedPages } from './gateway.ts';
 import { testConnection } from './probe.ts';
 import { recordedGateway } from './recorded.ts';
 
@@ -904,10 +904,10 @@ describe('the ChatGPT plan', () => {
   const luna = { provider: 'chatgpt' as const, model: 'gpt-6-luna' };
   const planned: Connections = { ...connections, chatgpt: { baseURL: PLAN } };
   /** One request for the writer on the plan, with every retry's wait run at once. */
-  const ask = async (reply: () => Reply, withPlan: Connections = planned) => {
+  const ask = async (reply: () => Reply, withPlan: Connections = planned, writer: ModelChoice = luna) => {
     vi.useFakeTimers();
     const { fetch, seen } = fakeFetch(reply);
-    const outcome = createGateway({ connections: withPlan, roles: { writer: luna }, fetch }).generate(request).then((a) => a, (e: GatewayError) => e);
+    const outcome = createGateway({ connections: withPlan, roles: { writer }, fetch }).generate(request).then((a) => a, (e: GatewayError) => e);
     await vi.runAllTimersAsync();
     return { outcome: await outcome, seen };
   };
@@ -924,6 +924,11 @@ describe('the ChatGPT plan', () => {
     // The Companion adds the person's token; the Studio holds none, and an OpenAI key beside the plan stays out of it.
     expect(seen[0]!.headers.authorization).toBe('Bearer chatgpt-plan');
     for (const key of Object.values(KEYS)) expect(JSON.stringify(seen)).not.toContain(key);
+  });
+
+  it('sends the Role\u2019s reasoning effort with the plan request', async () => {
+    const { seen } = await ask(() => ({ json: openaiResponse(json(topic)) }), planned, { ...luna, effort: 'high' });
+    expect(seen[0]!.body).toMatchObject({ reasoning: { effort: 'high' } });
   });
 
   it('counts a plan model as OpenAI\u2019s family, whatever its id, and never prices it', () => {
@@ -946,15 +951,38 @@ describe('the ChatGPT plan', () => {
     [429, 'Your ChatGPT plan has reached its usage limit. See https://chatgpt.com/settings/usage.', 'no-credit'],
     [502, 'OpenAI could not be reached. Try again in a few minutes.', 'provider-down'],
     [503, 'The ChatGPT sign-in could not be renewed for now. Try again.', 'provider-down'],
+    [504, 'OpenAI\u2019s answer took more than 30 minutes, so the Companion stopped it. Try again.', 'provider-down'],
+    [413, 'This request is larger than 64 MB, the most the Companion sends to OpenAI.', 'too-large'],
     [400, 'The input must be a list.', 'unknown'],
-  ] as const)('keeps the Companion\u2019s sentence for HTTP %i', async (status, detail, problem) => {
-    const { outcome } = await ask(() => ({ status, json: { detail, error: { message: detail, type: 'chatgpt_plan', code: null, param: null } } }));
+  ] as const)('keeps the Companion\u2019s sentence for HTTP %i, and sends the request once', async (status, detail, problem) => {
+    const { outcome, seen } = await ask(() => ({ status, json: { detail, error: { message: detail, type: 'chatgpt_plan', code: null, param: null } } }));
     expect(outcome).toMatchObject({ problem, provider: 'chatgpt', message: detail });
+    // Each retry would spend the plan again, and could hold a Job for another of the Companion's 30-minute deadlines.
+    expect(seen).toHaveLength(1);
   });
 
   it('says so when the Companion has no such route or model, and when it does not answer', async () => {
     expect((await ask(() => ({ status: 404, json: { detail: 'Not Found' } }))).outcome).toMatchObject({ problem: 'no-model', message: expect.stringContaining('update the Knowsis App') });
     expect((await ask(() => 'network-error')).outcome).toMatchObject({ problem: 'not-running', message: expect.stringContaining('Start the Knowsis App') });
+  });
+
+  it('says the Knowsis App returned an answer Knowsis could not read, not that it did not answer', async () => {
+    const unread = { problem: 'bad-output', provider: 'chatgpt', message: expect.stringContaining('The Knowsis App returned an answer Knowsis could not read') };
+    expect((await ask(() => ({ json: 'not a response' }))).outcome).toMatchObject(unread);
+    expect(explain(new TypeError("Cannot read properties of undefined (reading 'output')"), luna)).toMatchObject(unread);
+  });
+
+  it('ends a cancelled plan request as it ends one for a key', async () => {
+    const stopped = async (writer: ModelChoice) => {
+      const controller = new AbortController();
+      const fetch = (async () => {
+        controller.abort();
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }) as typeof globalThis.fetch;
+      const error = await createGateway({ connections: planned, roles: { writer }, fetch }).generate({ ...request, signal: controller.signal }).catch((e: unknown) => e);
+      return { name: (error as Error).name, problem: (error as GatewayError).problem };
+    };
+    expect(await stopped(luna)).toEqual(await stopped({ provider: 'openai', model: 'gpt-6-luna' }));
   });
 });
 
