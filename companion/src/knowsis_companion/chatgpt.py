@@ -18,10 +18,12 @@ import threading
 import time
 import uuid
 import webbrowser
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Mapping
 from urllib.parse import urlencode
 
+import filelock
 import httpx
 import jwt
 
@@ -39,11 +41,16 @@ FIRST_CLIENT = "dynamic_agent_client"
 ENDED = {"invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused"}
 REFRESH_BEFORE = 300  # seconds of an access token's hour left when it is replaced
 ATTEMPT_LASTS = 600  # seconds a started sign-in waits for its callback
+ATTEMPT_ALONE = 30  # seconds in which no other sign-in may take its place
+LOCK_WAIT = 60  # seconds a sign-in waits for another Companion that holds the sign-in's file
+SHORT_WAIT = 5  # seconds a model call and sign-out wait for it before they say so
+RENEWED_LATELY = 60  # seconds in which a 401 to a token this Companion just got renews nothing
 
 NOT_STARTED = "This sign-in was not started here, or it was used or left too long. Start it again from Knowsis."
 UNCHECKED = "OpenAI's answer could not be checked, so nobody was signed in. Start it again from Knowsis."
 NO_PLAN = "This sign-in does not include ChatGPT plan usage. Sign in again and allow it, or use an API key."
 FILE = "The ChatGPT sign-in could not be saved or read on this computer. Try again in a moment."
+BUSY = "The ChatGPT sign-in's file is in use by another Knowsis App on this computer. Try again in a moment."
 STR, NUM, OPT = (str,), (int, float), (str, type(None))
 
 
@@ -85,11 +92,32 @@ class ChatGPT:
         self.redirect_uri = redirect_uri
         self.path = Path(home or os.environ.get("KNOWSIS_HOME") or Path.home() / ".knowsis").expanduser().resolve() / "chatgpt.json"
         self.http = http or httpx.Client(timeout=30)
+        self.api = httpx.AsyncClient()  # model calls (chatgpt_api.py)
         self.now, self.browser = now, browser or webbrowser.open
         self.pending: dict | None = None
         # One lock for the file and the attempt: a reader never meets a half-made write, and two requests never
-        # send the same rotating refresh token.
+        # send the same rotating refresh token. A second lock, a file beside the sign-in's, holds across processes.
         self.lock = threading.Lock()
+        self.across = filelock.FileLock(self.path.with_name("chatgpt.lock"), timeout=LOCK_WAIT)
+        self.renewed = ("", 0.0)  # the access token this Companion got last from a renewal, and when
+
+    @contextmanager
+    def _held(self, wait: float | None = None):
+        """One caller at a time on the sign-in's file, in this Companion and in any other that shares the folder:
+        the second one waits, then reads what the first one wrote. The file lock holds across threads too, and the
+        lock in this process is taken only once it is held, so the status never waits behind a waiter."""
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self.across.acquire(timeout=LOCK_WAIT if wait is None else wait)
+        except filelock.Timeout:
+            raise Unavailable(BUSY) from None
+        except OSError:
+            raise Unavailable(FILE) from None
+        try:
+            with self.lock:
+                yield
+        finally:
+            self.across.release()
 
     def _read(self) -> dict:
         """The saved sign-in. A file the Companion would not have written is set aside beside it, never written over."""
@@ -105,7 +133,7 @@ class ChatGPT:
                 and (tokens is None or (account and state.get("client_id") and _is(tokens, access_token=STR, refresh_token=STR, token_type=STR, expires_at=NUM, scopes=(list,))))
             ):
                 return {key: value for key, value in state.items() if value is not None}
-            _patiently(os.replace, self.path, self.path.with_name(f"chatgpt.broken-{int(self.now())}.json"))
+            _patiently(os.replace, self.path, self.path.with_name(f"chatgpt.broken-{int(self.now())}-{secrets.token_hex(4)}.json"))
         except FileNotFoundError:
             pass
         except OSError:
@@ -120,11 +148,16 @@ class ChatGPT:
             try:
                 with os.fdopen(handle, "w", encoding="utf-8") as out:
                     json.dump(state, out)
+                    out.flush()
+                    os.fsync(out.fileno())  # on the disk before it replaces the file before
                 _patiently(os.replace, temporary, self.path)
             finally:
                 Path(temporary).unlink(missing_ok=True)  # a write that failed leaves no second copy of the tokens
         except OSError:
             raise Unavailable(FILE) from None
+
+    def renewed_lately(self, token: str) -> bool:
+        return self.renewed[0] == token and self.now() - self.renewed[1] < RENEWED_LATELY
 
     def status(self) -> dict:
         with self.lock:
@@ -135,8 +168,12 @@ class ChatGPT:
 
         The page's address carries the attempt's state, so it goes to the browser and is never answered or logged:
         whoever could read it could finish the sign-in with an account of their own. False when no browser opened.
+        A sign-in started in the last half minute is left alone: a page that asks again and again can neither fill
+        the browser with tabs nor take the place of the sign-in the person is in the middle of.
         """
-        with self.lock:
+        with self._held():
+            if self.pending and self.now() < self.pending["until"] - ATTEMPT_LASTS + ATTEMPT_ALONE:
+                raise SignInError("A ChatGPT sign-in is already open in the browser. Finish it there, or try again in half a minute.")
             state = self._read()
             if "host_id" not in state:
                 state["host_id"] = f"urn:uuid:{uuid.uuid4()}"
@@ -168,7 +205,7 @@ class ChatGPT:
 
     def finish(self, query: Mapping[str, str]) -> dict:
         """Ends the sign-in a callback belongs to. A callback without that attempt's state changes nothing."""
-        with self.lock:
+        with self._held():
             attempt = self.pending
             if not attempt or self.now() > attempt["until"] or not _same(query.get("state", ""), attempt["state"]):
                 raise SignInError(NOT_STARTED)
@@ -215,14 +252,17 @@ class ChatGPT:
             "scopes": body["scope"].split() if body.get("scope") is not None else (before or {}).get("scopes", []),
         }
 
-    def access_token(self) -> str:
-        """The token for a model call on the person's ChatGPT plan, replaced first when it is near its end."""
-        with self.lock:
+    def access_token(self, refused: str | None = None) -> str:
+        """The token for a model call on the person's ChatGPT plan, replaced first when it is near its end.
+
+        `refused` is a token OpenAI has just answered 401 to: it is replaced whatever this computer's clock says.
+        """
+        with self._held(SHORT_WAIT):  # a model call says soon that the file is in use
             state = self._read()
             tokens = state.get("tokens")
             if not tokens:
                 raise SignInError("Sign in with ChatGPT first.")
-            if PLAN in tokens["scopes"] and tokens["expires_at"] - self.now() <= REFRESH_BEFORE:
+            if PLAN in tokens["scopes"] and (tokens["expires_at"] - self.now() <= REFRESH_BEFORE or tokens["access_token"] == refused):
                 tokens = self._refresh(state)
             if PLAN not in tokens["scopes"]:
                 raise SignInError(NO_PLAN)
@@ -235,6 +275,9 @@ class ChatGPT:
             body = answer.json()
             if answer.status_code == 200:
                 tokens = self._kept(body, state["tokens"])
+                self.renewed = (tokens["access_token"], self.now())
+                # A renewal the file cannot take is lost and the next one ends the sign-in: kept in this Companion, it
+                # would come back over another Companion's sign-out or sign-in.
                 self._write({**state, "tokens": tokens})
                 return tokens
         except (httpx.HTTPError, ValueError):
@@ -242,24 +285,34 @@ class ChatGPT:
         error = body.get("error") if isinstance(body, dict) else None
         code = error.get("code") if isinstance(error, dict) else error
         if 400 <= answer.status_code < 500 and isinstance(code, str) and code in ENDED:
+            fresh = self._read().get("tokens")
+            if fresh and fresh["refresh_token"] != form["refresh_token"]:
+                return fresh  # a Companion without the lock across processes renewed it meanwhile: its tokens are the ones
             self._write({key: value for key, value in state.items() if key != "tokens"})
             raise SignInError("Sign in with ChatGPT again: the earlier sign-in has ended.")
         raise Unavailable("OpenAI did not renew the ChatGPT sign-in for now. Try again in a moment.")
 
     def sign_out(self) -> bool:
-        """Forgets the tokens and any sign-in still waiting, then asks OpenAI once to end the sign-in.
+        """Forgets the tokens and any sign-in still waiting, then asks OpenAI to end the sign-in.
 
         False when OpenAI did not confirm: the tokens are gone from this computer either way. The client id and the
         host id stay, because OpenAI keeps the registration and the next sign-in names it.
         """
-        with self.lock:
+        with self._held(SHORT_WAIT):  # then it says the file is in use, and changes nothing
             self.pending = None
             state = self._read()
             tokens = state.pop("tokens", None)
             if not tokens:
                 return True
             self._write(state)
-        try:
-            return self.http.post(REVOKE, data={"token": tokens["refresh_token"], "token_type_hint": "refresh_token", "client_id": state["client_id"]}, timeout=10).is_success
-        except httpx.HTTPError:
-            return False
+        # The file is cleared, so the refresh token lives on here only for these tries. OpenAI asks for another try
+        # after a network error or a 5xx, and for none after a 4xx.
+        for wait in (0.5, 2, 0):
+            try:
+                answer = self.http.post(REVOKE, data={"token": tokens["refresh_token"], "token_type_hint": "refresh_token", "client_id": state["client_id"]}, timeout=10)
+                if answer.status_code < 500:
+                    return answer.is_success
+            except httpx.HTTPError:
+                pass
+            time.sleep(wait)
+        return False

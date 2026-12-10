@@ -110,6 +110,7 @@ def no_real_browser(monkeypatch):
 @pytest.fixture
 def signin(openai, clock, tmp_path):
     s = ChatGPT(REDIRECT, home=tmp_path, http=httpx.Client(transport=httpx.MockTransport(openai)), now=clock, browser=lambda url: s.opened.append(url) or True)
+    s.api = httpx.AsyncClient(transport=httpx.MockTransport(openai))  # the model calls' own client (chatgpt_api.py)
     s.opened = []  # what the Companion sent to the person's browser; nothing else ever sees these addresses
     return s
 
@@ -137,7 +138,12 @@ def stored(tmp_path) -> dict:
     return json.loads((tmp_path / "chatgpt.json").read_text(encoding="utf-8"))
 
 
-def test_the_first_sign_in_registers_this_computer_under_knowsis_s_own_name(signin):
+def kept(tmp_path) -> list[str]:
+    """The files in the sign-in's folder. The lock beside the sign-in's file is empty, and stays on macOS and Linux."""
+    return sorted(p.name for p in tmp_path.iterdir() if p.name != "chatgpt.lock")
+
+
+def test_the_first_sign_in_registers_this_computer_under_knowsis_s_own_name(signin, clock):
     asked = ask(signin)
     assert asked.keys() == {"client_id", "agent_name_hint", "ext_agent_host_id", "response_type", "redirect_uri", "scope", "resource", "state", "nonce", "code_challenge_method", "code_challenge"}
     assert asked["client_id"] == "dynamic_agent_client" and asked["agent_name_hint"] == "Knowsis"
@@ -146,6 +152,7 @@ def test_the_first_sign_in_registers_this_computer_under_knowsis_s_own_name(sign
     assert asked["redirect_uri"] == REDIRECT and "localhost" not in signin.opened[-1]
     assert asked["scope"] == "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
     assert asked["resource"] == "https://api.openai.com/v1"
+    clock.t += 31
     again = ask(signin)
     assert again["ext_agent_host_id"] == asked["ext_agent_host_id"]
     assert all(again[k] != asked[k] and len(again[k]) >= 43 for k in ("state", "nonce", "code_challenge"))
@@ -163,7 +170,7 @@ def test_a_finished_sign_in_exchanges_the_code_once_and_keeps_the_tokens_in_one_
         "account": {"sub": "user-abc", "email": "ploy@example.com"},
         "tokens": {"access_token": "access-1", "refresh_token": "refresh-1", "token_type": "Bearer", "expires_at": clock.t + 3600, "scopes": FULL.split()},
     }
-    assert [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"]
+    assert kept(tmp_path) == ["chatgpt.json"]
     if os.name == "posix":
         assert (tmp_path / "chatgpt.json").stat().st_mode & 0o777 == 0o600
     assert signin.status() == {"signedIn": True, "email": "ploy@example.com", "planUsage": True}
@@ -317,15 +324,28 @@ def test_signing_out_revokes_the_refresh_token_and_keeps_only_what_a_later_sign_
     assert signin.sign_out() is True and len(openai.to(chatgpt.REVOKE)) == 1
 
 
-@pytest.mark.parametrize("answer, confirmed", [(200, True), (204, True), (302, False), (400, False), (503, False), (httpx.ConnectError("offline"), False)], ids=["200", "204", "302", "400", "503", "offline"])
-def test_signing_out_clears_this_computer_first_then_asks_openai_once_and_says_whether_it_confirmed(signin, openai, tmp_path, answer, confirmed):
+@pytest.mark.parametrize(
+    "answers, confirmed",
+    [([200], True), ([204], True), ([302], False), ([400], False), ([503, 503, 503], False), ([httpx.ConnectError("offline")] * 3, False), ([503, httpx.ConnectError("offline"), 200], True), ([500, 400], False)],
+    ids=["200", "204", "302", "400", "503", "offline", "there on the third try", "a 4xx ends the tries"],
+)
+def test_signing_out_clears_this_computer_first_then_asks_openai_and_says_whether_it_confirmed(signin, openai, tmp_path, monkeypatch, answers, confirmed):
     sign_in(signin, openai)
-    openai.revoke = answer
-    during = []
-    openai.on_revoke = lambda: during.append(("tokens" in stored(tmp_path), signin.lock.locked()))
+    waits: list[float] = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    left, during = list(answers), []
+
+    def asked() -> None:
+        openai.revoke = left.pop(0)
+        during.append(("tokens" in stored(tmp_path), signin.lock.locked()))
+
+    openai.on_revoke = asked
     assert signin.sign_out() is confirmed
-    # The tokens were gone and other requests could go on before OpenAI was asked, and it was asked once.
-    assert during == [(False, False)] and "tokens" not in stored(tmp_path)
+    # The tokens were gone and other requests could go on before OpenAI was asked. It is asked again only after a
+    # network error or a 5xx, three times at most, and every try names the refresh token the file no longer holds.
+    assert during == [(False, False)] * len(answers) and left == [] and "tokens" not in stored(tmp_path)
+    assert [form["token"] for form in openai.to(chatgpt.REVOKE)] == ["refresh-1"] * len(answers)
+    assert sum(waits) <= 3
 
 
 def test_signing_out_cancels_a_sign_in_still_waiting_for_its_callback(signin, openai):
@@ -599,12 +619,13 @@ def held(monkeypatch, times: float) -> list:
     return tries
 
 
-def test_a_file_another_program_holds_for_a_moment_is_written_on_a_later_try(signin, openai, tmp_path, monkeypatch):
+def test_a_file_another_program_holds_for_a_moment_is_written_on_a_later_try(signin, openai, clock, tmp_path, monkeypatch):
     ask(signin)
+    clock.t += 31
     tries = held(monkeypatch, 2)
     sign_in(signin, openai)
     assert len(tries) == 3 and stored(tmp_path)["tokens"]["refresh_token"] == "refresh-1"
-    assert [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"]
+    assert kept(tmp_path) == ["chatgpt.json"]
 
 
 def test_a_file_that_cannot_be_written_leaves_no_copy_of_the_tokens_and_the_page_says_so(signin, openai, clock, tmp_path, monkeypatch):
@@ -613,7 +634,7 @@ def test_a_file_that_cannot_be_written_leaves_no_copy_of_the_tokens_and_the_page
     tries = held(monkeypatch, float("inf"))
     page = api(signin).get("/auth/callback", params={"code": "code-1", "state": asked["state"], "client_id": CLIENT})
     assert page.status_code == 502 and "could not be saved" in page.text and len(tries) > 1
-    assert [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"] and stored(tmp_path).keys() == {"host_id"}
+    assert kept(tmp_path) == ["chatgpt.json"] and stored(tmp_path).keys() == {"host_id"}
     monkeypatch.undo()
     sign_in(signin, openai)
     clock.t += 3600
@@ -622,7 +643,7 @@ def test_a_file_that_cannot_be_written_leaves_no_copy_of_the_tokens_and_the_page
         signin.access_token()
     answer = api(signin).post("/chatgpt/sign-out")
     assert answer.status_code == 503 and "could not be saved" in answer.json()["detail"]
-    assert [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"]
+    assert kept(tmp_path) == ["chatgpt.json"]
 
 
 def test_reading_who_is_signed_in_never_trips_a_write(signin, openai, clock, tmp_path):
@@ -647,7 +668,7 @@ def test_reading_who_is_signed_in_never_trips_a_write(signin, openai, clock, tmp
         stop.set()
         for r in readers:
             r.join()
-    assert wrong == [] and [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"]
+    assert wrong == [] and kept(tmp_path) == ["chatgpt.json"]
 
 
 GOOD = {"host_id": "urn:uuid:11111111-2222-3333-4444-555555555555", "client_id": CLIENT, "account": {"sub": "user-abc", "email": "ploy@example.com"}, "tokens": {"access_token": "access-9", "refresh_token": "refresh-9", "token_type": "Bearer", "expires_at": 1_800_003_600.0, "scopes": FULL.split()}}
@@ -674,8 +695,8 @@ def test_a_file_the_companion_would_not_have_written_is_set_aside_and_never_writ
     with pytest.raises(SignInError):
         signin.access_token()
     ask(signin)
-    [aside] = [p for p in tmp_path.iterdir() if p.name != "chatgpt.json"]
-    assert aside.name.startswith("chatgpt.broken-") and aside.read_bytes() == content
+    [aside] = [name for name in kept(tmp_path) if name != "chatgpt.json"]
+    assert aside.startswith("chatgpt.broken-") and (tmp_path / aside).read_bytes() == content
     assert stored(tmp_path).keys() == {"host_id"} and openai.calls == []
 
 
@@ -685,4 +706,41 @@ def test_a_good_file_is_read_as_it_is_and_an_account_of_null_is_no_account(signi
     assert signin.access_token() == "access-9"
     (tmp_path / "chatgpt.json").write_text('{"host_id": "urn:uuid:1", "account": null}', encoding="utf-8")
     assert signin.status()["signedIn"] is False and ask(signin)["ext_agent_host_id"] == "urn:uuid:1"
-    assert [p.name for p in tmp_path.iterdir()] == ["chatgpt.json"]
+    assert kept(tmp_path) == ["chatgpt.json"]
+
+
+@pytest.mark.parametrize("claimed", [lambda nonce: "", lambda nonce: nonce[:10], lambda nonce: nonce + "x"], ids=["empty", "its start", "longer"])
+def test_a_nonce_that_only_starts_like_the_one_asked_for_signs_nobody_in(signin, openai, tmp_path, claimed):
+    asked = ask(signin)
+    openai.id_token = {"nonce": claimed(asked["nonce"])}
+    with pytest.raises(SignInError):
+        signin.finish({"code": "code-1", "state": asked["state"], "client_id": CLIENT})
+    assert "tokens" not in stored(tmp_path)
+
+
+def test_two_broken_files_in_the_same_second_are_both_kept(signin, tmp_path):
+    for content in (b'{"tokens": {"refresh_token": "one that still works"', b"junk"):
+        (tmp_path / "chatgpt.json").write_bytes(content)
+        assert signin.status()["signedIn"] is False
+    aside = [name for name in kept(tmp_path) if name.startswith("chatgpt.broken-")]
+    assert len(aside) == 2 and {(tmp_path / name).read_bytes()[:4] for name in aside} == {b'{"to', b"junk"}
+
+
+def test_a_sign_in_just_started_is_left_alone_however_often_another_is_asked_for(signin, openai, clock):
+    c = api(signin)
+    assert c.post("/chatgpt/sign-in", headers={"Origin": KNOWSIS}).json() == {"started": True}
+    first = query(signin.opened[0])
+    for _ in range(5):
+        clock.t += 5
+        again = c.post("/chatgpt/sign-in", headers={"Origin": KNOWSIS})
+        assert again.json()["started"] is False and "already open in the browser" in again.json()["detail"]
+    # No tab was opened for them, and the first sign-in still finishes.
+    assert len(signin.opened) == 1
+    openai.nonce = first["nonce"]
+    assert c.get("/auth/callback", params={"code": "code-1", "state": first["state"], "client_id": CLIENT}).status_code == 200
+    # After half a minute a person who lost the tab can start again, and one that is finished or cancelled is never in the way.
+    assert signin.begin() is True
+    clock.t += 31
+    assert signin.begin() is True and len(signin.opened) == 3
+    signin.sign_out()
+    assert signin.begin() is True
