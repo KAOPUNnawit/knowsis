@@ -131,11 +131,11 @@ test('on a phone the bar never covers the control that has the focus', async ({ 
 });
 
 test('on a phone the menu opens over the screen, so opening and closing it leaves the page where it was', async ({ page }) => {
-  // The page's fonts come from Google Fonts and can land after the scroll. Here they land then on every run; until they
-  // do, the page has not finished loading.
+  // The page's fonts can land after the scroll. Here they land then on every run; until they do, the page has not
+  // finished loading.
   let release = () => {};
   const held = new Promise<void>((done) => (release = done));
-  await page.route(/fonts\.gstatic\.com/, async (route) => {
+  await page.route(/\.woff2$/, async (route) => {
     await held;
     await route.continue();
   });
@@ -146,10 +146,7 @@ test('on a phone the menu opens over the screen, so opening and closing it leave
   await page.evaluate(() => scrollTo(0, 600));
   // As the fonts land the browser keeps the screen still by moving scrollY, so the place is read once they are in.
   release();
-  // The fonts' stylesheet lands after the first draw. The page has loaded once it is in, and the fonts are asked for
-  // when the page is next laid out.
-  await page.waitForLoadState('load');
-  await page.evaluate(() => (void document.body.offsetHeight, document.fonts.ready));
+  await page.evaluate(() => document.fonts.ready);
   const left = await top();
   expect(left).toBeGreaterThan(400);
   const bar = page.getByRole('complementary', { name: 'Knowsis' });
