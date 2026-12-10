@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect, openMenu } from './fixtures.ts';
+import { CORS, SIGNED_OUT, claudeJson, connect, openMenu } from './fixtures.ts';
 
 const ANALYSIS = {
   title: 'NS I tutoring',
@@ -49,6 +49,7 @@ test('switches to the Knowsis App and transcribes a lecture file on this compute
     const url = new URL(route.request().url());
     if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis App' }, headers: CORS });
     if (url.pathname === '/capabilities') return route.fulfill({ json: { gpus: ['AMD Radeon RX 9070 XT'], auto: 'whisper.cpp-vulkan', whisperCpp: ['vulkan'] }, headers: CORS });
+    if (url.pathname === '/chatgpt') return route.fulfill({ json: SIGNED_OUT, headers: CORS });
     if (url.pathname === '/transcribe' && route.request().method() === 'POST') return route.fulfill({ json: { id: 'job1' }, headers: CORS });
     polls++;
     return route.fulfill({
@@ -86,6 +87,7 @@ async function fakeCompanion(page: import('@playwright/test').Page, start: (body
     const url = new URL(route.request().url());
     if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis App' }, headers: CORS });
     if (url.pathname === '/capabilities') return route.fulfill({ json: { gpus: [], auto: 'faster-whisper-cpu', whisperCpp: [], cookieBrowsers: BROWSERS }, headers: CORS });
+    if (url.pathname === '/chatgpt') return route.fulfill({ json: SIGNED_OUT, headers: CORS });
     if (url.pathname === '/transcribe' && route.request().method() === 'POST') {
       const body = route.request().postData() ?? '';
       posted.push(body);
