@@ -25,5 +25,7 @@ export const router = createRouter({
     { path: '/review', name: 'review', component: () => import('./views/ReviewView.vue') },
     { path: '/guide', name: 'guide', component: () => import('./views/GuideView.vue') },
     { path: '/connections', name: 'connections', component: () => import('./views/ConnectionsView.vue') },
+    // Any other address: a mistyped or outdated link says so, and keeps the address as typed.
+    { path: '/:rest(.*)*', name: 'no-screen', component: () => import('./views/NoScreenView.vue') },
   ],
 });
