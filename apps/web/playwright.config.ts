@@ -17,7 +17,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     // No test waits on a server outside this machine. A request no test answers goes to the dev server as if it were a
     // proxy: it is always up, and it is no proxy, so an https request fails at once and a plain http one gets its 403.
-    // The Studio's page links Google Fonts, and one slow answer from there held every page a test opened (#315).
+    // The Studio's page linked Google Fonts once, and one slow answer from there held every page a test opened (#315).
     // A port nobody listens on will not do: on the CI runner's Linux a connection to one hangs.
     proxy: { server: SERVER, bypass: DIRECT },
   },

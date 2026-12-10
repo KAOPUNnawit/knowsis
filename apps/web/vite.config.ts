@@ -16,7 +16,12 @@ const lectureKitReadme = {
 export default defineConfig({
   base: process.env.VERCEL ? '/' : '/knowsis/',
   plugins: [vue(), lectureKitReadme],
-  build: { rolldownOptions: { input: ['index.html', 'lecture-kit.html'].map((page) => fileURLToPath(new URL(page, import.meta.url))) } },
+  build: {
+    rolldownOptions: { input: ['index.html', 'lecture-kit.html'].map((page) => fileURLToPath(new URL(page, import.meta.url))) },
+    // A small font file is not written into the stylesheet: every visit would then carry the faces of scripts it never
+    // draws, in the one file that holds the first draw.
+    assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
+  },
   // The Playwright specs in e2e/ are not unit tests.
   test: { include: ['src/**/*.test.ts'] },
 });
