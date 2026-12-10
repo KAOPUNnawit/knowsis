@@ -52,7 +52,8 @@ const nowText = computed(() => {
 });
 const nowProgress = computed(() => now.value?.fraction ?? (writing.value ? writing.value.done / writing.value.topics.length : job.value ? job.value.done.length / STAGES.length : 0));
 
-// Set once the person starts a handout here, so the saved handouts read as the screen opens never replace it.
+// Set once the person starts a handout here or picks anything in its form, so the saved handouts read as the screen
+// opens never replace what they began.
 let acted = false;
 
 onMounted(async () => {
@@ -253,7 +254,7 @@ const numberingLine = computed(() => {
 
     <p v-if="reading && !job" class="inset" role="status">{{ reading.step }}</p>
     <HowItWorks v-if="!job || starting" pillar="handout" :open="!job" />
-    <section v-if="!job || starting" class="sheet pad start" aria-labelledby="start-h">
+    <section v-if="!job || starting" class="sheet pad start" aria-labelledby="start-h" @input="acted = true">
       <h2 id="start-h">Start from a lecture PDF</h2>
       <p class="muted">
         Knowsis draws each page in this browser, reads the printed slide numbers, and plans one topic per handout page in
