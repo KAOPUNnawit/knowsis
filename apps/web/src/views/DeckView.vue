@@ -71,7 +71,8 @@ const questionsPerSection = computed(() => {
   return current.cards.map((_, i) => current.pool.filter((item) => sectionOf[item.topic - 1] === i).length);
 });
 
-// Set once the person starts a deck here, so the saved decks read as the screen opens never replace it.
+// Set once the person starts a deck here or types or picks anything in its form, so the saved decks read as the screen
+// opens never replace what they began.
 let acted = false;
 
 onMounted(async () => {
@@ -312,7 +313,7 @@ async function downloadZip() {
   <p v-if="job?.done.includes('factcheck') && publishLock" class="inset lock" role="status">{{ publishLock }}</p>
 
   <p v-if="busy && !job" class="inset" role="status">{{ busy }}</p>
-  <section v-if="!job || starting" class="sheet pad start" aria-labelledby="deck-start-h">
+  <section v-if="!job || starting" class="sheet pad start" aria-labelledby="deck-start-h" @input="acted = true">
     <h2 id="deck-start-h">Start from your course files</h2>
     <p class="muted">Each PDF is drawn in this browser. The files and their pages stay on this device; only the models in your Preset see them.</p>
     <label class="field">

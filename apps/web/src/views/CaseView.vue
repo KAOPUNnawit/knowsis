@@ -55,7 +55,8 @@ const tutorLiveUrl = computed(() => {
   return url ? new URL('tutor.html', url.endsWith('/') ? url : `${url}/`).href : '';
 });
 
-// Set once the person starts a case here, so the saved cases read as the screen opens never replace it.
+// Set once the person starts a case here or types or picks anything in its form, so the saved cases read as the screen
+// opens never replace what they began.
 let acted = false;
 
 onMounted(async () => {
@@ -259,7 +260,7 @@ function downloadZip() {
 
   <p v-if="job?.done.includes('factcheck') && publishLock" class="inset lock" role="status">{{ publishLock }}</p>
 
-  <section v-if="!job || starting" class="sheet pad start" aria-labelledby="case-start-h">
+  <section v-if="!job || starting" class="sheet pad start" aria-labelledby="case-start-h" @input="acted = true">
     <h2 id="case-start-h">Start from your case and course files</h2>
     <p class="muted">Each PDF is drawn in this browser. The files stay on this device; personal details are never entered here.</p>
     <label class="field"><span>Course or activity</span><input v-model="course" class="select" placeholder="CVS I · Case 4" :disabled="running" /></label>
