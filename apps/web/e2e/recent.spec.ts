@@ -284,6 +284,30 @@ test('the menu’s own link to the screen in view leaves the screen, its address
   await expect(page).toHaveURL(/#\/library$/);
 });
 
+test('the link to the screen in view, pressed while another screen is still loading, stays on the screen in view', async ({ page }) => {
+  await seed(page, [{ save: 'saveDeck', job: deck('d-k1') }]);
+  await page.goto('#/tutoring?job=d-k1');
+  await page.getByRole('button', { name: 'New deck' }).click();
+  const course = page.getByLabel('Course or block');
+  await course.fill('Heme I');
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/MiscView\.vue/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const links = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
+  await openMenu(page);
+  await links.filter({ hasText: 'Miscellaneous' }).click();
+  await openMenu(page);
+  await links.filter({ hasText: 'Peer Tutoring Studio' }).click();
+  release();
+  // The held screen would open about now, were it still wanted.
+  await page.waitForTimeout(1500);
+  await expect(page).toHaveURL(/#\/tutoring\?job=d-k1$/);
+  await expect(course).toHaveValue('Heme I');
+});
+
 // A saved Job of each kind, its screen, and the function that saves it.
 const KINDS = {
   deck: { screen: 'tutoring', save: 'saveDeck', title: 'CVS I', job: { course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [] } },
