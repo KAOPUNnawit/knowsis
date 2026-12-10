@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { type HandoutJob, STAGES, type Stage, handoutHtml, jobNumbers, nextStage, rangeLabel } from '@knowsis/pipelines';
 import { checkPublishGate } from '@knowsis/core';
-import { verifierFamily } from '@knowsis/ai';
+import { verifierFamily } from '@knowsis/ai/catalog';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';

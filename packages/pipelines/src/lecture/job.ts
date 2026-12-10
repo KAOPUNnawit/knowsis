@@ -1,4 +1,4 @@
-import { type Gateway, GatewayError } from '@knowsis/ai';
+import { type Gateway, GatewayError } from '@knowsis/ai/contract';
 import { JobEvent, LectureFormat, Review } from '@knowsis/core';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';

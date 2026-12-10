@@ -1,4 +1,4 @@
-import { type Gateway, OpenedPage } from '@knowsis/ai';
+import { type Gateway, OpenedPage } from '@knowsis/ai/contract';
 import { Flag, JobEvent, Review } from '@knowsis/core';
 import { CheckedVerdict, standInFlagsHigh } from '@knowsis/factcheck';
 import { z } from 'zod';
