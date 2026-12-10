@@ -217,6 +217,28 @@ describe('pages and build Stages', () => {
     expectRule([...run.gateway.calls, ...built.gateway.calls], 'handout.page', 'handout.summary', 'handout.shorten');
   });
 
+  it('takes a shortened page that keeps a " · " the long page already had', async () => {
+    const dotted: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [{ text: 'Deficiency of [[⟨PBG deaminase⟩]] · [[port-wine]] urine.', contrast: null, pages: [4, 5] }] }] };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, dotted], summaries: summary.pages };
+    const shorter: TopicPage = { ...dotted, lookalike: null };
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const run = deps({ 'handout.shorten': [shorter] }, { measure: async () => layouts.shift()! });
+    const built = await runHandout(written, run.deps, 'build');
+    expect(built.pages[1]).toEqual(shorter);
+    expect(built.issues).toEqual([]);
+  });
+
+  it('takes no shortened page whose AC key line joins facts with " · "', async () => {
+    const item = { id: 'ac-1', topic: 2, stem: 'Which enzyme is deficient in AIP?', options: null, gloss: null, years: ['AC80'], keyAnswer: 'PBG deaminase', sources: [{ file: 'a', number: '1' }] };
+    const line = { id: 'ac-1', answer: 'PBG deaminase', explanation: 'Slide 5 names it.', basis: 'key' as const, recallNote: null };
+    const keyed: TopicPage = { ...porphyrias, checks: [], acKey: [line] };
+    const joined: TopicPage = { ...keyed, lookalike: null, acKey: [{ ...line, explanation: 'Slide 5 names the enzyme · slide 4 shows the urine.' }] };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pool: [item], pages: [synthesis, keyed], summaries: summary.pages };
+    const run = deps({ 'handout.shorten': [joined, joined] }, { measure: async () => ({ overflow: [2], diagramErrors: [] }) });
+    const built = await runHandout(written, run.deps, 'build');
+    expect(built.pages[1]).toEqual(keyed);
+  });
+
   it('sends a summary page that joins facts with " · " back to its writer, and records an issue when the last attempt still joins them', async () => {
     const joined = { pages: [{ ...summary.pages[0]!, sections: [{ heading: 'Heme', bullets: [{ text: '[[⟨ALA synthase⟩]] is rate limiting · needs [[vitamin B6]].', contrast: null, pages: [3] }] }] }] };
     const quizJoined = { pages: [{ ...summary.pages[0]!, quiz: [{ ...summary.pages[0]!.quiz[0]!, explanation: 'It is the cofactor · it is made from B6.' }, summary.pages[0]!.quiz[1]!] }] };
@@ -225,6 +247,7 @@ describe('pages and build Stages', () => {
     const asked = fixed.gateway.calls.filter((c) => c.task === 'handout.summary');
     expect(asked).toHaveLength(3);
     expect(JSON.stringify(asked[1]!.content)).toContain('The bullet \\"[[⟨ALA synthase⟩]] is rate limiting · needs [[vitamin B6]].\\" joins facts with \\" · \\"');
+    expect(JSON.stringify(asked[1]!.content)).toContain(`Your last pages:\\n${JSON.stringify(JSON.stringify(joined)).slice(1, -1)}`);
     expect(JSON.stringify(asked[2]!.content)).toContain('The explanation for \\"Quiz: Which vitamin does ALA synthase need?\\" joins facts with');
     expect(job.summaries).toEqual(summary.pages);
     expect(job.issues).toEqual([]);
@@ -233,7 +256,7 @@ describe('pages and build Stages', () => {
     expect(stuck.gateway.calls.filter((c) => c.task === 'handout.summary')).toHaveLength(3);
     expect(left.summaries).toEqual(joined.pages);
     expect(left.issues).toHaveLength(1);
-    expect(left.issues[0]).toMatchObject({ stage: 'pages', message: expect.stringContaining('joins facts with " · "') });
+    expect(left.issues[0]).toMatchObject({ stage: 'pages', message: expect.stringMatching(/^Summary pages: The bullet .* joins facts with " · "/) });
     expect(left.issues[0]).not.toHaveProperty('topic');
   });
 
