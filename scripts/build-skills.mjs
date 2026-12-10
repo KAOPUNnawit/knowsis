@@ -11,7 +11,7 @@ const provenance = new Map(
 );
 
 const pack = {
-  'knowsis-handout': ['prompts/handout/PROMPT.md', 'data/dramas/episodes.tsv', 'prompts/handout/study'],
+  'knowsis-handout': ['prompts/handout/PROMPT.md', 'data/dramas/episodes.tsv', 'prompts/handout/study', 'prompts/handout/tools'],
   'knowsis-peer-tutoring-deck': ['prompts/peer-tutoring/PROMPT.md', 'prompts/peer-tutoring/engine'],
   'knowsis-lecture-review': ['prompts/lecture-review/PROMPT.md'],
   'knowsis-case-presentation': ['prompts/case-presentation/PROMPT.md', 'prompts/case-presentation/engine'],
