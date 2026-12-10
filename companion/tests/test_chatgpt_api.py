@@ -384,7 +384,7 @@ def test_a_refresh_token_another_companion_already_replaced_does_not_end_the_sig
 def test_a_companion_that_holds_the_file_too_long_is_not_waited_for_for_ever(signin, openai, clock, tmp_path, monkeypatch):
     sign_in(signin, openai)
     monkeypatch.setattr(chatgpt, "LOCK_WAIT", 0.2)
-    monkeypatch.setattr(chatgpt, "SIGN_OUT_WAIT", 0.2)
+    monkeypatch.setattr(chatgpt, "SHORT_WAIT", 0.2)
     waiting = second(signin, clock)
     with filelock.FileLock(tmp_path / "chatgpt.lock"):
         with pytest.raises(Unavailable, match="in use by another Knowsis App"):
@@ -623,11 +623,11 @@ def test_while_another_companion_holds_the_file_the_status_answers_at_once_and_s
     sign_in(signin, openai)
     waiting = second(signin, clock)
     with filelock.FileLock(tmp_path / "chatgpt.lock"):
-        renewal = threading.Thread(target=within, args=(chatgpt.SIGN_OUT_WAIT + 1, waiting.access_token), daemon=True)
+        renewal = threading.Thread(target=within, args=(chatgpt.SHORT_WAIT + 1, waiting.access_token), daemon=True)
         renewal.start()  # waits for the file, then says it is in use
         time.sleep(0.2)
         assert within(1, waiting.status) == {"signedIn": True, "email": "ploy@example.com", "planUsage": True}
-        out = within(chatgpt.SIGN_OUT_WAIT + 1, waiting.sign_out)
+        out = within(chatgpt.SHORT_WAIT + 1, waiting.sign_out)
         assert isinstance(out, Unavailable) and str(out) == chatgpt.BUSY and "in use by another Knowsis App" in chatgpt.BUSY
     renewal.join(5)
     assert not renewal.is_alive() and stored(tmp_path)["tokens"]["refresh_token"] == "refresh-1"
@@ -635,7 +635,7 @@ def test_while_another_companion_holds_the_file_the_status_answers_at_once_and_s
 
 def test_while_another_companion_holds_the_file_a_model_call_waits_seconds_and_a_callback_longer(c, signin, openai, clock, tmp_path, monkeypatch):
     monkeypatch.setattr(chatgpt, "LOCK_WAIT", 3)
-    monkeypatch.setattr(chatgpt, "SIGN_OUT_WAIT", 0.3)
+    monkeypatch.setattr(chatgpt, "SHORT_WAIT", 0.3)
     with filelock.FileLock(tmp_path / "chatgpt.lock"):
         for route in (lambda: c.post("/chatgpt/v1/responses", json=ASK, headers=FROM), lambda: c.get("/chatgpt/v1/models", headers=FROM)):
             answer = within(1.5, route)

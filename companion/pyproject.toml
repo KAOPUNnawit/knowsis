@@ -15,6 +15,8 @@ dependencies = [
     "yt-dlp[default]>=2026.1.31",
     # Sign in with ChatGPT: the token calls, and the check of the ID token's signature against OpenAI's keys.
     "httpx>=0.27",
+    # The ChatGPT model calls: their deadline, and the watch for a caller that leaves.
+    "anyio>=4",
     # One Companion at a time renews the ChatGPT sign-in, across processes.
     "filelock>=3.12",
     "pyjwt[crypto]>=2.8",

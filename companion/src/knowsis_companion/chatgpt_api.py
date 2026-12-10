@@ -5,7 +5,7 @@ never reaches the Studio. Every call is streamed from OpenAI and nothing is stor
 asks of apps on a person's computer. No request, answer or token is logged.
 
 The calls to OpenAI are async and hold no thread, so a silent model never keeps the Companion's other routes waiting,
-and a caller that leaves a stream closes the call to OpenAI at once.
+and a caller that leaves closes the call to OpenAI at once, with a stream or without.
 """
 
 from __future__ import annotations
@@ -15,10 +15,11 @@ import json
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
-from typing import AsyncIterator
+from typing import AsyncIterator, Awaitable
 
 import anyio
 import httpx
+from starlette.requests import Request
 
 from .chatgpt import NO_PLAN, ChatGPT, SignInError, Unavailable
 
@@ -39,6 +40,8 @@ CLOSED = "OpenAI refused ChatGPT plan usage for this app. Sign out and sign in w
 CUT = "OpenAI's answer stopped before it was complete. Try again."
 LONG = f"OpenAI's answer took more than {DEADLINE // 60} minutes, so the Companion stopped it. Try again."
 SHAPE = 'Send a JSON object whose "input" is a list of items.'
+FINITE = "Every number in the request must be finite: JSON has no NaN or Infinity, and OpenAI refuses them."
+GONE = "The caller left before OpenAI answered."  # status 499: nobody reads it
 # OpenAI's codes for plan usage, with the status it answers them with, in Knowsis's words.
 BY_CODE = {
     "subscription_sharing_user_not_eligible": (403, "ChatGPT plan usage is not available for this account or workspace. Use an API key or another Connection."),
@@ -92,7 +95,28 @@ async def _json(answer: httpx.Response) -> object:
         await _close(answer)
 
 
-async def _open(signin: ChatGPT, method: str, url: str, body: dict | None = None) -> tuple[httpx.Response, str]:
+async def _unless_gone(request: Request, work: Awaitable) -> object:
+    """What work answers, unless the caller leaves first: then work is cancelled, and the call to OpenAI with it, as
+    Starlette does for a stream once it has begun."""
+    failed = None
+    async with anyio.create_task_group() as group:
+        group.start_soon(_left, request, group.cancel_scope)
+        try:
+            return await work
+        except Exception as error:  # raised after the group, so that it does not come wrapped in an exception group
+            failed = error
+        finally:
+            group.cancel_scope.cancel()
+    raise failed or Refused(499, GONE)
+
+
+async def _left(request: Request, then: anyio.CancelScope) -> None:
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+    then.cancel()
+
+
+async def _open(signin: ChatGPT, request: Request, method: str, url: str, body: dict | None = None) -> tuple[httpx.Response, str]:
     """Sends one call with the person's token and answers OpenAI's open 200. A 401 renews the token once, whatever
     this computer's clock says of it, and the call is sent once more; a redirect is never followed. A 401 to a token
     this Companion got in the last minute is answered as it is, so a page that tries again and again does not renew."""
@@ -104,6 +128,8 @@ async def _open(signin: ChatGPT, method: str, url: str, body: dict | None = None
             raise Refused(403 if str(error) == NO_PLAN else 401, str(error)) from None
         except Unavailable as error:
             raise Refused(503, str(error)) from None
+        if await request.is_disconnected():  # nothing is sent for a caller who has gone
+            raise Refused(499, GONE)
         try:
             answer = await signin.api.send(signin.api.build_request(method, url, json=body, headers={"Authorization": f"Bearer {token}"}, timeout=WAIT), stream=True)
             if answer.status_code == 200:
@@ -162,7 +188,8 @@ async def _data(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
 
 
 async def _whole(answer: httpx.Response, token: str, until: float) -> dict:
-    """The finished response, for a caller that asked for no stream. Only response.completed is an answer."""
+    """The finished response, for a caller that asked for no stream. An incomplete one is an answer too, as from
+    OpenAI's API without a stream: the caller reads why it stopped (a length limit, a content filter)."""
     try:
         async for data in _data(_chunks(answer, until)):
             try:
@@ -170,9 +197,9 @@ async def _whole(answer: httpx.Response, token: str, until: float) -> dict:
             except ValueError:
                 continue
             kind = event.get("type") if isinstance(event, dict) else None
-            if kind == "response.completed" and isinstance(event.get("response"), dict):
+            if kind in ("response.completed", "response.incomplete") and isinstance(event.get("response"), dict):
                 return event["response"]
-            if kind in ("response.failed", "response.incomplete", "error"):
+            if kind in ("response.failed", "error"):
                 raise _refused(None, event.get("response") if kind != "error" else event, token, "OpenAI could not finish this answer.")
     except httpx.HTTPError:
         pass
@@ -185,15 +212,15 @@ async def _whole(answer: httpx.Response, token: str, until: float) -> dict:
 
 def _finite(number: str) -> float:
     if not math.isfinite(value := float(number)):  # NaN, Infinity and 1e999: OpenAI's JSON has none of them
-        raise ValueError(number)
+        raise Refused(400, FINITE)
     return value
 
 
-async def responses(signin: ChatGPT, chunks: AsyncIterator[bytes]) -> dict | AsyncIterator[bytes]:
+async def responses(signin: ChatGPT, request: Request) -> dict | AsyncIterator[bytes]:
     """One Responses call on the person's plan: OpenAI's events when the caller asked for a stream, else the response.
     The request is read and checked before any token is taken."""
     raw = bytearray()
-    async for chunk in chunks:
+    async for chunk in request.stream():
         raw += chunk
         if len(raw) > BODY_LIMIT:
             raise Refused(413, f"This request is larger than {BODY_LIMIT // 2**20} MB, the most the Companion sends to OpenAI.")
@@ -207,14 +234,24 @@ async def responses(signin: ChatGPT, chunks: AsyncIterator[bytes]) -> dict | Asy
         raise Refused(400, 'Put system text in "instructions": OpenAI refuses an input item whose role is "system" on ChatGPT plan usage.')
     until = anyio.current_time() + DEADLINE
     sent = {key: value for key, value in body.items() if key not in UNSUPPORTED} | {"store": False, "stream": True}
-    answer, token = await _open(signin, "POST", f"{API}/responses", sent)
-    return _events(answer, until) if body.get("stream") is True else await _whole(answer, token, until)
+    stream = body.get("stream") is True
+
+    async def call() -> object:
+        answer, token = await _open(signin, request, "POST", f"{API}/responses", sent)
+        return answer if stream else await _whole(answer, token, until)
+
+    answer = await _unless_gone(request, call())
+    return _events(answer, until) if stream else answer
 
 
-async def models(signin: ChatGPT) -> dict:
+async def models(signin: ChatGPT, request: Request) -> dict:
     """The models OpenAI lists for the signed-in account."""
+
+    async def call() -> object:
+        return await _json((await _open(signin, request, "GET", f"{API}/models"))[0])
+
     try:
-        listed = await _json((await _open(signin, "GET", f"{API}/models"))[0])
+        listed = await _unless_gone(request, call())
     except httpx.HTTPError:
         listed = None
     if not isinstance(listed, dict) or not isinstance(listed.get("models"), list):

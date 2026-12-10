@@ -251,12 +251,12 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
 
     @app.post("/chatgpt/v1/responses", dependencies=[Depends(from_knowsis)])
     async def chatgpt_responses(request: Request):
-        answer = await chatgpt_api.responses(signin, request.stream())
+        answer = await chatgpt_api.responses(signin, request)
         return answer if isinstance(answer, dict) else StreamingResponse(answer, media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
     @app.get("/chatgpt/v1/models", dependencies=[Depends(from_knowsis)])
-    async def chatgpt_models() -> dict:
-        return await chatgpt_api.models(signin)
+    async def chatgpt_models(request: Request) -> dict:
+        return await chatgpt_api.models(signin, request)
 
     return app
 
