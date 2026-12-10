@@ -251,13 +251,14 @@ describe('pages and build Stages', () => {
     expect(built.issues).toEqual([]);
   });
 
-  it('takes no shortened page that adds a dotted line, or a second copy of one, to a long page that already had a " · "', async () => {
+  it('takes no shortened page that adds a dotted line, swaps one for another, or copies one, when the long page already had a " · "', async () => {
     const old = { text: 'Deficiency of [[⟨PBG deaminase⟩]] · [[port-wine]] urine.', contrast: null, pages: [4, 5] };
     const dotted: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [old] }] };
     const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, dotted], summaries: summary.pages };
     const added: TopicPage = { ...dotted, lookalike: null, sections: [{ heading: 'AIP', bullets: [old, { text: 'Attacks follow fasting · ALA synthase is induced.', contrast: null, pages: [4] }] }] };
+    const swapped: TopicPage = { ...dotted, lookalike: null, sections: [{ heading: 'AIP', bullets: [added.sections[0]!.bullets[1]!] }] };
     const copied: TopicPage = { ...dotted, lookalike: null, sections: [{ heading: 'AIP', bullets: [old, old] }] };
-    for (const reply of [added, copied]) {
+    for (const reply of [added, swapped, copied]) {
       const run = deps({ 'handout.shorten': [reply, reply] }, { measure: async () => ({ overflow: [2], diagramErrors: [] }) });
       const built = await runHandout(written, run.deps, 'build');
       expect(built.pages[1]).toEqual(dotted);
