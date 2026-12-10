@@ -42,12 +42,12 @@ test('the Library opens on the Jobs in this browser, with no sample courses', as
   await expect(page.getByRole('main')).not.toContainText(/preview|Phase/i);
 });
 
-test('switches to Knowsis Local and transcribes a lecture file on this computer', async ({ page }) => {
+test('switches to the Knowsis App and transcribes a lecture file on this computer', async ({ page }) => {
   await connect(page);
   let polls = 0;
   await page.route('http://127.0.0.1:8780/**', async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis Local' }, headers: CORS });
+    if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis App' }, headers: CORS });
     if (url.pathname === '/capabilities') return route.fulfill({ json: { gpus: ['AMD Radeon RX 9070 XT'], auto: 'whisper.cpp-vulkan', whisperCpp: ['vulkan'] }, headers: CORS });
     if (url.pathname === '/transcribe' && route.request().method() === 'POST') return route.fulfill({ json: { id: 'job1' }, headers: CORS });
     polls++;
@@ -62,7 +62,7 @@ test('switches to Knowsis Local and transcribes a lecture file on this computer'
 
   await page.goto('#/lecture');
   await openMenu(page);
-  await expect(page.getByText('Knowsis Local · Companion 0.1.0')).toBeVisible();
+  await expect(page.getByText('Knowsis™ App · Companion 0.1.0')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByText(/runs Whisper with whisper.cpp-vulkan/)).toBeVisible();
   await page.getByLabel('Lecture file', { exact: true }).setInputFiles({ name: 'NS tutoring.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a real video') });
@@ -84,7 +84,7 @@ async function fakeCompanion(page: import('@playwright/test').Page, start: (body
   let polls = 0;
   await page.route('http://127.0.0.1:8780/**', async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis Local' }, headers: CORS });
+    if (url.pathname === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis App' }, headers: CORS });
     if (url.pathname === '/capabilities') return route.fulfill({ json: { gpus: [], auto: 'faster-whisper-cpu', whisperCpp: [], cookieBrowsers: BROWSERS }, headers: CORS });
     if (url.pathname === '/transcribe' && route.request().method() === 'POST') {
       const body = route.request().postData() ?? '';
