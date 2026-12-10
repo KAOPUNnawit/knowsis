@@ -43,6 +43,47 @@ test('Home draws before the Job code and the model gateway arrive; the history a
   await expect(side.getByRole('link', { name: 'All Jobs' })).toBeVisible();
 });
 
+// What neither the history nor a Job screen needs to draw: the model gateway with its provider libraries, and pdf.js (#361).
+const HEAVY = /\/packages\/ai\/src\/gateway\.ts|\/deps\/pdfjs-dist\.js/;
+
+test('the history and every Job screen draw while the model gateway and pdf.js are held back', async ({ page }) => {
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.evaluate(async () => {
+    const { saveLecture } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    await saveLecture({ id: 'l-first', kind: 'lecture', createdAt: '2026-12-10T09:00:00.000Z', source: 'file', url: 'a.mp4', title: 'Excitability', durationSec: 1500, done: ['transcribe'], windowsDone: 0, segments: [{ start: 0, end: 5, text: 'hello' }], reviews: [], log: [] } as never);
+  });
+
+  // Neither is let through before the test ends, as on a line too slow to bring them.
+  let release!: () => void;
+  const line = new Promise<void>((open) => (release = open));
+  await page.route(HEAVY, async (route) => {
+    await line;
+    await route.continue().catch(() => undefined);
+  });
+  await page.goto('#/');
+  await page.reload({ waitUntil: 'commit' });
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  // Home's Continue row reads the Job store, which once brought the gateway with it.
+  await expect(page.getByRole('region', { name: 'Continue' }).getByRole('link', { name: 'Open Excitability' })).toBeVisible();
+  for (const [address, heading] of [
+    ['#/handout', 'Handout ProMax™'],
+    ['#/tutoring', 'Deck builder'],
+    ['#/lecture?job=l-first', 'Excitability'],
+    ['#/case', 'Case presentation'],
+    ['#/spot', 'Spot test'],
+    ['#/library', 'Library'],
+  ] as const) {
+    await page.goto(address);
+    await expect(page.getByRole('heading', { level: 1 }), address).toHaveText(heading);
+  }
+  await openMenu(page);
+  const side = page.getByRole('complementary', { name: 'Knowsis' });
+  await expect(side.getByRole('navigation', { name: 'Recent' }).getByRole('link')).toHaveCount(1);
+  await expect(side.getByRole('link', { name: 'All Jobs' })).toBeVisible();
+  release();
+});
+
 test('a Job screen opened by its address still gets the history: the sidebar waits for the first screen, not for Home', async ({ page }) => {
   await page.goto('#/handout');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax™');

@@ -62,7 +62,7 @@ function drawnBox({ data, width, height }: ImageData) {
  * page, so none of it is trusted.
  */
 export async function readSpotPdf(bytes: Uint8Array): Promise<{ stations: ReadStation[]; unread: number[] }> {
-  const task = openPdf(bytes);
+  const { task } = await openPdf(bytes);
   const doc = await task.promise;
   const stations: ReadStation[] = [];
   const unread: number[] = [];

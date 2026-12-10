@@ -6,27 +6,10 @@ import { logAnswers } from '../handout/job.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { transcriptText } from './analyze.ts';
 import type { LectureJob } from './job.ts';
+import { type LectureCheck, Statement } from './schema.ts';
 import { seconds } from './youtube.ts';
 
-/** A statement of fact the tutor made, where it is on the recording, and the handout pages that cover it. No page means the handout does not cover it. */
-export const Statement = z.object({
-  id: z.string().min(1),
-  start: z.number().nonnegative(),
-  end: z.number().nonnegative(),
-  quote: z.string().min(1),
-  text: z.string().min(1),
-  pages: z.array(z.number().int().positive()),
-});
-export type Statement = z.infer<typeof Statement>;
-
-/** The tutor check kept on a Lecture Job, so a reload resumes with the statements listed and the Verdicts already given. */
-export const LectureCheck = z.object({
-  /** The handout's source, so a check against another handout starts over. */
-  sourceId: z.string().min(1).optional(),
-  statements: z.array(Statement),
-  verdicts: z.array(CheckedVerdict),
-});
-export type LectureCheck = z.infer<typeof LectureCheck>;
+export { LectureCheck, Statement } from './schema.ts';
 
 const Listing = z.object({
   statements: z.array(z.object({ time: z.string(), quote: z.string().min(1), claim: z.string().min(1), pages: z.array(z.number().int()) })),

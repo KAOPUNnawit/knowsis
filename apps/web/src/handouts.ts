@@ -5,6 +5,7 @@ import { reactive, ref } from 'vue';
 import { gateway } from './ai.ts';
 import { DRAMAS } from './dramas.ts';
 import { errorText } from './errors.ts';
+import { current, live } from './handout-live.ts';
 import { pictures } from './job-zip.ts';
 import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob, updateJob } from './jobs.ts';
 import { measureHandout } from './measure.ts';
@@ -112,11 +113,7 @@ export async function pageUrls(j: HandoutJob): Promise<Map<number | string, stri
   return urls;
 }
 
-/**
- * A handout this tab is making or has made, by Job id: its Job (unset while the lecture is read), what it is doing and how far
- * (`step` is unset once the turn ends), and why its last turn stopped (a new turn starts without it). Gone after a restart.
- */
-export const live = reactive<Record<string, { job?: HandoutJob; step?: string | undefined; fraction?: number | undefined; error?: string | undefined }>>({});
+export { current, live };
 type Run = (typeof live)[string];
 /** The handout this tab is reading or running, by Job id. One at a time: a sample asked for meanwhile is not started. */
 export const inHand = (): [string, Run] | undefined => Object.entries(live).find(([, run]) => run.step !== undefined);
@@ -262,9 +259,6 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
   });
   return !attempt.locked;
 }
-
-/** The Job as the runner has it while it runs this Job, else as saved. */
-export const current = (saved: HandoutJob): HandoutJob => (live[saved.id]?.step !== undefined && live[saved.id]!.job) || saved;
 
 /** One line for the Library: what a Job of a batch is doing, why it stopped, or what it waits for. */
 export function stateLine(saved: HandoutJob): string {

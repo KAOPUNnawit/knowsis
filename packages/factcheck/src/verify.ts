@@ -1,4 +1,4 @@
-import { type Answer, type Gateway, GatewayError, type Part } from '@knowsis/ai';
+import { type Answer, type Gateway, GatewayError, type Part } from '@knowsis/ai/contract';
 import { type Claim, type Flag, Locator, type Review, Verdict, VerdictKind } from '@knowsis/core';
 import { z } from 'zod';
 
