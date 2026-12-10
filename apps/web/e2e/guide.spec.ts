@@ -15,8 +15,8 @@ test('Home says to look here first, and its link opens the Guide', async ({ page
 });
 
 test('the quiet Guide link in the sidebar opens the Guide, and the main menu keeps its nine links', async ({ page }) => {
-  await page.goto('#/gallery');
-  await expect(page.getByRole('heading', { level: 1, name: 'Gallery' })).toBeVisible();
+  await page.goto('#/mdcu');
+  await expect(page.getByRole('heading', { level: 1, name: 'For MDCU' })).toBeVisible();
   await openMenu(page);
   const side = page.getByRole('complementary', { name: 'Knowsis' });
   await expect(side.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9);

@@ -5,6 +5,7 @@ import type { LectureSource } from '../handout/source.ts';
 import { type DeckJob, deckDoc, newDeckJob, runDeck } from './job.ts';
 import { sectionQuestions } from './order.ts';
 import { checkLayers, checkVideoPlan } from './layers.ts';
+import { expectRule } from '../one-fact.fixture.ts';
 
 const reg: LectureSource = {
   id: 'reg', name: 'Regulation of BP.pdf', pageCount: 2,
@@ -69,6 +70,12 @@ describe('Thai and tutor layers', () => {
       'Question R1 has no answer bullets.',
     ]);
     expect(checkVideoPlan({ videos: [{ label: 'Video 1', sections: ['R', 'Q'], covers: 'All.', minutes: '20 min' }] }, ['R'])).toEqual(['The plan names section Q, which the deck does not have.']);
+  });
+
+  it('tells the layers writer the one-fact rule', async () => {
+    const gateway = recordedGateway({ 'deck.layers': [good], 'deck.videos': [plan] });
+    await runDeck(answered(), deps(gateway), 'layers');
+    expectRule(gateway.calls, 'deck.layers');
   });
 
   it('writes the layers with a repair round, plans the videos, and the decks show them', async () => {

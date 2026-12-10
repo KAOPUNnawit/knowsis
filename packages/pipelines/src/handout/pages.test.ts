@@ -3,6 +3,7 @@ import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
 import { hookCandidates, parseDramas, pickHooks } from './hooks.ts';
 import { type HandoutJob, handoutHtml, newHandoutJob, runHandout } from './job.ts';
+import { expectRule } from '../one-fact.fixture.ts';
 import { decideNumbering } from './numbering.ts';
 import gptOss20bPage from './fixtures/gpt-oss-20b-page-unchecked.json';
 import { TopicPage, checkTopicPage, writeTopicPage } from './pages.ts';
@@ -206,6 +207,97 @@ describe('pages and build Stages', () => {
     expect(run.gateway.calls.at(2)?.content.at(-1)).toMatchObject({ text: expect.stringContaining('AC item ac-1: write its answer without a closing full stop; the page prints one.') });
   });
 
+  it('tells the page, summary and shorten writers the one-fact rule', async () => {
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const built = deps({ 'handout.shorten': [porphyrias] }, { measure: async () => layouts.shift()! });
+    await runHandout(written, built.deps, 'build');
+    const run = deps({ 'handout.page': [synthesis, porphyrias], 'handout.summary': [summary], 'handout.hooks': [hook] });
+    await runHandout(planned(), run.deps, 'pages');
+    expectRule([...run.gateway.calls, ...built.gateway.calls], 'handout.page', 'handout.summary', 'handout.shorten');
+  });
+
+  it('takes a shortened page that keeps a " · " the long page already had', async () => {
+    const dotted: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [{ text: 'Deficiency of [[⟨PBG deaminase⟩]] · [[port-wine]] urine.', contrast: null, pages: [4, 5] }] }] };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, dotted], summaries: summary.pages };
+    const shorter: TopicPage = { ...dotted, lookalike: null };
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const run = deps({ 'handout.shorten': [shorter] }, { measure: async () => layouts.shift()! });
+    const built = await runHandout(written, run.deps, 'build');
+    expect(built.pages[1]).toEqual(shorter);
+    expect(built.issues).toEqual([]);
+  });
+
+  it('takes a shortened page that rewords the bullet a " · " contrast of the long page hangs on', async () => {
+    const bullet = { text: 'Deficiency of [[⟨PBG deaminase⟩]] → [[port-wine]] urine.', contrast: 'whereas PCT blisters skin · spares the gut.', pages: [4, 5] };
+    const dotted: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [bullet] }] };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, dotted], summaries: summary.pages };
+    const shorter: TopicPage = { ...dotted, sections: [{ heading: 'AIP', bullets: [{ ...bullet, text: 'Lack of [[⟨PBG deaminase⟩]] → [[port-wine]] urine.' }] }] };
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const run = deps({ 'handout.shorten': [shorter] }, { measure: async () => layouts.shift()! });
+    const built = await runHandout(written, run.deps, 'build');
+    expect(built.pages[1]).toEqual(shorter);
+    expect(built.issues).toEqual([]);
+  });
+
+  it('takes a shortened page that keeps a citation problem the long page already had', async () => {
+    const outside: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [{ text: 'Deficiency of [[⟨PBG deaminase⟩]] → [[port-wine]] urine.', contrast: null, pages: [12] }] }] };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, outside], summaries: summary.pages };
+    const shorter: TopicPage = { ...outside, lookalike: null };
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const run = deps({ 'handout.shorten': [shorter] }, { measure: async () => layouts.shift()! });
+    const built = await runHandout(written, run.deps, 'build');
+    expect(built.pages[1]).toEqual(shorter);
+    expect(built.issues).toEqual([]);
+  });
+
+  it('takes no shortened page that adds a dotted line, swaps one for another, or copies one, when the long page already had a " · "', async () => {
+    const old = { text: 'Deficiency of [[⟨PBG deaminase⟩]] · [[port-wine]] urine.', contrast: null, pages: [4, 5] };
+    const dotted: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [old] }] };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, dotted], summaries: summary.pages };
+    const added: TopicPage = { ...dotted, lookalike: null, sections: [{ heading: 'AIP', bullets: [old, { text: 'Attacks follow fasting · ALA synthase is induced.', contrast: null, pages: [4] }] }] };
+    const swapped: TopicPage = { ...dotted, lookalike: null, sections: [{ heading: 'AIP', bullets: [added.sections[0]!.bullets[1]!] }] };
+    const copied: TopicPage = { ...dotted, lookalike: null, sections: [{ heading: 'AIP', bullets: [old, old] }] };
+    for (const reply of [added, swapped, copied]) {
+      const run = deps({ 'handout.shorten': [reply, reply] }, { measure: async () => ({ overflow: [2], diagramErrors: [] }) });
+      const built = await runHandout(written, run.deps, 'build');
+      expect(built.pages[1]).toEqual(dotted);
+      expect(built.issues).toEqual([{ stage: 'build', topic: 2, message: 'Topic 2 is still too long for one A4 page.' }]);
+    }
+  });
+
+  it('takes no shortened page whose AC key line joins facts with " · "', async () => {
+    const item = { id: 'ac-1', topic: 2, stem: 'Which enzyme is deficient in AIP?', options: null, gloss: null, years: ['AC80'], keyAnswer: 'PBG deaminase', sources: [{ file: 'a', number: '1' }] };
+    const line = { id: 'ac-1', answer: 'PBG deaminase', explanation: 'Slide 5 names it.', basis: 'key' as const, recallNote: null };
+    const keyed: TopicPage = { ...porphyrias, checks: [], acKey: [line] };
+    const joined: TopicPage = { ...keyed, lookalike: null, acKey: [{ ...line, explanation: 'Slide 5 names the enzyme · slide 4 shows the urine.' }] };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pool: [item], pages: [synthesis, keyed], summaries: summary.pages };
+    const run = deps({ 'handout.shorten': [joined, joined] }, { measure: async () => ({ overflow: [2], diagramErrors: [] }) });
+    const built = await runHandout(written, run.deps, 'build');
+    expect(built.pages[1]).toEqual(keyed);
+  });
+
+  it('sends a summary page that joins facts with " · " back to its writer, and records an issue when the last attempt still joins them', async () => {
+    const joined = { pages: [{ ...summary.pages[0]!, sections: [{ heading: 'Heme', bullets: [{ text: '[[⟨ALA synthase⟩]] is rate limiting · needs [[vitamin B6]].', contrast: null, pages: [3] }] }] }] };
+    const quizJoined = { pages: [{ ...summary.pages[0]!, quiz: [{ ...summary.pages[0]!.quiz[0]!, explanation: 'It is the cofactor · it is made from B6.' }, summary.pages[0]!.quiz[1]!] }] };
+    const fixed = deps({ 'handout.page': [synthesis, porphyrias], 'handout.summary': [joined, quizJoined, summary], 'handout.hooks': [hook] });
+    const job = await runHandout(planned(), fixed.deps, 'pages');
+    const asked = fixed.gateway.calls.filter((c) => c.task === 'handout.summary');
+    expect(asked).toHaveLength(3);
+    expect(JSON.stringify(asked[1]!.content)).toContain('The bullet \\"[[⟨ALA synthase⟩]] is rate limiting · needs [[vitamin B6]].\\" joins facts with \\" · \\"');
+    expect(JSON.stringify(asked[1]!.content)).toContain(`Your last pages:\\n${JSON.stringify(JSON.stringify(joined)).slice(1, -1)}`);
+    expect(JSON.stringify(asked[2]!.content)).toContain('The explanation for \\"Quiz: Which vitamin does ALA synthase need?\\" joins facts with');
+    expect(job.summaries).toEqual(summary.pages);
+    expect(job.issues).toEqual([]);
+    const stuck = deps({ 'handout.page': [synthesis, porphyrias], 'handout.summary': [joined, joined, joined], 'handout.hooks': [hook] });
+    const left = await runHandout(planned(), stuck.deps, 'pages');
+    expect(stuck.gateway.calls.filter((c) => c.task === 'handout.summary')).toHaveLength(3);
+    expect(left.summaries).toEqual(joined.pages);
+    expect(left.issues).toHaveLength(1);
+    expect(left.issues[0]).toMatchObject({ stage: 'pages', message: expect.stringMatching(/^Summary pages: The bullet .* joins facts with " · "/) });
+    expect(left.issues[0]).not.toHaveProperty('topic');
+  });
+
   it('resumes the pages Stage at the first topic still unwritten', async () => {
     const half = { ...planned(), pages: [synthesis, null] };
     const run = deps({ 'handout.page': [porphyrias], 'handout.summary': [summary], 'handout.hooks': [hook] });
@@ -224,6 +316,22 @@ describe('pages and build Stages', () => {
     expect(job.pages[1]).toEqual(shorter);
     expect(job.issues).toEqual([]);
     expect(job.log.find((e) => e.kind === 'note')?.message).toBe('Topic 2 ran long; the writer shortened it.');
+  });
+
+  it('takes no shortened page that joins facts with " · ": the checked page stays, and a clean shortening is still taken', async () => {
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
+    const merged: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [{ text: 'Deficiency of [[⟨PBG deaminase⟩]] · [[port-wine]] urine.', contrast: null, pages: [4, 5] }] }] };
+    const clean: TopicPage = { ...porphyrias, lookalike: null };
+    const stays = deps({ 'handout.shorten': [merged, merged] }, { measure: async () => ({ overflow: [2], diagramErrors: [] }) });
+    const kept = await runHandout(written, stays.deps, 'build');
+    expect(kept.pages[1]).toEqual(porphyrias);
+    expect(kept.issues).toEqual([{ stage: 'build', topic: 2, message: 'Topic 2 is still too long for one A4 page.' }]);
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const retry = deps({ 'handout.shorten': [merged, clean] }, { measure: async () => layouts.shift()! });
+    const taken = await runHandout(written, retry.deps, 'build');
+    expect(taken.pages[1]).toEqual(clean);
+    expect(taken.issues).toEqual([]);
+    expect(JSON.stringify(retry.gateway.calls[0]!.content)).toContain('never join facts with \\" · \\"');
   });
 
   it('keeps a page that stays too long as an issue after two shortenings', async () => {
