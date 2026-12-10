@@ -7,7 +7,8 @@ import { rawTextAt, writeClaim } from './review.ts';
 // Answer fixes crossed with each other, so no shape of answer or reason is missed. The keys and reasons hold every
 // answer and reason of the earlier shape probes (#206), and these shape probes: an answer that ends in a lone capital,
 // a number, a dotted abbreviation, a bracket, a Thai word, a Roman numeral or a unit, and a reason that opens
-// lower-case, with a capital, a number, a bracket, "e.g.", "because", a Thai word or an initial. No fact is asserted.
+// lower-case, with a capital, a number, a bracket, "e.g.", "because", a Thai word or an initial; and the names shortened
+// before a capital of #324. No fact is asserted.
 const KEYS = [
   'E. coli', 'S. aureus', 'N. meningitidis', 'C. difficile toxin', 'Staph. aureus', 'C. difficile', 'U.S. Food and Drug Administration', 'e.g. aspirin',
   'i.e. aspirin', 'Aspirin, i.e. ASA', '8 a.m', 'Amoxicillin p.o', 'Amoxicillin p.o. b.i.d', 'Made in the U.S', 'Aspirin vs. heparin', 'Twice daily (b.i.d.)',
@@ -20,6 +21,7 @@ const KEYS = [
   'Described by J. Snow', 'E. coli and S. aureus', 'Hepatitis B', 'Vitamin K', 'Factor X', 'CN V', 'Type I', 'Category X', 'Vitamin A', 'No',
   'Heparin vs. Warfarin', 'Heparin vs. warfarin', 'CN IX (glossopharyngeal)', 'Stage 2', 'Vagus nerve or CN X', '5 mg/kg', 'Treat H. Pylori eradication', 'E.coli',
   'CN IX', 'CN X', 'Type II', 'Factor VIII', 'Hepatitis B (HBV)', 'ภาวะขาดวิตามินบี', '120 mmHg', '40 mg', 'Vitamin B12', 'Lead poisoning',
+  'Staph. Aureus infection', 'Strep. Pyogenes', 'Bacteroides (B. Fragilis)',
 ];
 const REASONS = [
   'Gram negative rod.', 'It is the commonest cause.', 'See slide 3.', 'It causes colitis.', 'Gram negative rod. See slide 3.', '2 slides say so.',
@@ -107,12 +109,17 @@ const save = <J>(p: WritePath<J>, job: J, text: string): J | undefined => {
   return typeof after === 'string' ? undefined : after;
 };
 
+/** `answer` as a refusal says to type it: with no space after a full stop it names inside the answer, if it says so. */
+function typedAs(message: string, answer: string): string {
+  const [, named] = /after "([^"]*)" may end the answer or be part of it\.[^]*no space after it/.exec(message) ?? [];
+  return named !== undefined && answer.startsWith(`${named}. `) ? `${named}.${answer.slice(named.length + 2)}` : answer;
+}
 /**
  * The fix a refusal tells the person to type for `answer` and `reason`, built from the form its message names, or none
  * when it names no form this test can follow. A message that names a form which is refused again fails the properties.
  */
 function retyped(message: string, answer: string, reason: string): string | undefined {
-  if (message.includes('on a line of its own under "Answer:"')) return `Answer:\n${answer}\n${reason}`;
+  if (message.includes('on a line of its own under "Answer:"')) return `Answer:\n${typedAs(message, answer)}\n${reason}`;
   if (/start the reason after it with a capital letter|<Why, starting with a capital letter>/.test(message)) return `Answer: ${answer}. ${reason.charAt(0).toUpperCase()}${reason.slice(1)}`;
   return undefined;
 }
@@ -136,6 +143,31 @@ function keyMoved<J>(p: WritePath<J>, form: (key: string, reason: string) => str
         const after = save(p, job, fix);
         const s = after && p.stored(after);
         if (s ? s.answer !== key || s.basis !== 'key' || s.recallNote !== null || s.thai?.length === 0 : !refusable) wrong.push(`${p.name}, key ${JSON.stringify(written)}: ${JSON.stringify(fix)} -> ${s ? show(s) : 'refused'}`);
+      }
+    }
+  }
+  return wrong;
+}
+
+/**
+ * Every fix `form(answer, reason)` that gives a new answer on an item that held another, and stores anything but that
+ * answer and reason, saved as typed or, when refused, retyped as its message says. A lone letter is left out: on an item
+ * with no letter key, "B. because …" reads as an initial, as #257 left it.
+ */
+function answerMoved<J>(p: WritePath<J>, form: (answer: string, reason: string) => string): string[] {
+  const wrong: string[] = [];
+  for (const answer of KEYS.filter((a) => !/^\p{Lu}$/u.test(a))) {
+    for (const reason of REASONS) {
+      const job = p.job('West Nile virus', null, 'Old reason.');
+      const fix = form(answer, reason);
+      const first = attempt(p, job, fix);
+      const refused = typeof first === 'string';
+      const again = refused ? retyped(first, answer, reason) : undefined;
+      const after = refused ? (again === undefined ? undefined : save(p, job, again)) : first;
+      const meant = refused ? typedAs(first, answer) : answer;
+      const s = after && p.stored(after);
+      if (s?.answer !== meant || s.explanation.toLowerCase() !== reason.toLowerCase()) {
+        wrong.push(`${p.name}: ${JSON.stringify(fix)}${refused ? ` refused, retyped ${JSON.stringify(again)}` : ''} -> ${s ? `${JSON.stringify(s.answer)}, reason ${JSON.stringify(s.explanation)}` : 'refused'}`);
       }
     }
   }
@@ -234,6 +266,43 @@ ${reason}`;
   it('stores the key letter, then any reason, as the key on an open item keyed by a letter, typed so or retyped as its refusal says (property)', () => {
     expect([...letterMoved(HANDOUT), ...letterMoved(DECK)]).toEqual([]);
   }, 30_000);
+
+  // A new answer, not the key, so no old answer holds its full stops (#324): typed in one line or on a line of its own,
+  // it is the answer typed, or it is refused, and retyped as the refusal says it is the answer typed so.
+  it('stores a new answer typed in one line or on a line of its own as typed, or refuses it and stores it retyped as its message says, on the handout and in the deck (property)', () => {
+    const oneLine = (answer: string, reason: string) => `Answer: ${answer}. ${reason}`;
+    const ownLine = (answer: string, reason: string) => `Answer:\n${answer}\n${reason}`;
+    expect([...answerMoved(HANDOUT, oneLine), ...answerMoved(DECK, oneLine), ...answerMoved(HANDOUT, ownLine), ...answerMoved(DECK, ownLine)]).toEqual([]);
+  }, 30_000);
+
+  // The forms of #324: a Thai abbreviation or dose, or a name shortened in the middle of the answer, typed as a new answer.
+  it.each([
+    ['Treat H. Pylori', 'See slide 3.'],
+    ['Hep. B vaccine', 'See slide 3.'],
+    ['Staph. Aureus infection', 'See slide 3.'],
+    ['พาราเซตามอล 500 มก. ทุก 6 ชม', 'เพราะสไลด์ 3 บอกไว้'],
+    ['2 ซม. ใต้ขอบชายโครง', 'See slide 3.'],
+  ])('stores "%s" whole or refuses it with the line form, typed in one line or on a line of its own, never cut at a full stop (#324)', (answer, reason) => {
+    const read = <J>(p: WritePath<J>, fix: string) => {
+      const after = attempt(p, p.job('West Nile virus', null, 'Old reason.'), fix);
+      return typeof after === 'string' ? after : p.stored(after);
+    };
+    for (const fix of [`Answer: ${answer}. ${reason}`, `Answer:\n${answer}\n${reason}`]) {
+      for (const said of [read(HANDOUT, fix), read(DECK, fix)]) {
+        if (typeof said === 'string') expect(said).toContain('Put the answer on a line of its own under "Answer:"');
+        else expect(said).toMatchObject({ answer, explanation: reason });
+      }
+    }
+  });
+
+  it('names the full stop after a shortened word, and stores the answer typed with no space after it as the refusal says', () => {
+    const job = handout('West Nile virus', null, 'Old reason.');
+    expect(attempt(HANDOUT, job, 'Answer: Treat H. Pylori. See slide 3.')).toBe(
+      'This question: the full stop after "Treat H" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line; if that full stop is part of the answer, write no space after it, as in "E.coli".',
+    );
+    expect(HANDOUT.stored(HANDOUT.save(job, 'Answer:\nTreat H.Pylori\nSee slide 3.'))).toMatchObject({ answer: 'Treat H.Pylori', explanation: 'See slide 3.' });
+    expect(HANDOUT.stored(HANDOUT.save(job, 'Answer:\nVitamin K\nSee slide 3.'))).toMatchObject({ answer: 'Vitamin K', explanation: 'See slide 3.' });
+  });
 
   it('keeps the longest old answer a fix repeats whole, so "Staph. Aureus", stored cut short as "Staph", is the key again', () => {
     const fixed = <J>(p: WritePath<J>) => p.stored(p.save(p.job('Staph', 'Staph. Aureus', 'Old reason.'), 'Answer: Staph. Aureus. See slide 3.'));
