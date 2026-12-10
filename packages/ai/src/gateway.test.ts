@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { type Connections, PRESETS, type Roles, familyOf, verifierFamily } from './catalog.ts';
+import { type Connections, PRESETS, type Roles, familyOf, listCost, verifierFamily } from './catalog.ts';
 import { GatewayError, OpenedPage, createGateway, openedPages } from './gateway.ts';
 import { testConnection } from './probe.ts';
 import { recordedGateway } from './recorded.ts';
@@ -895,6 +895,66 @@ describe('judge mode', () => {
     const error = await createGateway({ connections: hosted, roles: balanced.roles, fetch }).generate(request).catch((e: unknown) => e);
     expect(seen).toHaveLength(1);
     expect(error).toMatchObject({ problem: 'missing-key', provider: 'anthropic' });
+  });
+});
+
+describe('the ChatGPT plan', () => {
+  afterEach(() => void vi.useRealTimers());
+  const PLAN = 'http://127.0.0.1:8780/chatgpt/v1';
+  const luna = { provider: 'chatgpt' as const, model: 'gpt-6-luna' };
+  const planned: Connections = { ...connections, chatgpt: { baseURL: PLAN } };
+  /** One request for the writer on the plan, with every retry's wait run at once. */
+  const ask = async (reply: () => Reply, withPlan: Connections = planned) => {
+    vi.useFakeTimers();
+    const { fetch, seen } = fakeFetch(reply);
+    const outcome = createGateway({ connections: withPlan, roles: { writer: luna }, fetch }).generate(request).then((a) => a, (e: GatewayError) => e);
+    await vi.runAllTimersAsync();
+    return { outcome: await outcome, seen };
+  };
+
+  it('sends the Role to the Companion as a Responses request that OpenAI does not store, with no key of the person\u2019s', async () => {
+    const { outcome, seen } = await ask(() => ({ json: openaiResponse(json(topic)) }));
+    expect(outcome).toMatchObject({ data: topic });
+    expect(seen.map((s) => s.url)).toEqual([`${PLAN}/responses`]);
+    expect(seen[0]!.body).toMatchObject({ model: 'gpt-6-luna', store: false });
+    // OpenAI refuses a system item in a plan request's input, so the system text is the request's `instructions`.
+    const body = seen[0]!.body as { instructions: string; input: Array<{ role: string }> };
+    expect(body.instructions).toBe(request.system);
+    expect(body.input.map((item) => item.role)).toEqual(['user']);
+    // The Companion adds the person's token; the Studio holds none, and an OpenAI key beside the plan stays out of it.
+    expect(seen[0]!.headers.authorization).toBe('Bearer chatgpt-plan');
+    for (const key of Object.values(KEYS)) expect(JSON.stringify(seen)).not.toContain(key);
+  });
+
+  it('counts a plan model as OpenAI\u2019s family, whatever its id, and never prices it', () => {
+    expect(familyOf(luna)).toBe(familyOf({ provider: 'openai', model: 'gpt-6-luna' }));
+    expect(familyOf({ provider: 'chatgpt', model: 'a-model-of-tomorrow' })).toBe('gpt');
+    expect(verifierFamily({ writer: { provider: 'openai', model: 'gpt-6.2-sol' }, verifier: luna })).toBe('same');
+    expect(verifierFamily({ writer: best.roles.writer, verifier: luna })).toBe('other');
+    expect(listCost([{ model: 'chatgpt:gpt-6-luna', tokens: { input: 1e6, output: 1e6 } }])).toEqual({ usd: 0, unpriced: [] });
+  });
+
+  it('asks for the sign-in when a Role names the plan and nobody is signed in', async () => {
+    const { outcome, seen } = await ask(() => ({ json: openaiResponse(json(topic)) }), connections);
+    expect(outcome).toMatchObject({ problem: 'missing-key', provider: 'chatgpt', message: 'Sign in with ChatGPT in AI connections to use GPT-6 Luna.' });
+    expect(seen).toHaveLength(0);
+  });
+
+  it.each([
+    [401, 'Sign in with ChatGPT again in AI connections.', 'missing-key'],
+    [403, 'This sign-in does not allow plan usage.', 'bad-key'],
+    [429, 'Your ChatGPT plan has reached its usage limit. See https://chatgpt.com/settings/usage.', 'no-credit'],
+    [502, 'OpenAI could not be reached. Try again in a few minutes.', 'provider-down'],
+    [503, 'The ChatGPT sign-in could not be renewed for now. Try again.', 'provider-down'],
+    [400, 'The input must be a list.', 'unknown'],
+  ] as const)('keeps the Companion\u2019s sentence for HTTP %i', async (status, detail, problem) => {
+    const { outcome } = await ask(() => ({ status, json: { detail, error: { message: detail, type: 'chatgpt_plan', code: null, param: null } } }));
+    expect(outcome).toMatchObject({ problem, provider: 'chatgpt', message: detail });
+  });
+
+  it('says so when the Companion has no such route or model, and when it does not answer', async () => {
+    expect((await ask(() => ({ status: 404, json: { detail: 'Not Found' } }))).outcome).toMatchObject({ problem: 'no-model', message: expect.stringContaining('update the Knowsis App') });
+    expect((await ask(() => 'network-error')).outcome).toMatchObject({ problem: 'not-running', message: expect.stringContaining('Start the Knowsis App') });
   });
 });
 

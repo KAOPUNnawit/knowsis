@@ -24,7 +24,7 @@ async function companion(page: Page, plan: Plan, answers: { revoked?: boolean; s
       Object.assign(plan, OUT);
       return json({ signedIn: false, revoked: answers.revoked ?? true });
     }
-    if (call === 'GET /chatgpt/v1/models') return json({ object: 'list', data: [{ id: 'gpt-6-luna' }, { id: 'a-model-of-tomorrow' }] });
+    if (call === 'GET /chatgpt/v1/models') return json({ models: [{ id: 'gpt-6-luna' }, { id: 'a-model-of-tomorrow' }] });
     return json({ detail: 'Not Found' }, 404);
   });
   return calls;

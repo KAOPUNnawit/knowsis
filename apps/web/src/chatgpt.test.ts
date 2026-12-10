@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { ai } = vi.hoisted(() => ({ ai: { connections: {} as Record<string, unknown>, choices: { planModels: [] as string[] } } }));
+vi.mock('./ai.ts', () => ({ ai }));
+
+import { plan, readPlan, signInPlan, signOutPlan } from './chatgpt.ts';
+
+const OUT = { signedIn: false, email: null, planUsage: false };
+const IN = { signedIn: true, email: 'student@example.com', planUsage: true };
+/** What the Companion answers, by "METHOD path"; a missing entry is a Companion that is not running. */
+let companion: Record<string, { status?: number; json: unknown }>;
+let calls: string[];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  companion = { 'GET /chatgpt': { json: OUT }, 'POST /chatgpt/sign-in': { json: { started: true } }, 'GET /chatgpt/v1/models': { json: { models: [{ id: 'gpt-6-luna' }] } } };
+  calls = [];
+  Object.assign(plan, { state: 'out', email: null, usable: false, note: undefined });
+  ai.connections = {};
+  ai.choices.planModels = [];
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const call = `${init?.method ?? 'GET'} ${url.replace('http://127.0.0.1:8780', '')}`;
+    calls.push(call);
+    const answer = companion[call];
+    if (!answer) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify(answer.json), { status: answer.status ?? 200 });
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('the ChatGPT sign-in', () => {
+  it('asks the Companion to open the sign-in once, then asks who is signed in until somebody is', async () => {
+    const done = signInPlan();
+    await vi.advanceTimersByTimeAsync(4500);
+    expect(plan).toMatchObject({ state: 'waiting', note: expect.stringContaining('Finish signing in') });
+    expect(ai.connections).toEqual({});
+    companion['GET /chatgpt'] = { json: IN };
+    await vi.advanceTimersByTimeAsync(2000);
+    await done;
+    expect(plan).toMatchObject({ state: 'in', email: 'student@example.com', usable: true, note: undefined });
+    expect(ai.connections).toEqual({ chatgpt: { baseURL: 'http://127.0.0.1:8780/chatgpt/v1' } });
+    expect(ai.choices.planModels).toEqual(['gpt-6-luna']);
+    expect(calls.filter((c) => c === 'POST /chatgpt/sign-in')).toHaveLength(1);
+  });
+
+  it('keeps asking when the Companion says a sign-in is already open in the browser, and shows its sentence', async () => {
+    companion['POST /chatgpt/sign-in'] = { json: { started: false, detail: 'A ChatGPT sign-in is already open in the browser. Finish it there, or try again in half a minute.' } };
+    const done = signInPlan();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(plan).toMatchObject({ state: 'waiting', note: 'A ChatGPT sign-in is already open in the browser. Finish it there, or try again in half a minute.' });
+    // OpenAI's own list shape is read too.
+    companion['GET /chatgpt/v1/models'] = { json: { data: [{ id: 'gpt-6.2-sol' }, { name: 'no id' }] } };
+    companion['GET /chatgpt'] = { json: IN };
+    await vi.advanceTimersByTimeAsync(2000);
+    await done;
+    expect(plan).toMatchObject({ state: 'in', usable: true, note: undefined });
+    expect(ai.choices.planModels).toEqual(['gpt-6.2-sol']);
+  });
+
+  it('stops asking after three minutes and says the sign-in was not finished', async () => {
+    const done = signInPlan();
+    await vi.advanceTimersByTimeAsync(200_000);
+    await done;
+    expect(plan).toMatchObject({ state: 'out', note: 'The sign-in was not finished in time. Choose Continue with ChatGPT to try again.' });
+    const asked = calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(asked);
+  });
+
+  it('shows the Companion’s own sentence when it refuses, and a plain one when it does not answer', async () => {
+    companion['POST /chatgpt/sign-in'] = { status: 503, json: { detail: 'The Knowsis App could not open a browser on this computer.' } };
+    await signInPlan();
+    expect(plan).toMatchObject({ state: 'out', note: 'The Knowsis App could not open a browser on this computer.' });
+    delete companion['POST /chatgpt/sign-in'];
+    await signInPlan();
+    expect(plan).toMatchObject({ state: 'out', note: 'The Knowsis App did not answer. Check that it is still running.' });
+  });
+
+  it('connects the plan only while the sign-in allows plan usage, and says when the plan lists no model', async () => {
+    companion['GET /chatgpt'] = { json: { ...IN, planUsage: false } };
+    await readPlan();
+    expect(plan).toMatchObject({ state: 'in', usable: false, note: expect.stringContaining('does not allow plan usage') });
+    expect(ai.connections).toEqual({});
+
+    companion['GET /chatgpt'] = { json: IN };
+    companion['GET /chatgpt/v1/models'] = { status: 404, json: { detail: 'Not Found' } };
+    await readPlan();
+    expect(plan).toMatchObject({ state: 'in', usable: true, note: expect.stringContaining('listed no models') });
+    expect(ai.connections).toHaveProperty('chatgpt');
+    expect(ai.choices.planModels).toEqual([]);
+  });
+
+  it('signs out, forgets the Connection and says when OpenAI did not confirm', async () => {
+    companion['GET /chatgpt'] = { json: IN };
+    await readPlan();
+    companion['POST /chatgpt/sign-out'] = { json: { signedIn: false, revoked: false } };
+    companion['GET /chatgpt'] = { json: OUT };
+    await signOutPlan();
+    expect(plan).toMatchObject({ state: 'out', usable: false, note: 'Signed out on this computer. OpenAI did not confirm that it ended the sign-in on its side.' });
+    expect(ai.connections).toEqual({});
+
+    companion['GET /chatgpt'] = { json: IN };
+    await readPlan();
+    companion['POST /chatgpt/sign-out'] = { json: { signedIn: false, revoked: true } };
+    companion['GET /chatgpt'] = { json: OUT };
+    await signOutPlan();
+    expect(plan).toMatchObject({ state: 'out', note: undefined });
+  });
+});

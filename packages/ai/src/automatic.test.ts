@@ -372,3 +372,31 @@ describe('automaticRoles: the result drives the gateway as it is', () => {
     expect(wrote !== checked).toBe(n >= 3);
   });
 });
+
+describe('automaticRoles: the ChatGPT plan', () => {
+  const openai = (role: Role) => MODELS.find((m) => m.provider === 'openai' && fits(m, role));
+  const listed = MODELS.filter((m) => m.provider === 'openai').map((m) => m.id);
+  const named = (a: ReturnType<typeof automaticRoles>) => [...Object.values(a.roles), ...Object.values(a.fallbacks)];
+
+  it('fills a Role only with a model the plan listed, and names none before it has listed any', () => {
+    expect(named(automaticRoles(new Set<Provider>(['chatgpt'])))).toEqual([]);
+    const one = automaticRoles(new Set<Provider>(['chatgpt']), { planModels: ['gpt-6-luna', 'a-model-of-tomorrow'] });
+    expect(one.roles.writer).toEqual({ provider: 'chatgpt', model: 'gpt-6-luna' });
+    for (const choice of named(one)) expect(choice).toMatchObject({ provider: 'chatgpt', model: 'gpt-6-luna' });
+  });
+
+  it('fills what an OpenAI key would, and nothing the plan cannot do', () => {
+    const plan = automaticRoles(new Set<Provider>(['chatgpt']), { planModels: listed });
+    for (const role of Role.options) expect(Boolean(plan.roles[role]), role).toBe(Boolean(openai(role)));
+    expect(plan).toMatchObject({ sameFamily: true });
+  });
+
+  it('keeps a key before the plan, and checks with another family when one is connected', () => {
+    const both = automaticRoles(new Set<Provider>(['openai', 'chatgpt']), { planModels: listed });
+    expect(both.roles.writer?.provider).toBe('openai');
+    const withClaude = automaticRoles(new Set<Provider>(['anthropic', 'chatgpt']), { planModels: listed });
+    expect(familyOf(withClaude.roles.writer!)).toBe('claude');
+    expect(withClaude.roles.verifier).toMatchObject({ provider: 'chatgpt' });
+    expect(withClaude.sameFamily).toBe(false);
+  });
+});
