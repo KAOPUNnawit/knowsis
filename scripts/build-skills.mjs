@@ -1,7 +1,7 @@
 // Assemble the Skill Pack: skills/<name>/SKILL.md plus the prompt and data it uses -> dist/skills/<name>/.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { appendFileSync, copyFileSync, cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
 
 // prompts/PROVENANCE.md's table, by prompt folder: the repository and commit each prompt was copied from.
 const provenance = new Map(
@@ -19,6 +19,13 @@ const pack = {
   'knowsis-spot-trainer': ['prompts/anatomy-spot-trainer/PROMPT.md'],
   'knowsis-spot-qa': ['prompts/spot-qa/PROMPT.md'],
   'knowsis-playground': ['prompts/playground', 'apps/web/public/vendor/three.js', 'apps/web/public/vendor/three.LICENSE'],
+};
+
+// An entry's files as git tracks them, so an untracked or git-ignored file lying in a prompt folder never ships.
+const tracked = (entry) => {
+  const paths = execFileSync('git', ['ls-files', '-z', '--', entry], { encoding: 'utf8' }).split('\0').filter(Boolean);
+  if (!paths.length) throw new Error(`${entry}: git tracks no file there, so the skill would hold nothing from it. Add the file with git add.`);
+  return paths;
 };
 
 const out = 'dist/skills';
@@ -40,7 +47,13 @@ for (const [name, files] of Object.entries(pack)) {
     join(dir, 'SKILL.md'),
     `\n## Source\n\n${sources.map(([folder, s]) => `\`${copied(folder)}\` comes from ${s.repo} at commit ${s.commit} (${s.date})`).join('; ')}, as listed in prompts/PROVENANCE.md of KAOPUNnawit/knowsis.\n`,
   );
-  for (const file of files) cpSync(file, join(dir, 'references', basename(file)), { recursive: true });
+  for (const file of files) {
+    for (const path of tracked(file)) {
+      const to = join(dir, 'references', basename(file), relative(file, path));
+      mkdirSync(dirname(to), { recursive: true });
+      copyFileSync(path, to);
+    }
+  }
   try {
     execFileSync('zip', ['-qr', `${name}.zip`, name], { cwd: out, stdio: 'ignore' });
   } catch {
