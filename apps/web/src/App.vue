@@ -74,7 +74,7 @@ const main = [
   { to: '/case', label: 'Case presentation' },
   { to: '/spot', label: 'Spot test' },
   { to: '/playground', label: 'Playground' },
-  { to: '/gallery', label: 'Gallery' },
+  { to: '/mdcu', label: 'For MDCU' },
   { to: '/misc', label: 'Miscellaneous' },
 ];
 </script>

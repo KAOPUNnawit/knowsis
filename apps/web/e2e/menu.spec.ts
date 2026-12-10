@@ -30,15 +30,16 @@ test('on a phone the menu is a slim bar: Home comes first, and Menu opens and cl
   await expect(menu).toBeFocused();
   // Choosing a link opens its screen and closes the menu.
   await menu.click();
-  await links.filter({ hasText: 'Gallery' }).click();
-  await expect(page).toHaveURL(/#\/gallery$/);
+  // Miscellaneous is a long screen on a phone, which the scroll below needs.
+  await links.filter({ hasText: 'Miscellaneous' }).click();
+  await expect(page).toHaveURL(/#\/misc$/);
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await expect(links).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 });
 
   // The link to the screen that is already open closes the menu too.
   await menu.click();
-  await links.filter({ hasText: 'Gallery' }).click();
+  await links.filter({ hasText: 'Miscellaneous' }).click();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
 
   // The bar stays at the top while the screen scrolls under it.
@@ -94,8 +95,8 @@ test('on a phone the open menu closes when the keyboard moves past it, on Escape
 
   // A link chosen from the menu hands the focus to the screen, and Back does not bring the menu with it.
   await menu.click();
-  await bar.getByRole('link', { name: 'Gallery' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gallery');
+  await bar.getByRole('link', { name: 'For MDCU' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('For MDCU');
   await expect(page.getByRole('main')).toBeFocused();
   await menu.click();
   await page.goBack();

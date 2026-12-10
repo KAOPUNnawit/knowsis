@@ -10,7 +10,7 @@ const handout = (id: string, flags = 0, title = 'Heme', createdAt = at(0)) => ({
 });
 const deck = (id: string) => ({ id, kind: 'deck', createdAt: new Date().toISOString(), course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [] });
 
-/** Stores Jobs with the files of their source, then opens the Gallery with the menu open. */
+/** Stores Jobs with the files of their source, then opens the For MDCU screen with the menu open. */
 async function seed(page: Page, jobs: Array<{ save: 'saveJob' | 'saveDeck' | 'saveLecture' | 'saveCase' | 'saveSpot'; job: { id: string } }>) {
   await connect(page);
   await page.goto('#/library');
@@ -23,8 +23,8 @@ async function seed(page: Page, jobs: Array<{ save: 'saveJob' | 'saveDeck' | 'sa
       await store[save](job);
     }
   }, jobs);
-  await page.goto('#/gallery');
-  await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
+  await page.goto('#/mdcu');
+  await expect(page.getByRole('heading', { name: 'For MDCU', level: 1 })).toBeVisible();
   await openMenu(page);
 }
 
@@ -180,8 +180,8 @@ test('a long model name breaks inside the sidebar and leaves it its width', asyn
 
 test('with no Jobs the sidebar has no history', async ({ page }) => {
   await connect(page);
-  await page.goto('#/gallery');
-  await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
+  await page.goto('#/mdcu');
+  await expect(page.getByRole('heading', { name: 'For MDCU', level: 1 })).toBeVisible();
   await openMenu(page);
   await expect(recent(page)).toHaveCount(0);
 });
@@ -342,8 +342,8 @@ const full = (kind: keyof typeof KINDS, id: string) => ({ id, kind, createdAt: a
 for (const kind of ['deck', 'case', 'spot'] as const) {
   test(`a ${kind} this tab stores changes its row with no change of screen`, async ({ page }) => {
     await connect(page);
-    await page.goto('#/gallery');
-    await expect(page.getByRole('heading', { name: 'Gallery', level: 1 })).toBeVisible();
+    await page.goto('#/mdcu');
+    await expect(page.getByRole('heading', { name: 'For MDCU', level: 1 })).toBeVisible();
     await openMenu(page);
     await expect(recent(page)).toHaveCount(0);
     await page.evaluate(async ({ save, job }) => (await import(/* @vite-ignore */ '/knowsis/src/jobs.ts'))[save](job as never), { save: KINDS[kind].save, job: full(kind, 's-1') });
