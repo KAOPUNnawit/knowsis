@@ -21,11 +21,11 @@ pnpm --filter @knowsis/web exec playwright show-trace test-results/ci/<test fold
 
 ## Screen tests and the network
 
-A screen test reaches no server outside the machine it runs on. `apps/web/playwright.config.ts` names the tests' own dev server as the browser's proxy. That server is always up and is no proxy, so a request that a test does not answer itself ends there: an https request fails at once, and a plain http one gets a 403. Before this, each page a test opened waited for the Google Fonts stylesheet that `apps/web/index.html` links, and a slow answer from Google timed tests out at random (#315).
+A screen test reaches no server outside the machine it runs on. `apps/web/playwright.config.ts` names the tests' own dev server as the browser's proxy. That server is always up and is no proxy, so a request that a test does not answer itself ends there: an https request fails at once, and a plain http one gets a 403. Before this, each page a test opened waited for the Google Fonts stylesheet that `apps/web/index.html` then linked, and a slow answer from Google timed tests out at random (#315).
 
 The proxy must be a port that listens. On the runner's Linux a connection to a port nobody listens on hangs instead of failing.
 
-What this costs: the pages in a test draw with the machine's own fonts. A test that checks whether text fits, and every picture a test writes to `.audit/shots`, now shows those fonts and not IBM Plex or Bai Jamjuree. A spec whose result depends on the real faces asks for them with `test.use(realFonts)` from `apps/web/e2e/fixtures.ts`. `ac-pdf.spec.ts` does: it counts printed pages, and with the runner's own fonts the long deck prints 38 pages, not 39. Such a spec waits on Google again.
+The Studio's own screens draw in their real faces all the same: the Studio serves its four font families itself (#326). What this costs: a document that still links Google's fonts, which the deck, the case presentation and the spot test do, draws with the machine's own fonts in a test. A test that checks whether its text fits, and every picture of one that a test writes to `.audit/shots`, shows those fonts and not IBM Plex or Bai Jamjuree. A spec whose result depends on the real faces asks for them with `test.use(realFonts)` from `apps/web/e2e/fixtures.ts`. `ac-pdf.spec.ts` does: it counts printed pages, and with the runner's own fonts the long deck prints 38 pages, not 39. Such a spec waits on Google again.
 
 For a whole run that must show the real faces, let the two font hosts through:
 
