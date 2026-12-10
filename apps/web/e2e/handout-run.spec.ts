@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type Page, type Route, expect, test } from '@playwright/test';
-import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiJson, geminiRouter } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, connect, deckPdf, everShown, geminiJson, geminiRouter, holdDatabase, silenceModels } from './fixtures.ts';
 
 const PLANNER = 'https://api.anthropic.com/**';
 const base64 = (file: string) => readFileSync(new URL(`../public/samples/${file}`, import.meta.url)).toString('base64');
@@ -278,4 +278,27 @@ test('a screen reader hears a whole turn Stage by Stage, and nothing more after 
   expect(heard).toContain('Inventory and numbering…');
   expect(heard.at(-1)).toMatch(/^Checking claims: part (\d+) of \1$/);
   expect(heard).not.toContain('Running…');
+});
+
+test('a handout started before the saved handouts have loaded stays on screen when they load, and no older one shows', async ({ page, browser }) => {
+  await connect(page);
+  await silenceModels(page);
+  const source = { id: 'h-older', name: 'Older.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+  const older = { id: 'h-older', kind: 'handout', title: 'An older handout', createdAt: '2026-01-01T00:00:00.000Z', done: [], source };
+  const olderShown = await everShown(page, 'An older handout');
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [older.id]: older });
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  // The saved handouts load while the lecture is still being read, as on a slow disk with a long PDF.
+  const readLecture = await holdRead(page);
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  const reading = page.getByRole('status').filter({ hasText: 'Reading heme.pdf' });
+  await expect(reading).toBeVisible();
+
+  await loadSavedHandouts();
+  await expect(reading).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax™');
+  await readLecture();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('heme', { timeout: 60_000 });
+  expect(await olderShown()).toBe(false);
 });

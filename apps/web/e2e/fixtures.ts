@@ -76,6 +76,20 @@ export async function holdDatabase(page: Page, name: string, store: string, seed
 }
 
 /**
+ * Watches the page's main region from the first paint on, so a test can show that a screen never showed `text`, not even
+ * for a moment that a later check would miss. The function returned says whether it ever showed.
+ */
+export async function everShown(page: Page, text: string): Promise<() => Promise<boolean>> {
+  await page.addInitScript((text) => {
+    if (window !== window.top) return;
+    new MutationObserver(() => {
+      if (document.querySelector('main')?.textContent?.includes(text)) Object.assign(window, { [`shown ${text}`]: true });
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  }, text);
+  return () => page.evaluate((text) => (window as unknown as Record<string, boolean | undefined>)[`shown ${text}`] === true, text);
+}
+
+/**
  * For `test.use` in a spec whose result depends on the real font faces, such as a count of printed pages: its pages
  * reach the two font hosts, which the config's proxy refuses to every other test. Such a spec waits on Google again.
  */
