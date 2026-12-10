@@ -23,7 +23,7 @@ export const SpecialtyProfile = z.object({
   hooks: z.object({ heading: z.string().min(1) }).nullable(),
   /** The label of the board-exam line. Like m.) and x.), it is outside knowledge, so it may go uncited. */
   boardNote: z.string().min(1),
-  /** The cover's how-to paragraph in the readers' language; without one the template's Thai text stays. */
+  /** The cover's how-to paragraph in the readers' language; without one the handout Engine's Thai note stays. */
   cover: z.object({ lang: z.string().regex(/^[a-z]{2,3}$/, 'use a language code like th'), about: z.string().min(1) }).optional(),
 });
 export type SpecialtyProfile = z.infer<typeof SpecialtyProfile>;

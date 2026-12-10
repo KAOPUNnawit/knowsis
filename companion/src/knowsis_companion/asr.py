@@ -30,7 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]  # companion/
 WHISPER_CPP_DIR = Path(os.environ.get("WHISPER_CPP_DIR", REPO_ROOT / "tools" / "whisper-cpp"))
 
 BACKENDS = {
-    "auto": "Auto-detect (NVIDIA -> faster-whisper CUDA, AMD -> whisper.cpp Vulkan/ROCm, else CPU)",
+    "auto": "Auto-detect (NVIDIA -> faster-whisper CUDA, AMD -> whisper.cpp ROCm, else Vulkan, else CPU)",
     "faster-whisper-cuda": "faster-whisper on NVIDIA CUDA (RTX 3070 Ti etc.)",
     "faster-whisper-cpu": "faster-whisper on CPU (slow: ~2-4x the audio length for large-v3)",
     "whisper.cpp-vulkan": "whisper.cpp on Vulkan (AMD Radeon e.g. RX 9070 XT; also works on NVIDIA)",
@@ -42,6 +42,10 @@ BACKENDS = {
 NO_BACKEND = (
     "No speech-to-text backend is installed. To install one, run this in the companion folder:\n"
     "  uv sync --extra asr"
+)
+NO_HUB = (
+    "whisper.cpp finds its model files with huggingface_hub, which is not installed. To install it, "
+    "run this in the companion folder:\n  uv sync --extra asr"
 )
 
 
@@ -94,13 +98,19 @@ def _whisper_cpp_cli(kind: str) -> Path:
     )
 
 
+def no_backend() -> str:
+    """Why `auto` found nothing to run, with the command that installs it."""
+    return NO_HUB if whisper_cpp_variants() and not importlib.util.find_spec("huggingface_hub") else NO_BACKEND
+
+
 def resolve_backend(backend: str) -> str | None:
-    """The backend to run, or None when `auto` finds none installed."""
+    """The backend to run, or None when `auto` finds none it can run; `no_backend` then says why."""
     if backend != "auto":
         return backend
     if hardware.has_nvidia() and hardware.cuda_status()[0]:
         return "faster-whisper-cuda"
-    installed = whisper_cpp_variants()
+    # A whisper.cpp build runs only with huggingface_hub (the asr extra), which finds its model files.
+    installed = whisper_cpp_variants() if importlib.util.find_spec("huggingface_hub") else []
     if hardware.has_amd() or hardware.has_nvidia():
         for kind in ("rocm", "vulkan"):
             if any(v.startswith(kind) for v in installed):
@@ -112,7 +122,7 @@ def transcribe(wav_path: str | Path, opts: AsrOptions, progress: ProgressFn) -> 
     """Transcribe a 16 kHz mono WAV. Returns (segments, resolved backend name)."""
     backend = resolve_backend(opts.backend)
     if backend is None:
-        raise RuntimeError(NO_BACKEND)
+        raise RuntimeError(no_backend())
     if backend.startswith("faster-whisper"):
         segs = _faster_whisper(wav_path, opts, "cuda" if backend.endswith("cuda") else "cpu", progress)
     elif backend.startswith("whisper.cpp"):
@@ -244,7 +254,10 @@ _PROGRESS_RE = re.compile(r"progress\s*=\s*(\d+)%")
 
 
 def _hf_file(spec: str) -> str:
-    from huggingface_hub import hf_hub_download
+    try:
+        from huggingface_hub import hf_hub_download
+    except ImportError:
+        raise RuntimeError(NO_HUB) from None
 
     repo, filename = spec.split("::", 1)
     return hf_hub_download(repo, filename)
