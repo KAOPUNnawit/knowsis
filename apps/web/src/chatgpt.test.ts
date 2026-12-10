@@ -13,7 +13,7 @@ let calls: string[];
 
 beforeEach(() => {
   vi.useFakeTimers();
-  companion = { 'GET /chatgpt': { json: OUT }, 'POST /chatgpt/sign-in': { json: { started: true } }, 'GET /chatgpt/v1/models': { json: { models: [{ id: 'gpt-6-luna' }] } } };
+  companion = { 'GET /chatgpt': { json: OUT }, 'POST /chatgpt/sign-in': { json: { started: true } }, 'GET /chatgpt/v1/models': { json: { models: [{ slug: 'gpt-6-luna', display_name: 'GPT-6 Luna', visibility: 'list' }] } } };
   calls = [];
   Object.assign(plan, { state: 'out', email: null, usable: false, note: undefined });
   ai.connections = {};
@@ -79,11 +79,36 @@ describe('the ChatGPT sign-in', () => {
     expect(plan).toMatchObject({ state: 'out', note: 'The Knowsis App did not answer. Check that it is still running.' });
   });
 
+  it('keeps asking when the Companion misses an answer or two, and stops at the third in a row', async () => {
+    const done = signInPlan();
+    delete companion['GET /chatgpt'];
+    await vi.advanceTimersByTimeAsync(4500);
+    expect(plan).toMatchObject({ state: 'waiting' });
+    companion['GET /chatgpt'] = { json: IN };
+    await vi.advanceTimersByTimeAsync(2000);
+    await done;
+    expect(plan).toMatchObject({ state: 'in', usable: true });
+
+    companion['GET /chatgpt'] = { json: OUT };
+    await readPlan();
+    const failing = signInPlan();
+    delete companion['GET /chatgpt'];
+    await vi.advanceTimersByTimeAsync(6500);
+    await failing;
+    expect(plan).toMatchObject({ state: 'out', note: 'The Knowsis App did not answer. Check that it is still running.' });
+    const asked = calls.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toHaveLength(asked);
+  });
+
   it('connects the plan only while the sign-in allows plan usage, and says when the plan lists no model', async () => {
+    ai.connections = { chatgpt: { baseURL: 'http://127.0.0.1:8780/chatgpt/v1' } };
+    ai.choices.planModels = ['gpt-6-luna'];
     companion['GET /chatgpt'] = { json: { ...IN, planUsage: false } };
     await readPlan();
     expect(plan).toMatchObject({ state: 'in', usable: false, note: expect.stringContaining('does not allow plan usage') });
     expect(ai.connections).toEqual({});
+    expect(ai.choices.planModels).toEqual([]);
 
     companion['GET /chatgpt'] = { json: IN };
     companion['GET /chatgpt/v1/models'] = { status: 404, json: { detail: 'Not Found' } };
@@ -101,6 +126,7 @@ describe('the ChatGPT sign-in', () => {
     await signOutPlan();
     expect(plan).toMatchObject({ state: 'out', usable: false, note: 'Signed out on this computer. OpenAI did not confirm that it ended the sign-in on its side.' });
     expect(ai.connections).toEqual({});
+    expect(ai.choices.planModels).toEqual([]);
 
     companion['GET /chatgpt'] = { json: IN };
     await readPlan();
@@ -108,5 +134,35 @@ describe('the ChatGPT sign-in', () => {
     companion['GET /chatgpt'] = { json: OUT };
     await signOutPlan();
     expect(plan).toMatchObject({ state: 'out', note: undefined });
+  });
+
+  it('reads each model of the plan’s list once, by its id or its slug', async () => {
+    companion['GET /chatgpt'] = { json: IN };
+    companion['GET /chatgpt/v1/models'] = {
+      json: { models: [{ slug: 'gpt-6.2-sol', display_name: 'GPT-6.2 Sol', visibility: 'list' }, { id: 'gpt-6-luna' }, { slug: 'gpt-6-luna' }, { display_name: 'No id' }, { id: 7 }] },
+    };
+    await readPlan();
+    expect(ai.choices.planModels).toEqual(['gpt-6.2-sol', 'gpt-6-luna']);
+    expect(plan.note).toBeUndefined();
+  });
+
+  it('keeps the list it had when the list cannot be read just now', async () => {
+    companion['GET /chatgpt'] = { json: IN };
+    await readPlan();
+    companion['GET /chatgpt/v1/models'] = { status: 429, json: { detail: 'OpenAI is limiting requests for now. Try again in a moment.' } };
+    await readPlan();
+    expect(ai.choices.planModels).toEqual(['gpt-6-luna']);
+    expect(plan.note).toContain('could not be read just now');
+    expect(plan.note).not.toContain('Update the Knowsis App');
+  });
+
+  it('forgets the plan and its models when the Companion no longer answers', async () => {
+    companion['GET /chatgpt'] = { json: IN };
+    await readPlan();
+    delete companion['GET /chatgpt'];
+    await expect(readPlan()).rejects.toThrow('did not answer');
+    expect(ai.connections).toEqual({});
+    expect(ai.choices.planModels).toEqual([]);
+    expect(plan).toMatchObject({ state: 'out', usable: false });
   });
 });

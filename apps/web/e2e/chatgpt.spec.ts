@@ -9,7 +9,7 @@ const IN: Plan = { signedIn: true, email: 'student@example.com', planUsage: true
  * A Companion whose ChatGPT sign-in the test steers by changing `plan`. It answers what the real one does
  * (companion/README.md, "Sign in with ChatGPT"): the Studio never gets an address, a code or a token.
  */
-async function companion(page: Page, plan: Plan, answers: { revoked?: boolean; signIn?: { status: number; detail: string } } = {}) {
+async function companion(page: Page, plan: Plan, answers: { revoked?: boolean; notStarted?: string } = {}) {
   const calls: string[] = [];
   await page.route('http://127.0.0.1:8780/**', (route) => {
     const { pathname } = new URL(route.request().url());
@@ -19,12 +19,13 @@ async function companion(page: Page, plan: Plan, answers: { revoked?: boolean; s
     if (call === 'GET /health') return json({ ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis App' });
     if (call === 'GET /capabilities') return json({ gpus: [], auto: null, whisperCpp: [] });
     if (call === 'GET /chatgpt') return json(plan);
-    if (call === 'POST /chatgpt/sign-in') return answers.signIn ? json({ detail: answers.signIn.detail }, answers.signIn.status) : json({ started: true });
+    if (call === 'POST /chatgpt/sign-in') return json(answers.notStarted ? { started: false, detail: answers.notStarted } : { started: true });
     if (call === 'POST /chatgpt/sign-out') {
       Object.assign(plan, OUT);
       return json({ signedIn: false, revoked: answers.revoked ?? true });
     }
-    if (call === 'GET /chatgpt/v1/models') return json({ models: [{ id: 'gpt-6-luna' }, { id: 'a-model-of-tomorrow' }] });
+    // OpenAI's entries, which the Companion passes on, name a model by `slug`.
+    if (call === 'GET /chatgpt/v1/models') return json({ models: [{ slug: 'gpt-6-luna', display_name: 'GPT-6 Luna', visibility: 'list' }, { id: 'a-model-of-tomorrow' }] });
     return json({ detail: 'Not Found' }, 404);
   });
   return calls;
@@ -57,12 +58,13 @@ test('Continue with ChatGPT has the Companion open the sign-in, and the row turn
   Object.assign(plan, IN);
   await expect(row(page).getByText('Signed in as student@example.com')).toBeVisible();
   await expect(row(page).getByText('Connected', { exact: true })).toBeVisible();
-  await expect(row(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(row(page).getByRole('button', { name: 'Sign out of ChatGPT', exact: true })).toHaveText('Sign out');
   await expect(row(page).getByRole('button', { name: 'Continue with ChatGPT' })).toHaveCount(0);
-  // The Connection is the Companion's address and nothing else; the plan's own list fills the Role pickers.
-  await expect.poll(async () => (await saved(page)).chatgpt).toEqual({ baseURL: 'http://127.0.0.1:8780/chatgpt/v1' });
+  // The plan's own list fills the Role pickers. Neither it nor the Connection is stored: both are read from the Companion again.
   await expect(page.getByLabel('Writer model').locator('optgroup[label="ChatGPT plan"] option')).toHaveText(['GPT-6 Luna', 'a-model-of-tomorrow']);
   await expect(page.getByLabel('Writer model')).toHaveValue('chatgpt|gpt-6-luna');
+  expect(await saved(page)).not.toHaveProperty('chatgpt');
+  expect(await page.evaluate(() => localStorage.getItem('synapse.ai') ?? '')).not.toContain('gpt-6-luna');
 });
 
 test('a sign-in that does not allow plan usage is shown as one no Role can use', async ({ page }) => {
@@ -71,15 +73,15 @@ test('a sign-in that does not allow plan usage is shown as one no Role can use',
   await expect(row(page).getByText('Signed in as student@example.com')).toBeVisible();
   await expect(row(page).getByText('No plan usage')).toBeVisible();
   await expect(row(page).getByRole('status')).toContainText('does not allow plan usage, so no Role can use it');
-  await expect(row(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(row(page).getByRole('button', { name: 'Sign out of ChatGPT' })).toBeVisible();
   expect(await saved(page)).not.toHaveProperty('chatgpt');
 });
 
 test('Sign out says when OpenAI did not confirm, and offers the sign-in again', async ({ page }) => {
   const calls = await companion(page, { ...IN }, { revoked: false });
   await page.goto('#/connections');
-  await expect.poll(async () => (await saved(page)).chatgpt).toBeTruthy();
-  await row(page).getByRole('button', { name: 'Sign out' }).click();
+  await expect(row(page).getByText('Connected', { exact: true })).toBeVisible();
+  await row(page).getByRole('button', { name: 'Sign out of ChatGPT' }).click();
 
   await expect(row(page).getByText('Not connected')).toBeVisible();
   await expect(row(page).getByRole('status')).toHaveText('Signed out on this computer. OpenAI did not confirm that it ended the sign-in on its side.');
@@ -88,10 +90,10 @@ test('Sign out says when OpenAI did not confirm, and offers the sign-in again', 
   await expect.poll(async () => await saved(page)).not.toHaveProperty('chatgpt');
 });
 
-test('a sign-in the Companion refuses shows the Companion’s own sentence', async ({ page }) => {
-  await companion(page, { ...OUT }, { signIn: { status: 409, detail: 'A sign-in is already open in your browser. Finish it there.' } });
+test('a sign-in the Companion did not start shows the Companion’s own sentence, and keeps waiting', async ({ page }) => {
+  await companion(page, { ...OUT }, { notStarted: 'A ChatGPT sign-in is already open in the browser. Finish it there, or try again in half a minute.' });
   await page.goto('#/connections');
   await row(page).getByRole('button', { name: 'Continue with ChatGPT' }).click();
-  await expect(row(page).getByRole('status')).toHaveText('A sign-in is already open in your browser. Finish it there.');
-  await expect(row(page).getByText('Not connected')).toBeVisible();
+  await expect(row(page).getByRole('status')).toHaveText('A ChatGPT sign-in is already open in the browser. Finish it there, or try again in half a minute.');
+  await expect(row(page).getByText('Waiting for sign-in…')).toBeVisible();
 });
