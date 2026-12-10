@@ -4,6 +4,7 @@ import { type DeckPdfKind, deckPdfFile, deckSlug } from '@knowsis/engines';
 import { DECK_STAGES, type DeckJob, type DeckStage, type LectureSource, jobNumbers, newDeckJob, nextDeckStage, runDeck } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import HowItWorks from '../components/HowItWorks.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import MadeWith from '../components/MadeWith.vue';
 import SampleDecks from '../components/SampleDecks.vue';
@@ -11,7 +12,7 @@ import { gateway } from '../ai.ts';
 import { checkDeckPdfName, deckPdfHtml, deckRepoName, deckSiteFiles, deckUrl } from '../decks.ts';
 import { errorText } from '../errors.ts';
 import { download, printDeckPdf } from '../files.ts';
-import { fileBytes, listDecks, opened, putFile, saveDeck, showing } from '../jobs.ts';
+import { fileBytes, listDecks, opened, putFile, saveDeck, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
@@ -71,10 +72,15 @@ const questionsPerSection = computed(() => {
   return current.cards.map((_, i) => current.pool.filter((item) => sectionOf[item.topic - 1] === i).length);
 });
 
+// Set once the person starts a deck here, so the saved decks read as the screen opens never replace it.
+let acted = false;
+
 onMounted(async () => {
   // A deck being read is the newest deck but not saved yet, so a screen that names no deck shows that read, and then its Job.
   reading.value = route.query.job ? undefined : inHand('deck');
-  if (!reading.value) job.value = opened(await listDecks(), route.query.job);
+  if (reading.value) return;
+  const decks = await listDecks();
+  if (!acted) job.value = opened(decks, route.query.job);
 });
 
 function stageClass(stage: DeckStage) {
@@ -115,6 +121,7 @@ const pick = (event: Event) => {
 async function start(sample?: Sample) {
   const name = sample?.title ?? course.value.trim();
   if ((!sample && !files.value.length) || !name) return;
+  acted = true;
   error.value = undefined;
   const id = `d-${Date.now().toString(36)}`;
   // The read is the deck's run from its first step, so a deck screen opened meanwhile shows it and takes no second sample.
@@ -162,7 +169,7 @@ async function run() {
   error.value = undefined;
   try {
     busy.value = 'Starting…';
-    await runOnce(id, { list: listDecks, save: saveDeck }, async (current, report) =>
+    await runOnce(id, { list: listDecks, save: updateJob }, async (current, report) =>
       runDeck(current, {
         gateway: await gateway(),
         pdf: (s) => fileBytes(`pdf:${id}:${s}`),
@@ -252,7 +259,7 @@ async function publishPages() {
     );
     stillBuilding.value = status === 'building';
     job.value = next;
-    await saveDeck(next);
+    await updateJob(next);
     publishDialog.value?.close();
   } catch (e) {
     publishError.value = e instanceof Error ? e.message : String(e);
@@ -299,12 +306,14 @@ async function downloadZip() {
       </RouterLink>
       <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
       <button v-if="job && !starting" class="btn" type="button" :disabled="running || Boolean(publishBusy)" @click="starting = true">New deck</button>
+      <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
   </header>
 
   <p v-if="job?.done.includes('factcheck') && publishLock" class="inset lock" role="status">{{ publishLock }}</p>
 
   <p v-if="busy && !job" class="inset" role="status">{{ busy }}</p>
+  <HowItWorks v-if="!job || starting" pillar="deck" :open="!job" />
   <section v-if="!job || starting" class="sheet pad start" aria-labelledby="deck-start-h">
     <h2 id="deck-start-h">Start from your course files</h2>
     <p class="muted">Each PDF is drawn in this browser. The files and their pages stay on this device; only the models in your Preset see them.</p>

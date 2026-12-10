@@ -6,7 +6,7 @@ import { gateway } from './ai.ts';
 import { DRAMAS } from './dramas.ts';
 import { errorText } from './errors.ts';
 import { pictures } from './job-zip.ts';
-import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob } from './jobs.ts';
+import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob, updateJob } from './jobs.ts';
 import { measureHandout } from './measure.ts';
 import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
@@ -92,7 +92,7 @@ async function runStages(job: HandoutJob, ui: { progress: Progress; show: (job: 
     progress: ui.progress,
     save: async (j) => {
       ui.show(j);
-      await saveJob(j);
+      await updateJob(j);
     },
   }, until);
 }
@@ -206,7 +206,7 @@ export async function approveJobPlan(id: string): Promise<ApproveResult> {
   const attempt = await tryLock(`knowsis-job-${id}`, async (): Promise<ApproveResult> => {
     const fresh = await loadJob(id);
     if (!fresh || waitingFor(fresh) !== PLAN_WAIT) return 'stale';
-    await saveJob(approvePlan(fresh));
+    await updateJob(approvePlan(fresh));
     return 'approved';
   });
   return attempt.locked ? 'locked' : attempt.value;

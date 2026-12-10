@@ -3,10 +3,13 @@ import { printed, squash } from './deck/pdf.ts';
 
 test.setTimeout(120_000);
 
+// The deck links Google Fonts, and the config's proxy refuses that request, which the browser reports as a console error.
+const REFUSED_FONTS = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
+
 test('steps through an interactive flowchart in student and tutor decks without moving the deck on Space/Enter', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !REFUSED_FONTS.test(m.location().url)) errors.push(m.text()); });
 
   await page.goto('e2e/deck/fixture.html?view=student&deck=flow#R-C1');
   await expect(page.locator('#pos')).toContainText('R-C1');
@@ -80,7 +83,7 @@ for (const kind of ['ac-pdf', 'tutor-pdf'] as const) {
 test('neutralizes hostile XSS payloads in every flowchart field in both live deck and printed PDF', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !REFUSED_FONTS.test(m.location().url)) errors.push(m.text()); });
 
   await page.goto('e2e/deck/fixture.html?view=student&deck=flow-xss#R-C1');
   const flow = page.locator('#stage .flowx[data-flow="audiogram"]');
@@ -102,7 +105,7 @@ test('neutralizes hostile XSS payloads in every flowchart field in both live dec
 test('assigns unique SVG marker ids in Browse mode and fits wide 6-box Thai flowcharts inside viewBox', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !REFUSED_FONTS.test(m.location().url)) errors.push(m.text()); });
 
   await page.goto('e2e/deck/fixture.html?view=student&deck=flow#R-C1');
   await expect(page.locator('#stage .flowx[data-flow="audiogram"] svg')).toBeVisible();

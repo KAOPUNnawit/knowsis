@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { BUILT_T, RESERVED, type Evidence, docIssues, evidence, lookup, sectionOf } from './doc.ts';
 import type { CaseDeps, CaseJob } from './job.ts';
 import { pagePicture } from '../handout/source.ts';
+import { ONE_FACT_RULE, dotProblems } from '../one-fact.ts';
 
 /** A place a line can cite: a course file's id and PDF page, the case ("case", 1) or a web page a tool opened (its address, 1). */
 export const Ref = z.object({ source: z.string().min(1), page: z.number().int().positive() });
@@ -62,13 +63,25 @@ function citeProblems(job: CaseJob, id: string, written: unknown, cites: Ref[]):
   ];
 }
 
-const flowProblems = (job: CaseJob, w: WrittenFlow): Problem[] => [...citeProblems(job, 'flow', w.flow, w.cites), ...docIssues(job, { flow: w.flow }).map(high)];
+const flowProblems = (job: CaseJob, w: WrittenFlow): Problem[] => [
+  ...citeProblems(job, 'flow', w.flow, w.cites),
+  ...docIssues(job, { flow: w.flow }).map(high),
+  ...dotProblems(Object.entries(w.flow.nodes).flatMap(([name, n]) => [{ where: `The box ${name}`, text: n.t }, { where: `The second line of box ${name}`, text: n.sub ?? '' }]), 'in a box use ", " between names of the same kind and "; " between attributes').map(high),
+];
+
+/** The strings a model wrote in a slide. Box names and ids are not prose, and a tap slide's text is the case verbatim. */
+const modelText = (value: unknown, skip: string[]): string[] =>
+  typeof value === 'string' ? [value]
+  : Array.isArray(value) ? value.flatMap((v) => modelText(v, skip))
+  : value && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => (skip.includes(k) ? [] : modelText(v, skip)))
+  : [];
 
 function slideProblems(job: CaseJob, { slide, cites }: WrittenSlide): Problem[] {
   const verbatim = slide.kind !== 'tap' || norm(plain(slide.text)) === norm(job.text);
   return [
     ...citeProblems(job, slide.id, slide, cites),
     ...docIssues(job, { slides: [slide] }).map(high),
+    ...dotProblems(modelText(slide, ['id', 'kind', 'tag', 'src', 'path', 'known', 'reveals', ...(slide.kind === 'tap' ? ['text'] : [])]).map((text) => ({ where: 'The slide', text })), 'split a why item into separate why items, and give each question, option or line one fact').map(high),
     ...(verbatim ? [] : [high("The tap slide's text is not the case verbatim. Copy the case word for word and only add the [[ ]] marks.")]),
     ...(JSON.stringify(slide).includes('"file"') ? [high('It uses an image file. Images are not added yet: leave out figure, after, lecture and the two block.')] : []),
   ];
@@ -100,10 +113,12 @@ sections: three to six short names for the talk; a slide's sec counts them from 
 const FLOW = `You write the mechanism flowchart of a case presentation, from the pages given only. Accuracy outranks coverage: each arrow must state a cause leading to an effect that the pages state.
 - nodes: a name of letters, digits and hyphens for each box, with t (the box text, English), col (grid columns of six, like "2 / 6"), and optionally sub (a second line), hot (the box the chart turns on) and chip (a box the arrows reach as a chip).
 - rows: the box names of each row, top to bottom. edges: [from, to] pairs. order: every placed box, in the order the recall slide reveals them.
+- ${ONE_FACT_RULE} A box holds one fact: use ", " between names of the same kind and "; " between attributes.
 - cites: the pages the chart comes from, only those given.
 ${PAGES}`;
 
 const SLIDE = `You write one slide of a case presentation, from the pages given only. Accuracy outranks coverage: use only what the pages say. Add no exam fact, no mnemonic and no outside note.
+- ${ONE_FACT_RULE} Split a why item into separate why items.
 - Questions and options are in English, exam style. Explanations (why) are in Thai with English medical terms: short, with → for chains and <b>the key term</b>. A SAY line is English, one or two sentences to say while the slide is up.
 - A tap slide's text is the case verbatim, with [[phrase]] around each tappable phrase and [[+phrase]] around each correct finding. The distractors are age, history, timing and test results.
 - A flowtap or flowpoll slide names the flowchart's boxes exactly as given: known are the boxes already shown, reveals the ones it adds. A trace slide's paths use the box names too.

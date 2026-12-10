@@ -7,10 +7,13 @@ const heldLocks = new Set<string>();
 const runCalls: Array<{ id: string; done: HandoutJob['done']; until?: string | undefined }> = [];
 let runImpl: (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, until?: string) => Promise<HandoutJob>;
 
+const put = async (j: HandoutJob) => {
+  store.set(j.id, JSON.parse(JSON.stringify(j)));
+};
+
 vi.mock('./jobs.ts', () => ({
-  saveJob: async (j: HandoutJob) => {
-    store.set(j.id, JSON.parse(JSON.stringify(j)));
-  },
+  saveJob: put,
+  updateJob: put,
   loadJob: async (id: string) => {
     const j = store.get(id);
     return j ? (JSON.parse(JSON.stringify(j)) as HandoutJob) : undefined;

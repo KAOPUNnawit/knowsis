@@ -8,7 +8,7 @@ const first = (kind: string) => EXAMPLES.find((e) => e.kind === kind)!;
 const PILLARS = [
   { name: 'Lecture', screen: /#\/lecture$/, example: undefined },
   { name: 'Peer Tutoring Studio', screen: /#\/tutoring$/, example: first('deck') },
-  { name: 'Handout ProMax', screen: /#\/handout$/, example: first('handout') },
+  { name: 'Handout ProMax™', screen: /#\/handout$/, example: first('handout') },
 ];
 
 /** A stored lecture Job, as the Lecture screen saves one before its first Stage. */
@@ -63,8 +63,8 @@ test('links the other tools and a strip of finished examples, and says what to d
   const strip = page.getByRole('region', { name: 'Finished examples' });
   await expect(strip.locator('.shot')).toHaveCount(4);
   await expect(strip.locator('.shot .tag')).toHaveText(['Handout', 'Deck', 'Case', 'Game']);
-  await strip.getByRole('link', { name: `See all ${EXAMPLES.length} in the Gallery` }).click();
-  await expect(page).toHaveURL(/#\/gallery$/);
+  await strip.getByRole('link', { name: 'Cases, games and flashcards' }).click();
+  await expect(page).toHaveURL(/#\/misc$/);
   await page.goBack();
 
   // No Jobs yet: nothing to continue. No key yet: the first step is named, with its link.
@@ -141,12 +141,12 @@ test('names the connected Preset, and continues the newest three Jobs', async ({
   await expect(page).toHaveURL(/#\/lecture\?job=l3$/);
 });
 
-test('keeps the Library, at its own address and in the sidebar', async ({ page }) => {
+test('keeps the Library, at its own address and under the history in the sidebar', async ({ page }) => {
   await page.goto('#/');
   const nav = page.getByRole('navigation', { name: 'Main' });
   await openMenu(page);
   await expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
-  await nav.getByRole('link', { name: 'Library' }).click();
+  await page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: 'All Jobs' }).click();
   await expect(page).toHaveURL(/#\/library$/);
   await expect(page.getByRole('heading')).toHaveText(['Library', 'Your Jobs']);
 });

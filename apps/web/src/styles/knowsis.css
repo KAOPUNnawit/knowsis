@@ -80,10 +80,11 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .nav a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 6px; color: var(--ink); font-weight: 500; text-decoration: none; }
 .nav a:hover { background: var(--inset); }
 .nav a[aria-current="page"] { background: var(--sheet); box-shadow: inset 0 0 0 1px var(--rule); font-weight: 600; }
-.nav .count { font: 500 12px var(--f-mono); color: var(--ink-2); }
 /* The history, under a rule: one quiet line for each Job, cut short when long. A Job that is running carries a dot that pulses. */
 .recent { padding-top: 14px; border-top: 1px solid var(--rule); }
 .recent a { font-weight: 400; }
+.recent .all { display: flex; align-items: center; min-height: 44px; padding: 0 10px; font: 500 12px var(--f-mono); color: var(--ink-2); text-decoration: none; }
+.recent .all:hover { color: var(--ink); }
 .recent .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent .note { flex: none; font: 500 12px var(--f-mono); color: var(--ink-2); }
 .recent .note.warn { color: var(--warn); }
@@ -114,6 +115,7 @@ dialog.ask form { display: flex; flex-direction: column; gap: 12px; }
 dialog.ask .actions { justify-content: flex-end; margin-top: 6px; }
 .toast { position: sticky; bottom: 16px; z-index: 1; display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%; min-height: 56px; margin: 16px auto 0; padding: 6px 16px; border-radius: 10px; background: var(--ink); color: #ffffff; box-shadow: 0 6px 24px rgb(15 20 30 / 0.25); font-size: 14px; overflow-wrap: anywhere; }
 .toast .btn { flex: none; margin-right: -10px; background: transparent; border-color: rgb(255 255 255 / 0.45); color: #ffffff; }
+.toast .btn:focus-visible { outline-color: #ffffff; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: var(--inset); }
 .seg button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-2); font: 600 13.5px var(--f-body); cursor: pointer; }
@@ -154,6 +156,8 @@ kbd { padding: 1px 6px; border: 1px solid var(--rule-2); border-bottom-width: 2p
 .shot:hover { border-color: var(--ink-2); }
 .shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--rule); background: var(--inset); }
 .shot > :not(img) { margin: 0 14px; }
+/* Under a subject heading a card's title is an h4, and looks as its h3 does. */
+.shot h4 { font: 600 15.5px/1.35 var(--f-display); letter-spacing: -0.005em; text-wrap: balance; }
 .shot .tag { align-self: flex-start; margin-top: 8px; }
 .shot p { font-size: 13.5px; color: var(--ink-2); }
 
@@ -252,3 +256,9 @@ a.row b { flex: 0 0 180px; }
 .opt .l { width: 24px; height: 24px; border: 1.5px solid var(--rule-2); border-radius: 50%; display: grid; place-items: center; color: var(--ink-2); font: 600 11.5px var(--f-mono); }
 .opt.right { border-color: var(--ok); background: var(--ok-soft); }
 .opt.right .l { border-color: var(--ok); color: var(--ok); }
+
+/* How this works: a native <details> on each pillar's start screen. The summary keeps its marker, which says the block folds. */
+.how { max-width: 72ch; background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; overflow-wrap: anywhere; }
+.how summary { padding: 12px 20px; font: 600 14px/20px var(--f-body); cursor: pointer; }
+.how ol { margin: 0; padding: 0 20px 16px 40px; display: flex; flex-direction: column; gap: 8px; color: var(--ink-2); }
+.how b { display: block; color: var(--ink); }

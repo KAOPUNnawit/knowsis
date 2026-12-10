@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, geminiJson, geminiRouter } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, geminiJson, geminiRouter, holdDatabase, silenceModels } from './fixtures.ts';
 
 const ANALYSIS = {
   title: 'CVS EP.1 สรีรวิทยา',
@@ -31,7 +31,9 @@ async function fakeYouTube(page: Page, oembed: { status: number; json?: unknown 
     route.fulfill({
       contentType: 'text/javascript',
       body: `window.__seeks = [];
+window.__players = 0;
 window.YT = { Player: function (el, opts) {
+  window.__players++;
   el.textContent = 'video ' + opts.videoId;
   this.seekTo = function (s) { window.__seeks.push(s); };
   this.playVideo = function () {};
@@ -374,4 +376,86 @@ test('a statement the verifier leaves out twice is not counted as checked, and i
   await page.getByRole('button', { name: 'Transcript' }).click();
   await expect(page.locator('.tx-line .fix').filter({ hasText: 'Not checked by any model' })).toHaveCount(1);
   await expect(page.locator('.tx-line .fix').filter({ hasText: 'The handout does not settle it' })).toHaveCount(0);
+});
+
+/** A YouTube that plays one video, and saved lectures, one older one with its own video, that load only when the test lets them. */
+async function slowSavedLectures(page: Page) {
+  await connect(page);
+  await silenceModels(page);
+  await fakeYouTube(page, { status: 200, json: { title: 'CVS EP.1 Physiology', author_name: 'Academic MDCU82' } });
+  const older = { id: 'l-older', kind: 'lecture', createdAt: '2026-01-01T00:00:00.000Z', url: 'https://www.youtube.com/watch?v=OLDERVIDEO1', videoId: 'OLDERVIDEO1', title: 'An older lecture', durationSec: 600, done: [] };
+  return holdDatabase(page, 'synapse-lectures', 'lectures', { [older.id]: older });
+}
+
+async function checkLink(page: Page) {
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
+}
+
+test('a lecture started before the saved lectures have loaded stays open when they load, and its video does not reload', async ({ page }) => {
+  const loadSavedLectures = await slowSavedLectures(page);
+  await checkLink(page);
+  await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 Physiology');
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 Physiology');
+  await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __players: number }).__players)).toBe(1);
+});
+
+test('a link checked before the saved lectures have loaded keeps its video when they load, and starts that lecture', async ({ page }) => {
+  const loadSavedLectures = await slowSavedLectures(page);
+  await checkLink(page);
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
+  await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 Physiology');
+  await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
+});
+
+test('a lecture file picked before the saved lectures have loaded stays when they load', async ({ page }) => {
+  const loadSavedLectures = await slowSavedLectures(page);
+  await page.route('http://127.0.0.1:8780/**', (route) =>
+    route.fulfill({ json: new URL(route.request().url()).pathname === '/health' ? { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis Local' } : { gpus: [], auto: 'whisper.cpp-vulkan', whisperCpp: ['vulkan'] }, headers: CORS }),
+  );
+  await page.goto('#/lecture');
+  await page.getByLabel('Lecture file', { exact: true }).setInputFiles({ name: 'NS tutoring.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a real video') });
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('button', { name: 'Start: transcribe on this computer' })).toBeVisible();
+  await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
+});
+
+test('a link the Companion is still fetching when the saved lectures load stays, and its lecture opens without the older video', async ({ page }) => {
+  const loadSavedLectures = await slowSavedLectures(page);
+  let fetched!: () => void;
+  const done = new Promise<void>((resolve) => (fetched = resolve));
+  let polls = 0;
+  await page.route('http://127.0.0.1:8780/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis Local' }, headers: CORS });
+    if (path === '/capabilities') return route.fulfill({ json: { gpus: [], auto: 'faster-whisper-cpu', whisperCpp: [], cookieBrowsers: ['chrome'] }, headers: CORS });
+    if (route.request().method() === 'POST') return route.fulfill({ json: { id: 'job1' }, headers: CORS });
+    if (++polls === 1) return route.fulfill({ json: { status: 'running', progress: 0.5, message: 'Downloading from Google Drive: 50%', segments: [], title: null, durationSec: null }, headers: CORS });
+    await done;
+    return route.fulfill({ json: { status: 'done', progress: 1, message: 'Done', title: 'NS EP.10', durationSec: 180, segments: [{ start: 0, end: 4, text: 'one' }] }, headers: CORS });
+  });
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing');
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  const fetching = page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' });
+  await expect(fetching).toBeVisible({ timeout: 10_000 });
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(fetching).toBeVisible();
+  fetched();
+  await expect(page.getByText('NS EP.10 · 3:00 · transcribed on this computer by the Companion')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
 });

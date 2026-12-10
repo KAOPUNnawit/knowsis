@@ -25,11 +25,12 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
+import HowItWorks from '../components/HowItWorks.vue';
 import { gateway, roles } from '../ai.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
-import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing } from '../jobs.ts';
+import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, unlessDeleted, updateJob } from '../jobs.ts';
 import { followRun, runOnce } from '../runs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
@@ -70,15 +71,20 @@ const t = (sec: number) => stamp(Math.floor(sec));
 const canFetch = computed(() => !!local.capabilities?.cookieBrowsers);
 const browserName = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
+// Set once the person checks a link, picks a file or has the Companion fetch a link here, so the saved lectures read as
+// the screen opens never replace what they started, nor its video.
+let acted = false;
+
 onMounted(async () => {
   void detectCompanion();
   const saved = await listJobs();
   sources.value = saved.map((j) => ({ id: j.id, title: j.plan?.lecture?.title ?? j.title }));
   handouts.value = sources.value.map((s, i) => ({ ...s, terms: handoutTerms(saved[i]!) })).filter((h) => h.terms.length);
-  job.value = opened(await listLectures(), route.query.job);
+  const lectures = await listLectures();
+  if (!acted) job.value = opened(lectures, route.query.job);
   // The handout a check already ran against comes first, so reopening the screen never starts that check over by default.
   checkWith.value = saved.find((j) => j.source.id === job.value?.check?.sourceId)?.id ?? job.value?.handout?.id ?? sources.value[0]?.id ?? '';
-  if (job.value?.videoId) await mountPlayer(job.value.videoId);
+  if (!acted && job.value?.videoId) await mountPlayer(job.value.videoId);
 });
 
 function attachFile(file: File | undefined) {
@@ -90,6 +96,7 @@ function attachFile(file: File | undefined) {
 }
 
 function pickFile(event: Event) {
+  acted = true;
   localFile.value = (event.target as HTMLInputElement).files?.[0];
   checked.value = undefined;
   job.value = undefined;
@@ -119,6 +126,7 @@ async function startFile() {
 
 /** Knowsis Local: the Companion fetches the link (Drive, MDCU E-Learning, HLS, a file, a YouTube video you can watch signed in) and transcribes it. */
 async function startLink() {
+  acted = true;
   error.value = undefined;
   checked.value = undefined;
   try {
@@ -168,6 +176,7 @@ function seek(sec: number) {
 }
 
 async function check() {
+  acted = true;
   error.value = undefined;
   checked.value = undefined;
   if (canFetch.value && !youtubeId(link.value)) {
@@ -213,7 +222,7 @@ async function run() {
   error.value = undefined;
   try {
     busy.value = 'Starting…';
-    await runOnce(id, { list: listLectures, save: saveLecture }, async (current, report) => runLecture(current, { gateway: await gateway(), ...report }));
+    await runOnce(id, { list: listLectures, save: updateJob }, async (current, report) => runLecture(current, { gateway: await gateway(), ...report }));
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -231,7 +240,7 @@ async function checkHandout() {
     busy.value = 'Starting…';
     const saved = await loadJob(handout.id);
     if (!saved) throw new Error('That handout is no longer saved in this browser.');
-    await runOnce(id, { list: listLectures, save: saveLecture }, async (current, report) =>
+    await runOnce(id, { list: listLectures, save: updateJob }, async (current, report) =>
       checkAgainstHandout(current, saved.source, { gateway: await gateway(), image: (page) => fileBytes(`full:${handout.id}:${page}`), ...report }),
     );
   } catch (e) {
@@ -245,7 +254,7 @@ async function decide(flag: Flag, decision: 'approve' | 'reject') {
   if (!job.value) return;
   const reviewer = localStorage.getItem('synapse.reviewer') || 'Tutor';
   job.value = reviewLectureFlag(job.value, { flagId: flag.id, decision, reviewer, at: new Date().toISOString() });
-  await saveLecture(job.value);
+  await updateJob(job.value).catch(unlessDeleted);
 }
 
 function answer(option: number) {
@@ -312,9 +321,11 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         <button class="btn" type="button" @click="printNotes">Print notes to PDF</button>
       </template>
       <button v-if="!starting" class="btn" type="button" :disabled="!!busy" @click="starting = true">New lecture</button>
+      <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
   </header>
 
+  <HowItWorks v-if="!job || starting || checked || localFile" pillar="lecture" :open="!job" />
   <form v-if="!job || starting || checked || localFile" class="sheet pad start" @submit.prevent="check">
     <label class="field">
       <span>{{ canFetch ? 'YouTube link, or any lecture link' : 'YouTube link' }}</span>

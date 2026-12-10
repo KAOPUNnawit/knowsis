@@ -9,7 +9,7 @@ import { gateway } from '../ai.ts';
 import { casePdfHtml, caseRepoName, caseSiteFiles, caseUrl, checkCasePdfSize } from '../cases.ts';
 import { errorText } from '../errors.ts';
 import { download, printCasePdf } from '../files.ts';
-import { fileBytes, listCases, opened, putFile, saveCase, showing } from '../jobs.ts';
+import { fileBytes, listCases, opened, putFile, saveCase, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
@@ -55,8 +55,12 @@ const tutorLiveUrl = computed(() => {
   return url ? new URL('tutor.html', url.endsWith('/') ? url : `${url}/`).href : '';
 });
 
+// Set once the person starts a case here, so the saved cases read as the screen opens never replace it.
+let acted = false;
+
 onMounted(async () => {
-  job.value = opened(await listCases(), route.query.job);
+  const cases = await listCases();
+  if (!acted) job.value = opened(cases, route.query.job);
 });
 
 const stageClass = (stage: CaseStage) => (job.value?.done.includes(stage) ? 'step done' : running.value && next.value === stage ? 'step now' : 'step');
@@ -78,6 +82,7 @@ const pick = (event: Event) => {
 
 async function start() {
   if (!files.value.length || !course.value.trim() || !caseText.value.trim()) return;
+  acted = true;
   error.value = undefined;
   const id = `c-${Date.now().toString(36)}`;
   try {
@@ -122,7 +127,7 @@ async function run() {
   error.value = undefined;
   try {
     busy.value = 'Starting…';
-    await runOnce(id, { list: listCases, save: saveCase }, async (current, report) =>
+    await runOnce(id, { list: listCases, save: updateJob }, async (current, report) =>
       runCase(current, {
         gateway: await gateway(),
         pdf: (s) => fileBytes(`pdf:${id}:${s}`),
@@ -202,7 +207,7 @@ async function publishPages() {
     );
     const latest = (await listCases()).find((c) => c.id === current.id) ?? current;
     const saved: CaseJob = { ...latest, published: { url, at: new Date().toISOString() } };
-    await saveCase(saved);
+    await updateJob(saved);
     if (job.value?.id === current.id) {
       stillBuilding.value = status === 'building';
       job.value = saved;
@@ -248,6 +253,7 @@ function downloadZip() {
       </RouterLink>
       <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
       <button v-if="job && !starting" class="btn" type="button" :disabled="running || Boolean(publishBusy)" @click="starting = true">New case</button>
+      <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
   </header>
 

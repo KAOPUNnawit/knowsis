@@ -10,6 +10,32 @@ pnpm build && bash scripts/check-entry.sh
 
 When the shell itself grows past the ceiling, raise `ceiling` in the script.
 
+## When a screen test fails
+
+The run keeps Playwright's trace of each failed test for five days, as the artifact `screen-test-traces`. A green run uploads nothing. To read one, from the repository root:
+
+```sh
+gh run download <run id> -n screen-test-traces -D apps/web/test-results/ci
+pnpm --filter @knowsis/web exec playwright show-trace test-results/ci/<test folder>/trace.zip
+```
+
+## Screen tests and the network
+
+A screen test reaches no server outside the machine it runs on. `apps/web/playwright.config.ts` names the tests' own dev server as the browser's proxy. That server is always up and is no proxy, so a request that a test does not answer itself ends there: an https request fails at once, and a plain http one gets a 403. Before this, each page a test opened waited for the Google Fonts stylesheet that `apps/web/index.html` links, and a slow answer from Google timed tests out at random (#315).
+
+The proxy must be a port that listens. On the runner's Linux a connection to a port nobody listens on hangs instead of failing.
+
+What this costs: the pages in a test draw with the machine's own fonts. A test that checks whether text fits, and every picture a test writes to `.audit/shots`, now shows those fonts and not IBM Plex or Bai Jamjuree. A spec whose result depends on the real faces asks for them with `test.use(realFonts)` from `apps/web/e2e/fixtures.ts`. `ac-pdf.spec.ts` does: it counts printed pages, and with the runner's own fonts the long deck prints 38 pages, not 39. Such a spec waits on Google again.
+
+For a whole run that must show the real faces, let the two font hosts through:
+
+```sh
+E2E_REAL_FONTS=1 pnpm --filter @knowsis/web test:e2e                  # bash
+$env:E2E_REAL_FONTS = '1'; pnpm --filter @knowsis/web test:e2e        # PowerShell
+```
+
+Such a run waits on Google again, and the deck flowchart tests still leave a failed font request out of their console errors.
+
 ## Where it runs
 
 By default, on GitHub's `ubuntu-latest` machines. A private repository on GitHub Free gets about 2,000 of those minutes a month, and this workflow needs about 7,600. So a private Knowsis runs CI on its own machine instead: a self-hosted runner, which GitHub does not charge for.
@@ -41,3 +67,17 @@ To move CI to a self-hosted runner:
 A self-hosted runner keeps its packages between jobs in `~/.pnpm-store`. `pnpm install` reads a package from there if the store has it and downloads it if not. When a change to `pnpm-lock.yaml` adds a package, the first run that needs it downloads it, and later runs on any branch read it from disk. To free the space, delete that folder. The next `pnpm install` then downloads every package again, and a slow connection can fail it. Leave `~/.cache/pnpm` in place: pnpm keeps its check of the lockfile there, and without it a run asks the registry about every package again.
 
 While the machine is off, CI waits, and `main` takes no merges. The `concurrency` block cancels a pull request's checks when a newer push replaces them, so a busy evening does not queue stale runs.
+
+## Landing a PR
+
+`bash scripts/land.sh <pr>:<head sha>` merges a reviewed PR into `main`. It checks that the PR's head is still that commit and that its checks are green.
+
+A green run saw `main` as it was when the run was created. If another PR has landed since, nothing has checked the two together, and git can merge them without a conflict into a `main` that fails. So when `main` has commits the head does not contain, `land.sh` first runs `scripts/check-merged.sh`: it merges the head with today's `main` in a throwaway worktree and runs `pnpm check` there. If that fails, the PR does not land. Merge `main` into the branch, fix what the message names, and push.
+
+The errors can come from `main` itself. If `main`'s latest CI run, or `pnpm check` on `main` alone, fails with the same errors, land the fix for `main` first, then run `land.sh` again. If the message shows no error, read the log it names; a failed download during `pnpm install` is worth one more try.
+
+What this does not catch:
+
+- The check runs `pnpm check` only. A clash that only the build, `scripts/check-entry.sh`, the Skill Pack build, a screen test or the Companion's checks would show still lands.
+- `main` can still move in the few seconds between the last check and the merge. If the merge itself has to be retried, that window grows to about two minutes.
+- If `main` moves during three checks in a row, `land.sh` stops without merging. Run it again.

@@ -49,11 +49,11 @@ const textOf = (request: GenerateRequest<unknown>) => request.content.flatMap((p
 type Edit = (w: WrittenSlide) => WrittenSlide;
 const claimIds = (request: GenerateRequest<unknown>) => [...textOf(request).matchAll(/^- claim ([^\s:]+)/gm)].map((m) => m[1]!);
 /** `leftOut` names the Claims the verifier leaves out of every answer. */
-const gatewayWith = (edits: Record<string, Edit> = {}, opened: unknown[] = [], planReplies: unknown[] = [plan], leftOut: string[] = []) =>
+const gatewayWith = (edits: Record<string, Edit> = {}, opened: unknown[] = [], planReplies: unknown[] = [plan], leftOut: string[] = [], flow: unknown = FIXTURE.flow) =>
   recordedGateway({
     'case.web': [opened],
     'case.plan': planReplies,
-    'case.flow': [{ flow: FIXTURE.flow, cites: [page('phys')] }],
+    'case.flow': () => ({ flow, cites: [page('phys')] }),
     'case.slide': (request) => {
       const id = /Write slide ([\w-]+),/.exec(textOf(request))![1]!;
       return (edits[id] ?? ((w) => w))(written(id));
@@ -126,6 +126,20 @@ describe('case Pipeline', () => {
     expect(job.flags[1]!.message).toContain(`writes the address ${typed}, which no tool opened`);
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(false);
     expect(JSON.stringify([caseDoc(job).slides[0], caseDoc(job).slides.find((s) => s.id === 'refs')])).not.toContain(typed);
+  });
+
+  it('flags " · " between facts in a slide or a flowchart box, and passes the split text and a verbatim tap', async () => {
+    const withWhy = (why: string[]): Edit => (w) => ({ ...w, slide: { ...w.slide, why } as CaseSlide });
+    const gateway = gatewayWith({ f3: withWhy(['<b>ATP</b> ↓ · <b>Ca²⁺</b> ↑']), f5: withWhy(['<b>ATP</b> ↓', '<b>Ca²⁺</b> ↑']) });
+    const job = await run(gateway);
+    expect(flagged(job)).toEqual(['high rule flag-rule-f3-1']);
+    expect(job.flags[0]!.message).toContain('The slide joins facts with " · "');
+    expect(job.flags[0]!.message).toContain('split a why item into separate why items');
+    const boxed = structuredClone(FIXTURE.flow);
+    const [name] = Object.keys(boxed.nodes);
+    boxed.nodes[name!]!.t = 'ATP ↓ · Ca²⁺ ↑';
+    const flowJob = await run(gatewayWith({}, [], [plan], [], boxed));
+    expect(flowJob.flags.some((f) => f.message.includes('The box') && f.message.includes('use ", " between names of the same kind and "; " between attributes'))).toBe(true);
   });
 
   it('cites course files only when the gateway offers no web tools', async () => {
