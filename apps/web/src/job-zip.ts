@@ -1,4 +1,4 @@
-import { CASE_STAGES, CaseJob, DECK_STAGES, DeckJob, HandoutJob, LectureJob, SPOT_STAGES, STAGES, SpotJob, stationId } from '@knowsis/pipelines';
+import { CASE_STAGES, CaseJob, DECK_STAGES, DeckJob, HandoutJob, LectureJob, SPOT_STAGES, STAGES, SpotJob, stationId } from '@knowsis/pipelines/jobs';
 import { type Zippable, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { z } from 'zod';
 

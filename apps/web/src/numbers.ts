@@ -1,4 +1,4 @@
-import { jobNumbers } from '@knowsis/pipelines';
+import { jobNumbers } from '@knowsis/pipelines/jobs';
 import type { AnyJob } from './job-zip.ts';
 import { JOB_KIND } from './jobs.ts';
 import { jobStatus } from './status.ts';
