@@ -1,10 +1,12 @@
 import type { PageInfo } from '@knowsis/pipelines';
-import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-// Character maps let PDF.js read the text layer of Thai and CJK lecture PDFs.
-const ASSETS = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/`;
+/** pdf.js arrives when a PDF is first opened: it is about 445 kB, and no screen needs it to draw (#361). */
+async function loadPdfjs() {
+  const pdfjs = await import('pdfjs-dist');
+  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+  return pdfjs;
+}
 
 export interface RenderedPage {
   info: PageInfo;
@@ -18,12 +20,17 @@ export async function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('Could not encode a page image.'))), 'image/jpeg', 0.85));
 }
 
-export const openPdf = (bytes: Uint8Array) =>
-  pdfjs.getDocument({ data: bytes.slice(), cMapUrl: `${ASSETS}cmaps/`, cMapPacked: true, standardFontDataUrl: `${ASSETS}standard_fonts/` });
+/** Opens a PDF, held in an object so that awaiting it never waits for the document itself. */
+export async function openPdf(bytes: Uint8Array) {
+  const pdfjs = await loadPdfjs();
+  // Character maps let PDF.js read the text layer of Thai and CJK lecture PDFs.
+  const assets = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/`;
+  return { task: pdfjs.getDocument({ data: bytes.slice(), cMapUrl: `${assets}cmaps/`, cMapPacked: true, standardFontDataUrl: `${assets}standard_fonts/` }) };
+}
 
 /** Renders every page of a lecture PDF to images and reads its text layer, one page at a time. */
 export async function renderPdf(bytes: Uint8Array, onPage: (done: number, total: number) => void): Promise<RenderedPage[]> {
-  const task = openPdf(bytes);
+  const { task } = await openPdf(bytes);
   const doc = await task.promise;
   const pages: RenderedPage[] = [];
   try {

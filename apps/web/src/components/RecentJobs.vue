@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
-import { current, live } from '../handouts.ts';
+import { current, live } from '../handout-live.ts';
 import { JOB_KIND, jobTitle, jobTo, listAllJobs, shown, stored } from '../jobs.ts';
 import { type AnyJob } from '../job-zip.ts';
 import { tabRuns } from '../runs.ts';
