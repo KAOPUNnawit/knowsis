@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { type Connections, type ModelChoice, PROVIDERS } from '@knowsis/ai/catalog';
 import type { Role } from '@knowsis/core';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import ExampleCard from '../components/ExampleCard.vue';
 import PillarArt from '../components/PillarArt.vue';
@@ -9,9 +9,7 @@ import { ai, anyConnection, doing, roles, unfilled } from '../ai.ts';
 import { KNOWSIS, PROMAX } from '../brand.ts';
 import { GALLERY, type Kind } from '../gallery.ts';
 import type { AnyJob } from '../job-zip.ts';
-import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs, stored } from '../jobs.ts';
 import { judge, judging } from '../judge.ts';
-import { madeJobs, madeLine } from '../numbers.ts';
 import { SAMPLES } from '../samples.ts';
 
 // The providers a Role runs on that are not connected. Judge mode runs every Role on Knowsis's account, and the
@@ -47,14 +45,16 @@ const shots = (['handout', 'deck', 'case', 'game'] as const).flatMap((kind) => e
 // The newest three Jobs to continue, and what the made ones add up to; read again when this tab stores or removes a Job.
 const recent = ref<AnyJob[]>([]);
 const made = ref<string>();
+const jobs = shallowRef<typeof import('../jobs.ts')>();
+void import('../jobs.ts').then((store) => (jobs.value = store));
 watch(
-  stored,
+  () => jobs.value?.stored.value,
   async () => {
-    const all = await listAllJobs();
+    if (!jobs.value) return;
+    const [all, { madeJobs, madeLine }] = await Promise.all([jobs.value.listAllJobs(), import('../numbers.ts')]);
     recent.value = all.slice(0, 3);
     made.value = madeLine(madeJobs(all));
   },
-  { immediate: true },
 );
 </script>
 
@@ -109,8 +109,8 @@ watch(
     <h2 id="continue-h">Continue</h2>
     <div class="sheet rows">
       <div v-for="job in recent" :key="job.id" class="row">
-        <div class="what"><b>{{ jobTitle(job) }}</b><span class="meta">{{ JOB_KIND[job.kind] }}</span></div>
-        <RouterLink class="btn" :to="{ path: JOB_SCREEN[job.kind], query: { job: job.id } }" :aria-label="`Open ${jobTitle(job)}`">Open</RouterLink>
+        <div class="what"><b>{{ jobs!.jobTitle(job) }}</b><span class="meta">{{ jobs!.JOB_KIND[job.kind] }}</span></div>
+        <RouterLink class="btn" :to="{ path: jobs!.JOB_SCREEN[job.kind], query: { job: job.id } }" :aria-label="`Open ${jobs!.jobTitle(job)}`">Open</RouterLink>
       </div>
     </div>
   </section>

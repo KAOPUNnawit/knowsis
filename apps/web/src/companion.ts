@@ -1,4 +1,5 @@
-import { COMPANION, type Segment, runCompanionJob } from '@knowsis/pipelines';
+import type { Segment } from '@knowsis/pipelines';
+import { COMPANION, runCompanionJob } from '@knowsis/pipelines/companion';
 import { reactive } from 'vue';
 
 export interface Capabilities {

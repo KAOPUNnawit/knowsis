@@ -1,4 +1,5 @@
-import { type Gateway, automaticRoles } from '@knowsis/ai';
+import type { Gateway } from '@knowsis/ai';
+import { automaticRoles } from '@knowsis/ai/automatic';
 import { Connections, ModelChoice, PRESETS, type ProviderId, type Roles, describeChoice, findModel } from '@knowsis/ai/catalog';
 import { Role } from '@knowsis/core';
 import { computed, reactive, toRaw, watch } from 'vue';
