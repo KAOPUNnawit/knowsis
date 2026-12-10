@@ -1,4 +1,4 @@
-import type { HandoutJob } from '@knowsis/pipelines';
+import type { HandoutJob } from '@knowsis/pipelines/jobs';
 import { reactive } from 'vue';
 
 // What the history reads of a handout's run, apart from the runner (handouts.ts), which brings the Stage code and
