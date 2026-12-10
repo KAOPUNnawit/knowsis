@@ -237,6 +237,22 @@ describe('pages and build Stages', () => {
     expect(job.log.find((e) => e.kind === 'note')?.message).toBe('Topic 2 ran long; the writer shortened it.');
   });
 
+  it('takes no shortened page that joins facts with " · ": the checked page stays, and a clean shortening is still taken', async () => {
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
+    const merged: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [{ text: 'Deficiency of [[⟨PBG deaminase⟩]] · [[port-wine]] urine.', contrast: null, pages: [4, 5] }] }] };
+    const clean: TopicPage = { ...porphyrias, lookalike: null };
+    const stays = deps({ 'handout.shorten': [merged, merged] }, { measure: async () => ({ overflow: [2], diagramErrors: [] }) });
+    const kept = await runHandout(written, stays.deps, 'build');
+    expect(kept.pages[1]).toEqual(porphyrias);
+    expect(kept.issues).toEqual([{ stage: 'build', topic: 2, message: 'Topic 2 is still too long for one A4 page.' }]);
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const retry = deps({ 'handout.shorten': [merged, clean] }, { measure: async () => layouts.shift()! });
+    const taken = await runHandout(written, retry.deps, 'build');
+    expect(taken.pages[1]).toEqual(clean);
+    expect(taken.issues).toEqual([]);
+    expect(JSON.stringify(retry.gateway.calls[0]!.content)).toContain('never merge bullets with \\" · \\"');
+  });
+
   it('keeps a page that stays too long as an issue after two shortenings', async () => {
     const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
     const run = deps({ 'handout.shorten': (req: GenerateRequest<unknown>) => JSON.parse(String((req.content[0] as { text: string }).text.split('\n\n').at(-1))) }, { measure: async () => ({ overflow: [2], diagramErrors: [] }) });
