@@ -20,6 +20,7 @@ const papers = [
 const handout = (): HandoutJob => ({
   ...newHandoutJob('h-1', { id: 'h-1', name: 'heme.pdf', pageCount: 3, pages: pages(3) }, { papers, now: new Date(at) }),
   done: ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck'],
+  numbering: { source: 'slides', labels: { 1: '1', 2: '2', 3: '3' }, unreadable: [], doubts: [] },
   plan: { lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null }, topics: [{ title: 'Heme', from: 1, to: 3 }], skipped: [] },
   flags,
   reviews,
@@ -27,6 +28,7 @@ const handout = (): HandoutJob => ({
 const deck = (): AnyJob => ({
   ...newDeckJob('d-1', [{ id: 'f1', name: 'a.pdf', pageCount: 2, pages: pages(2) }, { id: 'f2', name: 'b.pdf', pageCount: 1, pages: pages(1) }], { course: 'CVS I', brand: 'Peer support', papers: [papers[0]!], now: new Date(at) }),
   done: ['plan', 'cards'],
+  plan: { sections: [{ id: 'H', short: 'Heart', title: 'The heart as a pump', kind: 'Lecture', blurb: 'How the heart fills and empties.', source: 'f1', from: 1, to: 2 }] },
 });
 const lecture = (): AnyJob => ({
   ...fileLectureJob({ id: 'l-1', name: 'CVS EP.1.mp4', durationSec: 1500, segments: [{ start: 0, end: 5, text: 'hello' }], backend: 'faster-whisper', now: new Date(at) }),
@@ -35,6 +37,15 @@ const lecture = (): AnyJob => ({
 const caseJob = (): AnyJob => ({
   ...newCaseJob('c-1', [{ id: 'f1', name: 'phys.pdf', pageCount: 2, pages: pages(2) }], { course: 'CVS I · Case 4', text: 'A 65-year-old man has a cold leg.', now: new Date(at) }),
   done: ['web', 'plan', 'flow', 'slides', 'factcheck'],
+  plan: {
+    title: 'Acute limb ischemia',
+    lede: 'A cold leg in a man with an irregular pulse.',
+    cover: { t: 10, say: 'QR up while people arrive.' },
+    sections: ['The case'],
+    flow: [],
+    slides: [{ id: 's1', kind: 'concept', sec: 0, t: 30, tag: 'The case', idea: 'Why the leg is cold.', pages: [] }],
+  },
+  flow: { flow: { nodes: {}, rows: [], edges: [], order: [] }, cites: [] },
   flags,
   reviews,
 });
@@ -147,6 +158,48 @@ describe('refusing a ZIP', () => {
     expect(refusal(withJson(envelope({ ...lecture(), reviews: [{ flagId: 'x', decision: 'maybe' }] })))).toMatch(/\(see reviews\.0/);
   });
 
+  it('refuses a Job whose done names a Stage with no output, which a screen or the next Stage reads without asking', () => {
+    const without = (job: AnyJob, field: string) => withJson(envelope(Object.fromEntries(Object.entries(job).filter(([key]) => key !== field))));
+    // The handout Review screen draws the handout from the plan and the numbering (#362).
+    expect(refusal(without(handout(), 'plan'))).toBe("This ZIP's job.json is damaged or is not a handout, deck, lecture, case or spot test (see plan). Nothing was imported.");
+    expect(refusal(without(handout(), 'numbering'))).toMatch(/damaged or is not a handout, deck, lecture, case or spot test \(see numbering\)/);
+    expect(refusal(without(caseJob(), 'plan'))).toMatch(/\(see plan\)/);
+    expect(refusal(without(caseJob(), 'flow'))).toMatch(/\(see flow\)/);
+    expect(refusal(without(deck(), 'plan'))).toMatch(/\(see plan\)/);
+    // A spot test's fact-check reads what the write Stage wrote for every station.
+    const station = { chapter: 'Ear', answers: [{ explanation: 'The malleus.', doubt: null }], board: null, lecture: [] };
+    const wrote = (written: unknown[]) => ({ ...spotJob(), done: ['write'], written });
+    expect(refusal(withJson(envelope(wrote([station, null]))))).toMatch(/\(see written\)/);
+    expect(refusal(withJson(envelope(wrote([station]))))).toMatch(/\(see written\)/);
+    expect(unpackJob(packJob(wrote([station, station]) as AnyJob, stored(spotJob()))).job).toEqual(wrote([station, station]));
+  });
+
+  it('refuses a Job that names a later Stage or holds a Flag, and lacks what an earlier Stage writes', () => {
+    const lacking = (job: object, ...fields: string[]) => refusal(withJson(envelope(Object.fromEntries(Object.entries(job).filter(([key]) => !fields.includes(key))))));
+    // done need not name the Stage itself: the Review button shows once the fact-check is done.
+    expect(lacking({ ...handout(), done: ['factcheck'] }, 'plan', 'numbering')).toMatch(/\(see numbering\)/);
+    expect(lacking({ ...handout(), done: ['papers', 'pages', 'build', 'factcheck'] }, 'plan')).toMatch(/\(see plan\)/);
+    expect(lacking({ ...handout(), done: ['plan', 'papers', 'pages', 'build', 'factcheck'] }, 'numbering')).toMatch(/\(see numbering\)/);
+    expect(lacking({ ...caseJob(), done: ['factcheck'] }, 'plan')).toMatch(/\(see plan\)/);
+    expect(lacking({ ...caseJob(), done: ['slides'] }, 'flow')).toMatch(/\(see flow\)/);
+    expect(lacking({ ...deck(), done: ['cards'] }, 'plan')).toMatch(/\(see plan\)/);
+    expect(refusal(withJson(envelope({ ...spotJob(), done: ['factcheck'] })))).toMatch(/\(see written\)/);
+    // The Review screen opens any handout that holds a Flag, whatever its done says.
+    expect(lacking({ ...handout(), done: [] }, 'plan')).toMatch(/\(see plan\)/);
+    expect(lacking({ ...handout(), done: [], flags: [], reviews: [] }, 'plan', 'numbering')).toMatch(/missing 10 of the 10 files/);
+    // A handout the Review screen marked exported, with every earlier Stage's output, is as the Studio made it.
+    const exported: HandoutJob = { ...handout(), done: [...handout().done, 'export'] };
+    expect(unpackJob(packJob(exported, stored(exported))).job).toEqual(exported);
+  });
+
+  it('opens a Job exported before a Stage ran, which holds no output of it yet', () => {
+    const fresh: HandoutJob = { ...handout(), done: [], numbering: undefined, plan: undefined, flags: [], reviews: [] };
+    const numbered: HandoutJob = { ...fresh, done: ['inventory'], numbering: handout().numbering };
+    const planned = { ...caseJob(), done: ['web', 'plan'], flow: undefined } as AnyJob;
+    const started = { ...deck(), done: [], plan: undefined } as AnyJob;
+    for (const job of [fresh, numbered, planned, started]) expect(unpackJob(packJob(job, stored(job))).job.done).toEqual(job.done);
+  });
+
   it('refuses a link that is not a web page, which the Review screen would open', () => {
     const job = { ...handout(), published: { url: 'javascript:alert(1)', at } };
     expect(refusal(withJson(envelope(job)))).toMatch(/\(see published\.url\)/);
@@ -202,7 +255,7 @@ describe('the ZIP file name', () => {
     expect(zipName(handout())).toBe('hematology-year-2-heme-metabolism.knowsis.zip');
     expect(zipName(deck())).toBe('cvs-i-deck.knowsis.zip');
     expect(zipName(lecture())).toBe('cvs-ep-1.knowsis.zip');
-    expect(zipName(caseJob())).toBe('cvs-i-case-4-case.knowsis.zip');
+    expect(zipName(caseJob())).toBe('cvs-i-case-4-acute-limb-ischemia.knowsis.zip');
     expect(zipName(spotJob())).toBe('ns-i-mock-spot-82.knowsis.zip');
   });
 });
