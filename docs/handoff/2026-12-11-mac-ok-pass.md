@@ -10,8 +10,7 @@ The pitch is on 15 to 18 Dec 2026.
 - **CI runs on GitHub's machines.** The `CI_RUNNER` variable is deleted, so the workflow falls back to `ubuntu-latest`. A run takes 15 to 20 minutes. The last note's section on a self-hosted runner in WSL is not needed; [../ci.md](../ci.md) "Where it runs" still says how to go back.
 - **The screen suite is not run on this PC.** The owner declined a local Playwright run and said to use CI. For a test that must fail first, push the test-only commit alone, read the red run, then push the fix. Unit tests, builds and the Companion's pytest run locally as before.
 - **"Knowsis Local" is now "the Knowsis App"** (#368): written Knowsis™ App where the name stands as a name (`APP` in `apps/web/src/brand.ts`), "the Knowsis App" in sentences. The glossary lists the old name under _Avoid_.
-- One run for `main` from 10 Dec, 09:02 UTC (48510383780), still waits for the old runner `knowsis-pc-9070xt`. It can be cancelled.
-- A push to `main` cancels the run of the push before it, so after several merges in a row only the last merge's run on `main` finishes. Each PR's own run is the one `scripts/land.sh` reads.
+- **`main`'s own CI run has not finished for any merge since 10 Dec, 09:02 UTC.** Run 48510383780 from that push still waits for the old runner `knowsis-pc-9070xt`, and it holds `main`'s place in the workflow's `concurrency` group (`cancel-in-progress` is off for `main`). Every later push to `main` waits behind it and is cancelled by the next push. Cancel it with `gh run cancel 48510383780`; this session did not, because it did not start that run. Each PR's own run, on the PR merged with `main`, was green before its merge, and that is the run `scripts/land.sh` reads.
 
 ## What landed
 
