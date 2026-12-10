@@ -142,7 +142,7 @@ The optional Python program on a person's computer that fetches video from any s
 _Avoid_: engine, backend, server
 
 **Run mode**:
-Knowsis Web (the app on GitHub Pages, keys in the browser) or the Knowsis App (the app on a person's own computer with the Companion, the downloadable version; written Knowsis™ App where it stands as a name).
+Knowsis Web (the app on GitHub Pages, keys in the browser) or the Knowsis App (the downloadable version, on a person's own computer with the Companion; written Knowsis™ App where it stands as a name).
 _Avoid_: deployment, edition, Knowsis Local
 
 **Skill Pack**:

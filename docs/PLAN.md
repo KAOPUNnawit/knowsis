@@ -11,7 +11,7 @@ Four decisions change what I build first, and each row carries my recommendation
 | # | Decision | My recommendation | Alternatives | Why |
 | --- | --- | --- | --- | --- |
 | 1 | How Knowsis is built and delivered | Local-first web app: one TypeScript app served free from Vercel at knowsis.vercel.app (paste your own key, no install), plus the same app on your computer with a small Python Companion for any-source video, local Whisper, local models and ChatGPT sign-in | A local Python app only, built on your detector; or a hosted service with accounts | No server to pay for or maintain, zero install for judges and classmates, and the heavy work stays local |
-| 2 | How subscriptions work | API keys and local models; ChatGPT Plus/Pro through OpenAI's official Sign in with ChatGPT in Local mode; Claude and Gemini plans through a Knowsis Skill Pack run inside Claude Code, claude.ai, Antigravity or Gemini CLI | API keys and local models only; or skip ChatGPT sign-in until it leaves preview | Anthropic and Google ban subscription logins in third-party apps; the Skill Pack keeps those users within the rules |
+| 2 | How subscriptions work | API keys and local models; ChatGPT Plus/Pro through OpenAI's official Sign in with ChatGPT in the Knowsis App; Claude and Gemini plans through a Knowsis Skill Pack run inside Claude Code, claude.ai, Antigravity or Gemini CLI | API keys and local models only; or skip ChatGPT sign-in until it leaves preview | Anthropic and Google ban subscription logins in third-party apps; the Skill Pack keeps those users within the rules |
 | 3 | What the pitch demo shows | Three live slices: Handout ProMax with a second-model fact-check and review; Lecture AI from a YouTube link; switching from a cloud model to a local model on your PC | Handout ProMax only; or all four pillars at a basic level | Shows the key pillar, the fact-check story and model freedom within 7 minutes and 8 build days |
 | 4 | Repo name, visibility, license | KAOPUNnawit/knowsis, public, MIT for code; your private prompts move in and become public; the drama list stays CC BY-SA with attribution | Private until the pitch; or public code with your prompts kept in their private repos | Judges can read real code; OpenAI's sign-in program targets open-source apps; Fandom and Wikipedia text requires CC BY-SA |
 
@@ -78,14 +78,14 @@ Every pipeline asks for a role (writer, verifier, transcriber), never a specific
 
 | Connection | Where it works | Rules and notes |
 | --- | --- | --- |
-| Anthropic API key | Web and Local | Pay as you go; PDF page citations, prompt caching, batches at half price |
-| OpenAI API key | Web and Local | Pay as you go; Responses API, structured outputs |
-| Gemini API key | Web and Local | Small free tier; reads public YouTube links directly |
-| OpenRouter key | Web and Local | One key for many models, some free |
-| ChatGPT Plus/Pro plan | Local | Official Sign in with ChatGPT (preview); open-source, locally hosted apps only |
+| Anthropic API key | Knowsis Web and the Knowsis App | Pay as you go; PDF page citations, prompt caching, batches at half price |
+| OpenAI API key | Knowsis Web and the Knowsis App | Pay as you go; Responses API, structured outputs |
+| Gemini API key | Knowsis Web and the Knowsis App | Small free tier; reads public YouTube links directly |
+| OpenRouter key | Knowsis Web and the Knowsis App | One key for many models, some free |
+| ChatGPT Plus/Pro plan | The Knowsis App | Official Sign in with ChatGPT (preview); open-source, locally hosted apps only |
 | Claude Pro/Max plan | Skill Pack inside Claude Code or claude.ai | Not allowed inside Knowsis itself |
 | Google AI Pro/Ultra plan | Skill Pack inside Antigravity or Gemini CLI | Not allowed inside Knowsis itself; account suspensions reported |
-| Ollama, LM Studio, llama.cpp, vLLM | Local | Free; OpenAI-style API, and Ollama and llama.cpp also Anthropic-style |
+| Ollama, LM Studio, llama.cpp, vLLM | The Knowsis App | Free; OpenAI-style API, and Ollama and llama.cpp also Anthropic-style |
 
 Three ways to run the same pipelines:
 
@@ -166,7 +166,7 @@ Upload a lecture PDF and your past papers, and get a GoodNotes-ready handout plu
 
 **Specialty profiles:** one data file per field sets subject colours, exam labels (AC, USMLE, national licensing), language layers, hook sources and citation rules. MDCU medicine is the first profile; dentistry, pharmacy, nursing or engineering need a new file, not new code.
 
-**Batch:** a whole block of 10–20 lectures runs in Local mode, one PDF per lecture.
+**Batch:** a whole block of 10–20 lectures runs in the Knowsis App, one PDF per lecture.
 
 ## Pillar 4: Playground and premade prompts
 
@@ -176,7 +176,7 @@ Describe a game or study tool in plain English, watch it appear in a live previe
 2. **Build:** a coder model writes a static site (HTML, CSS, JavaScript, plus vendored libraries such as three.js) into a sandboxed workspace.
 3. **Preview:** the site runs in a sandboxed frame, and its console errors go back to the model automatically.
 4. **Iterate:** chat changes until it works.
-5. **Publish:** sign in to GitHub (Local mode) or paste a fine-grained token, name the repo, and the app creates it and turns on Pages. A ZIP download with step-by-step Pages instructions is the fallback.
+5. **Publish:** sign in to GitHub (the Knowsis App) or paste a fine-grained token, name the repo, and the app creates it and turns on Pages. A ZIP download with step-by-step Pages instructions is the fallback.
 
 **Premade gallery**, each built from your prompt plus its engine: a PFT-style 3D maze, Interactive Case Presentation, Demo Spot Q&A PDF, Anki deck, a Roblox question bank (the sheet the Anatomy Zombie Quiz loads), a quiz show, flashcards and an escape room. Anatomy Spot Trainer joins in Phase 3.
 
@@ -206,8 +206,8 @@ knowsis/
 
 - **TypeScript side:** pnpm workspaces, Vue 3 + Vite, Lit for the kit's web components, Zod schemas, AI SDK 7, Vitest, Playwright for browser checks, GitHub Actions (typecheck, test, build, deploy the web app to Pages).
 - **Python side:** Python 3.12 with uv, FastAPI, PyAV, yt-dlp with Deno, faster-whisper and whisper.cpp, PyMuPDF, Playwright, ruff and pytest.
-- **Storage:** IndexedDB in the browser and a projects folder in Local mode; any project exports and imports as a ZIP.
-- **Keys:** browser storage in Web mode and the OS keychain through the Companion in Local mode. Keys go only to the provider, because Knowsis has no server of its own.
+- **Storage:** IndexedDB in the browser and a projects folder in the Knowsis App; any project exports and imports as a ZIP.
+- **Keys:** browser storage in Knowsis Web and the OS keychain through the Companion in the Knowsis App. Keys go only to the provider, because Knowsis has no server of its own.
 
 ## Roadmap
 
@@ -274,7 +274,7 @@ The biggest risk is time: 8 build days before the pitch. Every other risk below 
 | 8 build days before the pitch | A strict slice order, jobs pre-run before going on stage, and a backup screen recording |
 | A model refuses medical content | Retry on the fallback model or the other family, with a flag shown in the app |
 | YouTube blocks downloads | Gemini reads public links directly; browser cookies for unlisted videos; file upload as the last resort |
-| The Gemini free tier is too small | The Budget preset, Local mode, and the batch API for large jobs |
+| The Gemini free tier is too small | The Budget preset, the Knowsis App, and the batch API for large jobs |
 | ROCm breaks on Windows | The whisper.cpp and llama.cpp Vulkan builds; Ubuntu or WSL2 for training |
 | Faculty slides published publicly | Private repos by default, a warning in the publish step, and faculty sign-off before anything goes public |
 | Scope creep across four pillars, a kit and training | One pillar at a time, engines reused, and the Build-less rung named in every PR |
