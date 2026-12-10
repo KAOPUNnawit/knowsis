@@ -349,7 +349,7 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
     const written = current.pages.flatMap((p) => (p ? [p] : []));
     if (current.summaries.length === 0) {
       const { summaries, problems, answers } = await writeSummaries(deps.gateway, { topics: plan.topics, pages: written });
-      current = { ...current, summaries, issues: [...current.issues, ...problems.map((message) => ({ stage: 'pages' as const, message }))], log: [...current.log, ...logAnswers('pages', answers, clock(deps), 'sum')] };
+      current = { ...current, summaries, issues: [...current.issues, ...problems.map((message) => ({ stage: 'pages' as const, message: `Summary pages: ${message}` }))], log: [...current.log, ...logAnswers('pages', answers, clock(deps), 'sum')] };
       await deps.save(current);
     }
     if (job.profile.hooks && deps.dramas?.length && current.hooks.length === 0) {
@@ -397,9 +397,12 @@ const RUNNERS: Partial<Record<Stage, Runner>> = {
       for (const { topic } of fixable) {
         const answer = await shortenTopicPage(deps.gateway, pages[topic]!, current.plan!.topics[topic]!);
         calls.push(...logAnswers('build', [answer], clock(deps), `t${topic + 1}`));
-        // A shortened page that breaks a citation rule or joins facts with " · " is worse than a long one: keep the long one.
+        // A shortened page that newly breaks a citation rule or newly joins facts with " · " is worse than a long one:
+        // keep the long one. A problem the long page already has does not count against the shorter page.
         const items = current.pool.filter((item) => item.topic === topic + 1);
-        if (checkTopicPage(answer.data, current.plan!.topics[topic]!, items).every((p) => !p.includes('cites PDF page') && !p.includes(JOINS_FACTS))) {
+        const worse = (page: TopicPage) => checkTopicPage(page, current.plan!.topics[topic]!, items).filter((p) => p.includes('cites PDF page') || p.includes(JOINS_FACTS));
+        const had = new Set(worse(pages[topic]!));
+        if (worse(answer.data).every((p) => had.has(p))) {
           pages[topic] = answer.data;
           notes.push(`Topic ${topic + 1} ran long; the writer shortened it.`);
         }
