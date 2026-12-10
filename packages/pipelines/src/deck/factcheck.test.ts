@@ -198,13 +198,15 @@ describe('deck fact-check', () => {
       answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'CN <b>X</b>' } : a))],
     };
     const before = shown(open);
-    // In one line, the full stop after "X" may be an initial's, as in "Treat H. Pylori", so that fix is refused (#324).
-    await expect(decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', undefined, open)).rejects.toThrow('the full stop after "CN X" may end the answer');
-    const after = shown(await decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', 'Answer:\nCN X\nThe vagus carries the aortic arch afferents.', open));
+    const after = shown(await decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', undefined, open));
     expect((after.item as { ans: string }).ans).toContain('CN <b>X</b>');
     expect(after.item).toMatchObject({ flag: 'The recalled stem may have named the aortic arch.' });
     expect(before.thai).toBeDefined();
     expect(after.thai).toEqual(before.thai);
+    // Typed in the line form, the fix keeps them too.
+    const typed = shown(await decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', 'Answer:\nCN X\nThe vagus carries the aortic arch afferents.', open));
+    expect((typed.item as { ans: string }).ans).toContain('CN <b>X</b>');
+    expect(typed.thai).toEqual(before.thai);
   });
 
   it('keeps an open item’s marked answer and Thai reasons when a fix repeats an answer with a full stop inside without its marks', async () => {

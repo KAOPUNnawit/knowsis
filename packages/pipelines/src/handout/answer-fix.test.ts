@@ -304,15 +304,30 @@ ${reason}`;
     expect(HANDOUT.stored(HANDOUT.save(job, 'Answer:\nVitamin K\nSee slide 3.'))).toMatchObject({ answer: 'Vitamin K', explanation: 'See slide 3.' });
   });
 
+  // A word that takes a letter or a numeral as a name: the full stop after that capital ends the answer, as on main.
+  it.each([
+    'Vitamin K', 'Vit K', 'Factor X', 'Hepatitis B', 'Hep B', 'Type I', 'CN X', 'Category X', 'Group A', 'Class I', 'Grade I', 'Stage I',
+    'Protein C', 'Hemophilia A', 'Haemophilia B', 'Influenza A',
+  ])('stores "%s" typed in one line before a reason that opens with a capital, on the handout and in the deck', (answer) => {
+    const fixed = <J>(p: WritePath<J>) => p.stored(p.save(p.job('West Nile virus', null, 'Old reason.'), `Answer: ${answer}. See slide 3.`));
+    for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toMatchObject({ answer, explanation: 'See slide 3.' });
+  });
+
+  it('still refuses an initial after a word that names no letter, as in "Treat H. Pylori" and "Described by J. Snow"', () => {
+    for (const [named, rest] of [['Treat H', 'Pylori'], ['Described by J', 'Snow']]) {
+      const said = <J>(p: WritePath<J>) => attempt(p, p.job('West Nile virus', null, 'Old reason.'), `Answer: ${named}. ${rest}. See slide 3.`);
+      for (const s of [said(HANDOUT), said(DECK)]) expect(s).toContain(`the full stop after "${named}" may end the answer or be part of it.`);
+    }
+  });
+
   it('keeps the longest old answer a fix repeats whole, so "Staph. Aureus", stored cut short as "Staph", is the key again', () => {
     const fixed = <J>(p: WritePath<J>) => p.stored(p.save(p.job('Staph', 'Staph. Aureus', 'Old reason.'), 'Answer: Staph. Aureus. See slide 3.'));
     for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toMatchObject({ answer: 'Staph. Aureus', explanation: 'See slide 3.', basis: 'key', recallNote: null });
   });
 
-  // The full stop after "K" may be an initial's, as in "Treat H. Pylori", so the line is not the answer whole, nor "Vit. K".
-  it('reads a line under "Answer:" that only starts with an old answer as no old answer, so "Vit. K. Warfarin blocks it" is refused', () => {
-    const fixed = <J>(p: WritePath<J>) => attempt(p, p.job('Vit. K', 'Vit. K', 'Old reason.'), 'Answer:\nVit. K. Warfarin blocks it\nSee slide 3.');
-    for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toContain('the full stop after "Vit. K" may end the answer or be part of it.');
+  it('reads a line under "Answer:" that only starts with an old answer as no old answer, so "Vit. K. Warfarin blocks it" is "Vit. K" and a reason', () => {
+    const fixed = <J>(p: WritePath<J>) => p.stored(p.save(p.job('Vit. K', 'Vit. K', 'Old reason.'), 'Answer:\nVit. K. Warfarin blocks it\nSee slide 3.'));
+    for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toMatchObject({ answer: 'Vit. K', explanation: 'Warfarin blocks it\nSee slide 3.', basis: 'key' });
   });
 });
 
