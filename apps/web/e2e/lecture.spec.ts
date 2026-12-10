@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, everShown, geminiJson, geminiRouter, holdDatabase, silenceModels } from './fixtures.ts';
+import { CORS, SIGNED_OUT, DECK, anthropicRouter, claudeJson, connect, deckPdf, everShown, geminiJson, geminiRouter, holdDatabase, silenceModels } from './fixtures.ts';
 
 const ANALYSIS = {
   title: 'CVS EP.1 สรีรวิทยา',
@@ -464,6 +464,7 @@ test('a link the Companion is still fetching when the saved lectures load stays,
     const path = new URL(route.request().url()).pathname;
     if (path === '/health') return route.fulfill({ json: { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis App' }, headers: CORS });
     if (path === '/capabilities') return route.fulfill({ json: { gpus: [], auto: 'faster-whisper-cpu', whisperCpp: [], cookieBrowsers: ['chrome'] }, headers: CORS });
+    if (path === '/chatgpt') return route.fulfill({ json: SIGNED_OUT, headers: CORS });
     if (route.request().method() === 'POST') return route.fulfill({ json: { id: 'job1' }, headers: CORS });
     if (++polls === 1) return route.fulfill({ json: { status: 'running', progress: 0.5, message: 'Downloading from Google Drive: 50%', segments: [], title: null, durationSec: null }, headers: CORS });
     await done;

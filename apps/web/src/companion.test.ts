@@ -1,0 +1,33 @@
+import { afterEach, expect, it, vi } from 'vitest';
+
+const { readPlan } = vi.hoisted(() => ({ readPlan: vi.fn(async () => true) }));
+vi.mock('./chatgpt.ts', () => ({ readPlan }));
+
+import { detectCompanion } from './companion.ts';
+
+afterEach(() => void vi.unstubAllGlobals());
+
+it('reads the ChatGPT plan once a Companion answers, again once it is gone, and asks nothing more when none ever answered', async () => {
+  const asked: string[] = [];
+  let running = false;
+  vi.stubGlobal('fetch', async (url: string) => {
+    asked.push(url.replace('http://127.0.0.1:8780', ''));
+    if (!running) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify(url.endsWith('/health') ? { version: '0.1.0' } : { gpus: [], auto: null, whisperCpp: [] }));
+  });
+  await detectCompanion();
+  await vi.dynamicImportSettled();
+  expect(asked).toEqual(['/health']);
+  expect(readPlan).not.toHaveBeenCalled();
+
+  running = true;
+  await detectCompanion();
+  await vi.dynamicImportSettled();
+  expect(readPlan).toHaveBeenCalledTimes(1);
+
+  // Read once more when the Companion stops, which forgets the plan (chatgpt.ts).
+  running = false;
+  await detectCompanion();
+  await vi.dynamicImportSettled();
+  expect(readPlan).toHaveBeenCalledTimes(2);
+});

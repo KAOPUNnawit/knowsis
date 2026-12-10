@@ -110,6 +110,8 @@ export const claudeJson = (data: unknown, model = 'claude-opus-5-5') => ({
 });
 
 export const CORS = { 'access-control-allow-origin': '*' };
+/** The Companion's answer to who is signed in with ChatGPT, which the Studio asks once a Companion answers. */
+export const SIGNED_OUT = { signedIn: false, email: null, planUsage: false };
 
 /** A 40-slide lecture: title, 38 content slides (some with Thai notes), references. Every slide prints its number. */
 export const LONG_DECK = Array.from({ length: 40 }, (_, i) => {

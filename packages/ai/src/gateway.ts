@@ -65,13 +65,15 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
         result = await patiently(() =>
           generateText({
             model: languageModel(choice, connections, fetch),
-            system: request.system,
+            // The plan takes system text as `instructions` only (see providerOptions).
+            ...(choice.provider === 'chatgpt' ? {} : { system: request.system }),
             messages: [{ role: 'user', content }],
             output: Output.object({ schema: request.schema }),
-            providerOptions: providerOptions(choice),
+            providerOptions: providerOptions(choice, request.system),
             // Room for adaptive thinking plus the answer; page data itself is a few thousand tokens.
             maxOutputTokens: 32_000,
-            maxRetries: 2,
+            // A plan request is not sent again: each spends the plan, and may wait out the Companion's 30-minute deadline.
+            maxRetries: choice.provider === 'chatgpt' ? 0 : 2,
             ...(request.signal ? { abortSignal: request.signal } : {}),
           }),
         );
@@ -350,14 +352,28 @@ export function languageModel(choice: ModelChoice, connections: Connections, fet
       }
       return createOpenAICompatible({ name: 'local', baseURL, supportsStructuredOutputs: true, ...withFetch })(choice.model);
     }
+    case 'chatgpt': {
+      const baseURL = connections.chatgpt?.baseURL;
+      if (!baseURL) throw new GatewayError('missing-key', `Sign in with ChatGPT in AI connections to use ${describeChoice(choice)}.`, 'chatgpt');
+      // A request the Companion never answered, told apart from an answer the library could not read; a cancel stays as it is.
+      const send: typeof globalThis.fetch = (input, init) =>
+        (fetch ?? globalThis.fetch)(input, init).catch((error: unknown) => {
+          throw init?.signal?.aborted ? error : new GatewayError('not-running', 'The Knowsis App did not answer. Start the Knowsis App on this computer and try again.', 'chatgpt');
+        });
+      // The Companion adds the person's token to each request; this placeholder is all the Studio sends in its place.
+      return createOpenAI({ baseURL, apiKey: 'chatgpt-plan', fetch: send }).responses(choice.model);
+    }
     case 'companion':
       throw new GatewayError('needs-local', `${describeChoice(choice)} runs in the Knowsis App, through the Companion.`, 'companion');
   }
 }
 
-function providerOptions(choice: ModelChoice) {
+function providerOptions(choice: ModelChoice, system?: string) {
   const { effort } = choice;
   switch (choice.provider) {
+    case 'chatgpt':
+      // OpenAI's terms for plan usage: nothing is stored, and system text arrives as `instructions`, never as an input item.
+      return { openai: { store: false, ...(system ? { instructions: system } : {}), ...(effort ? { reasoningEffort: effort } : {}) } };
     case 'anthropic':
       // 'default' lets the API retry a classifier refusal on the Claude model Anthropic recommends for it.
       return { anthropic: { fallbacks: 'default' as const, ...(effort ? { effort } : {}) } };
@@ -426,12 +442,35 @@ function apiErrorOf(error: unknown): APICallError | undefined {
   return APICallError.isInstance(error) ? error : APICallError.isInstance(last) ? last : undefined;
 }
 
+/** The Companion answers a ChatGPT-plan request that failed with a plain sentence in `detail`; that sentence is what the person reads. */
+function explainPlan(apiError: APICallError, status: number, choice: ModelChoice): GatewayError {
+  let said: unknown;
+  try {
+    said = (JSON.parse(apiError.responseBody ?? '') as { detail?: unknown }).detail;
+  } catch {
+    // Not the Companion's JSON: the provider library's own words stand in.
+  }
+  // FastAPI's own 404 is a Companion from before the plan's routes; OpenAI's is a model the plan does not serve.
+  const message =
+    status === 404 && (typeof said !== 'string' || said === 'Not Found')
+      ? `ChatGPT has no model called ${choice.model} for this plan, or this Knowsis App cannot send requests to it yet. Pick another model for this Role, or update the Knowsis App.`
+      : typeof said === 'string' && said ? said : apiError.message;
+  const problem =
+    status === 401 ? 'missing-key' : status === 403 ? 'bad-key' : status === 413 ? 'too-large' : status === 429 ? 'no-credit' : status === 404 ? 'no-model' : status >= 500 ? 'provider-down' : 'unknown';
+  return new GatewayError(problem, message, 'chatgpt');
+}
+
 /** Turns a provider or network failure into a plain-language GatewayError. Never includes the key. */
 export function explain(error: unknown, choice: ModelChoice): GatewayError {
   if (error instanceof GatewayError) return error;
   const { provider } = choice;
   const name = PROVIDERS[provider];
   const apiError = apiErrorOf(error);
+  if (provider === 'chatgpt' && apiError?.statusCode && apiError.statusCode >= 400) return explainPlan(apiError, apiError.statusCode, choice);
+  // A plan request the Companion did not answer is `not-running` already (languageModel); anything else but a cancel is an answer.
+  if (provider === 'chatgpt' && (error as { name?: unknown } | undefined)?.name !== 'AbortError') {
+    return new GatewayError('bad-output', 'The Knowsis App returned an answer Knowsis could not read. Try again, or pick another model for this Role.', provider);
+  }
   // A failed fetch (server down, blocked by the browser, no internet) has no HTTP status.
   if (!apiError || apiError.statusCode == null) {
     if (provider === 'local') {

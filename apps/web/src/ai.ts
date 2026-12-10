@@ -14,6 +14,8 @@ const Choices = z.object({
   preset: z.string().default(AUTOMATIC_ID),
   overrides: z.partialRecord(Role, ModelChoice).default({}),
   localModels: z.array(z.string()).default([]),
+  /** The models the person's ChatGPT plan listed when it was last read (chatgpt.ts). Never stored. */
+  planModels: z.array(z.string()).default([]),
 });
 type Choices = z.infer<typeof Choices>;
 
@@ -27,13 +29,14 @@ function load<T>(key: string, schema: z.ZodType<T>, fallback: T): T {
   return fallback;
 }
 
+// The ChatGPT plan's Connection and models are not stored: they hold only while the Companion says the plan is usable.
 export const ai = reactive({
-  connections: load<Connections>('synapse.connections', Connections, {}),
+  connections: load<Connections>('synapse.connections', Connections.omit({ chatgpt: true }), {}),
   choices: load<Choices>('synapse.ai', Choices, Choices.parse({})),
 });
 
-watch(() => ai.connections, (value) => localStorage.setItem('synapse.connections', JSON.stringify(value)), { deep: true });
-watch(() => ai.choices, (value) => localStorage.setItem('synapse.ai', JSON.stringify(value)), { deep: true });
+watch(() => ai.connections, ({ chatgpt: _, ...kept }) => localStorage.setItem('synapse.connections', JSON.stringify(kept)), { deep: true });
+watch(() => ai.choices, ({ planModels: _, ...kept }) => localStorage.setItem('synapse.ai', JSON.stringify(kept)), { deep: true });
 
 // Judge mode runs the Balanced Preset on Knowsis's account; the person's own keys and choices wait, unchanged.
 const HOSTED: Connections = { anthropic: { hosted: true }, google: { hosted: true } };
@@ -58,7 +61,7 @@ export const preset = computed<Plan>(() => {
   const named = PRESETS.find((p) => p.id === ai.choices.preset);
   if (named) return named;
   const connected = new Set(Object.keys(ai.connections).filter((p) => ai.connections[p as keyof Connections]) as ProviderId[]);
-  const { roles, fallbacks } = automaticRoles(connected, { localModels: ai.choices.localModels });
+  const { roles, fallbacks } = automaticRoles(connected, { localModels: ai.choices.localModels, planModels: ai.choices.planModels });
   return { ...AUTOMATIC, roles, fallbacks };
 });
 export const roles = computed<Partial<Roles>>(() => ({ ...preset.value.roles, ...(judging.value ? {} : ai.choices.overrides) }));
