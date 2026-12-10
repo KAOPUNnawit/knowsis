@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type Page, type Route, expect, test } from '@playwright/test';
-import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiJson, geminiRouter } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, connect, deckPdf, everShown, geminiJson, geminiRouter, holdDatabase, silenceModels } from './fixtures.ts';
 
 const PLANNER = 'https://api.anthropic.com/**';
 const base64 = (file: string) => readFileSync(new URL(`../public/samples/${file}`, import.meta.url)).toString('base64');
@@ -278,6 +278,73 @@ test('a screen reader hears a whole turn Stage by Stage, and nothing more after 
   expect(heard).toContain('Inventory and numbering…');
   expect(heard.at(-1)).toMatch(/^Checking claims: part (\d+) of \1$/);
   expect(heard).not.toContain('Running…');
+});
+
+const olderHandout = {
+  id: 'h-older', kind: 'handout', title: 'An older handout', createdAt: '2026-01-01T00:00:00.000Z', done: [],
+  source: { id: 'h-older', name: 'Older.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] },
+};
+
+test('a handout started before the saved handouts have loaded stays on screen when they load, and no older one shows', async ({ page, browser }) => {
+  await connect(page);
+  await silenceModels(page);
+  const olderShown = await everShown(page, 'An older handout');
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [olderHandout.id]: olderHandout });
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  // The saved handouts load while the lecture is still being read, as on a slow disk with a long PDF.
+  const readLecture = await holdRead(page);
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  const reading = page.getByRole('status').filter({ hasText: 'Reading heme.pdf' });
+  await expect(reading).toBeVisible();
+
+  await loadSavedHandouts();
+  await expect(reading).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax™');
+  await readLecture();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('heme', { timeout: 60_000 });
+  expect(await olderShown()).toBe(false);
+});
+
+test('a lecture picked before the saved handouts have loaded stays in the form when they load', async ({ page, browser }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older handout');
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [olderHandout.id]: olderHandout });
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+
+  await loadSavedHandouts();
+  await expect(page.getByRole('button', { name: 'Start the handout' })).toBeEnabled();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax™');
+  expect(await olderShown()).toBe(false);
+});
+
+test('a sample tapped before the saved handouts have loaded stays on screen when they load, and no older handout shows', async ({ page }) => {
+  await connect(page);
+  await silenceModels(page);
+  const olderShown = await everShown(page, 'An older handout');
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [olderHandout.id]: olderHandout });
+  await page.goto('#/handout');
+  await page.getByRole('button', { name: 'Medicine', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /cardiac-cycle|Medicine/ })).toBeVisible({ timeout: 30_000 });
+
+  await loadSavedHandouts();
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Handout ProMax™', { timeout: 60_000 });
+  expect(await olderShown()).toBe(false);
+});
+
+test('a subject block chosen before the saved handouts have loaded stays when they load', async ({ page }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older handout');
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [olderHandout.id]: olderHandout });
+  await page.goto('#/handout');
+  const subject = page.getByLabel('Subject block (sets the accent colour)');
+  await subject.selectOption({ index: 1 });
+  const chosen = await subject.inputValue();
+
+  await loadSavedHandouts();
+  await expect(subject).toHaveValue(chosen);
+  expect(await olderShown()).toBe(false);
 });
 
 test('a rule problem on the Summary pages is listed without a topic number', async ({ page, browser }) => {

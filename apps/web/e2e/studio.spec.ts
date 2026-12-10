@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect, deckPdf, geminiJson, holdDatabase, paperPdf, silenceModels } from './fixtures.ts';
+import { CORS, claudeJson, connect, deckPdf, everShown, geminiJson, holdDatabase, paperPdf, silenceModels } from './fixtures.ts';
 
 test.setTimeout(90_000);
 
@@ -413,4 +413,64 @@ test('a deck still being read when the saved decks load keeps its reading on scr
   await storePages();
   await expect(page.getByRole('heading', { name: 'Stages', exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('main').getByText('Heme I', { exact: true })).toBeVisible();
+});
+
+const olderDeck = {
+  id: 'd-older', kind: 'deck', createdAt: '2026-01-01T00:00:00.000Z', course: 'An older deck', brand: 'Peer support', papers: [], done: [],
+  sources: [{ id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] }],
+};
+
+test('a sample deck started before the saved decks have loaded stays when they load, and no older deck shows', async ({ page }) => {
+  await connect(page);
+  await silenceModels(page);
+  const olderShown = await everShown(page, 'An older deck');
+  const loadSavedDecks = await holdDatabase(page, 'synapse-decks', 'decks', { [olderDeck.id]: olderDeck });
+  await page.goto('#/tutoring');
+  await page.getByRole('button', { name: 'Medicine', exact: true }).click();
+  const sample = page.getByRole('main').getByText('Sample · The cardiac cycle', { exact: true });
+  await expect(sample).toBeVisible({ timeout: 60_000 });
+
+  await loadSavedDecks();
+  await expect(sample).toBeVisible();
+  expect(await olderShown()).toBe(false);
+});
+
+test('a deck form filled before the saved decks have loaded stays when they load', async ({ page, browser }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older deck');
+  const loadSavedDecks = await holdDatabase(page, 'synapse-decks', 'decks', { [olderDeck.id]: olderDeck });
+  await page.goto('#/tutoring');
+  await page.getByLabel('Course or block').fill('Heme I');
+  await page.getByLabel('Lecture handouts and lab manuals (PDF)').setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+
+  await loadSavedDecks();
+  await expect(page.getByLabel('Course or block')).toHaveValue('Heme I');
+  await expect(page.getByText('1 file chosen')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Build the deck' })).toBeEnabled();
+  expect(await olderShown()).toBe(false);
+});
+
+test('a branding line edited before the saved decks have loaded stays when they load', async ({ page }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older deck');
+  const loadSavedDecks = await holdDatabase(page, 'synapse-decks', 'decks', { [olderDeck.id]: olderDeck });
+  await page.goto('#/tutoring');
+  await page.getByLabel('Branding line').fill('Year 2 tutors');
+
+  await loadSavedDecks();
+  await expect(page.getByLabel('Branding line')).toHaveValue('Year 2 tutors');
+  expect(await olderShown()).toBe(false);
+});
+
+test('a deck file picked before the saved decks have loaded stays when they load', async ({ page, browser }) => {
+  await connect(page);
+  const olderShown = await everShown(page, 'An older deck');
+  const loadSavedDecks = await holdDatabase(page, 'synapse-decks', 'decks', { [olderDeck.id]: olderDeck });
+  await page.goto('#/tutoring');
+  const handouts = page.getByLabel('Lecture handouts and lab manuals (PDF)');
+  await handouts.setInputFiles({ name: 'Heme metabolism.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+
+  await loadSavedDecks();
+  await expect(handouts).toHaveValue(/Heme metabolism\.pdf$/);
+  expect(await olderShown()).toBe(false);
 });

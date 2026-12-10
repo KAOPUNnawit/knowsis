@@ -52,6 +52,10 @@ const nowText = computed(() => {
 });
 const nowProgress = computed(() => now.value?.fraction ?? (writing.value ? writing.value.done / writing.value.topics.length : job.value ? job.value.done.length / STAGES.length : 0));
 
+// Set once the person starts a handout here or picks anything in its form, so the saved handouts read as the screen
+// opens never replace what they began.
+let acted = false;
+
 onMounted(async () => {
   // Home's "Try a sample" names the sample in the address. It leaves the address first, so a reload starts nothing.
   // The screen then shows that sample, or the handout it gave way to, never an older Job.
@@ -64,7 +68,8 @@ onMounted(async () => {
   }
   // A lecture being read is the newest handout but not yet a saved Job, so a screen that names no Job shows it too.
   if (!id || !run || (!sample && (run.job || route.query.job))) {
-    saved.value = opened(await listJobs(), route.query.job);
+    const jobs = await listJobs();
+    if (!acted) saved.value = opened(jobs, route.query.job);
     return;
   }
   // One handout at a time in this tab: a sample tapped on Home while another is read or run opens that one instead.
@@ -153,6 +158,7 @@ async function start(sample?: Sample) {
   // A sample starts alone, whatever lectures the form holds.
   const [lecture, ...more] = sample ? [sample] : lectures.value;
   if (!lecture) return;
+  acted = true;
   error.value = undefined;
   notice.value = undefined;
   // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
@@ -248,7 +254,7 @@ const numberingLine = computed(() => {
 
     <p v-if="reading && !job" class="inset" role="status">{{ reading.step }}</p>
     <HowItWorks v-if="!job || starting" pillar="handout" :open="!job" />
-    <section v-if="!job || starting" class="sheet pad start" aria-labelledby="start-h">
+    <section v-if="!job || starting" class="sheet pad start" aria-labelledby="start-h" @input="acted = true">
       <h2 id="start-h">Start from a lecture PDF</h2>
       <p class="muted">
         Knowsis draws each page in this browser, reads the printed slide numbers, and plans one topic per handout page in

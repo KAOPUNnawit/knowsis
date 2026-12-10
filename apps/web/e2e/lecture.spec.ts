@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, geminiJson, geminiRouter, holdDatabase, silenceModels } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, everShown, geminiJson, geminiRouter, holdDatabase, silenceModels } from './fixtures.ts';
 
 const ANALYSIS = {
   title: 'CVS EP.1 สรีรวิทยา',
@@ -418,6 +418,29 @@ test('a link checked before the saved lectures have loaded keeps its video when 
   await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
 });
 
+test('a link typed before the saved lectures have loaded stays in its field when they load, and the older lecture never shows', async ({ page }) => {
+  const olderShown = await everShown(page, 'An older lecture');
+  const loadSavedLectures = await slowSavedLectures(page);
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByLabel('YouTube link')).toHaveValue('https://youtu.be/QYNaUkXtS-E');
+  await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
+  expect(await olderShown()).toBe(false);
+});
+
+test('with nothing typed, the Lecture screen opens the newest saved lecture and its video once they load', async ({ page }) => {
+  const loadSavedLectures = await slowSavedLectures(page);
+  await page.goto('#/lecture');
+  await expect(page.getByLabel('YouTube link')).toBeVisible();
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('An older lecture');
+  await expect(page.getByText('video OLDERVIDEO1')).toBeVisible();
+});
+
 test('a lecture file picked before the saved lectures have loaded stays when they load', async ({ page }) => {
   const loadSavedLectures = await slowSavedLectures(page);
   await page.route('http://127.0.0.1:8780/**', (route) =>
@@ -458,4 +481,43 @@ test('a link the Companion is still fetching when the saved lectures load stays,
   fetched();
   await expect(page.getByText('NS EP.10 · 3:00 · transcribed on this computer by the Companion')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
+});
+
+test('a lecture started with a handout for spelling hints offers that handout to check against without a reload, and the next one started with none offers the newest', async ({ page }) => {
+  await connect(page);
+  await fakeYouTube(page, { status: 200, json: { title: 'CVS EP.1 Physiology', author_name: 'Academic MDCU82' } });
+  await page.route('https://generativelanguage.googleapis.com/**', (route) =>
+    route.fulfill({ json: geminiJson({ segments: [{ start: 0, end: 5, text: 'สวัสดีครับ วันนี้ติว CVS' }, { start: 600, end: 610, text: 'ต่อไปดู electrolyte แต่ละตัว' }] }), headers: CORS }),
+  );
+  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS }));
+  // Two saved handouts with key terms. The one picked for the lecture is the older, so the newest is not it.
+  const handout = (id: string, title: string, createdAt: string, term: string) => ({
+    id, kind: 'handout', title, createdAt, done: [],
+    source: { id: `src-${id}`, name: `${id}.pdf`, pageCount: 1, pages: [{ page: 1, text: title, landscape: true }] },
+    pages: [{ sections: [{ heading: 'Part 1', bullets: [{ text: `Point with [[${term}]].`, contrast: null, pages: [1] }] }], mnemonic: null, lookalike: null, usmle: null, diagram: null, checks: [], acKey: [] }],
+  });
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', {
+    'h-newer': handout('h-newer', 'A newer handout', '2026-12-07T11:00:00.000Z', 'term one'),
+    'h-picked': handout('h-picked', 'The picked handout', '2026-12-07T10:00:00.000Z', 'term two'),
+  });
+  await page.goto('#/lecture');
+  await loadSavedHandouts();
+  await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
+  await page.getByLabel('Handout, for spelling hints (optional)').selectOption('h-picked');
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 สรีรวิทยา', { timeout: 30_000 });
+
+  await page.getByRole('button', { name: /^Flags/ }).click();
+  await expect(page.getByLabel('Handout to check against')).toHaveValue('h-picked');
+
+  // A second lecture on the same screen, started with no handout, is offered the newest one, as a reload offers it.
+  await page.getByRole('button', { name: 'New lecture' }).click();
+  await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=SECOND0000a');
+  await page.getByLabel('Handout, for spelling hints (optional)').selectOption('');
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
+  await expect(page.getByText('video SECOND0000a')).toBeVisible();
+  await page.getByRole('button', { name: /^Flags/ }).click();
+  await expect(page.getByLabel('Handout to check against')).toHaveValue('h-newer');
 });

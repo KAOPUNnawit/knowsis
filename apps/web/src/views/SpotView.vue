@@ -38,7 +38,8 @@ const numbers = computed(() => (job.value && !next.value ? numbersLine(jobNumber
 const printLock = computed(() => (job.value ? spotPrintLock(job.value) : ''));
 const openFlags = computed(() => job.value?.flags.filter((f) => !job.value!.reviews.some((r) => r.flagId === f.id)).length ?? 0);
 
-// Set once the person starts a spot test here, so the saved spot tests read as the screen opens never replace it.
+// Set once the person starts a spot test here or types or picks anything in its form, so the saved spot tests read as
+// the screen opens never replace what they began.
 let acted = false;
 
 onMounted(async () => {
@@ -164,7 +165,7 @@ async function print() {
   <p v-if="job?.done.includes('factcheck') && printLock" class="inset lock" role="status">{{ printLock }}</p>
   <p v-if="readNote" class="inset" role="status">{{ readNote }}</p>
 
-  <section v-if="!job || starting" class="sheet pad start" aria-labelledby="spot-start-h">
+  <section v-if="!job || starting" class="sheet pad start" aria-labelledby="spot-start-h" @input="acted = true">
     <h2 id="spot-start-h">Start from the key and the handouts</h2>
     <p class="muted">Each PDF is read in this browser. The files stay on this device.</p>
     <label class="field"><span>Answer key (PDF, one station a page)</span><input type="file" accept="application/pdf" :disabled="running" @change="pickKey" /></label>

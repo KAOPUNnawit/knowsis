@@ -71,8 +71,8 @@ const t = (sec: number) => stamp(Math.floor(sec));
 const canFetch = computed(() => !!local.capabilities?.cookieBrowsers);
 const browserName = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
-// Set once the person checks a link, picks a file or has the Companion fetch a link here, so the saved lectures read as
-// the screen opens never replace what they started, nor its video.
+// Set once the person types or picks anything in the form, checks a link or has the Companion fetch one here, so the
+// saved lectures read as the screen opens never replace what they started, nor its video.
 let acted = false;
 
 onMounted(async () => {
@@ -211,6 +211,8 @@ async function start() {
     durationSec,
     ...(handout ? { handout } : {}),
   });
+  // As the first read does for a saved lecture: the handout picked for it is the one offered to check it against, or the newest when none was picked.
+  checkWith.value = handout?.id ?? sources.value[0]?.id ?? '';
   checked.value = undefined;
   await saveLecture(job.value);
   await run();
@@ -326,7 +328,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
   </header>
 
   <HowItWorks v-if="!job || starting || checked || localFile" pillar="lecture" :open="!job" />
-  <form v-if="!job || starting || checked || localFile" class="sheet pad start" @submit.prevent="check">
+  <form v-if="!job || starting || checked || localFile" class="sheet pad start" @submit.prevent="check" @input="acted = true">
     <label class="field">
       <span>{{ canFetch ? 'YouTube link, or any lecture link' : 'YouTube link' }}</span>
       <input v-model="link" class="select" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" required />
