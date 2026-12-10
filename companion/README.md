@@ -31,3 +31,13 @@ Knowsis Studio finds the Companion on its own and switches to Knowsis Local: lec
 `POST /transcribe` also takes a `link` (instead of `file` or `path`): an unlisted or public YouTube video, a Google Drive file, a direct media file, an HLS `.m3u8` stream or an MDCU E-Learning page. The Companion fetches the audio with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), then transcribes it like any file; `GET /transcribe/{id}` reports the download and the transcription as one progress bar, and answers `title` and `durationSec` once the link is read.
 
 For a video that needs a sign-in, send `browser` (one of `cookieBrowsers` in `GET /capabilities`). yt-dlp reads that browser's own cookies inside the Companion. The Companion never sends them to the page, saves them or logs them, and every error shown to the person is the Companion's own sentence, never yt-dlp's text. MDCU E-Learning and Google Drive links resolve the way [docchula/el-player](https://github.com/docchula/el-player) (GPL-3.0) does.
+
+## Sign in with ChatGPT
+
+The Companion can sign a person in to their own ChatGPT account with OpenAI's flow for apps that run on a person's computer: the browser opens OpenAI's page, the person agrees there, and OpenAI sends the browser back to `http://127.0.0.1:8780/auth/callback` with a one-use code that the Companion exchanges (PKCE, no client secret and no API key). `POST /chatgpt/sign-in` answers the address of OpenAI's page, `GET /chatgpt` says whether someone is signed in, with which email and whether the sign-in includes ChatGPT plan usage, and `POST /chatgpt/sign-out` ends it. No endpoint answers a token. This part only signs in and out; using the sign-in for AI arrives with the second part of issue #61.
+
+The sign-in is kept in one file, `chatgpt.json`, in `~/.knowsis` (or the folder named by `KNOWSIS_HOME`), readable only by its owner where the system has file modes (`0600`). It holds this computer's id for OpenAI, the client id OpenAI issued, the account's email and the tokens. Tokens are never logged, never put in an address and never sent to Knowsis Studio.
+
+To sign out, call `POST /chatgpt/sign-out` (`curl -X POST http://127.0.0.1:8780/chatgpt/sign-out`). The Companion asks OpenAI to revoke the sign-in and removes the tokens from the file; `"revoked": false` in the answer means the tokens are gone from this computer but OpenAI did not confirm. Deleting `chatgpt.json` also signs this computer out, without telling OpenAI.
+
+The Companion uses OpenAI's official flow only, under Knowsis's own name. It never reads Codex's files or another app's sign-in ([ADR 0002](../docs/adr/0002-subscriptions-through-official-routes-only.md)).
