@@ -51,7 +51,7 @@ SET=cvs-ep1 PRESET=balanced pnpm --filter @knowsis/evals eval   # live and paid;
 
 ## Two machines
 
-- Issues carry `mac-ok` (no GPU needed) or `pc-only` (needs the RX 9070 XT PC: local speech-to-text, local models, training, large evaluations).
+- Issues carry `mac-ok` (no GPU needed) or `pc-only` (needs a PC with a GPU, the RX 9070 XT or the RTX 3070 Ti: local speech-to-text, local models, training, large evaluations).
 - The newest file in `docs/handoff/` says where work stopped and what to pick up next. `.audit/` (git-ignored) holds the session todo and trail.
 
 ## Agent skills
