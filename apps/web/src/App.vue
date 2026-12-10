@@ -19,6 +19,8 @@ const router = useRouter();
 // finishing its load does not close it, so a menu opened meanwhile stays open.
 const menuOpen = ref(false);
 const reopened = ref(0);
+// The address the person asked for last. A screen that fails after they have moved on says nothing.
+let wanted: string | undefined;
 // A screen opened again is a new mount at the address in view, where the router's scroll rule keeps the place.
 function reopen() {
   reopened.value++;
@@ -44,7 +46,10 @@ async function onLink(event: MouseEvent) {
   const plain = event.button === 0 && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
   if (plain && link.href === `${location.href.split('#')[0]}#${route.path}`) {
     event.preventDefault();
-    if (router.options.history.location === route.fullPath) void router.push(route.fullPath);
+    if (router.options.history.location === route.fullPath) {
+      wanted = route.fullPath;
+      void router.push(route.fullPath);
+    }
   }
   if (!menuOpen.value) return;
   menuOpen.value = false;
@@ -58,10 +63,18 @@ function closeOnLeaving(event: FocusEvent) {
 // A screen's code is fetched when the screen is first opened. When that fails the screen in view stays, so a line says
 // so and offers the address again. The line goes once any screen opens.
 const unloaded = ref<string>();
-router.onError((_error, to) => (unloaded.value = to.fullPath));
+router.beforeEach((to) => void (wanted = to.fullPath));
+router.onError((error, to, from) => {
+  console.error(error);
+  if (to.fullPath !== wanted) return;
+  unloaded.value = to.fullPath;
+  // An address typed in stays in the bar when its screen fails. It goes back to the screen in view, as the router
+  // already puts it back after Back or Forward. On a first load there is no screen in view, and the address stays.
+  if (from !== START_LOCATION && router.options.history.location !== from.fullPath) router.options.history.replace(from.fullPath);
+});
 function retry() {
   const to = unloaded.value!;
-  // An address typed in, or reached by Back, is already in the bar: it is taken again, not added a second time.
+  // On a first load the address is still in the bar: it is taken again, not added a second time.
   const again = router.options.history.location === to ? router.replace(to) : router.push(to);
   // The failure is told by the line; the promise says it a second time.
   again.catch(() => undefined);
@@ -127,15 +140,18 @@ const main = [
         <!-- A screen loads its Job once, so another Job in the address mounts it again, and so does a Recent row whose
              Job the address already names while the screen shows another. -->
         <RouterView :key="`${String(route.query.job ?? '')} ${reopened}`" />
-        <!-- Last in the screen, so it holds to the bottom of the window however far the screen is scrolled. -->
-        <p v-if="refused" class="toast" role="alert">
-          {{ jobStore?.DELETED }}
-          <RouterLink class="btn" to="/library">Open the Library</RouterLink>
-        </p>
-        <p v-if="unloaded" class="toast" role="alert">
-          That screen did not load. Check the connection and try again, or reload the page if it keeps failing.
-          <button class="btn" type="button" @click="retry">Try again</button>
-        </p>
+        <!-- Last in the screen, so the lines hold to the bottom of the window however far the screen is scrolled. A
+             screen's own line is drawn in here too, so the lines stack and none covers another. -->
+        <div id="lines" class="toasts">
+          <p v-if="refused" class="toast" role="alert">
+            {{ jobStore?.DELETED }}
+            <RouterLink class="btn" to="/library">Open the Library</RouterLink>
+          </p>
+          <p v-if="unloaded" class="toast" role="alert">
+            That screen did not load. Check the connection and try again, or reload the page if it keeps failing.
+            <button class="btn" type="button" @click="retry">Try again</button>
+          </p>
+        </div>
       </div>
     </main>
   </div>
