@@ -251,6 +251,20 @@ describe('pages and build Stages', () => {
     expect(built.issues).toEqual([]);
   });
 
+  it('takes no shortened page that adds a dotted line, or a second copy of one, to a long page that already had a " · "', async () => {
+    const old = { text: 'Deficiency of [[⟨PBG deaminase⟩]] · [[port-wine]] urine.', contrast: null, pages: [4, 5] };
+    const dotted: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [old] }] };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, dotted], summaries: summary.pages };
+    const added: TopicPage = { ...dotted, lookalike: null, sections: [{ heading: 'AIP', bullets: [old, { text: 'Attacks follow fasting · ALA synthase is induced.', contrast: null, pages: [4] }] }] };
+    const copied: TopicPage = { ...dotted, lookalike: null, sections: [{ heading: 'AIP', bullets: [old, old] }] };
+    for (const reply of [added, copied]) {
+      const run = deps({ 'handout.shorten': [reply, reply] }, { measure: async () => ({ overflow: [2], diagramErrors: [] }) });
+      const built = await runHandout(written, run.deps, 'build');
+      expect(built.pages[1]).toEqual(dotted);
+      expect(built.issues).toEqual([{ stage: 'build', topic: 2, message: 'Topic 2 is still too long for one A4 page.' }]);
+    }
+  });
+
   it('takes no shortened page whose AC key line joins facts with " · "', async () => {
     const item = { id: 'ac-1', topic: 2, stem: 'Which enzyme is deficient in AIP?', options: null, gloss: null, years: ['AC80'], keyAnswer: 'PBG deaminase', sources: [{ file: 'a', number: '1' }] };
     const line = { id: 'ac-1', answer: 'PBG deaminase', explanation: 'Slide 5 names it.', basis: 'key' as const, recallNote: null };
