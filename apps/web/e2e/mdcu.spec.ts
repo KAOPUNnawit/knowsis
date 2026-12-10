@@ -25,7 +25,7 @@ test('For MDCU holds two large buttons, each opening its Google Drive folder in 
   expect(Math.min(a!.height, b!.height)).toBeGreaterThanOrEqual(140);
   if (viewport!.width >= 1000) expect(a!.y).toBe(b!.y);
   else expect(b!.y).toBeGreaterThanOrEqual(a!.y + a!.height);
-  // No example site is listed here: Miscellaneous and the start screens have them.
+  // No example site is listed here: Examples and the start screens have them.
   await expect(page.locator('a.shot')).toHaveCount(0);
   await expect(page.getByRole('main').getByRole('link')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

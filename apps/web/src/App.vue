@@ -80,7 +80,7 @@ const misc = [
   { to: '/misc', label: 'Examples', preview: false },
 ];
 // Folded when the Studio opens elsewhere; open on any screen of the group, review screens included. The person's own
-// fold or open stays until the route next enters the group.
+// fold or open stays until the route next moves to a screen of the group.
 const inGroup = (path: string) => misc.some((item) => path === item.to || path.startsWith(`${item.to}/`));
 const groupOpen = ref(inGroup(route.path));
 watch(() => route.path, (path) => inGroup(path) && (groupOpen.value = true));
