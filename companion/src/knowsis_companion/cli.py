@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from . import hardware
-from .asr import BACKENDS, NO_BACKEND, AsrOptions, resolve_backend, transcribe, whisper_cpp_variants
+from .asr import BACKENDS, AsrOptions, no_backend, resolve_backend, transcribe, whisper_cpp_variants
 from .models import DEFAULT_PROMPT
 from .transcript import to_json, to_srt, to_txt
 
@@ -18,7 +18,7 @@ def doctor() -> int:
     ok, why = hardware.cuda_status()
     print(f"faster-whisper CUDA: {'OK' if ok else 'not available - ' + why}")
     print("whisper.cpp builds installed:", ", ".join(whisper_cpp_variants()) or "(none)")
-    print("auto backend ->", resolve_backend("auto") or NO_BACKEND)
+    print("auto backend ->", resolve_backend("auto") or no_backend())
     return 0
 
 
@@ -26,7 +26,7 @@ def run_transcribe(args: argparse.Namespace) -> int:
     from .audio import extract_wav  # needs PyAV; imported here so `doctor` works without it
 
     if resolve_backend(args.backend) is None:
-        raise SystemExit(NO_BACKEND)
+        raise SystemExit(no_backend())
     src = Path(args.input)
     out = Path(args.out) / src.stem
     out.mkdir(parents=True, exist_ok=True)
