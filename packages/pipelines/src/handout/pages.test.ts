@@ -228,6 +228,29 @@ describe('pages and build Stages', () => {
     expect(built.issues).toEqual([]);
   });
 
+  it('takes a shortened page that rewords the bullet a " · " contrast of the long page hangs on', async () => {
+    const bullet = { text: 'Deficiency of [[⟨PBG deaminase⟩]] → [[port-wine]] urine.', contrast: 'whereas PCT blisters skin · spares the gut.', pages: [4, 5] };
+    const dotted: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [bullet] }] };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, dotted], summaries: summary.pages };
+    const shorter: TopicPage = { ...dotted, sections: [{ heading: 'AIP', bullets: [{ ...bullet, text: 'Lack of [[⟨PBG deaminase⟩]] → [[port-wine]] urine.' }] }] };
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const run = deps({ 'handout.shorten': [shorter] }, { measure: async () => layouts.shift()! });
+    const built = await runHandout(written, run.deps, 'build');
+    expect(built.pages[1]).toEqual(shorter);
+    expect(built.issues).toEqual([]);
+  });
+
+  it('takes a shortened page that keeps a citation problem the long page already had', async () => {
+    const outside: TopicPage = { ...porphyrias, sections: [{ heading: 'AIP', bullets: [{ text: 'Deficiency of [[⟨PBG deaminase⟩]] → [[port-wine]] urine.', contrast: null, pages: [12] }] }] };
+    const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, outside], summaries: summary.pages };
+    const shorter: TopicPage = { ...outside, lookalike: null };
+    const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
+    const run = deps({ 'handout.shorten': [shorter] }, { measure: async () => layouts.shift()! });
+    const built = await runHandout(written, run.deps, 'build');
+    expect(built.pages[1]).toEqual(shorter);
+    expect(built.issues).toEqual([]);
+  });
+
   it('takes no shortened page whose AC key line joins facts with " · "', async () => {
     const item = { id: 'ac-1', topic: 2, stem: 'Which enzyme is deficient in AIP?', options: null, gloss: null, years: ['AC80'], keyAnswer: 'PBG deaminase', sources: [{ file: 'a', number: '1' }] };
     const line = { id: 'ac-1', answer: 'PBG deaminase', explanation: 'Slide 5 names it.', basis: 'key' as const, recallNote: null };
