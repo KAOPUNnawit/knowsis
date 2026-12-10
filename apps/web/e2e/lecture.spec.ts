@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, geminiJson, geminiRouter, holdDatabase, silenceModels } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, everShown, geminiJson, geminiRouter, holdDatabase, silenceModels } from './fixtures.ts';
 
 const ANALYSIS = {
   title: 'CVS EP.1 สรีรวิทยา',
@@ -416,6 +416,29 @@ test('a link checked before the saved lectures have loaded keeps its video when 
   await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 Physiology');
   await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
+});
+
+test('a link typed before the saved lectures have loaded stays in its field when they load, and the older lecture never shows', async ({ page }) => {
+  const olderShown = await everShown(page, 'An older lecture');
+  const loadSavedLectures = await slowSavedLectures(page);
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByLabel('YouTube link')).toHaveValue('https://youtu.be/QYNaUkXtS-E');
+  await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
+  expect(await olderShown()).toBe(false);
+});
+
+test('with nothing typed, the Lecture screen opens the newest saved lecture and its video once they load', async ({ page }) => {
+  const loadSavedLectures = await slowSavedLectures(page);
+  await page.goto('#/lecture');
+  await expect(page.getByLabel('YouTube link')).toBeVisible();
+
+  await loadSavedLectures();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('An older lecture');
+  await expect(page.getByText('video OLDERVIDEO1')).toBeVisible();
 });
 
 test('a lecture file picked before the saved lectures have loaded stays when they load', async ({ page }) => {
