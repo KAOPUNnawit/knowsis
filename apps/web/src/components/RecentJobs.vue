@@ -77,5 +77,6 @@ const rows = computed(() =>
     </nav>
     <!-- The Library is not in the menu: this opens it, to export, import, delete or put back a Job, also when there is none yet. -->
     <RouterLink class="all" to="/library">All Jobs</RouterLink>
+    <RouterLink class="all" to="/guide">Guide</RouterLink>
   </div>
 </template>
