@@ -7,6 +7,8 @@ file on this computer. It answers only to this computer's own names, so a domain
 
 from __future__ import annotations
 
+import html
+import logging
 import os
 import shutil
 import tempfile
@@ -18,11 +20,12 @@ from typing import Callable
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__, hardware, sources
 from .asr import BACKENDS, AsrOptions, Segment, resolve_backend, whisper_cpp_variants
+from .chatgpt import ChatGPT, SignInError, Unavailable
 from .models import DEFAULT_PROMPT
 from .sources import BROWSERS, LABELS, NO_AUDIO, Fetcher, Source, SourceError
 
@@ -69,12 +72,31 @@ def origins() -> list[str]:
     return [*DEFAULT_ORIGINS, *extra]
 
 
+# The one page the browser lands on after OpenAI's sign-in. It repeats nothing from its own address.
+PAGE = '<!doctype html><meta charset="utf-8"><title>Knowsis</title><body style="font:16px/1.5 system-ui;max-width:32rem;margin:15vh auto;padding:0 1rem"><h1>Knowsis</h1><p>{}</p>'
+
+
+class HideSignInCode(logging.Filter):
+    """Keeps the one-use sign-in code out of the server's access log: the callback's address is logged without its query."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) > 2 and str(args[2]).startswith("/auth/callback"):
+            record.args = (*args[:2], "/auth/callback", *args[3:])
+        return True
+
+
+HIDE_SIGN_IN_CODE = HideSignInCode()
+
 # A lecture from a link spends this much of its progress on the download; the rest is transcription.
 FETCH_SHARE = 0.2
 
 
-def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher = sources.fetch) -> FastAPI:
+def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher = sources.fetch, chatgpt: ChatGPT | None = None, port: int = PORT) -> FastAPI:
     app = FastAPI(title="Knowsis Companion", version=__version__)
+    # OpenAI sends the browser back to 127.0.0.1 by number, never to "localhost".
+    signin = chatgpt or ChatGPT(f"http://127.0.0.1:{port}/auth/callback")
+    logging.getLogger("uvicorn.access").addFilter(HIDE_SIGN_IN_CODE)
     allowed = origins()
     jobs: dict[str, Job] = {}
     # Starlette runs the middleware added last first, so this origin check wraps the CORS layer and also sees preflights.
@@ -84,7 +106,9 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
     @app.middleware("http")
     async def only_knowsis(request: Request, call_next):
         origin = request.headers.get("origin")
-        if origin and origin not in allowed:
+        # The browser comes back from OpenAI's page to /auth/callback and may name that page's origin. The state of
+        # the sign-in in flight guards the callback, so it answers whatever the origin.
+        if origin and origin not in allowed and request.url.path != "/auth/callback":
             return JSONResponse({"detail": f"Origin {origin} may not use the Companion."}, status_code=403)
         return await call_next(request)
 
@@ -179,6 +203,37 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
             raise HTTPException(404, "No such transcription.")
         return {"status": job.status, "progress": job.progress, "message": job.message, "backend": job.backend, "segments": job.segments, "title": job.title, "durationSec": job.duration}
 
+    @app.get("/chatgpt")
+    def chatgpt_status() -> dict:
+        return signin.status()
+
+    @app.exception_handler(Unavailable)
+    async def for_now(request: Request, error: Unavailable) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=503)
+
+    @app.post("/chatgpt/sign-in")
+    def chatgpt_sign_in() -> dict:
+        # The Companion opens OpenAI's page itself. The page's address is never answered: a website or program that
+        # read it could finish the sign-in with an account of its own.
+        if signin.begin():
+            return {"started": True}
+        return {"started": False, "detail": "The Companion could not open a browser on this computer."}
+
+    @app.get("/auth/callback")
+    def chatgpt_callback(request: Request) -> HTMLResponse:
+        # A website can send the browser here, so nothing happens without the state of a sign-in started from Knowsis.
+        try:
+            who = signin.finish(request.query_params)
+            plan = "" if who["planUsage"] else " This sign-in does not include ChatGPT plan usage, so Knowsis cannot use it for AI yet."
+            status, said = 200, f"Signed in as {html.escape(who['email'] or 'your ChatGPT account')}.{plan} You can close this tab and go back to Knowsis."
+        except (SignInError, Unavailable) as error:
+            status, said = (400 if isinstance(error, SignInError) else 502), html.escape(str(error))
+        return HTMLResponse(PAGE.format(said), status, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+    @app.post("/chatgpt/sign-out")
+    def chatgpt_sign_out() -> dict:
+        return {"signedIn": False, "revoked": signin.sign_out()}
+
     return app
 
 
@@ -187,4 +242,4 @@ def serve(host: str = "127.0.0.1", port: int = PORT) -> None:
 
     if host not in ("127.0.0.1", "localhost", "::1"):
         raise SystemExit("The Companion only listens on this computer (127.0.0.1).")
-    uvicorn.run(create_app(), host=host, port=port, log_level="info")
+    uvicorn.run(create_app(port=port), host=host, port=port, log_level="info")
