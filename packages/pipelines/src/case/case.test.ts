@@ -8,6 +8,7 @@ import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fix
 import type { LectureSource } from '../handout/source.ts';
 import { caseDoc as build } from './doc.ts';
 import { applyCaseReview, caseClaims, caseRawText } from './factcheck.ts';
+import { expectRule } from '../one-fact.fixture.ts';
 import { type CaseDeps, CaseJob, newCaseJob, runCase } from './job.ts';
 import { type Ref, plain, type WrittenSlide } from './write.ts';
 
@@ -88,6 +89,12 @@ describe('case Pipeline', () => {
     for (const view of ['student', 'tutor'] as const) expect(renderCase(doc, view)).toContain('Cardiac Biochemistry.pdf');
     expect(checkPublishGate(job.flags, job.reviews).ok).toBe(true);
     expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ checked: claims.length, supported: claims.length, flags: 0, openHigh: 0 });
+  });
+
+  it('tells the flow and slide writers the one-fact rule', async () => {
+    const gateway = gatewayWith({}, [web]);
+    await run(gateway);
+    expectRule(gateway.calls, 'case.flow', 'case.slide');
   });
 
   it('keeps the time of each Stage, and a Job saved before that still opens', async () => {

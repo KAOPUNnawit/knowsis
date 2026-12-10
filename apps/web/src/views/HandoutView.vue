@@ -395,7 +395,7 @@ const numberingLine = computed(() => {
               <div class="what">
                 <b>Bullets and citations</b>
                 <span v-if="!issuesFor('pages').length" class="meta">Every bullet cites a page inside its topic; tape targets, markup and doses follow the handout rules</span>
-                <span v-for="p in issuesFor('pages')" :key="p.message" class="meta">Topic {{ p.topic }}: {{ p.message }}</span>
+                <span v-for="p in issuesFor('pages')" :key="p.message" class="meta">{{ p.topic ? `Topic ${p.topic}: ` : '' }}{{ p.message }}</span>
               </div>
             </div>
             <div v-if="job.done.includes('pages')" class="row">
