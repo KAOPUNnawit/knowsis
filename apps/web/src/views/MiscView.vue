@@ -9,7 +9,7 @@ const terms = byCourse(GALLERY.examples.filter((e) => e.kind === 'case' || e.kin
 <template>
   <header class="head">
     <div>
-      <h1>Miscellaneous</h1>
+      <h1>Examples</h1>
       <p class="lede">Interactive cases, games and flashcards, by year, semester and subject. Everything here opens in a new tab.</p>
     </div>
   </header>

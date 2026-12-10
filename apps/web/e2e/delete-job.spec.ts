@@ -158,7 +158,9 @@ test('the Undo line stays under the open menu, and an Undo that cannot run yet s
 
   await remove(page, 'Heme');
   await openMenu(page);
-  await page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: 'Playground', exact: true }).click();
+  // Playground is inside the Miscellaneous group, which is folded here.
+  await page.getByRole('complementary', { name: 'Knowsis' }).getByText('Miscellaneous', { exact: true }).click();
+  await page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: /^Playground/ }).click();
   await expect(page).toHaveURL(/#\/playground/);
 });
 

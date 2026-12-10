@@ -100,7 +100,7 @@ watch(
     <h2 id="tools-h">More tools</h2>
     <div class="sheet rows">
       <RouterLink v-for="t in TOOLS" :key="t.to" class="row" :to="t.to">
-        <b>{{ t.name }}</b><span class="meta">{{ t.line }}</span>
+        <b>{{ t.name }}</b><span class="meta">{{ t.line }}</span><span class="tag">Preview</span>
       </RouterLink>
     </div>
   </section>

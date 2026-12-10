@@ -10,10 +10,10 @@ const terms = [...new Set(MISC.map((e) => e.term))].sort();
 const courses = (term: string) => [...new Set(MISC.filter((e) => e.term === term).map((e) => e.course))].sort();
 const label = (term: string) => `Year ${term[1]} · Semester ${term[3]}`;
 
-test('Miscellaneous lists the cases, games and flashcards under their year and semester, then their subject', async ({ page }) => {
+test('Examples lists the cases, games and flashcards under their year and semester, then their subject', async ({ page }) => {
   expect(terms.length).toBeGreaterThan(1);
   await page.goto('#/misc');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Miscellaneous');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Examples');
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(terms.map(label));
   await expect(page.getByRole('heading', { level: 3 })).toHaveText(terms.flatMap(courses));
   for (const term of terms) {
@@ -34,11 +34,12 @@ test('Miscellaneous lists the cases, games and flashcards under their year and s
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-test('the menu opens Miscellaneous', async ({ page }) => {
+test('the menu opens Examples', async ({ page }) => {
   await page.goto('#/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await openMenu(page);
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Miscellaneous' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByText('Miscellaneous', { exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Examples' }).click();
   await expect(page).toHaveURL(/#\/misc$/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Miscellaneous');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Examples');
 });
