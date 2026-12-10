@@ -1,16 +1,16 @@
 # Where the prompts came from
 
-Each folder holds a source prompt copied unchanged on 4 Dec 2026 from Punnawit Wasinrat's repositories, with that repository's README. Pipelines and the Skill Pack build on these files; when a source repo changes, copy the new version here in its own PR and update this table.
+Each folder holds a source prompt copied unchanged from Punnawit Wasinrat's repositories at the commit in the table, with that repository's README. The first copies were made on 4 Dec 2026. Pipelines and the Skill Pack build on these files; when a source repo changes, copy the new version here in its own PR and update this table.
 
 | Folder | Source repository | Commit | Committed | Visibility at copy |
 | --- | --- | --- | --- | --- |
-| `handout` | KAOPUNnawit/lecture-handout-prompt | c880ba46791c27c464c28ac0659be18bd4c79e81 | 2026-12-04 | private |
-| `peer-tutoring` | KAOPUNnawit/peer-tutoring-prompt | db75cc4b3bc17840faf50ee3f1ddc8e4bc373e52 | 2026-12-03 | private |
-| `anatomy-spot-trainer` | KAOPUNnawit/anatomy-spot-trainer-prompt | 6d3ce673f4d3304f2c3f915be35e09c1a4175451 | 2026-11-27 | private |
-| `spot-qa` | KAOPUNnawit/demo-spot-qa-prompt | 1364775c22ac1700737b74d5645edcd263275928 | 2026-12-02 | private |
-| `case-presentation` | KAOPUNnawit/Interactive-Case-Presentation-Prompt | 32f5d98deb963fa965e345f6283004dffc4c7eb2 | 2026-11-27 | public |
-| `anki` | KAOPUNnawit/Anki-AI-Prompt-Med-School | 600133a42d90cea6377cebaa9a0d82b20c070a89 | 2026-11-03 | public |
-| `lecture-review` | KAOPUNnawit/video-transcription-misconcept-detector (`lecture_notes/analyze.py`: SYSTEM and SCHEMA) | c98ff473bb6e866e919231f28a020802eb092ecd | 2026-12-02 | public |
+| `handout` | KAOPUNnawit/lecture-handout-prompt | 6c9b14c5dc952203bb9d84a31468e13c32c0784e | 2026-12-08 | private |
+| `peer-tutoring` | KAOPUNnawit/peer-tutoring-prompt | 35cc8bbba31196fff4f0a2af44079eda1e79b638 | 2026-12-08 | private |
+| `anatomy-spot-trainer` | KAOPUNnawit/anatomy-spot-trainer-prompt | dac18c38d529e50653722bba17ff023b43319031 | 2026-12-08 | private |
+| `spot-qa` | KAOPUNnawit/demo-spot-qa-prompt | 3efeaf378a04365088c244e9626285cf84a6d58b | 2026-12-08 | private |
+| `case-presentation` | KAOPUNnawit/Interactive-Case-Presentation-Prompt | 479a80c8fc4834a64758a6e6fb50c0f044593bc4 | 2026-12-08 | public |
+| `anki` | KAOPUNnawit/Anki-AI-Prompt-Med-School | 68df450352501edf39f6f8c0e70ebfa9642c8012 | 2026-12-08 | public |
+| `lecture-review` | KAOPUNnawit/video-transcription-misconcept-detector (`lecture_notes/analyze.py`: SYSTEM and SCHEMA) | 20e12f0738c82fd7d779579fdd34f6df8ed9979b | 2026-12-08 | public |
 | `playground/maze` | KAOPUNnawit/pft-labyrinth-escape | 05ba4bfca8d7278d8336f1908ef028fb9915a3f3 | 2026-11-27 | public |
 | `playground/flashcards` | KAOPUNnawit/nsi-recap-flashcards | 833213d4d5e6530e5845d8844a800aece1e78e78 | 2026-11-30 | public |
 

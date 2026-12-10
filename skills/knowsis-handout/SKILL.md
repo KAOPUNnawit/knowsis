@@ -14,3 +14,4 @@ The drama list is `references/episodes.tsv`; the interactive study layer is `ref
 - Accuracy outranks coverage: every fact cites its slide, page or timestamp. Never invent a past-paper item, answer key, hook, citation or number.
 - Before you hand anything over, run an independent check: give a fresh subagent, or a model from another family if one is available, only each claim and the slide, page or timestamp it cites, never your own reasoning. List what it marks contradicted or unsupported as flags, with severity, for the person to review.
 - Publish or push nothing until the person has reviewed every high-severity flag.
+- On the cover, print the template's how-to note without its last line, the one that starts `*ทั้งหมดเป็น workflow`. That line describes the tools of the prompt's author, and it is not true of this run.

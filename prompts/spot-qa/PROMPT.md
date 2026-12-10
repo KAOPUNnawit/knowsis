@@ -42,6 +42,13 @@ Answer page:
 - Bottom: "From the lecture": 1–2 screenshots of the matching handout page(s), cropped to the relevant figure. Caption each one "handout name · p.X — what it shows".
 - No "Heads-up" boxes, exam tips or project branding anywhere.
 
+ONE FACT PER LINE
+- Never join separate facts with " · ". Students read the pieces as one fact, and the line is hard to scan.
+- In an "at a glance" table cell, facts that share a subject go as sub-bullets under a short head. Unrelated facts go in separate rows or cells.
+- In an explanation, give each fact its own sentence.
+- A map box's second line has no room for a list. Use ", " between names of the same kind and "; " between attributes ("cupula; rotational acceleration").
+- Only labels that are not facts keep the dot: the footer, the answer line ("✓ letter · option text"), panel headings and screenshot captions.
+
 ANSWER ACCURACY (this is for an exam)
 - Use the official answer key, and check every answer against anatomy and the handouts.
 - If you think the official key is wrong, don't change it silently. Before building, list the station, question, official answer, your answer and your reason, and ask me what to use.
@@ -55,7 +62,8 @@ BUILD AND CHECKS
   - nothing overflows or is cut off, and the footer stays on the page;
   - flowchart text is readable (scale at least 0.6);
   - lecture images are at least about 55 mm wide;
-  - pictures are not stretched.
+  - pictures are not stretched;
+  - no explanation, table cell or map box joins separate facts with " · ".
 - Read the text of the finished PDF back. For every question, confirm that the station number, question number, stem and keyed letter match the official answer key, and report the count (e.g. 124/124).
 - Deliver the PDF with a short list of anything you flagged.
 
