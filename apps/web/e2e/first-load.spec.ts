@@ -21,6 +21,8 @@ test('Home draws before the Job code and the model gateway arrive; the history a
     await line;
     await route.continue();
   });
+  // A list of Jobs reads the Job schemas, never the Engines that render Material, so their index never arrives (#361).
+  await page.route(/\/packages\/engines\/src\/index\.ts/, (route) => route.abort());
   // The page's load event waits for a held module, so the wait is for the heading.
   await page.goto('#/');
   await page.reload({ waitUntil: 'commit' });
