@@ -1,6 +1,6 @@
 # Knowsis Companion
 
-The optional local helper for Knowsis Local: audio from any video, local speech-to-text for Thai lectures with English terms (faster-whisper on NVIDIA or CPU, whisper.cpp Vulkan or ROCm on AMD such as the RX 9070 XT), and the YouTube description rules. Ported from video-transcription-misconcept-detector; see ../prompts/PROVENANCE.md.
+The optional local helper for the Knowsis App: audio from any video, local speech-to-text for Thai lectures with English terms (faster-whisper on NVIDIA or CPU, whisper.cpp Vulkan or ROCm on AMD such as the RX 9070 XT), and the YouTube description rules. Ported from video-transcription-misconcept-detector; see ../prompts/PROVENANCE.md.
 
 ```sh
 uv sync --extra dev                 # light install: audio and tests
@@ -18,13 +18,13 @@ On an RX 9070 XT, the ROCm build transcribed 10 minutes of a Thai lecture with l
 
 The FastAPI server that Knowsis Studio calls arrives with its ticket.
 
-## Serve Knowsis Local
+## Serve the Knowsis App
 
 ```sh
 uv run knowsis-companion serve          # http://127.0.0.1:8780
 ```
 
-Knowsis Studio finds the Companion on its own and switches to Knowsis Local: lecture files are transcribed on this computer and never uploaded. The API listens on 127.0.0.1 only and answers only Knowsis's origins (`http://localhost:5173`, `https://knowsis.vercel.app`, `https://kaopunnawit.github.io`; add more with `KNOWSIS_ORIGINS`). Endpoints: `GET /health`, `GET /capabilities`, `POST /transcribe` (a file upload or a `path`), `GET /transcribe/{id}` for progress and the segments.
+Knowsis Studio finds the Companion on its own and switches to the Knowsis App: lecture files are transcribed on this computer and never uploaded. The API listens on 127.0.0.1 only and answers only Knowsis's origins (`http://localhost:5173`, `https://knowsis.vercel.app`, `https://kaopunnawit.github.io`; add more with `KNOWSIS_ORIGINS`). Endpoints: `GET /health`, `GET /capabilities`, `POST /transcribe` (a file upload or a `path`), `GET /transcribe/{id}` for progress and the segments.
 
 ## Lecture from a link
 

@@ -323,7 +323,7 @@ function status(provider: TestableProvider) {
         <div class="row">
           <div class="what">
             <b>ChatGPT Plus or Pro</b>
-            <span class="meta">Official Sign in with ChatGPT; comes with Knowsis Local</span>
+            <span class="meta">Official Sign in with ChatGPT; comes with the Knowsis App</span>
           </div>
           <span class="tag">Local only</span>
           <button class="btn" type="button" aria-disabled="true" disabled>Sign in with ChatGPT</button>

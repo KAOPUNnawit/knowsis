@@ -1,6 +1,6 @@
 import type { Segment } from './transcribe.ts';
 
-/** Knowsis Local: the Companion answers on this computer. Knowsis Web: it does not. */
+/** The Knowsis App: the Companion answers on this computer. Knowsis Web: it does not. */
 export const COMPANION = 'http://127.0.0.1:8780';
 
 export interface CompanionJob {

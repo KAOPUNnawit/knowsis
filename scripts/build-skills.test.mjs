@@ -49,6 +49,18 @@ describe('build-skills', { timeout: 30_000 }, () => {
     expect(existsSync(join(copied, '__pycache__'))).toBe(false);
   });
 
+  it('ships the deck skill an engine that reads sub-points, and says the " · " check is not bundled', () => {
+    const root = fixture();
+    build(root);
+    const skill = join(root, 'dist/skills/knowsis-peer-tutoring-deck');
+    const engine = (file) => readFileSync(join(skill, 'references/engine', file), 'utf8');
+    expect(engine('lib.js')).toMatch(/^ {2}sub: function \(h\) \{$/m);
+    expect(engine('lib.js')).toMatch(/^ {2}li: function \(h\) \{/m);
+    expect(engine('lite-engine.js')).toContain('return C.sub(C.cloze(');
+    expect(engine('base.css')).toContain('li > ul.sub.sub');
+    expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toMatch(/check\.js[^\n]*not bundled/);
+  });
+
   it('stops and names an entry that has no tracked file', () => {
     const root = fixture();
     git(root, 'rm', '-rq', '--cached', 'prompts/playground');

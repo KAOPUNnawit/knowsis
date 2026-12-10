@@ -1,7 +1,7 @@
 [project]
 name = "knowsis-companion"
 version = "0.1.0"
-description = "Knowsis Companion: any-source video, local speech-to-text for Thai lectures with English terms, PDFs and publishing for Knowsis Local."
+description = "Knowsis Companion: any-source video, local speech-to-text for Thai lectures with English terms, PDFs and publishing for the Knowsis App."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

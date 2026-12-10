@@ -351,7 +351,7 @@ export function languageModel(choice: ModelChoice, connections: Connections, fet
       return createOpenAICompatible({ name: 'local', baseURL, supportsStructuredOutputs: true, ...withFetch })(choice.model);
     }
     case 'companion':
-      throw new GatewayError('needs-local', `${describeChoice(choice)} runs in Knowsis Local, through the Companion.`, 'companion');
+      throw new GatewayError('needs-local', `${describeChoice(choice)} runs in the Knowsis App, through the Companion.`, 'companion');
   }
 }
 

@@ -68,7 +68,7 @@
   function renderExplainBullets(it) {
     var bullets = THAI_Q[it.id];
     if (bullets && bullets.length) {
-      return '<ul class="ex-list">' + bullets.map(function (b) { return '<li>' + b + '</li>'; }).join('') + '</ul>';
+      return '<ul class="ex-list">' + bullets.map(function (b) { return CVS.li(b); }).join('') + '</ul>';
     }
     return '<p>' + (it.ex || it.ans || '') + '</p>';
   }
@@ -95,27 +95,27 @@
     if (!n) return '';
     var esc = function (x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
     return '<div class="tnotes"><div class="tn-head">โน้ตผู้สอน &#183; นอกเหนือจากสไลด์</div>' +
-      (n.b && n.b.length ? '<ul>' + n.b.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>' : '') +
+      (n.b && n.b.length ? '<ul>' + n.b.map(function (x) { return CVS.li(x); }).join('') + '</ul>' : '') +
       (n.d && n.d.length ? '<pre class="tdiag">' + n.d.map(esc).join('\n') + '</pre>' : '') + '</div>';
   }
   function thxHtml(it) {
     var tx = window.THAI_EXPLAIN && window.THAI_EXPLAIN[it.id];
     if (!tx || !tx.length) return '';
-    return '<details class="thx" open><summary><span class="thx-h">Explanation</span><span class="thx-s">ภาษาไทย &#183; ' + tx.length + ' ข้อ</span></summary><ul class="thx-body">' + tx.map(function (p) { return '<li>' + p + '</li>'; }).join('') + '</ul></details>';
+    return '<details class="thx" open><summary><span class="thx-h">Explanation</span><span class="thx-s">ภาษาไทย &#183; ' + tx.length + ' ข้อ</span></summary><ul class="thx-body">' + tx.map(function (p) { return CVS.li(p); }).join('') + '</ul></details>';
   }
   function renderC(it) {
     var kp = THAI_CONCEPT[it.id];
-    var kpHtml = kp && kp.length ? '<div class="tpoints"><div class="tp-head">สรุปประเด็นสำคัญ (Key Points)</div><ul>' + kp.map(function (b) { return '<li>' + b + '</li>'; }).join('') + '</ul></div>' : '';
+    var kpHtml = kp && kp.length ? '<div class="tpoints"><div class="tp-head">สรุปประเด็นสำคัญ (Key Points)</div><ul>' + kp.map(function (b) { return CVS.li(b); }).join('') + '</ul></div>' : '';
     return '<article class="card concept" data-id="' + it.id + '">' + eyebrow(it) + '<h2>' + it.title + '</h2>' + kpHtml + sayBox(sayLine(it.id)) + notesHtml(it) + thxHtml(it) + '<div class="cbody">' + it.html.replace(/<details class="figans">/g, '<details class="figans" open>') + '</div></article>';
   }
   function renderSec(si) {
     var s = S[si], c = counts(s), ts = THAI_SEC[s.id] || {}, sc = SCRIPT.sec[s.id] || {};
-    var u80 = sc.u && sc.u.length ? '<details class="u80"><summary>Understand it: the 80% <span>English summary &#183; ' + sc.u.length + ' points</span></summary><ol>' + sc.u.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol></details>' : '';
+    var u80 = sc.u && sc.u.length ? '<details class="u80"><summary>Understand it: the 80% <span>English summary &#183; ' + sc.u.length + ' points</span></summary><ol>' + sc.u.map(function (x) { return CVS.li(x); }).join('') + '</ol></details>' : '';
     var toc = s.items.filter(function (it) { return it.t === 'c'; }).map(function (it) {
       var pg = pdfPage(it);
       return '<li><span class="tid">' + it.id + '</span>' + it.title + (pg ? '<span class="tpg">p. ' + pg + '</span>' : '') + '</li>';
     }).join('');
-    var trapsHtml = ts.traps && ts.traps.length ? '<div class="traps-box"><div class="tp-head">จุดหลอกข้อสอบที่พบบ่อย (Exam Traps)</div><ul>' + ts.traps.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul></div>' : '';
+    var trapsHtml = ts.traps && ts.traps.length ? '<div class="traps-box"><div class="tp-head">จุดหลอกข้อสอบที่พบบ่อย (Exam Traps)</div><ul>' + ts.traps.map(function (t) { return CVS.li(t); }).join('') + '</ul></div>' : '';
     var spg = pdfPage({ t: 'sec', si: si });
     return '<article class="card secard"><div class="eyebrow"><span class="chip kind">' + s.kind + '</span><span class="id">Section ' + s.id + '</span><span class="chip">' + (si + 1) + ' of ' + S.length + '</span>' + (sc.part ? '<span class="chip core">' + sc.part + ' &#183; ' + sc.time + '</span>' : '') + '<span class="sp"></span>' + pdfBadge(spg) + '</div>' +
       '<h2>' + s.title + '</h2><p class="lede">' + (ts.big || s.blurb) + '</p>' + sayBox(sc.open, 'เปิด Section &#183; SAY') +

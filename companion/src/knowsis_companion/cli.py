@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="knowsis-companion", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="show detected GPUs and usable speech-to-text backends")
-    s = commands.add_parser("serve", help="serve the local API that Knowsis Studio uses (Knowsis Local)")
+    s = commands.add_parser("serve", help="serve the local API that Knowsis Studio uses (the Knowsis App)")
     s.add_argument("--port", type=int, default=8780)
     t = commands.add_parser("transcribe", help="transcribe a video or audio file into JSON, SRT and text")
     t.add_argument("input", help="video or audio file")

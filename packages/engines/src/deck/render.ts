@@ -15,10 +15,11 @@ import flowApp from './flow-app.js?raw';
 import flowCss from './flow.css?raw';
 import printApp from './print-app.js?raw';
 
-// The peer-tutoring deck Engine (ADR 0003): the student and tutor decks of ns-peer-tutoring, copied unchanged into
-// prompts/peer-tutoring/engine, drawn from deck data. The only changes are the patches below, which swap that deck's
-// own course, links and storage names for this deck's; each must match exactly once, so an engine update that moves
-// them fails here instead of shipping a deck with another course's name on it.
+// The peer-tutoring deck Engine (ADR 0003): the student and tutor decks of ns-peer-tutoring, copied into
+// prompts/peer-tutoring/engine with cellbio-peer-tutoring's sub-points added (prompts/PROVENANCE.md), drawn from deck
+// data. The only changes here are the patches below, which swap that deck's own course, links and storage names for
+// this deck's; each must match exactly once, so an engine update that moves them fails here instead of shipping a deck
+// with another course's name on it.
 
 export interface DeckFigure {
   /** An http(s) address, a data:image URL, a blob: URL of the page that renders it, or a relative path such as img/heme-031.jpg. */

@@ -1,7 +1,8 @@
 /* The deck's printable PDF, built in the browser. Ported from print.js in KAOPUNnawit/ns-peer-tutoring at ff3df6e
    (same units, parts and class names, so print.css applies). print.js learns its page numbers from a PDF it printed
    earlier. A browser cannot do that, so this script packs the content into A4 page containers (.pg) itself and reads
-   each page number off its own layout. The Tutor PDF adds its branches on PRINT.kind. */
+   each page number off its own layout. The Tutor PDF adds its branches on PRINT.kind. Its lists go through CVS.li, so a
+   sub-point renders as a nested list, as in print.js of KAOPUNnawit/cellbio-peer-tutoring at 287655a. */
 (() => {
   const LET = 'ABCDEFGH';
   const S = CVS.sections.filter((s) => s.items.some((it) => it.t === 'c'));
@@ -116,7 +117,7 @@
     const sc = SCRIPT.sec[s.id] || {}, ts = THAI_SEC[s.id] || {};
     const part = [sc.part, sc.time].filter(Boolean).join(' · ');
     const traps = thaiList('', ts.traps);
-    const summary = sc.u?.length ? `<div class="tu80"><div class="tp-head">Understand it: the 80%</div><ol>${sc.u.map((x) => `<li>${x}</li>`).join('')}</ol></div>` : '';
+    const summary = sc.u?.length ? `<div class="tu80"><div class="tp-head">Understand it: the 80%</div><ol>${sc.u.map((x) => CVS.li(x)).join('')}</ol></div>` : '';
     return `<section class="tsecpage" data-mark="s-${s.id}"><div><div class="eyebrow"><span class="chip kind">${s.kind}</span><span class="id">Section ${s.id}</span>${part ? `<span class="chip core">${part}</span>` : ''}</div><h2>${s.title}</h2><p class="lede">${ts.big || s.blurb}</p>${sayBox(sc.open, 'เปิด Section · SAY')}${traps ? `<div class="ttraps"><div class="tp-head">จุดหลอกข้อสอบที่พบบ่อย (Exam Traps)</div>${traps}</div>` : ''}${summary}</div></section>`;
   };
   const tutorNotes = (id) => {
@@ -144,7 +145,7 @@
     close: '</div></section>',
     items,
   });
-  const thaiList = (cls, lines) => (lines && lines.length ? `<ul${cls ? ` class="${cls}"` : ''}>${lines.map((x) => `<li>${x}</li>`).join('')}</ul>` : '');
+  const thaiList = (cls, lines) => (lines && lines.length ? `<ul${cls ? ` class="${cls}"` : ''}>${lines.map((x) => CVS.li(x)).join('')}</ul>` : '');
   const answerKey = (pn) => S.map((s) => {
     let lead = '';
     const items = [];

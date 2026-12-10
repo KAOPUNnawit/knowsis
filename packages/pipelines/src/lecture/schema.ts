@@ -34,7 +34,7 @@ export const LectureJob = z.object({
   id: z.string().min(1),
   kind: z.literal('lecture'),
   createdAt: z.iso.datetime(),
-  /** A public YouTube video, or a file on this computer transcribed by the Companion (Knowsis Local). */
+  /** A public YouTube video, or a file on this computer transcribed by the Companion (the Knowsis App). */
   source: z.enum(['youtube', 'file']).default('youtube'),
   /** The YouTube link, or the file's name. */
   url: z.string().min(1),
