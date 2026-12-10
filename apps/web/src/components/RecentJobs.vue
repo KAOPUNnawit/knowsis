@@ -10,7 +10,8 @@ import { jobStatus, statusWords } from '../status.ts';
 
 const LIMIT = 5;
 // The button goes once the browser has an answer; the keyboard's place moves to the link above it, not to the top of the page.
-// A screen reader hears the answer once, from a line that stays put: the line a person sees comes and goes with each Job.
+// A screen reader hears the answer once, from a line that stays once it is there: the line a person sees comes and goes
+// with each Job. It is not on the page before the press, so a screen's own status line stays the only one.
 const guide = ref<{ $el: HTMLElement }>();
 const TOLD = 'You will be told when it finishes';
 const said = ref('');
@@ -76,6 +77,6 @@ const rows = computed(() =>
       <button v-if="permission === 'default'" class="all" type="button" @click="ask">Tell me when it finishes</button>
       <p v-else-if="permission === 'granted'" class="all" aria-hidden="true">{{ TOLD }}</p>
     </template>
-    <p class="sr" role="status">{{ said }}</p>
+    <p v-if="said" class="sr" role="status">{{ said }}</p>
   </div>
 </template>
