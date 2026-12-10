@@ -9,6 +9,12 @@ import { askToNotify, canNotify, permission } from '../notify.ts';
 import { jobStatus, statusWords } from '../status.ts';
 
 const LIMIT = 5;
+// The button goes once it is pressed; the keyboard's place moves to the link above it, not to the top of the page.
+const guide = ref<{ $el: HTMLElement }>();
+async function ask() {
+  await askToNotify();
+  guide.value?.$el.focus();
+}
 const route = useRoute();
 const router = useRouter();
 const emit = defineEmits<{ reopen: [] }>();
@@ -60,7 +66,10 @@ const rows = computed(() =>
     </nav>
     <!-- The Library is not in the menu: this opens it, to export, import, delete or put back a Job, also when there is none yet. -->
     <RouterLink class="all" to="/library">All Jobs</RouterLink>
-    <RouterLink class="all" to="/guide">Guide</RouterLink>
-    <button v-if="canNotify && permission === 'default' && rows.some((row) => row.running)" class="all" type="button" @click="askToNotify">Tell me when it finishes</button>
+    <RouterLink ref="guide" class="all" to="/guide">Guide</RouterLink>
+    <template v-if="canNotify && rows.some((row) => row.running)">
+      <button v-if="permission === 'default'" class="all" type="button" @click="ask">Tell me when it finishes</button>
+      <p v-else-if="permission === 'granted'" class="all" role="status">You will be told when it finishes</p>
+    </template>
   </div>
 </template>

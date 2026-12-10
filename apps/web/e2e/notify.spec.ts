@@ -1,5 +1,5 @@
 import { type Page, type Route, expect, test } from '@playwright/test';
-import { CORS, connect, geminiJson, openMenu } from './fixtures.ts';
+import { CORS, DECK, HEME_PLAN, claudeJson, connect, deckPdf, geminiJson, geminiRouter, openMenu } from './fixtures.ts';
 
 const PLANNER = 'https://api.anthropic.com/**';
 const NO_CREDIT = { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } };
@@ -77,9 +77,14 @@ test('no button while nothing runs; the button while a Job runs, gone after the 
   await startSample(page);
   await expect(tell(page)).toBeVisible();
   expect((await tell(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await tell(page).click();
+  await tell(page).focus();
+  await page.keyboard.press('Enter');
   await expect(tell(page)).toHaveCount(0);
+  // The press is answered in the button's place, and the keyboard stays beside it.
+  await expect(page.getByRole('status').filter({ hasText: 'You will be told when it finishes' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Guide', exact: true })).toBeFocused();
   await answer();
+  await expect(page.getByText('You will be told when it finishes')).toHaveCount(0);
 });
 
 test('a run that ends with the tab hidden shows one notification with the Job title and its status, and pressing it opens the Job', async ({ page }, info) => {
@@ -142,4 +147,48 @@ test('on Android no button is offered even where the API exists', async ({ page 
   await expect(page.getByRole('navigation', { name: 'Recent' }).getByRole('link', { name: /^cardiac-cycle/ })).toBeVisible();
   await expect(tell(page)).toHaveCount(0);
   await answer();
+});
+
+test('a deck, which runs by another road than a handout, tells the same way', async ({ page }, info) => {
+  test.skip(android(info), ANDROID);
+  await fakeBrowser(page, 'granted');
+  await page.route(PLANNER, (route) => route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'No.' } }, headers: CORS }));
+  await connect(page);
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.evaluate(async () => {
+    const jobs = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    for (const key of ['pdf:d-tell:f1', 'view:d-tell:f1:1', 'full:d-tell:f1:1']) await jobs.putFile(key, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+    const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+    await jobs.saveDeck({ id: 'd-tell', kind: 'deck', createdAt: '2026-12-10T02:00:00.000Z', course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [], reviews: [], log: [] } as never);
+  });
+  await page.goto('#/tutoring');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Deck builder');
+  await hide(page, true);
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  await expect(page.getByRole('alert')).toHaveText('Anthropic returned an error (400).');
+  expect(await shown(page)).toEqual([{ title: 'CVS I', options: { body: 'Deck: Stopped: Anthropic returned an error (400).', tag: 'd-tell' } }]);
+});
+
+test('a queued block of three handouts tells once, when its turn ends, and opens the Library', async ({ page, browser }, info) => {
+  test.skip(android(info), ANDROID);
+  test.slow();
+  await fakeBrowser(page, 'granted');
+  await connect(page);
+  await page.route('https://generativelanguage.googleapis.com/**', geminiRouter(DECK));
+  await page.route(PLANNER, (route) => route.fulfill({ json: claudeJson(HEME_PLAN), headers: CORS }));
+  const pdf = await deckPdf(browser);
+  await page.goto('#/handout');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax™');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles(['a', 'b', 'c'].map((n) => ({ name: `lecture-${n}.pdf`, mimeType: 'application/pdf', buffer: pdf })));
+  await hide(page, true);
+  await page.getByRole('button', { name: 'Queue 3 handouts' }).click();
+  await expect.poll(() => shown(page), { timeout: 120_000 }).toHaveLength(1);
+  const [note] = await shown(page);
+  expect(note).toMatchObject({ title: 'Block of 3 handouts', options: { body: '3 waiting for plan approval' } });
+  await page.evaluate(() => (window as unknown as Fake).__made[0]!.onclick!());
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
+  // No later one for the same turn.
+  await page.waitForTimeout(1000);
+  expect(await shown(page)).toHaveLength(1);
 });

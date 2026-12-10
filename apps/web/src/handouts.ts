@@ -8,7 +8,7 @@ import { errorText } from './errors.ts';
 import { pictures } from './job-zip.ts';
 import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob, updateJob } from './jobs.ts';
 import { measureHandout } from './measure.ts';
-import { notifyRunEnded } from './notify.ts';
+import { notifyBlockEnded, notifyRunEnded } from './notify.ts';
 import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
 import { tryLock } from './runs.ts';
@@ -195,7 +195,8 @@ export async function runJob(
     } finally {
       Object.assign(entry, { step: undefined, fraction: undefined });
       turns.value++;
-      notifyRunEnded(entry.job ?? fresh, entry);
+      // A queued block tells once, when its turn ends: see `runBatch`.
+      if (!options.stopAtWait) notifyRunEnded(entry.job ?? fresh, entry);
     }
   });
   return attempt.locked ? { status: 'locked', job: await loadJob(id) } : attempt.value;
@@ -231,6 +232,7 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
   const attempt = await tryLock(`knowsis-batch-${batch}`, async () => {
     running.add(batch);
     clearErrors();
+    let worked = false;
     try {
       for (;;) {
         const jobs = (await listJobs())
@@ -244,6 +246,7 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
             // Marked on `live[id].error` by `runJob`; move on to the next Job.
           }
           ran = true;
+          worked = true;
           break;
         }
         if (!ran && !rerun.delete(batch)) break;
@@ -251,6 +254,10 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
     } finally {
       running.delete(batch);
       rerun.delete(batch);
+      if (worked)
+        void listJobs()
+          .then((all) => notifyBlockEnded(batch, all.filter((j) => j.batch === batch).map((job) => ({ job, run: live[job.id] ?? {} }))))
+          .catch(() => undefined);
     }
   });
   return !attempt.locked;
