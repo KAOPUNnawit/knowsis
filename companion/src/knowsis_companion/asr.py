@@ -98,8 +98,13 @@ def _whisper_cpp_cli(kind: str) -> Path:
     )
 
 
+def no_backend() -> str:
+    """Why `auto` found nothing to run, with the command that installs it."""
+    return NO_HUB if whisper_cpp_variants() and not importlib.util.find_spec("huggingface_hub") else NO_BACKEND
+
+
 def resolve_backend(backend: str) -> str | None:
-    """The backend to run, or None when `auto` finds none installed."""
+    """The backend to run, or None when `auto` finds none it can run; `no_backend` then says why."""
     if backend != "auto":
         return backend
     if hardware.has_nvidia() and hardware.cuda_status()[0]:
@@ -117,7 +122,7 @@ def transcribe(wav_path: str | Path, opts: AsrOptions, progress: ProgressFn) -> 
     """Transcribe a 16 kHz mono WAV. Returns (segments, resolved backend name)."""
     backend = resolve_backend(opts.backend)
     if backend is None:
-        raise RuntimeError(NO_BACKEND)
+        raise RuntimeError(no_backend())
     if backend.startswith("faster-whisper"):
         segs = _faster_whisper(wav_path, opts, "cuda" if backend.endswith("cuda") else "cpu", progress)
     elif backend.startswith("whisper.cpp"):
