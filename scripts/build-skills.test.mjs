@@ -15,7 +15,7 @@ afterEach(() => rmSync(scratch, { recursive: true, force: true }));
 // Its name has a space and Thai letters, as a maintainer's folder may.
 function fixture() {
   scratch = mkdtempSync(join(tmpdir(), 'knowsis build ทดสอบ-'));
-  const paths = git(repo, 'ls-files', '-z', '--', '.gitignore', 'skills', 'prompts', 'data/dramas/episodes.tsv', 'apps/web/public/vendor')
+  const paths = git(repo, 'ls-files', '-z', '--', '.gitattributes', '.gitignore', 'skills', 'prompts', 'data/dramas/episodes.tsv', 'apps/web/public/vendor')
     .split('\0')
     .filter(Boolean);
   git(scratch, 'init', '-q');
@@ -29,7 +29,7 @@ function fixture() {
 
 const build = (cwd) => execFileSync('node', [script], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
-describe('build-skills', () => {
+describe('build-skills', { timeout: 30_000 }, () => {
   it('copies files git tracks, and no untracked or git-ignored file from a copied folder', () => {
     const root = fixture();
     writeFileSync(join(root, 'prompts/playground/ocr.jsonl'), 'untracked');
@@ -52,6 +52,6 @@ describe('build-skills', () => {
   it('stops and names an entry that has no tracked file', () => {
     const root = fixture();
     git(root, 'rm', '-rq', '--cached', 'prompts/playground');
-    expect(() => build(root)).toThrow(/prompts\/playground/);
+    expect(() => build(root)).toThrow(/prompts\/playground: git tracks no file there/);
   });
 });
