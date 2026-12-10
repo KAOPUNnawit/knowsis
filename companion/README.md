@@ -44,4 +44,17 @@ The sign-in is kept in one file, `chatgpt.json`, in `~/.knowsis` (or the folder 
 
 To sign out, call `POST /chatgpt/sign-out` (`curl -X POST http://127.0.0.1:8780/chatgpt/sign-out`). The Companion removes the tokens from the file first, then asks OpenAI once to revoke the sign-in; `"revoked": false` in the answer means the tokens are gone from this computer but OpenAI did not confirm. To use another ChatGPT account, sign out first. Deleting `chatgpt.json` also signs this computer out, without telling OpenAI.
 
+### AI on the person's ChatGPT plan
+
+Two routes let Knowsis Studio use the sign-in for AI. The token stays in the Companion; the Studio never holds it.
+
+- `POST /chatgpt/v1/responses` takes a request in OpenAI's Responses form and sends it to `https://api.openai.com/v1/responses` with the person's token. It always sends `store: false`, so nothing is kept at OpenAI, and it always asks OpenAI for a stream. A caller that sent `stream: true` gets OpenAI's events as they arrive; any other caller gets the finished response as JSON, or an error when the answer was not whole. Fields OpenAI refuses on plan usage (`temperature`, `max_output_tokens`, `metadata`, `user` and the others in `chatgpt_api.UNSUPPORTED`) are left out. `input` must be a list, and system text goes in `instructions`; a request that breaks either is refused with a 400, never rewritten.
+- `GET /chatgpt/v1/models` answers `{"models": [...]}`, the models OpenAI lists for the signed-in account.
+
+When OpenAI answers 401, the Companion renews the token once and sends the call once more. Errors come back with OpenAI's status and a plain sentence, as `{"detail": ..., "error": {"message", "type", "code", "param"}}`. Requests, answers and tokens are never logged.
+
+Only a page of Knowsis may call these two routes: the request must name one of the Companion's allowed origins. A request that names no origin is refused here, unlike on the rest of the Companion, because these routes spend the person's plan. So a script on this computer, `pnpm lecture` among them, cannot use the ChatGPT sign-in yet. This rule stops other websites; it does not stop a program that runs as the same person, which could read `chatgpt.json` itself.
+
+Two Companions that share the folder take turns on the file (`chatgpt.lock` beside it), so they never send the same refresh token twice.
+
 The Companion uses OpenAI's official flow only, under Knowsis's own name. It never reads Codex's files or another app's sign-in ([ADR 0002](../docs/adr/0002-subscriptions-through-official-routes-only.md)).

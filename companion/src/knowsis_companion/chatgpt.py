@@ -18,10 +18,12 @@ import threading
 import time
 import uuid
 import webbrowser
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Mapping
 from urllib.parse import urlencode
 
+import filelock
 import httpx
 import jwt
 
@@ -39,6 +41,7 @@ FIRST_CLIENT = "dynamic_agent_client"
 ENDED = {"invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused"}
 REFRESH_BEFORE = 300  # seconds of an access token's hour left when it is replaced
 ATTEMPT_LASTS = 600  # seconds a started sign-in waits for its callback
+LOCK_WAIT = 60  # seconds to wait for another Companion that holds the sign-in's file
 
 NOT_STARTED = "This sign-in was not started here, or it was used or left too long. Start it again from Knowsis."
 UNCHECKED = "OpenAI's answer could not be checked, so nobody was signed in. Start it again from Knowsis."
@@ -88,8 +91,24 @@ class ChatGPT:
         self.now, self.browser = now, browser or webbrowser.open
         self.pending: dict | None = None
         # One lock for the file and the attempt: a reader never meets a half-made write, and two requests never
-        # send the same rotating refresh token.
+        # send the same rotating refresh token. A second lock, a file beside the sign-in's, holds across processes.
         self.lock = threading.Lock()
+        self.across = filelock.FileLock(self.path.with_name("chatgpt.lock"), timeout=LOCK_WAIT)
+
+    @contextmanager
+    def _held(self):
+        """One caller at a time on the sign-in's file, in this Companion and in any other that shares the folder:
+        the second one waits, then reads what the first one wrote."""
+        with self.lock:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                self.across.acquire()
+            except OSError:  # filelock's Timeout is one
+                raise Unavailable(FILE) from None
+            try:
+                yield
+            finally:
+                self.across.release()
 
     def _read(self) -> dict:
         """The saved sign-in. A file the Companion would not have written is set aside beside it, never written over."""
@@ -120,6 +139,8 @@ class ChatGPT:
             try:
                 with os.fdopen(handle, "w", encoding="utf-8") as out:
                     json.dump(state, out)
+                    out.flush()
+                    os.fsync(out.fileno())  # on the disk before it replaces the file before
                 _patiently(os.replace, temporary, self.path)
             finally:
                 Path(temporary).unlink(missing_ok=True)  # a write that failed leaves no second copy of the tokens
@@ -136,7 +157,7 @@ class ChatGPT:
         The page's address carries the attempt's state, so it goes to the browser and is never answered or logged:
         whoever could read it could finish the sign-in with an account of their own. False when no browser opened.
         """
-        with self.lock:
+        with self._held():
             state = self._read()
             if "host_id" not in state:
                 state["host_id"] = f"urn:uuid:{uuid.uuid4()}"
@@ -168,7 +189,7 @@ class ChatGPT:
 
     def finish(self, query: Mapping[str, str]) -> dict:
         """Ends the sign-in a callback belongs to. A callback without that attempt's state changes nothing."""
-        with self.lock:
+        with self._held():
             attempt = self.pending
             if not attempt or self.now() > attempt["until"] or not _same(query.get("state", ""), attempt["state"]):
                 raise SignInError(NOT_STARTED)
@@ -215,14 +236,17 @@ class ChatGPT:
             "scopes": body["scope"].split() if body.get("scope") is not None else (before or {}).get("scopes", []),
         }
 
-    def access_token(self) -> str:
-        """The token for a model call on the person's ChatGPT plan, replaced first when it is near its end."""
-        with self.lock:
+    def access_token(self, refused: str | None = None) -> str:
+        """The token for a model call on the person's ChatGPT plan, replaced first when it is near its end.
+
+        `refused` is a token OpenAI has just answered 401 to: it is replaced whatever this computer's clock says.
+        """
+        with self._held():
             state = self._read()
             tokens = state.get("tokens")
             if not tokens:
                 raise SignInError("Sign in with ChatGPT first.")
-            if PLAN in tokens["scopes"] and tokens["expires_at"] - self.now() <= REFRESH_BEFORE:
+            if PLAN in tokens["scopes"] and (tokens["expires_at"] - self.now() <= REFRESH_BEFORE or tokens["access_token"] == refused):
                 tokens = self._refresh(state)
             if PLAN not in tokens["scopes"]:
                 raise SignInError(NO_PLAN)
@@ -242,6 +266,9 @@ class ChatGPT:
         error = body.get("error") if isinstance(body, dict) else None
         code = error.get("code") if isinstance(error, dict) else error
         if 400 <= answer.status_code < 500 and isinstance(code, str) and code in ENDED:
+            fresh = self._read().get("tokens")
+            if fresh and fresh["refresh_token"] != form["refresh_token"]:
+                return fresh  # a Companion without the lock across processes renewed it meanwhile: its tokens are the ones
             self._write({key: value for key, value in state.items() if key != "tokens"})
             raise SignInError("Sign in with ChatGPT again: the earlier sign-in has ended.")
         raise Unavailable("OpenAI did not renew the ChatGPT sign-in for now. Try again in a moment.")
@@ -252,7 +279,7 @@ class ChatGPT:
         False when OpenAI did not confirm: the tokens are gone from this computer either way. The client id and the
         host id stay, because OpenAI keeps the registration and the next sign-in names it.
         """
-        with self.lock:
+        with self._held():
             self.pending = None
             state = self._read()
             tokens = state.pop("tokens", None)
