@@ -30,6 +30,8 @@ test('the Guide has five Start here steps and each pillar has its four steps', a
   const start = page.getByRole('region', { name: 'Start here' });
   const steps = start.locator('ol > li');
   await expect(steps).toHaveCount(5);
+  // The steps are numbered: a list class that hides its markers would lose the order.
+  expect(await steps.first().evaluate((li) => getComputedStyle(li).listStyleType)).toBe('decimal');
   await expect(steps).toContainText(['Anthropic', 'Handout ProMax', 'Stages', 'high-severity', 'Anki']);
   for (const step of await steps.all()) await expect(step.getByRole('link')).toHaveCount(1);
 
@@ -47,13 +49,15 @@ test('the Guide has five Start here steps and each pillar has its four steps', a
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 
-test('a step links to its screen, and a pillar links to its own', async ({ page }) => {
-  await page.goto('#/guide');
-  await opened(page);
-  await page.getByRole('region', { name: 'Start here' }).getByRole('link', { name: 'Open AI connections' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'AI connections' })).toBeVisible();
-  await page.goBack();
-  await opened(page);
-  await page.getByRole('region', { name: 'How each pillar works' }).locator('section').nth(2).getByRole('link').click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Handout ProMax™' })).toBeVisible();
+test('every step links to its screen, and every pillar to its own', async ({ page }) => {
+  // Link text, then the heading of the screen it must open.
+  const start = [['Open AI connections', 'AI connections'], ['Open Home', 'What do you want to make today?'], ['See your Jobs', 'Library'], ['Open the handout Review screen', 'Review'], ['Find it in All Jobs', 'Library']] as const;
+  const pillars = [['Open Lecture', 'Lecture'], ['Open Peer Tutoring Studio', 'Deck builder'], ['Open Handout ProMax™', 'Handout ProMax™']] as const;
+  for (const [region, links] of [['Start here', start], ['How each pillar works', pillars]] as const)
+    for (const [link, heading] of links) {
+      await page.goto('#/guide');
+      await opened(page);
+      await page.getByRole('region', { name: region }).getByRole('link', { name: link, exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+    }
 });

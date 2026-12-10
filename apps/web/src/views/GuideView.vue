@@ -14,7 +14,7 @@ const PILLARS = [
   <header class="head">
     <div>
       <h1>Guide</h1>
-      <p class="lede">Five steps from nothing to a finished handout, then how each of the three pillars works.</p>
+      <p class="lede">Five steps from nothing to a finished handout, then how Lecture, Peer Tutoring Studio and {{ PROMAX }} work.</p>
     </div>
   </header>
 
