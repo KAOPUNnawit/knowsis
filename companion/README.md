@@ -40,7 +40,7 @@ The sign-in is kept in one file, `chatgpt.json`, in `~/.knowsis` (or the folder 
 
 - On macOS and Linux the file is readable by its owner only (`0600`).
 - On Windows there are no such file modes. The file is protected by the access rules of the person's own profile folder and nothing else, so a `KNOWSIS_HOME` outside the profile (another drive, a shared folder) may be readable by other people who use the computer. Leave `KNOWSIS_HOME` unset unless you know who can read the folder.
-- A file the Companion cannot read as its own (cut short, edited by hand) is not written over. It is renamed to `chatgpt.broken-<time>.json` beside it and the Companion starts signed out; that copy may still hold tokens, so delete it once you have signed in again.
+- A file the Companion cannot read as its own (cut short, edited by hand) is not written over. It is renamed to `chatgpt.broken-<time>-<random>.json` beside it and the Companion starts signed out; that copy may still hold tokens, so delete it once you have signed in again.
 
 To sign out, call `POST /chatgpt/sign-out` (`curl -X POST http://127.0.0.1:8780/chatgpt/sign-out`). The Companion removes the tokens from the file first, then asks OpenAI once to revoke the sign-in; `"revoked": false` in the answer means the tokens are gone from this computer but OpenAI did not confirm. To use another ChatGPT account, sign out first. Deleting `chatgpt.json` also signs this computer out, without telling OpenAI.
 

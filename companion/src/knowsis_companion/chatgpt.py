@@ -41,6 +41,7 @@ FIRST_CLIENT = "dynamic_agent_client"
 ENDED = {"invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused"}
 REFRESH_BEFORE = 300  # seconds of an access token's hour left when it is replaced
 ATTEMPT_LASTS = 600  # seconds a started sign-in waits for its callback
+ATTEMPT_ALONE = 30  # seconds in which no other sign-in may take its place
 LOCK_WAIT = 60  # seconds to wait for another Companion that holds the sign-in's file
 
 NOT_STARTED = "This sign-in was not started here, or it was used or left too long. Start it again from Knowsis."
@@ -124,7 +125,7 @@ class ChatGPT:
                 and (tokens is None or (account and state.get("client_id") and _is(tokens, access_token=STR, refresh_token=STR, token_type=STR, expires_at=NUM, scopes=(list,))))
             ):
                 return {key: value for key, value in state.items() if value is not None}
-            _patiently(os.replace, self.path, self.path.with_name(f"chatgpt.broken-{int(self.now())}.json"))
+            _patiently(os.replace, self.path, self.path.with_name(f"chatgpt.broken-{int(self.now())}-{secrets.token_hex(4)}.json"))
         except FileNotFoundError:
             pass
         except OSError:
@@ -156,8 +157,12 @@ class ChatGPT:
 
         The page's address carries the attempt's state, so it goes to the browser and is never answered or logged:
         whoever could read it could finish the sign-in with an account of their own. False when no browser opened.
+        A sign-in started in the last half minute is left alone: a page that asks again and again can neither fill
+        the browser with tabs nor take the place of the sign-in the person is in the middle of.
         """
         with self._held():
+            if self.pending and self.now() < self.pending["until"] - ATTEMPT_LASTS + ATTEMPT_ALONE:
+                raise SignInError("A ChatGPT sign-in is already open in the browser. Finish it there, or try again in half a minute.")
             state = self._read()
             if "host_id" not in state:
                 state["host_id"] = f"urn:uuid:{uuid.uuid4()}"
@@ -274,7 +279,7 @@ class ChatGPT:
         raise Unavailable("OpenAI did not renew the ChatGPT sign-in for now. Try again in a moment.")
 
     def sign_out(self) -> bool:
-        """Forgets the tokens and any sign-in still waiting, then asks OpenAI once to end the sign-in.
+        """Forgets the tokens and any sign-in still waiting, then asks OpenAI to end the sign-in.
 
         False when OpenAI did not confirm: the tokens are gone from this computer either way. The client id and the
         host id stay, because OpenAI keeps the registration and the next sign-in names it.
@@ -286,7 +291,14 @@ class ChatGPT:
             if not tokens:
                 return True
             self._write(state)
-        try:
-            return self.http.post(REVOKE, data={"token": tokens["refresh_token"], "token_type_hint": "refresh_token", "client_id": state["client_id"]}, timeout=10).is_success
-        except httpx.HTTPError:
-            return False
+        # The file is cleared, so the refresh token lives on here only for these tries. OpenAI asks for another try
+        # after a network error or a 5xx, and for none after a 4xx.
+        for wait in (0.5, 2, 0):
+            try:
+                answer = self.http.post(REVOKE, data={"token": tokens["refresh_token"], "token_type_hint": "refresh_token", "client_id": state["client_id"]}, timeout=10)
+                if answer.status_code < 500:
+                    return answer.is_success
+            except httpx.HTTPError:
+                pass
+            time.sleep(wait)
+        return False

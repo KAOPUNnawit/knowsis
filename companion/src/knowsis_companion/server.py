@@ -217,8 +217,11 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
     def chatgpt_sign_in() -> dict:
         # The Companion opens OpenAI's page itself. The page's address is never answered: a website or program that
         # read it could finish the sign-in with an account of its own.
-        if signin.begin():
-            return {"started": True}
+        try:
+            if signin.begin():
+                return {"started": True}
+        except SignInError as error:  # one is already open in the browser
+            return {"started": False, "detail": str(error)}
         return {"started": False, "detail": "The Companion could not open a browser on this computer."}
 
     @app.get("/auth/callback")
