@@ -1,4 +1,4 @@
-import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, Workspace } from '@knowsis/pipelines';
+import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, Workspace } from '@knowsis/pipelines/jobs';
 import { createStore, del, delMany, get, getMany, keys, promisifyRequest, set, setMany } from 'idb-keyval';
 import { type Ref, onScopeDispose, ref, watchEffect } from 'vue';
 import { AnyJob, MAX_BYTES, TOO_BIG, fileKeys, fileType, packJob, unpackJob } from './job-zip.ts';

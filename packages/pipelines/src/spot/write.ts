@@ -1,5 +1,5 @@
 import type { Answer, Gateway, Part } from '@knowsis/ai';
-import { MAP_KINDS } from '@knowsis/engines';
+import { MAP_KINDS } from '@knowsis/engines/map-kinds';
 import { z } from 'zod';
 import type { LectureSource } from '../handout/source.ts';
 import { ONE_FACT_RULE, dotProblems } from '../one-fact.ts';

@@ -1,4 +1,4 @@
-import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, stationId } from '@knowsis/pipelines';
+import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, stationId } from '@knowsis/pipelines/jobs';
 import { type Zippable, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { z } from 'zod';
 
