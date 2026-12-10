@@ -174,8 +174,26 @@ describe('refusing a ZIP', () => {
     expect(unpackJob(packJob(wrote([station, station]) as AnyJob, stored(spotJob()))).job).toEqual(wrote([station, station]));
   });
 
+  it('refuses a Job that names a later Stage or holds a Flag, and lacks what an earlier Stage writes', () => {
+    const lacking = (job: object, ...fields: string[]) => refusal(withJson(envelope(Object.fromEntries(Object.entries(job).filter(([key]) => !fields.includes(key))))));
+    // done need not name the Stage itself: the Review button shows once the fact-check is done.
+    expect(lacking({ ...handout(), done: ['factcheck'] }, 'plan', 'numbering')).toMatch(/\(see numbering\)/);
+    expect(lacking({ ...handout(), done: ['papers', 'pages', 'build', 'factcheck'] }, 'plan')).toMatch(/\(see plan\)/);
+    expect(lacking({ ...handout(), done: ['plan', 'papers', 'pages', 'build', 'factcheck'] }, 'numbering')).toMatch(/\(see numbering\)/);
+    expect(lacking({ ...caseJob(), done: ['factcheck'] }, 'plan')).toMatch(/\(see plan\)/);
+    expect(lacking({ ...caseJob(), done: ['slides'] }, 'flow')).toMatch(/\(see flow\)/);
+    expect(lacking({ ...deck(), done: ['cards'] }, 'plan')).toMatch(/\(see plan\)/);
+    expect(refusal(withJson(envelope({ ...spotJob(), done: ['factcheck'] })))).toMatch(/\(see written\)/);
+    // The Review screen opens any handout that holds a Flag, whatever its done says.
+    expect(lacking({ ...handout(), done: [] }, 'plan')).toMatch(/\(see plan\)/);
+    expect(lacking({ ...handout(), done: [], flags: [], reviews: [] }, 'plan', 'numbering')).toMatch(/missing 10 of the 10 files/);
+    // A handout the Review screen marked exported, with every earlier Stage's output, is as the Studio made it.
+    const exported: HandoutJob = { ...handout(), done: [...handout().done, 'export'] };
+    expect(unpackJob(packJob(exported, stored(exported))).job).toEqual(exported);
+  });
+
   it('opens a Job exported before a Stage ran, which holds no output of it yet', () => {
-    const fresh: HandoutJob = { ...handout(), done: [], numbering: undefined, plan: undefined };
+    const fresh: HandoutJob = { ...handout(), done: [], numbering: undefined, plan: undefined, flags: [], reviews: [] };
     const numbered: HandoutJob = { ...fresh, done: ['inventory'], numbering: handout().numbering };
     const planned = { ...caseJob(), done: ['web', 'plan'], flow: undefined } as AnyJob;
     const started = { ...deck(), done: [], plan: undefined } as AnyJob;

@@ -1,4 +1,4 @@
-import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, stationId } from '@knowsis/pipelines';
+import { CASE_STAGES, CaseJob, DECK_STAGES, DeckJob, HandoutJob, LectureJob, SPOT_STAGES, STAGES, SpotJob, stationId } from '@knowsis/pipelines';
 import { type Zippable, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { z } from 'zod';
 
@@ -14,23 +14,26 @@ export const AnyJob = z
 export type AnyJob = z.infer<typeof AnyJob>;
 
 /**
- * The first field a Stage marked done has not written, of those a screen or a later Stage reads without asking. A
- * Stage writes its output before it is marked done, so a Job the Studio made has every one; a job.json edited by hand,
- * or written by another tool, may not. Only an import asks (#362): a Job this browser already stores is left as it is.
+ * The first field a Stage has not written though it, or a Stage after it, is marked done: of the fields a screen or a
+ * later Stage reads without asking. A run marks Stages in order and writes each one's output first, so a Job the Studio
+ * made has every one; a job.json edited by hand, or written by another tool, may not. A handout's Flags count as its
+ * pages Stage: the Review screen opens any handout that has one and draws it from the plan. Only an import asks
+ * (#362): a Job this browser already stores is left as it is.
  */
 function unwritten(job: AnyJob): string | undefined {
-  const writes: Array<[stage: string, field: string, written: boolean]> =
+  const [stages, writes]: [readonly string[], Array<[stage: string, field: string, written: boolean]>] =
     job.kind === 'handout'
-      ? [['inventory', 'numbering', Boolean(job.numbering)], ['plan', 'plan', Boolean(job.plan)]]
+      ? [STAGES, [['inventory', 'numbering', Boolean(job.numbering)], ['plan', 'plan', Boolean(job.plan)]]]
       : job.kind === 'case'
-        ? [['plan', 'plan', Boolean(job.plan)], ['flow', 'flow', Boolean(job.flow)]]
+        ? [CASE_STAGES, [['plan', 'plan', Boolean(job.plan)], ['flow', 'flow', Boolean(job.flow)]]]
         : job.kind === 'deck'
-          ? [['plan', 'plan', Boolean(job.plan)]]
+          ? [DECK_STAGES, [['plan', 'plan', Boolean(job.plan)]]]
           : job.kind === 'spot'
-            ? [['write', 'written', job.written.length === job.stations.length && job.written.every(Boolean)]]
-            : [];
-  const done: readonly string[] = job.done;
-  return writes.find(([stage, , written]) => done.includes(stage) && !written)?.[1];
+            ? [SPOT_STAGES, [['write', 'written', job.written.length === job.stations.length && job.written.every(Boolean)]]]
+            : [[], []];
+  const begun = job.kind === 'handout' && job.flags.length ? ['pages'] : [];
+  const reached = Math.max(-1, ...[...job.done, ...begun].map((stage) => stages.indexOf(stage)));
+  return writes.find(([stage, , written]) => stages.indexOf(stage) <= reached && !written)?.[1];
 }
 
 // A Job ZIP holds job.json ({ format, version, job }) and one entry per stored file the Job refers to.
