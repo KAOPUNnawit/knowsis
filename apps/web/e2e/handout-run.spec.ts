@@ -302,3 +302,18 @@ test('a handout started before the saved handouts have loaded stays on screen wh
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('heme', { timeout: 60_000 });
   expect(await olderShown()).toBe(false);
 });
+
+test('a lecture picked before the saved handouts have loaded stays in the form when they load', async ({ page, browser }) => {
+  await connect(page);
+  const source = { id: 'h-older', name: 'Older.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+  const older = { id: 'h-older', kind: 'handout', title: 'An older handout', createdAt: '2026-01-01T00:00:00.000Z', done: [], source };
+  const olderShown = await everShown(page, 'An older handout');
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', { [older.id]: older });
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+
+  await loadSavedHandouts();
+  await expect(page.getByRole('button', { name: 'Start the handout' })).toBeEnabled();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax™');
+  expect(await olderShown()).toBe(false);
+});
