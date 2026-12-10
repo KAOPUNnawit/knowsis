@@ -10,7 +10,8 @@ The pitch is on 15 to 18 Dec 2026.
 - **CI runs on GitHub's machines.** The `CI_RUNNER` variable is deleted, so the workflow falls back to `ubuntu-latest`. A run takes 15 to 20 minutes. The last note's section on a self-hosted runner in WSL is not needed; [../ci.md](../ci.md) "Where it runs" still says how to go back.
 - **The screen suite is not run on this PC.** The owner declined a local Playwright run and said to use CI. For a test that must fail first, push the test-only commit alone, read the red run, then push the fix. Unit tests, builds and the Companion's pytest run locally as before.
 - **"Knowsis Local" is now "the Knowsis App"** (#368): written Knowsis™ App where the name stands as a name (`APP` in `apps/web/src/brand.ts`), "the Knowsis App" in sentences. The glossary lists the old name under _Avoid_.
-- Two runs for `main` from 10 Dec, 09:02 and 09:11 UTC, still wait for the old runner `knowsis-pc-9070xt`. They can be cancelled.
+- One run for `main` from 10 Dec, 09:02 UTC (48510383780), still waits for the old runner `knowsis-pc-9070xt`. It can be cancelled.
+- A push to `main` cancels the run of the push before it, so after several merges in a row only the last merge's run on `main` finishes. Each PR's own run is the one `scripts/land.sh` reads.
 
 ## What landed
 
@@ -29,7 +30,7 @@ Each PR had a test that failed first, an independent review that ran code, and g
 
 1. **#61, the first real sign-in.** The steps and what to look at if it fails are in the last comment on #61. Three things to decide there: whether Knowsis is eligible (`LICENSE` says "not open source for now", and OpenAI offers the flow to open-source or local apps); whether the row may show on knowsis.vercel.app when a Companion answers (ADR 0002 says "the Knowsis App only"); and how a person switches ChatGPT accounts.
 2. **#361, the timed measurement.** Its second box asks for #357's measurement (Chromium as a Pixel 7, Slow 4G, a 4x slower CPU), before and after. Only built sizes were taken. It needs a machine where Chromium may be run; the column to watch is the sidebar history, 5.1 s in #357.
-3. **#331, the cover note.** A draft is in the issue's last comment, with each changed claim and what it rests on. Accept it, edit it or replace it; the PR after that is the constant in `packages/engines/src/handout/render.ts` and its test.
+3. **#331, the cover note.** A draft is in the issue's last comment, with each changed claim and what it rests on. Accept it, edit it or replace it; the PR after that is the constant `COVER_ABOUT_TH` in `packages/engines/src/handout/render.ts` and its test.
 4. **#330, boxes 1 and 4.** Which other writers and fields the one-fact check covers, and what to do with a formula such as "CO = HR · SV".
 5. **#62, npm.** Publishing the Lecture Kit needs the owner's npm account.
 6. **#12, evals.** The harness exists (`evals/README.md`). It needs API keys on this PC (there is no `.env`), paid live runs, and a person to write the 20 seeded errors.
