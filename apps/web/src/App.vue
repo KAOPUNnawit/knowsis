@@ -40,10 +40,11 @@ async function onLink(event: MouseEvent) {
   // A link to the bare address of the screen in view asks for nothing new. Followed from a Job's address it would take
   // the Job out of it and mount the screen again, and whatever is half typed there would be lost. So the click is
   // stopped, and the router is told to stay: that calls off a screen that is still loading from an earlier click.
+  // After Back, or an address typed in, the address already names the screen that is loading, and that screen comes.
   const plain = event.button === 0 && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
   if (plain && link.href === `${location.href.split('#')[0]}#${route.path}`) {
     event.preventDefault();
-    void router.push(route.fullPath);
+    if (router.options.history.location === route.fullPath) void router.push(route.fullPath);
   }
   if (!menuOpen.value) return;
   menuOpen.value = false;
