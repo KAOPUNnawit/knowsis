@@ -39,6 +39,16 @@ describe('Thai and tutor layers', () => {
     expect(sectionQuestions(answered(), 0).map((q) => [q.id, q.card])).toEqual([['R1', 0]]);
   });
 
+  it('flags " · " between facts in any layer line and passes the split bullets', () => {
+    const qs = [{ id: 'R1', text: 'Which nerve?', core: true, uncertain: false }];
+    const dotted = { ...good, traps: ['ก · ข', ...good.traps.slice(1)] };
+    const withDot = checkLayers({ ...dotted, questions: [{ id: 'R1', bullets: ['ไวกัส · กลอสโซ'], say: 'Say.' }] }, [card], qs);
+    expect(withDot).toHaveLength(2);
+    expect(withDot[0]).toContain('joins facts with " · "');
+    expect(withDot[0]).toContain('give each fact its own bullet or line, or drop the minor fact');
+    expect(checkLayers(good, [card], qs)).toEqual([]);
+  });
+
   it('names each broken layer rule', () => {
     const qs = [{ id: 'R1', text: 'Which nerve?', core: true, uncertain: false }];
     expect(checkLayers(good, [card], qs)).toEqual([]);

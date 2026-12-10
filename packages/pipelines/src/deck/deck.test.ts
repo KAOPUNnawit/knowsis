@@ -82,6 +82,19 @@ describe('card rules', () => {
   });
 });
 
+describe('one fact per line on a card', () => {
+  const section = goodPlan.sections[0] as never;
+  it('flags " · " between facts and passes a label with bullets', () => {
+    const dotted = card('Receptors', ['## Carotid', '- sinus = {{baroreceptor}} · body = chemoreceptor', '> BP ↑ → {{NTS}}', '| a | b |', '| x · y | {{z}} |']);
+    const problems = checkCards([dotted], section, [], undefined).filter((p) => p.includes(' · '));
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain('card 1 ("Receptors"): the line joins facts with " · "');
+    expect(problems[0]).toContain('a "## " label followed by "- " lines');
+    const split = card('Receptors', ['## Carotid', '- sinus = {{baroreceptor}}', '- body = chemoreceptor', '> BP ↑ → {{NTS}}', '> {{one}} → {{two}}']);
+    expect(checkCards([split], section)).toEqual([]);
+  });
+});
+
 describe('card rules the Engine needs', () => {
   const section = goodPlan.sections[0] as never;
   const bad = {

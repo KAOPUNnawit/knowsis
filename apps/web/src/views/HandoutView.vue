@@ -5,6 +5,7 @@ import { verifierFamily } from '@knowsis/ai';
 import { factcheckReport } from '@knowsis/factcheck';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import HowItWorks from '../components/HowItWorks.vue';
 import MadeWith from '../components/MadeWith.vue';
 import SampleDecks from '../components/SampleDecks.vue';
 import { preset, roles } from '../ai.ts';
@@ -251,6 +252,7 @@ const numberingLine = computed(() => {
     </header>
 
     <p v-if="reading && !job" class="inset" role="status">{{ reading.step }}</p>
+    <HowItWorks v-if="!job || starting" pillar="handout" :open="!job" />
     <section v-if="!job || starting" class="sheet pad start" aria-labelledby="start-h">
       <h2 id="start-h">Start from a lecture PDF</h2>
       <p class="muted">
