@@ -94,6 +94,19 @@ class Scan(unittest.TestCase):
         r, out = self.scan([slide])
         self.assertEqual([o for o in out if o["redact"]], [], out)
 
+    def test_overlays_with_lowercase_labels(self):
+        cases = {  # made-up patients; each line holds an identifier
+            "b": ["Name: Zztest Nobody", "Age: 77Y Sex: F", "Date: 02/02/2098 10:30"],
+            "d": ["ZZ Clinic Zztest Nobody 77Y 02/02/2098 MI 1.1 TIs 0.4"],
+            "e": ["Zztest Nobody 77 Y Female", "Recorded 02-Feb-2098 10:30"],
+            "g": ["Zztest Nobody 99000001", "Date: 02/02/2098"],
+            "h": ["Name: Mr. Zztest Nobody Age 77 Y", "Date 02/02/2568 Ward 7B"]}
+        for k, texts in cases.items():
+            rec = {"p": str(self.d / f"{k}.jpg"), "w": 800, "h": 600, "a": 0, "s": 1,
+                   "lines": [line(t, 20, 10 + 20 * i) for i, t in enumerate(texts)] + [line("Brain MRI axial", 300, 560)]}
+            r, out = self.scan([rec])
+            self.assertEqual({x["t"] for o in out for x in o["redact"]}, set(texts), k)
+
     def test_dates_still_match(self):
         for d in ["06/03/2006", "6.3.49", "2006 Mar 06"]:
             rec = overlay(self.d / "a.jpg")
@@ -268,6 +281,18 @@ class Review(unittest.TestCase):
             r = run("apply", out, self.d / f"backup-{ext}")
             self.assertNotEqual(r.returncode, 0, ext)
             self.assertEqual(a.read_bytes(), before, ext)
+
+    def test_phone_jpeg_with_a_second_image(self):
+        a = self.d / "lec" / "001.jpg"; a.parent.mkdir(parents=True)
+        Image.new("RGB", (800, 600), (200, 40, 40)).save(a, format="MPO", save_all=True,
+                                                           append_images=[Image.new("RGB", (160, 120), "white")])
+        self.assertEqual(Image.open(a).format, "MPO")
+        _, out = self.scan([overlay(a)])
+        r = run("apply", out, self.d / "backup")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(Image.open(a).convert("RGB").getpixel((580, 37)), (0, 0, 0))
+        _, out2 = self.scan([overlay(a)], "out2.json")
+        self.assertNotEqual(run("apply", out2, self.d / "backup2").returncode, 0, "the mark was not kept")
 
     def test_transparent_png_stays_transparent(self):
         a = self.d / "lec" / "001.png"; a.parent.mkdir(parents=True)
