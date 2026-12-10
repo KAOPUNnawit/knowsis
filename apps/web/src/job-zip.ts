@@ -1,4 +1,4 @@
-import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, stationId } from '@knowsis/pipelines';
+import { CASE_STAGES, CaseJob, DECK_STAGES, DeckJob, HandoutJob, LectureJob, SPOT_STAGES, STAGES, SpotJob, stationId } from '@knowsis/pipelines';
 import { type Zippable, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { z } from 'zod';
 
@@ -12,6 +12,29 @@ export const AnyJob = z
   .refine((job) => new RegExp(`^${job.kind[0]}-[a-z0-9]+$`).test(job.id), { path: ['id'] })
   .refine((job) => job.kind !== 'deck' || job.cards.every((cards) => (cards ?? []).every((card) => /^[A-Z]-C\d+$/.test(card.id))), { path: ['cards'] });
 export type AnyJob = z.infer<typeof AnyJob>;
+
+/**
+ * The first field a Stage has not written though it, or a Stage after it, is marked done: of the fields a screen or a
+ * later Stage reads without asking. A run marks Stages in order and writes each one's output first, so a Job the Studio
+ * made has every one; a job.json edited by hand, or written by another tool, may not. A handout's Flags count as its
+ * pages Stage: the Review screen opens any handout that has one and draws it from the plan. Only an import asks
+ * (#362): a Job this browser already stores is left as it is.
+ */
+function unwritten(job: AnyJob): string | undefined {
+  const [stages, writes]: [readonly string[], Array<[stage: string, field: string, written: boolean]>] =
+    job.kind === 'handout'
+      ? [STAGES, [['inventory', 'numbering', Boolean(job.numbering)], ['plan', 'plan', Boolean(job.plan)]]]
+      : job.kind === 'case'
+        ? [CASE_STAGES, [['plan', 'plan', Boolean(job.plan)], ['flow', 'flow', Boolean(job.flow)]]]
+        : job.kind === 'deck'
+          ? [DECK_STAGES, [['plan', 'plan', Boolean(job.plan)]]]
+          : job.kind === 'spot'
+            ? [SPOT_STAGES, [['write', 'written', job.written.length === job.stations.length && job.written.every(Boolean)]]]
+            : [[], []];
+  const begun = job.kind === 'handout' && job.flags.length ? ['pages'] : [];
+  const reached = Math.max(-1, ...[...job.done, ...begun].map((stage) => stages.indexOf(stage)));
+  return writes.find(([stage, , written]) => stages.indexOf(stage) <= reached && !written)?.[1];
+}
 
 // A Job ZIP holds job.json ({ format, version, job }) and one entry per stored file the Job refers to.
 const FORMAT = 'synapse-job';
@@ -137,8 +160,9 @@ export function unpackJob(zip: Uint8Array): { job: AnyJob; files: Map<string, By
   if (!envelope) throw new Error(NOT_KNOWSIS);
   if (envelope.version > VERSION) throw new Error('This ZIP was made by a newer version of Knowsis. Update Knowsis, then import it again. Nothing was imported.');
   const parsed = AnyJob.safeParse(envelope.job);
-  if (!parsed.success) {
-    const where = parsed.error.issues[0]?.path.join('.') || 'the Job';
+  const lacks = parsed.success ? unwritten(parsed.data) : undefined;
+  if (!parsed.success || lacks) {
+    const where = lacks ?? (parsed.error?.issues[0]?.path.join('.') || 'the Job');
     throw new Error(`This ZIP's job.json is damaged or is not a handout, deck, lecture, case or spot test (see ${where}). Nothing was imported.`);
   }
   const job = parsed.data;

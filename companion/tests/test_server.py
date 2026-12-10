@@ -26,7 +26,7 @@ def client():
 
 def test_health_and_capabilities_answer():
     c = client()
-    assert c.get("/health").json() == {"ok": True, "name": "knowsis-companion", "version": c.get("/health").json()["version"], "runMode": "Knowsis Local"}
+    assert c.get("/health").json() == {"ok": True, "name": "knowsis-companion", "version": c.get("/health").json()["version"], "runMode": "Knowsis App"}
     caps = c.get("/capabilities").json()
     assert {"gpus", "backends", "auto", "whisperCpp", "models"} <= caps.keys()
     assert caps["cookieBrowsers"] == list(BROWSERS)

@@ -142,8 +142,8 @@ The optional Python program on a person's computer that fetches video from any s
 _Avoid_: engine, backend, server
 
 **Run mode**:
-Knowsis Web (the app on GitHub Pages, keys in the browser) or Knowsis Local (the app on localhost with the Companion).
-_Avoid_: deployment, edition
+Knowsis Web (the app on GitHub Pages, keys in the browser) or the Knowsis App (the downloadable version, on a person's own computer with the Companion; written Knowsis™ App where it stands as a name).
+_Avoid_: deployment, edition, Knowsis Local
 
 **Skill Pack**:
 The Pipelines packaged as Agent Skills (SKILL.md) for Claude Code, claude.ai, Codex, Gemini CLI and Antigravity.
