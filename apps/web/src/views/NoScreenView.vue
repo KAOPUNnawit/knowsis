@@ -4,7 +4,15 @@ import { RouterLink, useRoute } from 'vue-router';
 
 // A mistyped link, or one from before a screen was renamed. The address stays as typed, and the screen names it.
 const route = useRoute();
-const address = computed(() => `#${route.fullPath}`);
+// The router holds the address percent-encoded; a Thai or spaced address is shown as the person typed it. A broken
+// code stays as it is.
+const address = computed(() => {
+  try {
+    return `#${decodeURI(route.fullPath)}`;
+  } catch {
+    return `#${route.fullPath}`;
+  }
+});
 </script>
 
 <template>

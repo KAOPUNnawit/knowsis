@@ -1,16 +1,19 @@
 import { expect, test } from '@playwright/test';
 import { openMenu } from './fixtures.ts';
 
-// A mistyped or outdated link: an address the Studio has no screen for, at the top level and under a real screen.
-for (const address of ['#/nope', '#/library/extra', '#/handout/review/old']) {
-  test(`${address} says the Studio has no screen there, keeps the address, and offers Home`, async ({ page }) => {
+// A mistyped or outdated link: an address the Studio has no screen for, at the top level, under a real screen, with a
+// query, in Thai, and long enough to need wrapping on a phone.
+const long = `#/${'a'.repeat(300)}`;
+for (const address of ['#/nope', '#/library/extra', '#/handout/review/old', '#/nope?job=1', '#/ไม่มี', long]) {
+  test(`${address.slice(0, 24)} says the Studio has no screen there, keeps the address, and offers Home`, async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(address);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('No screen at this address');
-    // The address stays as typed, and the screen names it, so the person can see what was wrong with it.
-    await expect(page).toHaveURL(new RegExp(`${address.replace(/[/#]/g, '\\$&')}$`));
-    await expect(page.getByRole('main')).toContainText(address);
+    // The address stays as typed, and the screen names it as typed, so the person can see what was wrong with it.
+    await expect.poll(() => page.evaluate(() => decodeURI(location.hash))).toBe(address);
+    await expect(page.getByRole('main').locator('code')).toHaveText(address);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     await page.getByRole('main').getByRole('link', { name: 'Go to Home' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
     expect(errors).toEqual([]);
