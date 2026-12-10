@@ -38,13 +38,13 @@ AGE = r"\b\d{2,3}\s?Y\b"
 ID = r"\b\d{6,13}\b"
 # Overlay markers typical of scanner/PACS text. Weak ones also turn up in teaching text, so an image is
 # flagged by two markers of which at least one is strong. A weak marker on an all-caps line counts as strong,
-# since scanner overlays print names, ages, IDs and dates in capitals or on lines of their own. A date also
-# counts as strong when the image has an age or an ID number: a date alone is often a slide's revision date.
+# since scanner overlays print names, ages and IDs in capitals. A date is always strong: a slide's revision
+# date may flag a teaching slide, which the contact sheet shows, but a weaker date rule lost real overlays.
 STRONG = [r"\bEx\s*:", r"\bSe\s*:", r"\bIm\s*:", r"\bAcc\b", r"\bAccession\b", r"\bMag\s*:", r"\bW\s*:\s*\d",
           r"\bL\s*:\s*\d", r"\bkVp?\b", r"\bmAs?\b", HN, r"\bH\.N\.", r"\bDOB\b", r"(?i:\bPatient\b[^:\n]{0,12}:)",
           r"\bPID\b", r"\bID\s*:", HOSPITAL, r"\b\d{4,7}/\d{2}\b", r"\bSlice\b", r"\bThk\b", r"\bTR\s*:?\s*\d",
-          r"\bTE\s*:?\s*\d", r"\bPersist\b", r"\bPRF\b", r"Fr\s?Rate", r"\bMap\s\d", r"\bDCM\b", r"\bHOS\b"]
-WEAK = [AGE, r"\b[A-Z]{3,}\s*[/^]\s*[A-Z]{3,}", ID, r"\b[A-Z]\.\s?[A-Z]{4,}\b", r"\bACC\b", *DATE]
+          r"\bTE\s*:?\s*\d", *DATE, r"\bPersist\b", r"\bPRF\b", r"Fr\s?Rate", r"\bMap\s\d", r"\bDCM\b", r"\bHOS\b"]
+WEAK = [AGE, r"\b[A-Z]{3,}\s*[/^]\s*[A-Z]{3,}", ID, r"\b[A-Z]\.\s?[A-Z]{4,}\b", r"\bACC\b"]
 # Lines that themselves identify a patient or exam. Only flagged images are searched, so these can be loose.
 PHI = [r"\b[A-Z]{3,}\s*[/^,]\s*[A-Z]{2,}", r"\b\d{2,3}\s?Y(rs?)?\b", r"\b\d{2,3}\s?Y\s*[MF]\b", r"\b[MF]\s+\d{4,}",
        r"\b\d{4,7}/\d{2}\b", HN, r"\bH\.N\.", r"\bDOB\b", r"(?i:\bBirth\b)", r"(?i:\bName\b)", r"(?i:\bPatient\b)",
@@ -86,10 +86,7 @@ def scan(ocr_path, out_path):
         lines = [l for l in d["lines"] if l.get("b")]
         text = "\n".join(l["t"] for l in lines)
         overlay = "\n".join(l["t"] for l in lines if overlay_style(l["t"]))
-        strong = {m for m in STRONG if re.search(m, text)} | {m for m in WEAK if re.search(m, overlay)}
-        if re.search(AGE, text) or re.search(ID, text):
-            strong |= {m for m in DATE if re.search(m, text)}
-        strong = sorted(strong)
+        strong = sorted({m for m in STRONG if re.search(m, text)} | {m for m in WEAK if re.search(m, overlay)})
         weak = sorted({m for m in WEAK if re.search(m, text)} - set(strong))
         if not strong or len(strong) + len(weak) < 2:
             continue
