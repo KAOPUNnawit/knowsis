@@ -282,6 +282,9 @@ ${reason}`;
     ['Staph. Aureus infection', 'See slide 3.'],
     ['พาราเซตามอล 500 มก. ทุก 6 ชม', 'เพราะสไลด์ 3 บอกไว้'],
     ['2 ซม. ใต้ขอบชายโครง', 'See slide 3.'],
+    ['1 มล. ทุก 6 ชม', 'See slide 3.'],
+    ['Atropine 0.5 มก. IV', 'See slide 3.'],
+    ['MRSA (Staph. Aureus)', 'See slide 3.'],
   ])('stores "%s" whole or refuses it with the line form, typed in one line or on a line of its own, never cut at a full stop (#324)', (answer, reason) => {
     const read = <J>(p: WritePath<J>, fix: string) => {
       const after = attempt(p, p.job('West Nile virus', null, 'Old reason.'), fix);
