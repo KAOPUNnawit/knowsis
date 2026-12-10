@@ -1,6 +1,6 @@
 # Where the prompts came from
 
-Each folder holds a source prompt copied unchanged from Punnawit Wasinrat's repositories at the commit in the table, with that repository's README. The first copies were made on 4 Dec 2026. The seven prompts that changed on 8 Dec 2026 were copied again that day. Pipelines and the Skill Pack build on these files; when a source repo changes, copy the new version here in its own PR and update this table.
+Each folder holds a source prompt copied unchanged from Punnawit Wasinrat's repositories at the commit in the table, with that repository's README. The first copies were made on 4 Dec 2026. Pipelines and the Skill Pack build on these files; when a source repo changes, copy the new version here in its own PR and update this table.
 
 | Folder | Source repository | Commit | Committed | Visibility at copy |
 | --- | --- | --- | --- | --- |
