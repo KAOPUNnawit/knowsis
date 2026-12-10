@@ -49,6 +49,6 @@ export function notifyBlockEnded(block: string, jobs: readonly { job: AnyJob; ru
       const words = BLOCK[jobStatus(job, run).state];
       count.set(words, (count.get(words) ?? 0) + 1);
     }
-    return { title: `Block of ${jobs.length} handouts`, body: [...count].map(([words, n]) => `${n} ${words}`).join(', '), tag: block, to: '/library' };
+    return { title: `Block of ${jobs.length} handout${jobs.length === 1 ? '' : 's'}`, body: [...count].map(([words, n]) => `${n} ${words}`).join(', '), tag: block, to: '/library' };
   });
 }

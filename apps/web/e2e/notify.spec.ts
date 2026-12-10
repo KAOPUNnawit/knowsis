@@ -81,10 +81,12 @@ test('no button while nothing runs; the button while a Job runs, gone after the 
   await page.keyboard.press('Enter');
   await expect(tell(page)).toHaveCount(0);
   // The press is answered in the button's place, and the keyboard stays beside it.
-  await expect(page.getByRole('status').filter({ hasText: 'You will be told when it finishes' })).toBeVisible();
+  const line = page.locator('.recent p.all');
+  await expect(line).toHaveText('You will be told when it finishes');
+  await expect(page.getByRole('status').filter({ hasText: 'You will be told when it finishes' })).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Guide', exact: true })).toBeFocused();
   await answer();
-  await expect(page.getByText('You will be told when it finishes')).toHaveCount(0);
+  await expect(line).toHaveCount(0);
 });
 
 test('a run that ends with the tab hidden shows one notification with the Job title and its status, and pressing it opens the Job', async ({ page }, info) => {
@@ -186,9 +188,13 @@ test('a queued block of three handouts tells once, when its turn ends, and opens
   await expect.poll(() => shown(page), { timeout: 120_000 }).toHaveLength(1);
   const [note] = await shown(page);
   expect(note).toMatchObject({ title: 'Block of 3 handouts', options: { body: '3 waiting for plan approval' } });
-  await page.evaluate(() => (window as unknown as Fake).__made[0]!.onclick!());
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
-  // No later one for the same turn.
+  // A turn with nothing to run, as a reload or a second look starts one, tells nothing.
+  await page.evaluate(async (block) => {
+    const { runBatch } = await import(/* @vite-ignore */ '/knowsis/src/handouts.ts');
+    await runBatch(block);
+  }, note!.options.tag!);
   await page.waitForTimeout(1000);
   expect(await shown(page)).toHaveLength(1);
+  await page.evaluate(() => (window as unknown as Fake).__made[0]!.onclick!());
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
 });

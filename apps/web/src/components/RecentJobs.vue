@@ -9,11 +9,16 @@ import { askToNotify, canNotify, permission } from '../notify.ts';
 import { jobStatus, statusWords } from '../status.ts';
 
 const LIMIT = 5;
-// The button goes once it is pressed; the keyboard's place moves to the link above it, not to the top of the page.
+// The button goes once the browser has an answer; the keyboard's place moves to the link above it, not to the top of the page.
+// A screen reader hears the answer once, from a line that stays put: the line a person sees comes and goes with each Job.
 const guide = ref<{ $el: HTMLElement }>();
+const TOLD = 'You will be told when it finishes';
+const said = ref('');
 async function ask() {
   await askToNotify();
+  if (permission.value === 'default') return;
   guide.value?.$el.focus();
+  if (permission.value === 'granted') said.value = TOLD;
 }
 const route = useRoute();
 const router = useRouter();
@@ -69,7 +74,8 @@ const rows = computed(() =>
     <RouterLink ref="guide" class="all" to="/guide">Guide</RouterLink>
     <template v-if="canNotify && rows.some((row) => row.running)">
       <button v-if="permission === 'default'" class="all" type="button" @click="ask">Tell me when it finishes</button>
-      <p v-else-if="permission === 'granted'" class="all" role="status">You will be told when it finishes</p>
+      <p v-else-if="permission === 'granted'" class="all" aria-hidden="true">{{ TOLD }}</p>
     </template>
+    <p class="sr" role="status">{{ said }}</p>
   </div>
 </template>
