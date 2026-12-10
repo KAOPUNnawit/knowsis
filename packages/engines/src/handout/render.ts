@@ -1,11 +1,14 @@
 import type { SpecialtyProfile } from '@knowsis/core';
 import { generate } from 'lean-qr';
 import { toSvgSource } from 'lean-qr/extras/svg';
-import { COVER_ABOUT_TH, COVER_GUIDE, TEMPLATE_CSS, TEMPLATE_SCRIPT } from './template.generated.ts';
+import { COVER_GUIDE, TEMPLATE_CSS, TEMPLATE_SCRIPT } from './template.generated.ts';
 
 // The handout Engine (ADR 0003): models return page data, and this module alone writes the HTML, using the
 // template from prompts/handout/PROMPT.md unchanged. Text from models is always escaped; the only markup it may
 // carry is [[tape target]], which becomes <span class="k">.
+
+// The cover's how-to note says how the handout was made, so it is Knowsis's own text, not the source prompt's.
+const COVER_ABOUT_TH = '<b>วิธีใช้:</b> สไลด์อาจารย์ครบทุกหน้าที่มีเนื้อหา วางเต็มหน้าไว้ด้านบน (ข้ามเฉพาะหน้าที่ไม่มีเนื้อหา เช่น หน้าปก สารบัญ หน้าคั่น และหน้าขอบคุณ) ใต้สไลด์มีสรุปทุกหน้า เน้นจุดสำคัญ จุดหลอก (x.) และ mnemonic (m.) มี AC + Spot ที่ตรงกับเรื่องนั้นไม่เกิน 5 ข้อ (ไม่ได้เอามาทั้งหมด แค่ให้รู้ว่าจุดไหนสำคัญ) และบอกว่าเรื่องนั้นอยู่ในซีรีส์หมอเรื่องไหน ตอนไหน เผื่อเคยดูจะได้เชื่อมโยงง่าย เอาไว้ใช้ตอนเรียนเลย<br><b>AI ใช้แค่ 3 อย่าง:</b> 1. OCR สไลด์แล้วเรียบเรียงให้อ่านง่าย ย่อ และ highlight โดยไม่เอาข้อมูลนอกสไลด์มาใส่ใน bullet 2. ทำ flowchart สรุปจากสไลด์ 3. จับ AC ให้ตรงหน้า เฉลยย่อจากของรุ่นพี่ ถ้าเฉลยขัดกับสไลด์จะ flag ไว้ ทั้งหมดเป็น workflow หลายขั้น มีสคริปต์ตรวจทุกหน้า ไม่ใช่แค่ถาม AI ความรู้นอกสไลด์มีแค่ในบรรทัด m.) x.) [USMLE] กับคำอธิบายเฉลย และสไลด์จริงอยู่หน้าเดียวกันให้เทียบได้เสมอ';
 
 export interface Bullet { text: string; contrast?: string | null; pages: number[] }
 export interface Section { heading: string; bullets: Bullet[] }
