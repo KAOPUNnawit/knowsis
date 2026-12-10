@@ -8,6 +8,7 @@ import { errorText } from './errors.ts';
 import { pictures } from './job-zip.ts';
 import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob, updateJob } from './jobs.ts';
 import { measureHandout } from './measure.ts';
+import { notifyRunEnded } from './notify.ts';
 import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
 import { tryLock } from './runs.ts';
@@ -194,6 +195,7 @@ export async function runJob(
     } finally {
       Object.assign(entry, { step: undefined, fraction: undefined });
       turns.value++;
+      notifyRunEnded(entry.job ?? fresh, entry);
     }
   });
   return attempt.locked ? { status: 'locked', job: await loadJob(id) } : attempt.value;

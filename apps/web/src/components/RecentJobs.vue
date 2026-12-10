@@ -2,10 +2,11 @@
 import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { current, live } from '../handouts.ts';
-import { JOB_KIND, JOB_SCREEN, jobTitle, listAllJobs, shown, stored } from '../jobs.ts';
+import { JOB_KIND, jobTitle, jobTo, listAllJobs, shown, stored } from '../jobs.ts';
 import { type AnyJob } from '../job-zip.ts';
 import { tabRuns } from '../runs.ts';
-import { type JobStatus, jobStatus } from '../status.ts';
+import { askToNotify, canNotify, permission } from '../notify.ts';
+import { jobStatus, statusWords } from '../status.ts';
 
 const LIMIT = 5;
 const route = useRoute();
@@ -35,32 +36,14 @@ watch(
   { immediate: true },
 );
 
-/** What a row says at its right end, how that reads, and what a screen reader says of the Job. A running Job gets the dot. */
-function show(status: JobStatus): { note?: string; tone?: string; words: string } {
-  switch (status.state) {
-    case 'running':
-      return { words: status.fraction === undefined ? 'running' : `running, ${Math.round(status.fraction * 100)} percent` };
-    case 'stopped':
-      return { note: 'Stopped', tone: 'bad', words: `Stopped: ${status.reason}` };
-    case 'waiting':
-      return { note: 'Approve plan', tone: 'warn', words: 'Approve plan' };
-    case 'review':
-      return { note: `Review ${status.open}`, tone: 'warn', words: `Review ${status.open} open ${status.open === 1 ? 'Flag' : 'Flags'}` };
-    case 'paused':
-      return { note: `${status.done} of ${status.of}`, words: `${status.done} of ${status.of} Stages done` };
-    case 'done':
-      return { words: 'done' };
-  }
-}
-
 // A handout mid-run shows the Job the runner has, as the Library does; the row follows the run without a new read.
 const rows = computed(() =>
   jobs.value.map((saved) => {
     const job = saved.kind === 'handout' ? current(saved) : saved;
     const state = jobStatus(job, saved.kind === 'handout' ? live[saved.id] : tabRuns[saved.id]);
-    const status = show(state);
+    const status = statusWords(state);
     const title = jobTitle(job);
-    return { id: saved.id, open: shown.value === saved.id, to: { path: JOB_SCREEN[saved.kind], query: { job: saved.id } }, title, running: state.state === 'running', ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };
+    return { id: saved.id, open: shown.value === saved.id, to: jobTo(saved), title, running: state.state === 'running', ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };
   }),
 );
 </script>
@@ -78,5 +61,6 @@ const rows = computed(() =>
     <!-- The Library is not in the menu: this opens it, to export, import, delete or put back a Job, also when there is none yet. -->
     <RouterLink class="all" to="/library">All Jobs</RouterLink>
     <RouterLink class="all" to="/guide">Guide</RouterLink>
+    <button v-if="canNotify && permission === 'default' && rows.some((row) => row.running)" class="all" type="button" @click="askToNotify">Tell me when it finishes</button>
   </div>
 </template>
