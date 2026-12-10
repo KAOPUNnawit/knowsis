@@ -279,3 +279,24 @@ test('a screen reader hears a whole turn Stage by Stage, and nothing more after 
   expect(heard.at(-1)).toMatch(/^Checking claims: part (\d+) of \1$/);
   expect(heard).not.toContain('Running…');
 });
+
+test('a rule problem on the Summary pages is listed without a topic number', async ({ page, browser }) => {
+  await connect(page);
+  await page.route('https://generativelanguage.googleapis.com/**', geminiRouter(DECK));
+  await page.route('https://api.anthropic.com/**', anthropicRouter());
+  await page.goto('#/handout');
+  await page.getByLabel('Lecture PDF', { exact: true }).setInputFiles({ name: 'heme_metabolism_2026.pdf', mimeType: 'application/pdf', buffer: await deckPdf(browser) });
+  await page.getByRole('button', { name: 'Start the handout' }).click();
+  await expect(page.locator('.step.done')).toHaveCount(6, { timeout: 60_000 });
+  // The pages Stage leaves one problem on a topic page and one on the Summary pages, which belong to no topic.
+  await page.evaluate(async () => {
+    const { listJobs, saveJob } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const job = (await listJobs())[0];
+    await saveJob({ ...job, issues: [{ stage: 'pages', topic: 1, message: 'A placeholder problem on a topic page.' }, { stage: 'pages', message: 'Summary pages: a placeholder problem.' }] });
+  });
+  await page.reload();
+  const row = page.locator('.row').filter({ hasText: 'Bullets and citations' });
+  await expect(row.getByText('Topic 1: A placeholder problem on a topic page.')).toBeVisible();
+  await expect(row.getByText('Summary pages: a placeholder problem.', { exact: true })).toBeVisible();
+  await expect(row).not.toContainText('Topic :');
+});
