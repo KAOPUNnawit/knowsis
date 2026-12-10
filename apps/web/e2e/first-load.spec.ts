@@ -21,15 +21,16 @@ test('Home draws before the Job code and the model gateway arrive; the history a
     await line;
     await route.continue();
   });
+  // The page's load event waits for a held module, so the wait is for the heading.
   await page.goto('#/');
-  await page.reload();
+  await page.reload({ waitUntil: 'commit' });
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
   await expect(page.getByRole('region', { name: 'Start from a lecture' }).getByRole('heading', { level: 3 })).toHaveText(['Lecture', 'Peer Tutoring Studio', 'Handout ProMax™']);
   await expect(page.getByRole('region', { name: 'More tools' }).getByRole('link')).toHaveCount(3);
   await expect(page.getByRole('region', { name: 'Finished examples' }).locator('.shot')).toHaveCount(4);
   // The status line needs the settings and the catalog, not the gateway.
   await expect(page.getByRole('link', { name: 'Connect an AI' })).toBeVisible();
-  // Nothing that reads Jobs is on the page yet, and the Job store was asked for only after Home had its code.
+  // Nothing that reads Jobs is on the page yet, though the Job store has been asked for.
   await expect(page.getByRole('heading', { name: 'Continue' })).toHaveCount(0);
   await expect(page.locator('.recent')).toHaveCount(0);
   await expect.poll(() => held.some((url) => /\/src\/jobs\.ts/.test(url))).toBe(true);
@@ -47,4 +48,25 @@ test('a Job screen opened by its address still gets the history: the sidebar wai
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax™');
   await openMenu(page);
   await expect(page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: 'All Jobs' })).toBeVisible();
+});
+
+test('the shell asks for the Job store and the history only after the first screen has its code', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    if (/\/src\/jobs\.ts|\/components\/RecentJobs\.vue/.test(request.url())) asked.push(request.url());
+  });
+  let release!: () => void;
+  const line = new Promise<void>((open) => (release = open));
+  await page.route('**/views/GuideView.vue*', async (route) => {
+    await line;
+    await route.continue();
+  });
+  await page.goto('#/guide', { waitUntil: 'commit' });
+  // The shell is drawn and the Guide's code is held: three seconds is long enough for a request the shell made at once.
+  await expect(page.getByRole('complementary', { name: 'Knowsis' })).toBeAttached();
+  await page.waitForTimeout(3000);
+  expect(asked).toEqual([]);
+  release();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Guide');
+  await expect(page.locator('.recent a', { hasText: 'All Jobs' })).toHaveCount(1);
 });

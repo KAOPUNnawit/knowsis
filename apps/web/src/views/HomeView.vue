@@ -47,11 +47,13 @@ const recent = ref<AnyJob[]>([]);
 const made = ref<string>();
 const jobs = shallowRef<typeof import('../jobs.ts')>();
 void import('../jobs.ts').then((store) => (jobs.value = store));
+// Asked for now, beside the Job store, so the rows do not wait a round trip more for it.
+const numbers = import('../numbers.ts');
 watch(
   () => jobs.value?.stored.value,
   async () => {
     if (!jobs.value) return;
-    const [all, { madeJobs, madeLine }] = await Promise.all([jobs.value.listAllJobs(), import('../numbers.ts')]);
+    const [all, { madeJobs, madeLine }] = await Promise.all([jobs.value.listAllJobs(), numbers]);
     recent.value = all.slice(0, 3);
     made.value = madeLine(madeJobs(all));
   },

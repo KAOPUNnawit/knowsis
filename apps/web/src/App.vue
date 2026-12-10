@@ -6,7 +6,6 @@ import { KNOWSIS, PROMAX } from './brand.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
-// The history is not what a first screen waits for, so its code loads beside it.
 const router = useRouter();
 // The first screen's code comes first: the history and the Job store load once the router has that screen, so they
 // do not share a slow line with it. A first screen that fails to load still gets them.
