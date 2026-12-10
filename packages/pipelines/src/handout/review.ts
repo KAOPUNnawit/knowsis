@@ -49,6 +49,8 @@ const LETTERS = 'ABCDEFGH';
 const TITLE = /(?:^|\s)(?:St|Dr|Mt|Mr|Mrs|Ms|Prof)$/;
 /** Abbreviations no answer ends with, so their full stop is the answer's: "e.g. aspirin", "approx. 5 mg". */
 const LEAD = /(?:^|\s)(?:e\.g|i\.e|approx|vs)$/;
+/** Some shortened words an answer may end with or go on past, as in "Staph. Aureus infection" or "Hep. B vaccine". */
+const SHORT = /(?:^|\s)(?:Staph|Strep|Hep|Vit)$/;
 
 /**
  * What the full stop at `at` does in an open answer. It is part of the answer with no reason after it, after a title
@@ -56,13 +58,17 @@ const LEAD = /(?:^|\s)(?:e\.g|i\.e|approx|vs)$/;
  * word, the initial in "E. coli". It may end the answer or be part of it after a dotted abbreviation ("U.S. Food …",
  * "p.o. See …"), and before any other lower-case word, as after a lone capital later in the answer ("Vitamin K. because
  * …", "Infection with B. fragilis"), a number, or a lone capital that ends a sentence, a line or the text ("Hep. B. See
- * …", "Vagus nerve. X. See …"). Otherwise it ends it.
+ * …", "Vagus nerve. X. See …"). Before any other word it is short, which may also end the answer or be part of it, after
+ * a lone capital later in the answer ("Treat H. Pylori", "Vitamin K. See …"), a `SHORT` word, or Thai consonants with no
+ * vowel, as an abbreviation is written ("มก.", "ซม."); as that word may open the reason, a line of its own does not tell
+ * which. Otherwise it ends it.
  */
-function fullStop(said: string, at: number): 'part' | 'either' | 'ends' {
+function fullStop(said: string, at: number): 'part' | 'either' | 'short' | 'ends' {
   const before = said.slice(0, at);
   const after = said.slice(at + 1);
   if (!/^\s+\S/u.test(after) || TITLE.test(before) || LEAD.test(before) || (/^\p{Lu}$/u.test(before) && /^\s+\p{Ll}/u.test(after))) return 'part';
-  return /\.\p{L}$/u.test(before) || /^\s+(?:[\p{Ll}\p{N}]|\p{Lu}(?:\.(?!\s+\p{Ll})|\s*(?:\n|$)))/u.test(after) ? 'either' : 'ends';
+  if (/\.\p{L}$/u.test(before) || /^\s+(?:[\p{Ll}\p{N}]|\p{Lu}(?:\.(?!\s+\p{Ll})|\s*(?:\n|$)))/u.test(after)) return 'either';
+  return /[\s(]\p{Lu}$|(?:^|\P{Script=Thai})[ก-ฮ]+$/u.test(before) || SHORT.test(before) ? 'short' : 'ends';
 }
 
 /** The recall note of an answer moved off the official key: what the key says, taken from the key and not the slides. */
@@ -97,22 +103,24 @@ export function readAnswer(who: string, text: string, options: string[] | null, 
       return `"${said[0]}." may be the letter ${said[0]} or an initial, as in "E. coli". For the letter, put it on a line of its own under "Answer:", with no full stop after it, and the reason on the next line; write a name in full, or with no space after the initial ("E.coli").`;
     }
     // The answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line: every
-    // full stop in that line is the answer's, unless one ends it, as in "Vagus nerve. It carries …", and the line is not
-    // an old answer whole ("Staph. Aureus"). A reason of several lines may follow the answer on the line of "Answer:", so
-    // only a line break right after "Answer:" sets it apart.
+    // full stop in that line is the answer's, unless one ends it or is short, as in "Vagus nerve. It carries …" or
+    // "Vitamin K. Warfarin …", and the line is not an old answer whole ("Staph. Aureus"). A reason of several lines may
+    // follow the answer on the line of "Answer:", so only a line break right after "Answer:" sets it apart.
     const [line = '', ...next] = said.split('\n');
     const reason = next.join('\n').trim();
-    const ends = [...line.matchAll(/\./g)].some((m) => fullStop(line, m.index) === 'ends');
+    const ends = [...line.matchAll(/\./g)].some((m) => ['short', 'ends'].includes(fullStop(line, m.index)));
     if (opener && reason && !/\.\s*$/.test(line) && (!ends || olds.includes(line.trim()))) return { answer: line.trim(), explanation: reason };
     // The old answer stays whole when the fix repeats it, full stops and all, the longest first. The answer then ends at
     // the next full stop that is not part of it, and only if that one ends it: one that may also be part of it, or a line
-    // break before it, leaves two readings, so the fix is refused.
+    // break before it, leaves two readings, so the fix is refused. A short one stays in the answer only with no space
+    // after it, as a line of its own does not keep it there.
     const whole = olds.filter((o) => said.startsWith(`${o}.`)).reduce((a, b) => (b.length > a.length ? b : a), '');
     const stop = [...said.matchAll(/[.\n]/g)]
       .map((m) => ({ at: m.index, does: m[0] === '\n' ? 'either' : fullStop(said, m.index) }))
       .find((s) => s.at >= whole.length && s.does !== 'part');
-    if (stop?.does === 'either') {
-      return `the ${said[stop.at] === '\n' ? 'line break' : 'full stop'} after "${said.slice(0, stop.at).trim()}" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line.`;
+    if (stop?.does === 'either' || stop?.does === 'short') {
+      const inside = stop.does === 'short' ? '; if that full stop is part of the answer, write no space after it, as in "E.coli"' : '';
+      return `the ${said[stop.at] === '\n' ? 'line break' : 'full stop'} after "${said.slice(0, stop.at).trim()}" may end the answer or be part of it. Put the answer on a line of its own under "Answer:", with no full stop after it, and the reason on the next line${inside}.`;
     }
     if (stop?.does !== 'ends') return undefined;
     const answer = bareAnswer(said.slice(0, stop.at));

@@ -309,9 +309,10 @@ ${reason}`;
     for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toMatchObject({ answer: 'Staph. Aureus', explanation: 'See slide 3.', basis: 'key', recallNote: null });
   });
 
-  it('reads a line under "Answer:" that only starts with an old answer as no old answer, so "Vit. K. Warfarin blocks it" is "Vit. K" and a reason', () => {
-    const fixed = <J>(p: WritePath<J>) => p.stored(p.save(p.job('Vit. K', 'Vit. K', 'Old reason.'), 'Answer:\nVit. K. Warfarin blocks it\nSee slide 3.'));
-    for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toMatchObject({ answer: 'Vit. K', explanation: 'Warfarin blocks it\nSee slide 3.', basis: 'key' });
+  // The full stop after "K" may be an initial's, as in "Treat H. Pylori", so the line is not the answer whole, nor "Vit. K".
+  it('reads a line under "Answer:" that only starts with an old answer as no old answer, so "Vit. K. Warfarin blocks it" is refused', () => {
+    const fixed = <J>(p: WritePath<J>) => attempt(p, p.job('Vit. K', 'Vit. K', 'Old reason.'), 'Answer:\nVit. K. Warfarin blocks it\nSee slide 3.');
+    for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toContain('the full stop after "Vit. K" may end the answer or be part of it.');
   });
 });
 

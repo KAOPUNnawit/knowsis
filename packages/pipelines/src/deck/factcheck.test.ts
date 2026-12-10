@@ -198,7 +198,9 @@ describe('deck fact-check', () => {
       answers: [base.answers[0]!.map((a) => (a.id === 'ac-1' ? { ...a, answer: 'CN <b>X</b>' } : a))],
     };
     const before = shown(open);
-    const after = shown(await decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', undefined, open));
+    // In one line, the full stop after "X" may be an initial's, as in "Treat H. Pylori", so that fix is refused (#324).
+    await expect(decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', undefined, open)).rejects.toThrow('the full stop after "CN X" may end the answer');
+    const after = shown(await decideAnswer('Answer: CN X. The vagus carries the aortic arch afferents.', 'Answer:\nCN X\nThe vagus carries the aortic arch afferents.', open));
     expect((after.item as { ans: string }).ans).toContain('CN <b>X</b>');
     expect(after.item).toMatchObject({ flag: 'The recalled stem may have named the aortic arch.' });
     expect(before.thai).toBeDefined();

@@ -185,10 +185,11 @@ describe('reviews', () => {
       expect(() => fixed('sum1.quiz2', `Answer: ${fix}`)).toThrow(/Answer:/);
     });
 
-    it('saves "Hep. B" typed on a line of its own, or repeated whole as the key', () => {
+    // Repeated whole as the key before a capital, "B." may be an initial, as in "Treat H. Pylori", so the fix is refused.
+    it('saves "Hep. B" typed on a line of its own, and refuses it repeated whole as the key before a capital', () => {
       expect(key(fixed('t1.ac.ac-1', 'Answer:\nHep. B\nSee slide 3.', open('West Nile virus')))).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
       expect(fixed('t1.check.1', 'Answer:\nHep. B\nSee slide 3.', job()).pages[0]!.checks[0]).toMatchObject({ answer: 'Hep. B', explanation: 'See slide 3.' });
-      expect(key(fixed('t1.ac.ac-1', 'Answer: Hep. B. See slide 3.', open('Hep. B', 'Hep. B')))).toMatchObject({ answer: 'Hep. B', basis: 'key' });
+      expect(() => fixed('t1.ac.ac-1', 'Answer: Hep. B. See slide 3.', open('Hep. B', 'Hep. B'))).toThrow('the full stop after "Hep. B" may end the answer or be part of it.');
     });
 
     it.each(['approx. 5 mg', 'e.g. aspirin'])('reads the open answer "%s" whole, past the full stop of its abbreviation', (answer) => {
