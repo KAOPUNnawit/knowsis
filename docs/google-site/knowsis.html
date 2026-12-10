@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowsis Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@600&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap&subset=thai" rel="stylesheet">
+<style>
+  /* A Google Sites full page embed: the frame is the whole window under the site's bar, so this is the page itself. */
+  :root { --paper: #f2f4f7; --ink: #18202c; --ink-2: #4f5a6b; --rule: #d6dce5; --hover: #2f3e52;
+    --display: "Bai Jamjuree", system-ui, sans-serif; --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { display: grid; align-items: center; min-height: 100vh; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--body); -webkit-font-smoothing: antialiased; }
+  .page { width: 100%; max-width: max(1200px, 60vw); margin: 0 auto; padding: clamp(24px, 5vh, 56px) clamp(20px, 5vw, 56px); }
+  .brand { display: flex; align-items: center; gap: 10px; margin: 0; font: 600 18px/1 var(--display); }
+  .brand svg { width: 32px; height: 32px; fill: var(--ink); }
+  h1 { max-width: 22em; margin: clamp(24px, 5vh, 56px) 0 clamp(22px, 4vh, 36px); font: 600 clamp(25px, min(4.2vw, 6.6vh), 72px)/1.3 var(--display); letter-spacing: -0.005em; text-wrap: balance; }
+  h1 span { white-space: nowrap; }
+  .go { display: inline-flex; align-items: center; gap: 12px; min-height: 58px; padding: 0 28px; border-radius: 6px; background: var(--ink); color: #fff; font: 600 17.5px/1 var(--body); text-decoration: none; transition: background-color 0.15s; }
+  .go:hover { background: var(--hover); }
+  .go:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .go svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s; }
+  .go:hover svg { transform: translate(2px, -2px); }
+  .where { margin: 14px 0 0; color: var(--ink-2); font: 500 13px/1.4 var(--mono); }
+  ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; margin: clamp(28px, 6vh, 64px) 0 0; padding: 0; list-style: none; }
+  li { display: grid; align-content: start; gap: 4px; padding: 18px 20px 20px; background: #fff; border: 1px solid var(--rule); border-top: 3px solid var(--tone); border-radius: 0 0 8px 8px; }
+  li small { color: var(--ink-2); font: 500 12px/1.4 var(--mono); }
+  li b { font: 600 18px/1.3 var(--display); }
+  li span { color: var(--ink-2); font-size: 15px; }
+  @media (prefers-reduced-motion: reduce) { .go, .go svg { transition: none; } }
+</style>
+</head>
+<body>
+  <main class="page">
+    <p class="brand">
+      <svg viewBox="36 21 88 88" aria-hidden="true"><path d="M39,33.9 C52,32.4 64,35 73.2,40.2 C66.2,44.6 63,49.8 63,56 C63,63.6 66.6,70.6 73,76 L73,82.9 C65,78.4 52,76.3 39,76.9 Z M121,33.9 C108,32.4 96,35 86.8,40.2 C93.8,44.6 97,49.8 97,56 C97,63.6 93.4,70.6 87,76 L87,82.9 C95,78.4 108,76.3 121,76.9 Z M80,37.6 C80.6,48 83.4,54.4 92.6,55.6 C83.4,56.8 80.6,63 80,72.6 C79.4,63 76.6,56.8 67.4,55.6 C76.6,54.4 79.4,48 80,37.6 Z M54.6,88.3 Q80,92.2 105.4,88.3 Q80,101.7 54.6,88.3 Z"/></svg>
+      Knowsis™ Studio
+    </p>
+    <h1 lang="th">Transcription <span>เหมือนใน Flick</span> <span>จาก video</span> <span>อะไรก็ได้,</span> <span>Handout ProMax™,</span> <span>AC-based learning</span> <span>ทำได้เองในที่เดียว</span></h1>
+    <a class="go" href="https://knowsis.vercel.app/#/" target="_blank" rel="noopener">
+      Open Knowsis Studio
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M5.5 4H12v6.5"/></svg>
+    </a>
+    <p class="where">knowsis.vercel.app · opens in a new tab</p>
+    <ul>
+      <li style="--tone: #1e5288"><small>From a lecture video</small><b>Lecture</b><span>Captions, chapters, a summary and a quiz.</span></li>
+      <li style="--tone: #54387d"><small>From handouts and past papers</small><b>AC-based learning</b><span>A student deck, a tutor deck and print-ready PDFs.</span></li>
+      <li style="--tone: #9e1f2f"><small>From a lecture PDF</small><b>Handout ProMax™</b><span>A GoodNotes-ready handout.</span></li>
+    </ul>
+  </main>
+</body>
+</html>
