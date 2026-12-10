@@ -329,5 +329,11 @@ ${reason}`;
     const fixed = <J>(p: WritePath<J>) => p.stored(p.save(p.job('Vit. K', 'Vit. K', 'Old reason.'), 'Answer:\nVit. K. Warfarin blocks it\nSee slide 3.'));
     for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toMatchObject({ answer: 'Vit. K', explanation: 'Warfarin blocks it\nSee slide 3.', basis: 'key' });
   });
+
+  // A short full stop in the line may end the answer before a reason typed on that line, so the line is not the answer.
+  it.each([['Staph', 'See slide 3'], ['500 มก', 'เพราะสไลด์ 3 บอกไว้']])('refuses the line "%s. %s" under "Answer:" rather than store it whole', (answer, rest) => {
+    const fixed = <J>(p: WritePath<J>) => attempt(p, p.job('West Nile virus', null, 'Old reason.'), `Answer:\n${answer}. ${rest}\nIt is on the list.`);
+    for (const s of [fixed(HANDOUT), fixed(DECK)]) expect(s).toContain(`the full stop after "${answer}" may end the answer or be part of it.`);
+  });
 });
 
