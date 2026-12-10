@@ -308,6 +308,25 @@ test('the link to the screen in view, pressed while another screen is still load
   await expect(course).toHaveValue('Heme I');
 });
 
+test('the link to the screen in view does not call off a screen the address already names', async ({ page }) => {
+  await seed(page, [{ save: 'saveDeck', job: deck('d-k1') }]);
+  await page.goto('#/tutoring?job=d-k1');
+  await expect(page.getByRole('button', { name: 'New deck' })).toBeVisible();
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/MiscView\.vue/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  // The address moves first, as it does on Back or when it is typed; the screen it names is still loading.
+  await page.evaluate(() => (location.hash = '#/misc'));
+  await openMenu(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link').filter({ hasText: 'Peer Tutoring Studio' }).click();
+  release();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Miscellaneous');
+  await expect(page).toHaveURL(/#\/misc$/);
+});
+
 // A saved Job of each kind, its screen, and the function that saves it.
 const KINDS = {
   deck: { screen: 'tutoring', save: 'saveDeck', title: 'CVS I', job: { course: 'CVS I', brand: 'Peer support', sources: [source], papers: [], done: [] } },
