@@ -482,3 +482,32 @@ test('a link the Companion is still fetching when the saved lectures load stays,
   await expect(page.getByText('NS EP.10 · 3:00 · transcribed on this computer by the Companion')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
 });
+
+test('a lecture started with a handout for spelling hints offers that handout to check against, without a reload', async ({ page }) => {
+  await connect(page);
+  await fakeYouTube(page, { status: 200, json: { title: 'CVS EP.1 Physiology', author_name: 'Academic MDCU82' } });
+  await page.route('https://generativelanguage.googleapis.com/**', (route) =>
+    route.fulfill({ json: geminiJson({ segments: [{ start: 0, end: 5, text: 'สวัสดีครับ วันนี้ติว CVS' }, { start: 600, end: 610, text: 'ต่อไปดู electrolyte แต่ละตัว' }] }), headers: CORS }),
+  );
+  await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS }));
+  // Two saved handouts with key terms. The one picked for the lecture is the older, so the newest is not it.
+  const handout = (id: string, title: string, createdAt: string, term: string) => ({
+    id, kind: 'handout', title, createdAt, done: [],
+    source: { id: `src-${id}`, name: `${id}.pdf`, pageCount: 1, pages: [{ page: 1, text: title, landscape: true }] },
+    pages: [{ sections: [{ heading: 'Part 1', bullets: [{ text: `Point with [[${term}]].`, contrast: null, pages: [1] }] }], mnemonic: null, lookalike: null, usmle: null, diagram: null, checks: [], acKey: [] }],
+  });
+  const loadSavedHandouts = await holdDatabase(page, 'synapse-jobs', 'jobs', {
+    'h-newer': handout('h-newer', 'A newer handout', '2026-12-07T11:00:00.000Z', 'term one'),
+    'h-picked': handout('h-picked', 'The picked handout', '2026-12-07T10:00:00.000Z', 'term two'),
+  });
+  await page.goto('#/lecture');
+  await loadSavedHandouts();
+  await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
+  await page.getByLabel('Handout, for spelling hints (optional)').selectOption('h-picked');
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 สรีรวิทยา', { timeout: 30_000 });
+
+  await page.getByRole('button', { name: /^Flags/ }).click();
+  await expect(page.getByLabel('Handout to check against')).toHaveValue('h-picked');
+});
