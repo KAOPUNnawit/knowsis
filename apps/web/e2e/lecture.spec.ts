@@ -483,7 +483,7 @@ test('a link the Companion is still fetching when the saved lectures load stays,
   await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
 });
 
-test('a lecture started with a handout for spelling hints offers that handout to check against, without a reload', async ({ page }) => {
+test('a lecture started with a handout for spelling hints offers that handout to check against without a reload, and the next one started with none offers the newest', async ({ page }) => {
   await connect(page);
   await fakeYouTube(page, { status: 200, json: { title: 'CVS EP.1 Physiology', author_name: 'Academic MDCU82' } });
   await page.route('https://generativelanguage.googleapis.com/**', (route) =>
@@ -510,4 +510,14 @@ test('a lecture started with a handout for spelling hints offers that handout to
 
   await page.getByRole('button', { name: /^Flags/ }).click();
   await expect(page.getByLabel('Handout to check against')).toHaveValue('h-picked');
+
+  // A second lecture on the same screen, started with no handout, is offered the newest one, as a reload offers it.
+  await page.getByRole('button', { name: 'New lecture' }).click();
+  await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=SECOND0000a');
+  await page.getByLabel('Handout, for spelling hints (optional)').selectOption('');
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
+  await expect(page.getByText('video SECOND0000a')).toBeVisible();
+  await page.getByRole('button', { name: /^Flags/ }).click();
+  await expect(page.getByLabel('Handout to check against')).toHaveValue('h-newer');
 });
