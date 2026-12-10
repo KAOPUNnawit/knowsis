@@ -13,6 +13,26 @@ export const AnyJob = z
   .refine((job) => job.kind !== 'deck' || job.cards.every((cards) => (cards ?? []).every((card) => /^[A-Z]-C\d+$/.test(card.id))), { path: ['cards'] });
 export type AnyJob = z.infer<typeof AnyJob>;
 
+/**
+ * The first field a Stage marked done has not written, of those a screen or a later Stage reads without asking. A
+ * Stage writes its output before it is marked done, so a Job the Studio made has every one; a job.json edited by hand,
+ * or written by another tool, may not. Only an import asks (#362): a Job this browser already stores is left as it is.
+ */
+function unwritten(job: AnyJob): string | undefined {
+  const writes: Array<[stage: string, field: string, written: boolean]> =
+    job.kind === 'handout'
+      ? [['inventory', 'numbering', Boolean(job.numbering)], ['plan', 'plan', Boolean(job.plan)]]
+      : job.kind === 'case'
+        ? [['plan', 'plan', Boolean(job.plan)], ['flow', 'flow', Boolean(job.flow)]]
+        : job.kind === 'deck'
+          ? [['plan', 'plan', Boolean(job.plan)]]
+          : job.kind === 'spot'
+            ? [['write', 'written', job.written.length === job.stations.length && job.written.every(Boolean)]]
+            : [];
+  const done: readonly string[] = job.done;
+  return writes.find(([stage, , written]) => done.includes(stage) && !written)?.[1];
+}
+
 // A Job ZIP holds job.json ({ format, version, job }) and one entry per stored file the Job refers to.
 const FORMAT = 'synapse-job';
 const VERSION = 1;
@@ -137,8 +157,9 @@ export function unpackJob(zip: Uint8Array): { job: AnyJob; files: Map<string, By
   if (!envelope) throw new Error(NOT_KNOWSIS);
   if (envelope.version > VERSION) throw new Error('This ZIP was made by a newer version of Knowsis. Update Knowsis, then import it again. Nothing was imported.');
   const parsed = AnyJob.safeParse(envelope.job);
-  if (!parsed.success) {
-    const where = parsed.error.issues[0]?.path.join('.') || 'the Job';
+  const lacks = parsed.success ? unwritten(parsed.data) : undefined;
+  if (!parsed.success || lacks) {
+    const where = lacks ?? (parsed.error?.issues[0]?.path.join('.') || 'the Job');
     throw new Error(`This ZIP's job.json is damaged or is not a handout, deck, lecture, case or spot test (see ${where}). Nothing was imported.`);
   }
   const job = parsed.data;

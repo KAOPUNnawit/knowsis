@@ -175,13 +175,11 @@ describe('refusing a ZIP', () => {
   });
 
   it('opens a Job exported before a Stage ran, which holds no output of it yet', () => {
-    const fresh = { ...handout(), done: [], numbering: undefined, plan: undefined, flags: [], reviews: [] };
-    const numbered = { ...fresh, done: ['inventory' as const], numbering: handout().numbering };
-    for (const job of [fresh, numbered]) expect(unpackJob(packJob(job, stored(job))).job.done).toEqual(job.done);
-    const planned = { ...caseJob(), done: ['web' as const, 'plan' as const], flow: undefined, flags: [], reviews: [] };
-    expect(unpackJob(packJob(planned, stored(planned))).job.done).toEqual(['web', 'plan']);
-    const started = { ...deck(), done: [], plan: undefined };
-    expect(unpackJob(packJob(started, stored(started))).job.done).toEqual([]);
+    const fresh: HandoutJob = { ...handout(), done: [], numbering: undefined, plan: undefined };
+    const numbered: HandoutJob = { ...fresh, done: ['inventory'], numbering: handout().numbering };
+    const planned = { ...caseJob(), done: ['web', 'plan'], flow: undefined } as AnyJob;
+    const started = { ...deck(), done: [], plan: undefined } as AnyJob;
+    for (const job of [fresh, numbered, planned, started]) expect(unpackJob(packJob(job, stored(job))).job.done).toEqual(job.done);
   });
 
   it('refuses a link that is not a web page, which the Review screen would open', () => {
