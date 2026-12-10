@@ -1,44 +1,15 @@
 import { type Gateway, GatewayError } from '@knowsis/ai/contract';
-import { JobEvent, LectureFormat, Review } from '@knowsis/core';
-import { z } from 'zod';
+import type { Review } from '@knowsis/core';
 import { logAnswers } from '../handout/job.ts';
-import { spentField, timeStage } from '../spent.ts';
-import { LectureAnalysis, analyzeLecture, toLectureFormat } from './analyze.ts';
-import { LectureCheck } from './check.ts';
+import { timeStage } from '../spent.ts';
+import { analyzeLecture, toLectureFormat } from './analyze.ts';
 import { NOT_PUBLIC } from './link.ts';
+import { LectureJob } from './schema.ts';
 import { Segment, transcribeWindow, windows } from './transcribe.ts';
 import { buildDescription, stamp } from './youtube.ts';
 
-export const LECTURE_STAGES = ['transcribe', 'analyze'] as const;
-
-export const LectureJob = z.object({
-  id: z.string().min(1),
-  kind: z.literal('lecture'),
-  createdAt: z.iso.datetime(),
-  /** A public YouTube video, or a file on this computer transcribed by the Companion (the Knowsis App). */
-  source: z.enum(['youtube', 'file']).default('youtube'),
-  /** The YouTube link, or the file's name. */
-  url: z.string().min(1),
-  videoId: z.string().optional(),
-  title: z.string().min(1),
-  channel: z.string().optional(),
-  durationSec: z.number().positive(),
-  /** The Handout Job whose key terms spell the transcript, kept here so a resumed Job sends the same hints. */
-  handout: z.object({ id: z.string().min(1), title: z.string().min(1), terms: z.array(z.string().min(1)) }).optional(),
-  done: z.array(z.enum(LECTURE_STAGES)),
-  /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
-  spent: spentField(LECTURE_STAGES),
-  /** Transcribed windows so far, so a reload resumes mid-transcript. */
-  windowsDone: z.number().int().nonnegative().default(0),
-  segments: z.array(Segment).default([]),
-  analysis: LectureAnalysis.optional(),
-  lecture: LectureFormat.optional(),
-  /** The session checked against the linked handout (see checkAgainstHandout); absent until that check runs. */
-  check: LectureCheck.optional(),
-  reviews: z.array(Review).default([]),
-  log: z.array(JobEvent).default([]),
-});
-export type LectureJob = z.infer<typeof LectureJob>;
+// The Job's schema is in schema.ts, which a list of Jobs imports without this Stage code.
+export { LECTURE_STAGES, LectureJob } from './schema.ts';
 
 export interface LectureDeps {
   gateway: Gateway;
