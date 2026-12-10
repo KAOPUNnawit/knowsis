@@ -21,7 +21,7 @@ pnpm --filter @knowsis/web exec playwright show-trace test-results/ci/<test fold
 
 ## Screen tests and the network
 
-A screen test reaches no server outside the machine it runs on. `apps/web/playwright.config.ts` names the tests' own dev server as the browser's proxy. That server is always up and is no proxy, so a request that a test does not answer itself ends there: an https request fails at once, and a plain http one gets a 403. Before this, each page a test opened waited for the Google Fonts stylesheet that `apps/web/index.html` links, and a slow answer from Google timed tests out at random (#315).
+A screen test reaches no server outside the machine it runs on. `apps/web/playwright.config.ts` names the tests' own dev server as the browser's proxy. That server is always up and is no proxy, so a request that a test does not answer itself ends there: an https request fails at once, and a plain http one gets a 403. Before this, each page a test opened waited for the Google Fonts stylesheet that `apps/web/index.html` then linked, and a slow answer from Google timed tests out at random (#315).
 
 The proxy must be a port that listens. On the runner's Linux a connection to a port nobody listens on hangs instead of failing.
 
