@@ -18,9 +18,11 @@ def nothing_installed(monkeypatch, tmp_path):
     monkeypatch.setattr(asr.hardware, "cuda_status", lambda: (False, "ctranslate2 not installed"))
 
 
-def test_doctor_says_no_backend_is_installed_and_how_to_install_one(capsys):
+def test_doctor_says_no_backend_is_installed_and_how_to_install_one(monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "huggingface_hub", None)
     assert main(["doctor"]) == 0
     out = capsys.readouterr().out
+    assert "No speech-to-text backend is installed" in out
     assert "faster-whisper-cpu" not in out
     assert INSTALL in out
 
