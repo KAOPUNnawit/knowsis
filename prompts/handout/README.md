@@ -1,4 +1,4 @@
-# Lecture handout prompt
+# Handout ProMax prompt
 
 Handcrafted by : Punnawit Wasinrat   
 Medical student at Faculty of Medicine Chulalongkorn University, Thailand
@@ -58,28 +58,29 @@ Pick the latest release in one of these Claude or Gemini tiers, and set thinking
 
 1. Download [PROMPT.md](PROMPT.md) and [dramas/episodes.tsv](dramas/episodes.tsv) from this repository.
 2. Open ChatGPT, Claude or Gemini. Attach PROMPT.md, episodes.tsv, your lecture PDF and the past papers for the course from the AC drive. [past-papers/index.tsv](past-papers/index.tsv) shows which files belong to each course. Then type: *Follow PROMPT.md for the attached lecture.*
-3. Save the HTML file that the AI gives you. If it gives a code block instead, copy it into a plain-text file and name it `lecture-handout.html`.
+3. Save the HTML file that the AI gives you. If it gives a code block instead, copy it into a plain-text file and name it `lecture-handoutPM.html`.
 4. Open the file in Chrome or Edge on a computer. In the bar at the top, choose your lecture PDF and wait for *All pages placed*.
 5. Choose **Print**, then **Save as PDF**. Set the paper size to A4, margins to None, background graphics on, and headers and footers off.
 6. Open the PDF in GoodNotes.
 
 ## Path B: AI app with access to your files
 
-1. Clone this repository once: `gh repo clone KAOPUNnawit/lecture-handout-prompt`. On a new computer, also unzip the AC drive from Google Drive into its `past-papers` folder.
+1. Clone this repository once: `gh repo clone KAOPUNnawit/handout-promax-prompt`. On a new computer, also unzip the AC drive from Google Drive into its `past-papers` folder.
 2. Open your AI app in the repository folder.
 3. Attach the lecture PDF, or give its path, and type: *Follow PROMPT.md for this lecture.*
-4. The AI renders the lecture's pages into `<lecture>-slides/`, then saves `<lecture>-handout.html` and `<lecture>-handout.pdf` in the lecture PDF's folder. Open the PDF in GoodNotes.
+4. The AI renders the lecture's pages into `<lecture>-handoutPM-slides/`, then saves `<lecture>-handoutPM.html` and `<lecture>-handoutPM.pdf` in the lecture PDF's folder. Every file it makes has `handoutPM` in its name. Open the PDF in GoodNotes.
 
 The AI needs Chrome, Chromium or Edge on the computer to make the PDF, and internet access once when any page includes a Mermaid diagram or a MathJax equation. Without a browser, it hands you the HTML file as in Path A. On a Mac it renders the pages with [tools/render_pages.swift](tools/render_pages.swift).
 
-## Optional: whole-block batch, Google Drive, and GitHub
+## Whole-block batch, Google Drive, and GitHub
 
-You can give the AI a whole folder of 10 to 20 lecture PDFs for one subject block, such as CVS I or GI I. The AI processes the lectures in order and builds each lecture as its own separate handout PDF, never merged into one file.
+You can give the AI a whole folder of 10 to 20 lecture PDFs for one subject block, such as CVS I or GI I. The AI processes the lectures in order and builds each lecture as its own separate handout PDF, never merged into one file, named in teaching order: `01-abdominal-wall-handoutPM.pdf`.
 
-After finishing the handouts, the AI asks whether you want to run optional Stage 5 to publish them. The AI uploads and pushes nothing unless you say yes.
+After the handouts are finished, the AI asks once per block before it publishes anything. It names the public repository, the Drive folder, and any original lecture PDFs that still show patient details, and publishes only what you agree to. A Drive folder you give for the cover's QR codes is not a yes.
 
-- **Google Drive.** The AI uploads each handout as a separate individual PDF into one folder for the subject block.
-- **GitHub block repository.** The AI creates or updates one searchable repository per subject block, private by default, without committing binary PDFs to Git. Its `README.md` lists every lecture, its topics, a **View** link, and a **Download PDF** link to Google Drive. Searching a disease, drug, hormone, or mechanism on GitHub jumps straight to the matching handout.
+- **Google Drive.** The AI saves each handout as a separate PDF in the subject block's folder, such as `Y1 2/GI I`, and copies the original lecture PDFs you agree to share into its `Original handouts` folder. Give it the block's folder, or a parent folder such as `Y1 2`, in which it makes the block's folder.
+- **GitHub block repository.** The AI creates or updates one public repository per subject block, such as `gi-1-handouts` or `ns-2-handouts`, and turns on GitHub Pages so each cover's QR code opens the interactive handout. Anyone with a page's link can view it, lecture pages included. It never commits the PDFs to Git. Its `README.md` lists every lecture, its topics, a **View** link, and a **Download PDF** link to Google Drive. Searching a disease, drug, hormone, or mechanism on GitHub jumps straight to the matching handout.
+- **Patient privacy.** Scans in lecture slides (ultrasound, CT, MRI, X-ray, angiogram) often show the patient's name, hospital number and exam date in a corner. Before printing, the AI looks for these and blacks them out in the handout's images, so neither the PDF nor the public site shows them. It leaves your original lecture PDFs untouched and lists every image it changed. Before publishing, it names the originals that still show patient details, so you can keep them out of Drive. On Windows it uses [tools/ocr_windows.ps1](tools/ocr_windows.ps1) and [tools/redact_identifiers.py](tools/redact_identifiers.py).
 - **Guided setup.** If Google Drive or GitHub is not connected yet, the AI guides you through connecting them. It covers the GitHub CLI (`gh`), a Google Drive plugin or connector in your AI app, or `rclone` in a terminal. If you skip Drive setup or use browser chat, the AI builds a ready-to-paste `README.md` index or accepts pasted Drive share links.
 
 ## In GoodNotes
@@ -97,6 +98,7 @@ The [past-papers](past-papers) folder holds the AC drive on your computer: 1,068
 - It keeps the original wording, including Thai, and adds a short English gloss to a Thai stem.
 - It takes answers from an attached official key first, then from the handout, then from settled textbook knowledge marked "(not in the handout)". A doubtful recalled key gets a recall note.
 - A topic with no AC item gets one or two practice items written from the slides, tagged Check.
+- An item that needs its picture (a graph, ECG, scan or labelled photo) keeps it: the AI crops the picture from the past paper and shows it beside the item, labelled Figure. When only the text survives, it leaves the item out and lists it in the reply.
 
 ## Medical drama list
 
@@ -127,7 +129,7 @@ A page names an episode only when the episode's listed diagnosis or topic is wha
 
 - **Follows the lecture.** One topic per page in slide order, with the slide range in every header. Every handout page is used: content-light slides are folded into their topic, and the reply names every skipped page.
 - **The lecture's own pages first.** Each page shows its topic's handout pages whole, never cropped, as the source to read and fact-check. The summary under them is a study aid.
-- **Accuracy first.** Bullets and any AI-generated diagrams come only from the handout. Outside knowledge appears only in labelled lines and answer explanations, and only as settled textbook fact.
+- **Accuracy first.** Bullets and any AI-generated diagrams come only from the handout. Outside knowledge appears only in labelled lines and answer explanations, and only as settled textbook fact. After the build, a second AI model cross-checks the parts where errors cluster against the slide images: diagrams, answer keys, spot keys, and every number, side or direction. Scripts check that past-paper items keep their recalled wording and every year they appeared.
 - **Selective AI diagrams.** When a topic teaches a clinical decision tree, pathway failure ladder, or branching map that the slides do not already show clearly, the prompt adds a compact Mermaid diagram labelled as AI-generated. The diagram matches the page's subject accent. Mermaid.js loads only when a handout has a diagram and renders crisp vector graphics for print.
 - **Math and chemical equations.** MathJax v3 with `mhchem` renders inline and display math, fractions, physiological equations, and balanced chemical reactions as crisp vector graphics for print. It loads only when a handout contains equations.
 - **Tape-ready key words.** Two or three per subtopic, one to five words each, never split across two lines.
@@ -136,5 +138,5 @@ A page names an episode only when the episode's listed diagnosis or topic is wha
 - **Netflix-based learning.** Episodes from five shows, checked against their sources, each with a brief episode summary beside the diagnosis.
 - **Minimal, subject-coded pages.** Each A4 page uses one accent color from nine subject-block presets in [PROMPT.md](PROMPT.md), with neutral slate by default. Examples include arterial crimson for CVS and hematology, terracotta orange for GI, steel blue for respiratory, and deep plum for nervous system. The notes column has a 5 mm dot grid for GoodNotes. Pages add no other images, gradients, shadows, or clutter. A script shrinks a crowded page to fit and marks any page that still does not fit.
 - **A cover that explains itself.** The cover carries a how-to note, a key to every mark the pages use, and two QR codes: one opens the interactive handout on the block's GitHub Pages site, the other the block's Google Drive folder.
-- **Optional block batch and publishing.** Processes whole-block folders of 10 to 20 lectures into separate PDFs. If you say yes, Stage 5 uploads each PDF individually to Google Drive and publishes one searchable GitHub block repository whose Pages site serves the interactive handouts, with guided setup when either connection is missing.
+- **Block batch and publishing.** Processes whole-block folders of 10 to 20 lectures into separate PDFs. Once you say yes, Stage 5 saves each PDF in the block's folder with the original handouts beside them, and publishes one public, searchable GitHub block repository whose Pages site serves the interactive handouts, with guided setup when either connection is missing.
 - **Interactive pages for review.** Each published handout keeps its A4 pages. Tape targets, flowchart boxes and answers start hidden, and a tap reveals one. Reveal next steps through them in order, progress is saved in the browser, and Reset progress starts over. The layer is two files in [`study/`](study/).

@@ -24,7 +24,7 @@ WIKITEXT_TOKENS = ('[[', ']]', '{{', '}}', "''", '----')
 def fetch(cache, name, url):
     path = os.path.join(cache, name)
     if not os.path.exists(path):
-        subprocess.run(['curl', '-sS', '-L', '-m', '60', '-A', 'Mozilla/5.0 (lecture-handout-prompt)', '-o', path, url], check=True)
+        subprocess.run(['curl', '-sS', '-L', '-m', '60', '-A', 'Mozilla/5.0 (handout-promax-prompt)', '-o', path, url], check=True)
         time.sleep(1)
     return open(path, encoding='utf-8').read()
 
