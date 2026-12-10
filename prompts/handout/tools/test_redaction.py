@@ -2,13 +2,26 @@
 
 Every image and OCR line here is drawn or made up; nothing comes from a real scan.
 """
-import json, os, stat, subprocess, sys, tempfile, unittest
+import json, os, shutil, stat, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 TOOLS = Path(__file__).resolve().parent
 REDACT = TOOLS / "redact_identifiers.py"
 OCR = TOOLS / "ocr_windows.ps1"
+
+
+def tmp(test):
+    """A temporary folder removed after the test, read-only files included."""
+    d = Path(tempfile.mkdtemp())
+
+    def remove():
+        for root, _, files in os.walk(d):
+            for f in files:
+                os.chmod(os.path.join(root, f), stat.S_IWRITE | stat.S_IREAD)
+        shutil.rmtree(d, ignore_errors=True)
+    test.addCleanup(remove)
+    return d
 
 
 def run(*args):
@@ -42,7 +55,7 @@ def near(a, b, tol=12):
 
 class Scan(unittest.TestCase):
     def setUp(self):
-        self.d = Path(tempfile.mkdtemp())
+        self.d = tmp(self)
 
     def scan(self, records):
         ocr = self.d / "ocr.jsonl"
@@ -74,6 +87,13 @@ class Scan(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual([o for o in out if o["redact"]], [], out)
 
+    def test_dated_teaching_slide_is_not_flagged(self):
+        slide = {"p": str(self.d / "t.jpg"), "w": 800, "h": 600, "a": 0, "s": 1, "lines": [
+            line("Antibiotic choice", 40, 20, 30), line("Revised 03/04/2026", 40, 80),
+            line("Cover MRSA/VRE in septic shock", 40, 110), line("De-escalate by culture", 40, 140)]}
+        r, out = self.scan([slide])
+        self.assertEqual([o for o in out if o["redact"]], [], out)
+
     def test_dates_still_match(self):
         for d in ["06/03/2006", "6.3.49", "2006 Mar 06"]:
             rec = overlay(self.d / "a.jpg")
@@ -84,7 +104,7 @@ class Scan(unittest.TestCase):
 
 class Apply(unittest.TestCase):
     def setUp(self):
-        self.d = Path(tempfile.mkdtemp())
+        self.d = tmp(self)
 
     def flag(self, paths):
         ocr = self.d / "ocr.jsonl"
@@ -133,7 +153,7 @@ class Apply(unittest.TestCase):
 
 class Sheet(unittest.TestCase):
     def test_sheet_shows_regions_and_names(self):
-        d = Path(tempfile.mkdtemp())
+        d = tmp(self)
         a = d / "ปอด" / "001.jpg"; picture(a, (200, 40, 40))
         ocr = d / "ocr.jsonl"
         ocr.write_text(json.dumps(overlay(a), ensure_ascii=False) + "\n", encoding="utf-8")
@@ -150,7 +170,7 @@ class Review(unittest.TestCase):
     """Cases from the independent review of the backup and flagging fix."""
 
     def setUp(self):
-        self.d = Path(tempfile.mkdtemp())
+        self.d = tmp(self)
 
     def scan(self, records, name="out.json"):
         ocr = self.d / "ocr.jsonl"
@@ -241,6 +261,24 @@ class Review(unittest.TestCase):
         self.assertEqual(im.size, (800, 600))
         self.assertEqual(im.getpixel((580, 37)), (0, 0, 0))
 
+    def test_formats_without_a_mark_are_refused(self):
+        for ext in ("webp", "bmp", "tif"):
+            a = self.d / "lec" / f"001.{ext}"; picture(a, (200, 40, 40)); before = a.read_bytes()
+            _, out = self.scan([overlay(a)], f"out-{ext}.json")
+            r = run("apply", out, self.d / f"backup-{ext}")
+            self.assertNotEqual(r.returncode, 0, ext)
+            self.assertEqual(a.read_bytes(), before, ext)
+
+    def test_transparent_png_stays_transparent(self):
+        a = self.d / "lec" / "001.png"; a.parent.mkdir(parents=True)
+        Image.new("RGBA", (800, 600), (0, 0, 0, 0)).save(a)
+        _, out = self.scan([overlay(a)])
+        r = run("apply", out, self.d / "backup")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        im = Image.open(a).convert("RGBA")
+        self.assertEqual(im.getpixel((100, 300))[3], 0, "the background turned opaque")
+        self.assertEqual(im.getpixel((580, 37)), (0, 0, 0, 255))
+
     def test_ocr_noise_does_not_break_the_overlay_block(self):
         rec = overlay(self.d / "a.jpg")
         rec["lines"] = [line("Acc: 1", 560, 10), line("DOE/\u00fcOHN", 560, 30), line("45Y M", 560, 50)]
@@ -275,7 +313,7 @@ class Review(unittest.TestCase):
 @unittest.skipUnless(sys.platform == "win32", "Windows OCR")
 class Ocr(unittest.TestCase):
     def test_path_forms_and_list_encodings(self):
-        d = Path(tempfile.mkdtemp())
+        d = tmp(self)
         font = ImageFont.truetype("arial.ttf", 28)
         paths = [d / "plain" / "001.png", d / "ปอด" / "002.png"]
         for p in paths:
@@ -304,7 +342,7 @@ class Ocr(unittest.TestCase):
             self.assertEqual(r.returncode, 0, enc)
 
     def test_unreadable_image_exits_with_error(self):
-        d = Path(tempfile.mkdtemp())
+        d = tmp(self)
         lst = d / "list.txt"; lst.write_text(str(d / "missing.png") + "\n", encoding="utf-8")
         r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OCR),
                             "-ListFile", str(lst), "-OutFile", str(d / "ocr.jsonl")], capture_output=True)
@@ -312,7 +350,7 @@ class Ocr(unittest.TestCase):
         self.assertIn("err", json.loads((d / "ocr.jsonl").read_text(encoding="utf-8")))
 
     def test_rotated_photo_is_read_upright(self):
-        d = Path(tempfile.mkdtemp())
+        d = tmp(self)
         upright = Image.new("RGB", (800, 600), "white")
         ImageDraw.Draw(upright).text((40, 40), "Acc: 1  Ex: 4146", fill="black", font=ImageFont.truetype("arial.ttf", 28))
         exif = Image.Exif(); exif[0x0112] = 6
@@ -326,7 +364,7 @@ class Ocr(unittest.TestCase):
             self.assertEqual((rec["w"], rec["h"]), (800 * int(scale), 600 * int(scale)))
 
     def test_missing_list_file_exits_with_error(self):
-        d = Path(tempfile.mkdtemp())
+        d = tmp(self)
         r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OCR),
                             "-ListFile", str(d / "nope.txt"), "-OutFile", str(d / "ocr.jsonl")], capture_output=True)
         self.assertNotEqual(r.returncode, 0)

@@ -5,6 +5,8 @@ param([string]$ListFile, [string]$OutFile, [double]$Scale = 1)
 # Paths may be absolute or relative to the working folder, with \ or / (Git Bash's /c/... too). The list file may be
 # UTF-8, UTF-16 with a byte-order mark, or the system's ANSI code page (what Windows PowerShell's Set-Content writes).
 # -Scale 3 enlarges each image in memory first, so small scanner overlay text is read. Feed the output to redact_identifiers.py.
+# Run it with Windows PowerShell (powershell.exe): PowerShell 7 (pwsh) cannot load the WinRT types it uses.
+# Its output holds the identifier text it read: keep it out of the slides folder and any published repository.
 # usage: powershell -NoProfile -ExecutionPolicy Bypass -File ocr_windows.ps1 -ListFile images.txt -OutFile ocr.jsonl -Scale 3
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime

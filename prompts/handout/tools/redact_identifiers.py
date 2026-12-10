@@ -11,11 +11,15 @@ usage: python redact_identifiers.py scan  <ocr.jsonl> <out.json>   flag images a
 scan stops with an error, and writes nothing, when the OCR output has an image it could not read.
 apply records each image's backup in out.json and always redacts from that backup, so reruns never stack boxes.
 It marks every image it saves as redacted, refuses to back up a marked image as an original, and turns
-EXIF-rotated photos upright, as viewers show them.
+EXIF-rotated photos upright, as viewers show them. It takes JPEG and PNG only, since other formats cannot
+carry the mark.
 Keep one out.json and one backup folder per set of images: apply refuses another folder, and an image that an
 earlier out.json already redacted, since the images in place are no longer originals. scan will not overwrite
 an out.json that records backups. sheet also writes <sheet>.txt, listing each numbered image's full path, and
 continues on <sheet>-2.jpg and so on when the images do not fit on one.
+
+The OCR output, out.json, the sheet and its legend hold the identifier text and full local paths: keep them,
+and the backup folder, outside the handout's slides folder and any repository that gets published.
 
 OCR misses Thai script and very small text, and it flags citations and lecturer names too, so look at the
 contact sheet and at the corners of every scan yourself. OCR also reads a name's ^ as A, so DOE^JOHN may
@@ -32,12 +36,12 @@ HOSPITAL = r"[A-Za-z']{3,}\s+(Hospital|HOSPITAL)(?![\w-])|CHULALONGKORN"  # a na
 HN = r"\bHN(\b|\d)"
 # Overlay markers typical of scanner/PACS text. Weak ones also turn up in teaching text, so an image is
 # flagged by two markers of which at least one is strong. A weak marker on an all-caps line counts as strong,
-# since scanner overlays print names, ages and IDs in capitals.
+# since scanner overlays print names, ages, IDs and dates in capitals or on lines of their own.
 STRONG = [r"\bEx\s*:", r"\bSe\s*:", r"\bIm\s*:", r"\bAcc\b", r"\bAccession\b", r"\bMag\s*:", r"\bW\s*:\s*\d",
           r"\bL\s*:\s*\d", r"\bkVp?\b", r"\bmAs?\b", HN, r"\bH\.N\.", r"\bDOB\b", r"(?i:\bPatient\b[^:\n]{0,12}:)",
           r"\bPID\b", r"\bID\s*:", HOSPITAL, r"\b\d{4,7}/\d{2}\b", r"\bSlice\b", r"\bThk\b", r"\bTR\s*:?\s*\d",
-          r"\bTE\s*:?\s*\d", *DATE, r"\bPersist\b", r"\bPRF\b", r"Fr\s?Rate", r"\bMap\s\d", r"\bDCM\b", r"\bHOS\b"]
-WEAK = [r"\b\d{2,3}\s?Y\b", r"\b[A-Z]{3,}\s*[/^]\s*[A-Z]{3,}", r"\b\d{6,13}\b", r"\b[A-Z]\.\s?[A-Z]{4,}\b", r"\bACC\b"]
+          r"\bTE\s*:?\s*\d", r"\bPersist\b", r"\bPRF\b", r"Fr\s?Rate", r"\bMap\s\d", r"\bDCM\b", r"\bHOS\b"]
+WEAK = [r"\b\d{2,3}\s?Y\b", r"\b[A-Z]{3,}\s*[/^]\s*[A-Z]{3,}", r"\b\d{6,13}\b", r"\b[A-Z]\.\s?[A-Z]{4,}\b", r"\bACC\b", *DATE]
 # Lines that themselves identify a patient or exam. Only flagged images are searched, so these can be loose.
 PHI = [r"\b[A-Z]{3,}\s*[/^,]\s*[A-Z]{2,}", r"\b\d{2,3}\s?Y(rs?)?\b", r"\b\d{2,3}\s?Y\s*[MF]\b", r"\b[MF]\s+\d{4,}",
        r"\b\d{4,7}/\d{2}\b", HN, r"\bH\.N\.", r"\bDOB\b", r"(?i:\bBirth\b)", r"(?i:\bName\b)", r"(?i:\bPatient\b)",
@@ -137,6 +141,11 @@ def legacy_backup(folder, p):
     return os.path.join(folder, re.sub(r"[^A-Za-z0-9._-]", "_", os.path.relpath(p, os.path.dirname(os.path.dirname(p)))))
 
 
+def image_format(p):
+    with Image.open(p) as im:
+        return im.format
+
+
 def is_redacted(p):
     with Image.open(p) as im:
         c = im.info.get("comment", b"")
@@ -151,6 +160,9 @@ def apply(scan_path, backup):
         bk = o.get("backup")
         if not os.path.exists(o["p"]):
             sys.exit(f"{o['p']} does not exist. Nothing changed.")
+        if image_format(o["p"]) not in ("JPEG", "PNG"):
+            sys.exit(f"{o['p']} is {image_format(o['p'])}; only JPEG and PNG can carry the redacted mark. "
+                     "Convert it to PNG or JPEG first. Nothing changed.")
         if bk and os.path.normcase(os.path.dirname(bk)) != os.path.normcase(backup):
             sys.exit(f"{o['p']} was redacted from {bk}; run apply with {os.path.dirname(bk)}. Nothing changed.")
         if bk and not os.path.exists(bk):
@@ -172,10 +184,12 @@ def apply(scan_path, backup):
                 shutil.copy2(o["p"], bk)
             o["backup"] = bk
             # always redact from the original, so reruns are idempotent; turn it upright as viewers show it
-            im = ImageOps.exif_transpose(Image.open(bk)).convert("RGB")
+            im = ImageOps.exif_transpose(Image.open(bk))
+            alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
+            im = im.convert("RGBA" if alpha else "RGB")  # keep a transparent background transparent
             dr = ImageDraw.Draw(im)
             for r in o["regions"]:
-                dr.rectangle(r, fill=(0, 0, 0))
+                dr.rectangle(r, fill=(0, 0, 0, 255) if alpha else (0, 0, 0))
             png = PngImagePlugin.PngInfo(); png.add_text("redacted", MARK)
             im.save(o["p"], quality=90, comment=MARK, pnginfo=png)
     finally:  # record every backup made, even when a later image fails
