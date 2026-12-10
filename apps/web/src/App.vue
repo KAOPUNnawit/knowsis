@@ -18,7 +18,6 @@ void detectCompanion();
 void checkJudge();
 
 const route = useRoute();
-const router = useRouter();
 // On a phone the sidebar is a bar with a Menu button. The menu closes when a link is chosen, on Escape, on a tap on the
 // screen below, when focus moves on to that screen, and when the browser goes back or forward. The first screen
 // finishing its load does not close it, so a menu opened meanwhile stays open.
