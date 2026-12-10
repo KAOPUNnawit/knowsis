@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fixture.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { applySpotReview } from './factcheck.ts';
+import { expectRule } from '../one-fact.fixture.ts';
 import { type SpotDeps, SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
 import type { SpotStation } from './station.ts';
 import { type WrittenStation, candidatePages, stationProblems } from './write.ts';
@@ -100,6 +101,12 @@ describe('spot-test Pipeline: the explanations', () => {
     expect(asked('factcheck.evidence')).toBeGreaterThan(0);
     const { spent: _, ...before } = done;
     expect(SpotJob.parse(before).spent).toEqual({});
+  });
+
+  it('tells the station writer the one-fact rule', async () => {
+    const { d, gateway } = deps();
+    await runSpot(job(), d, 'write');
+    expectRule(gateway.calls, 'spot.write');
   });
 
   it('refuses a key with no station it can print', () => {
