@@ -47,7 +47,7 @@ test('the line goes when the person opens another screen instead', async ({ page
   await expect(line(page)).toHaveCount(0);
 });
 
-test('an address typed for a screen whose code cannot be fetched says so too, goes back to the screen in view, and Try again opens it', async ({ page }) => {
+test('an address typed for a screen whose code cannot be fetched says so too, and Try again opens it', async ({ page }) => {
   await page.goto('#/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
   const back = await dropped(page);
@@ -55,13 +55,51 @@ test('an address typed for a screen whose code cannot be fetched says so too, go
   page.on('console', (message) => message.type() === 'error' && logged.push(message.text()));
   await page.evaluate(() => (location.hash = '#/lecture'));
   await expect(line(page)).toBeVisible();
-  // The address names the screen in view again, and why the other one failed is in the console for whoever looks.
-  await expect(page).toHaveURL(/#\/$/);
+  // Why it failed is in the console for whoever looks.
   expect(logged.join('\n')).toContain('LectureView');
   back();
   await line(page).getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
   await expect(page).toHaveURL(/#\/lecture$/);
+  await expect(line(page)).toHaveCount(0);
+});
+
+test('Back to a screen whose code cannot be fetched says so, and the screen and the address still agree after it', async ({ page }) => {
+  await page.goto('#/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  await openMenu(page);
+  await lecture(page).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  // A reload forgets the Lecture screen's code, and the connection drops before Forward asks for it again.
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  const back = await dropped(page);
+  await page.goForward();
+  await expect(line(page)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  await expect(page).toHaveURL(/#\/$/);
+  // The line is still there a moment later: nothing took it away behind the person's back.
+  await page.waitForTimeout(1500);
+  await expect(line(page)).toBeVisible();
+
+  back();
+  await line(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  await expect(page).toHaveURL(/#\/$/);
+});
+
+test('a first load at a screen whose code cannot be fetched says so, and the Home link still opens Home', async ({ page }) => {
+  await dropped(page);
+  await page.goto('#/lecture');
+  await expect(line(page)).toBeVisible();
+  await openMenu(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
+  await expect(page).toHaveURL(/#\/$/);
   await expect(line(page)).toHaveCount(0);
 });
 
@@ -130,6 +168,8 @@ test('the line sits beside the Library’s Undo line, and covers neither it nor 
   await page.evaluate(() => scrollTo(0, 0));
   await expect(line(page)).toBeInViewport({ ratio: 1 });
   await expect(undo).toBeInViewport({ ratio: 1 });
+  // Beside a line, a press goes through to the row beneath: only the lines themselves take one.
+  expect(await page.locator('#lines').evaluate((stack) => { const box = stack.getBoundingClientRect(); return document.elementFromPoint(box.x + 4, box.y + box.height / 2) !== stack; })).toBe(true);
   // Where the page stands, with no scroll to help: a press on the middle of each button reaches that button.
   for (const button of [undo, line(page).getByRole('button', { name: 'Try again' })]) {
     expect(await button.evaluate((el) => { const box = el.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el; })).toBe(true);
