@@ -346,7 +346,7 @@ function status(provider: TestableProvider) {
             <span v-if="plan.note" class="meta" role="status">{{ plan.note }}</span>
           </div>
           <span :class="planStatus.cls">{{ planStatus.text }}</span>
-          <button v-if="plan.state === 'in'" class="btn" type="button" @click="signOutPlan">Sign out</button>
+          <button v-if="plan.state === 'in'" class="btn" type="button" aria-label="Sign out of ChatGPT" @click="signOutPlan">Sign out</button>
           <button v-else class="btn" type="button" :disabled="!local.version || plan.state === 'waiting'" @click="signInPlan">Continue with ChatGPT</button>
         </div>
 

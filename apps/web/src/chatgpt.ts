@@ -17,6 +17,7 @@ const NOTES = {
   late: 'The sign-in was not finished in time. Choose Continue with ChatGPT to try again.',
   noUsage: 'This sign-in does not allow plan usage, so no Role can use it. Sign out, then sign in again and allow it on OpenAI’s page.',
   noModels: 'Signed in, but the Knowsis App listed no models for this plan, so no Role can use it yet. Update the Knowsis App.',
+  unlisted: 'Signed in, but the plan’s list of models could not be read just now. Open AI connections again in a moment to read it.',
   unconfirmed: 'Signed out on this computer. OpenAI did not confirm that it ended the sign-in on its side.',
 };
 
@@ -29,21 +30,36 @@ async function ask<T>(path: string, method = 'GET'): Promise<T> {
 }
 const said = (error: unknown) => (error instanceof Error ? error.message : NO_ANSWER);
 
+/** Drops the plan's Connection and models, which are never stored (ai.ts): the Companion is asked for them again. */
+function forget() {
+  delete ai.connections.chatgpt;
+  ai.choices.planModels = [];
+}
+
 /** Asks who is signed in, and connects the plan while its sign-in allows plan usage. Answers whether somebody is. */
 export async function readPlan(): Promise<boolean> {
-  const { signedIn, email, planUsage } = await ask<{ signedIn: boolean; email: string | null; planUsage: boolean }>('/chatgpt');
+  const { signedIn, email, planUsage } = await ask<{ signedIn: boolean; email: string | null; planUsage: boolean }>('/chatgpt').catch((error: unknown) => {
+    forget();
+    if (plan.state !== 'waiting') Object.assign(plan, { state: 'out', email: null, usable: false });
+    throw error;
+  });
   if (plan.state === 'waiting' && !signedIn) return false;
   Object.assign(plan, { state: signedIn ? 'in' : 'out', email, usable: signedIn && planUsage, note: signedIn && !planUsage ? NOTES.noUsage : undefined });
   if (!plan.usable) {
-    delete ai.connections.chatgpt;
+    forget();
     return signedIn;
   }
   ai.connections.chatgpt = { baseURL: `${COMPANION}/chatgpt/v1` };
-  // The plan's own list is what a Role may pick from; a Companion from before this route lists nothing.
-  type Listed = Array<{ id?: unknown }>;
-  const listed = await ask<{ models?: Listed; data?: Listed }>('/chatgpt/v1/models').catch(() => ({}) as { models?: Listed; data?: Listed });
-  ai.choices.planModels = (listed.models ?? listed.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === 'string');
-  if (!ai.choices.planModels.length) plan.note = NOTES.noModels;
+  // The plan's own list is what a Role may pick from. OpenAI's entries, which the Companion passes on, name a model by `slug`.
+  type Listed = Array<{ id?: unknown; slug?: unknown }>;
+  try {
+    const listed = await ask<{ models?: Listed; data?: Listed }>('/chatgpt/v1/models');
+    ai.choices.planModels = [...new Set((listed.models ?? listed.data ?? []).map((m) => m.id ?? m.slug).filter((id): id is string => typeof id === 'string' && id !== ''))];
+    if (!ai.choices.planModels.length) plan.note = NOTES.noModels;
+  } catch (error) {
+    // FastAPI's own 404 is a Companion from before this route; any other failure keeps the list read before.
+    plan.note = said(error) === 'Not Found' ? NOTES.noModels : NOTES.unlisted;
+  }
   return true;
 }
 
@@ -53,9 +69,15 @@ export async function signInPlan(): Promise<void> {
     const { started, detail } = await ask<{ started: boolean; detail?: string }>('/chatgpt/sign-in', 'POST');
     // Not started: a sign-in is already open in the browser, and the Companion says so.
     Object.assign(plan, { state: 'waiting', note: started ? NOTES.waiting : (detail ?? NOTES.waiting) });
-    for (const until = Date.now() + 180_000; Date.now() < until; ) {
+    for (let until = Date.now() + 180_000, missed = 0; Date.now() < until; ) {
       await new Promise((resolve) => setTimeout(resolve, 2000));
-      if (await readPlan()) return;
+      // The Companion may miss an answer or two, as while it finishes the sign-in; the third in a row ends the wait.
+      try {
+        if (await readPlan()) return;
+        missed = 0;
+      } catch (error) {
+        if (++missed === 3) throw error;
+      }
     }
     Object.assign(plan, { state: 'out', note: NOTES.late });
   } catch (error) {

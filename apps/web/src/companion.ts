@@ -15,6 +15,7 @@ export const local = reactive<{ checked: boolean; version?: string; capabilities
 
 /** Asks the Companion whether it is running; quietly answers Knowsis Web when nothing listens. */
 export async function detectCompanion(): Promise<void> {
+  const was = local.version;
   try {
     const health = await fetch(`${COMPANION}/health`, { signal: AbortSignal.timeout(1500) });
     if (!health.ok) throw new Error(String(health.status));
@@ -27,6 +28,8 @@ export async function detectCompanion(): Promise<void> {
   } finally {
     local.checked = true;
   }
+  // The ChatGPT plan is the Companion's: read when one answers, and read again, which forgets it, when that one is gone.
+  if (local.version || was) void import('./chatgpt.ts').then(({ readPlan }) => readPlan()).catch(() => undefined);
 }
 
 /** Sends a lecture file to the Companion's local speech-to-text and waits for its segments. */
