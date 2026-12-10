@@ -76,15 +76,15 @@ describe('deck Engine', () => {
     expect(() => renderDeck({ ...FIXTURE, key: 'cvs 1' }, 'student')).toThrow(/letters, digits and hyphens/);
   });
 
-  it('reads the engine files exactly as copied from ns-peer-tutoring at ff3df6e', () => {
+  it('reads the engine files exactly as copied from ns-peer-tutoring at ff3df6e, with the sub-points of cellbio-peer-tutoring at 287655a', () => {
     const pinned: Record<string, string> = {
-      'base.css': '410e5f7f8ec7a52ad083b89a9a68e8cb1075e837097d1fbc11cf7225d62a7a58',
-      'deck-app.js': '86220dd1ed974095993fc755c7ca7f61d6b123fbfc58a764dfff8ec46a3c319d',
+      'base.css': 'fe8f91ac098a2ce86c6fbac6aa9ee1a61abe37fc54078b97ed81223aedc78990',
+      'deck-app.js': '6c547de9ecac0552410ef731aa62adbdf26a1f5b600681637c6c7a61ebfca03b',
       'deck-body.html': 'd0d5a6e4cf8a09382f14101ab765cffc48c9f5ab79dac96d9cad9208b50bd815',
       'deck.css': 'e69676afc10bcdd2d8d360311f62b45f4ec79da47e34f089b3f062f15200dc39',
-      'lib.js': '614bb5357c1d5b07abff87fba8f673a0715138089580067416e51d381d6501aa',
-      'lite-engine.js': '2071cad5f9fe8044f42b9e5466ec1ebcaa8b200690d46d8c5f9238e6370dfac0',
-      'notes-app.js': 'e12f58e9f6b4de0fbac57e8c9ff3894662ea5d2c7079831694bb710f26f9534d',
+      'lib.js': '62b2507c3ced1ecb2ec7fe5f4edc313471dad6fd329e9196ec185da70b16c6d6',
+      'lite-engine.js': 'f82c5d404e2e6ebb58c21b43d9fd173a3dba8282d62e694049c8c1413b1099aa',
+      'notes-app.js': 'b225e2a62b75f70047655c7371f8848c26097bdeebb0a2e1572d9d991114582e',
       'notes-body.html': 'de744a93ccab3cad5f3bb11dc6d61064610446e77a771bcb01298c8467de11a4',
       'notes.css': 'cde520975b04b5fecad2eaaf8f8a7ef4e89aa6f82adbff962286bf33f82f992b',
       'print.css': 'eb9f831b428592dec56e05094b01926ab6a7906e3a9354fd8c02fd703afd501d',
@@ -112,7 +112,12 @@ describe('sub-points, run with the bundled engine', () => {
   it('renders a Thai bullet with sub-points as its head and a nested list, in every Thai list the decks draw', () => {
     expect(CVS.li('Carotid sinus nerve:\n- มาจาก <b>CN IX</b>\n- ส่งสัญญาณไป NTS')).toBe('<li>Carotid sinus nerve:<ul class="sub"><li>มาจาก <b>CN IX</b></li><li>ส่งสัญญาณไป NTS</li></ul></li>');
     expect(CVS.li('BP ↑ → HR ↓')).toBe('<li>BP ↑ → HR ↓</li>');
-    for (const page of [html, renderDeck(SUB_FIXTURE, 'tutor')]) expect(script(page)).not.toMatch(/'<li>' \+ (b|p|t|x) \+ '<\/li>'/);
+    // The deck and notes apps, after the data: every Thai, trap, note and 80% list goes through CVS.li.
+    for (const page of [html, renderDeck(SUB_FIXTURE, 'tutor')]) {
+      const app = script(page).slice(script(page).indexOf('\nwindow.DECK = '));
+      expect(app).toContain('return CVS.li(');
+      expect(app).not.toMatch(/'<li>' \+ \w+ \+ '<\/li>'/);
+    }
   });
 
   it('renders a card with no sub-point to the same text as before; only its chain, trap and paragraph boxes are divs', () => {

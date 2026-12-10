@@ -231,3 +231,9 @@ button, input { font: inherit; color: inherit; }
 .lt-tbl th { text-align: left; font: 600 .78em var(--f-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--ink2); border-bottom: 1.5px solid var(--rule); padding: 4px 8px; }
 .lt-tbl td { border-bottom: 1px solid var(--rule); padding: 5px 8px; vertical-align: top; }
 .lt .eqn { font-size: 1.15em; padding: 2px 0; }
+
+/* Sub-points ('Head:\n- point' in the data): one fact per line under its head, never joined by ' · ' */
+li > ul.sub.sub, div > ul.sub.sub, td > ul.sub.sub { margin: 3px 0 0; padding-left: 1.15em; display: grid; gap: 2px; list-style: disc; }
+li > ul.sub.sub { list-style: circle; }
+div > ul.sub.sub:first-child, td > ul.sub.sub:first-child { margin-top: 0; }
+ul.sub.sub > li::marker { color: var(--ink2); }
