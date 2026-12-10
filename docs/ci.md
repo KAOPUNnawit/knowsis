@@ -12,12 +12,14 @@ When the shell itself grows past the ceiling, raise `ceiling` in the script.
 
 ## When a screen test fails
 
-The run keeps Playwright's trace of each failed test for five days, as the artifact `screen-test-traces`. A green run uploads nothing. To read one, from the repository root:
+The run keeps Playwright's trace of each failed test for five days, as the artifact `screen-test-traces`. That includes the first try of a test that passed its second. A green run with no flaky test uploads nothing. To read one, from the repository root:
 
 ```sh
 gh run download <run id> -n screen-test-traces -D apps/web/test-results/ci
 pnpm --filter @knowsis/web exec playwright show-trace test-results/ci/<test folder>/trace.zip
 ```
+
+A failed screen test is tried once more in CI (`retries` in `apps/web/playwright.config.ts`). The runner's network changes now and then, and the browser then drops every request in flight, so whichever tests were loading fail, a different few in each run (#352). A test that passes on its second try is counted as flaky in the summary at the end of the run, and the run is green. A test that is flaky in run after run has a cause of its own: file it. On your own machine there is no second try, with `scripts/pw.sh` or without.
 
 ## Screen tests and the network
 
