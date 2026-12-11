@@ -3,6 +3,7 @@ import { errorText } from './errors.ts';
 import { live } from './handout-live.ts';
 import type { AnyJob } from './job-zip.ts';
 import { notifyRunEnded } from './notify.ts';
+import { hasStageLeft } from './status.ts';
 
 const held = new Set<string>();
 
@@ -36,10 +37,15 @@ const runs = reactive<Record<string, { kind: string; job?: unknown; step?: strin
 const turnOf = (id: string): (Halting & { step?: string | undefined }) | undefined => runs[id] ?? live[id];
 /** Whether this tab is running a turn of the Job that Pause and Stop can halt. */
 export const halts = (id: string): boolean => Boolean(turnOf(id)?.halt && turnOf(id)!.step !== undefined);
-/** Halts this tab's turn of a Job: the model call in flight is given up, and the turn ends without an error. */
+/** Where this tab's turn of a Job stands for Pause and Stop: whether it runs, and the halt pressed, which is ending while it runs and once it has ended is how it ended. */
+export function halting(id: string): { running: boolean; why?: Halt } {
+  const why = turnOf(id)?.halt && turnOf(id)!.why;
+  return { running: halts(id), ...(why ? { why } : {}) };
+}
+/** Halts this tab's turn of a Job: the model call in flight is given up, and the turn ends without an error. A Stop pressed while a Pause ends wins; nothing undoes a Stop. */
 export function haltRun(id: string, why: Halt): void {
   const turn = turnOf(id);
-  if (!turn?.halt || turn.step === undefined || turn.halt.signal.aborted) return;
+  if (!turn?.halt || turn.step === undefined || turn.why === 'stop' || turn.why === why) return;
   turn.why = why;
   turn.halt.abort();
 }
@@ -104,9 +110,12 @@ export async function runOnce<J extends { id: string; kind: string; stopped?: st
     try {
       if (job.stopped) await save((job = unstopped(job)));
       runs[id].job = await run(job, { save, progress: (step, fraction) => Object.assign(runs[id]!, { step, fraction }), signal: halt.signal });
+      // A run that finished in spite of a press was not halted.
+      delete runs[id].why;
     } catch (e) {
       if (!halt.signal.aborted) runs[id]!.error = errorText(e, 'The run');
-      else if (runs[id]!.why === 'stop') await save({ ...(runs[id]!.job as J), stopped: new Date().toISOString() });
+      // Stop marks a Job with a Stage left; one that ends a run of a finished Job, such as a lecture's handout check, marks nothing.
+      else if (runs[id]!.why === 'stop' && hasStageLeft(runs[id]!.job as AnyJob)) await save({ ...(runs[id]!.job as J), stopped: new Date().toISOString() });
     } finally {
       runs[id]!.step = undefined;
       notifyRunEnded(runs[id]!.job as AnyJob, runs[id]!);

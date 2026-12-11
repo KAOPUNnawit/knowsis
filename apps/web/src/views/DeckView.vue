@@ -18,8 +18,9 @@ import { numbersLine } from '../numbers.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
-import { followRun, haltRun, halts, inHand, newRun, runOnce } from '../runs.ts';
+import { followRun, haltRun, halting, inHand, newRun, runOnce } from '../runs.ts';
 import { type Sample, loadSample } from '../samples.ts';
+import { stoppedByYou } from '../status.ts';
 
 const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   plan: ['Section plan', 'One section per lecture and per lab'],
@@ -306,7 +307,7 @@ async function downloadZip() {
       <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/tutoring/review', query: { deck: job.id } }">
         {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
       </RouterLink>
-      <RunControls v-if="job" :name="job.course" :running="halts(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="Boolean(job.stopped)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+      <RunControls v-if="job" :name="job.course" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
       <button v-if="job && !starting" class="btn" type="button" :disabled="running || Boolean(publishBusy)" @click="starting = true">New deck</button>
       <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>

@@ -14,6 +14,7 @@ import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
 import { type Halt, haltRun, tryLock, unstopped } from './runs.ts';
 import { type Sample, loadSample } from './samples.ts';
+import { stoppedByYou } from './status.ts';
 
 /** The Fact-check Stage's line, by what Knowsis knows of the verifier's family, as Connections shows it. */
 export const FACTCHECK_TEXT: Record<VerifierFamily, string> = {
@@ -128,8 +129,8 @@ function newRun(step: string): [string, Run] {
 export const turns = ref(0);
 /** The batches this tab is running. */
 export const running = reactive(new Set<string>());
-/** The batches a person paused or stopped: their runner starts no other Job. */
-const held = new Set<string>();
+/** The batches a person paused or stopped, and how: their runner starts no other Job, and the Library says which. */
+const held = reactive(new Map<string, Halt>());
 /** PDFs of the last queue that could not be read, with why; the rest were queued. */
 export const unread = ref<string[]>([]);
 
@@ -165,8 +166,8 @@ export async function runJob(
 ): Promise<JobRunResult> {
   const attempt = await tryLock(`knowsis-job-${id}`, async (): Promise<JobRunResult> => {
     let fresh = await loadJob(id);
-    // A batch runs no Job the person stopped; the person's own run starts it again.
-    if (!fresh || (options.stopAtWait && (waitingFor(fresh) || fresh.stopped))) return { status: 'skipped', job: fresh };
+    // A batch runs no Job the person stopped, nor any Job once the person halted it, even while this lock and read waited. The person's own run starts it.
+    if (!fresh || (options.stopAtWait && (waitingFor(fresh) || stoppedByYou(fresh) || held.has(fresh.batch ?? '')))) return { status: 'skipped', job: fresh };
     if (!nextStage(fresh)) {
       options.show?.(fresh);
       return { status: 'skipped', job: fresh };
@@ -192,6 +193,7 @@ export async function runJob(
         until,
       );
       entry.job = done;
+      delete entry.why;
       return { status: 'done', job: done };
     } catch (e) {
       if (!halt.signal.aborted) {
@@ -247,7 +249,7 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
     try {
       for (;;) {
         const jobs = (await listJobs())
-          .filter((j) => j.batch === batch && !waitingFor(j) && !j.stopped && !live[j.id]?.error)
+          .filter((j) => j.batch === batch && !waitingFor(j) && !stoppedByYou(j) && !live[j.id]?.error)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         let ran = false;
         for (const candidate of jobs) {
@@ -255,7 +257,7 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
           try {
             const { status } = await runJob(candidate.id, { stopAtWait: true });
             // A paused Job holds its batch, which would otherwise take it up again at once; a stopped one is passed over.
-            if (status === 'pause') held.add(batch);
+            if (status === 'pause' && !held.has(batch)) held.set(batch, status);
             if (status !== 'done') continue;
           } catch {
             // Marked on `live[id].error` by `runJob`; move on to the next Job.
@@ -278,11 +280,14 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
   return !attempt.locked;
 }
 
-/** Halts a batch: the Job it runs is paused or stopped, and its runner starts no other until the person resumes it. */
+/** Halts a batch: the Job it runs is paused or stopped, and its runner starts no other until the person resumes it. As for one Job, a Stop wins over a Pause. */
 export function haltBatch(batch: string, why: Halt): void {
-  held.add(batch);
+  if (held.get(batch) === 'stop' || held.get(batch) === why) return;
+  held.set(batch, why);
   for (const [id, entry] of Object.entries(live)) if (entry.job?.batch === batch) haltRun(id, why);
 }
+/** Where a batch stands for Pause and Stop, as `halting` says of one Job's turn. */
+export const batchHalting = (batch: string): { running: boolean; why?: Halt } => ({ running: running.has(batch), ...(held.has(batch) ? { why: held.get(batch)! } : {}) });
 
 /** One line for the Library: what a Job of a batch is doing, why it stopped, or what it waits for. */
 export function stateLine(saved: HandoutJob): string {
@@ -292,7 +297,7 @@ export function stateLine(saved: HandoutJob): string {
   const stage = STAGE_TEXT[next ?? 'review'][0];
   if (entry?.error) return `Stopped at ${stage}: ${entry.error}`;
   if (entry?.step !== undefined) return `Running: ${stage}${entry.step ? `, ${entry.step}` : ''}`;
-  if (job.stopped) return `Stopped by you: ${stage} is next`;
+  if (stoppedByYou(job)) return `Stopped by you: ${stage} is next`;
   const waits = waitingFor(job);
   return waits ? `Waiting for you to ${waits}` : `Queued: ${stage} is next`;
 }

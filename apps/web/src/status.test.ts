@@ -1,6 +1,6 @@
 import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, newCaseJob, newDeckJob, newHandoutJob, newLectureJob } from '@knowsis/pipelines';
 import { describe, expect, it } from 'vitest';
-import { jobStatus, statusWords } from './status.ts';
+import { jobStatus, statusWords, stoppedByYou } from './status.ts';
 
 const source = { id: 's1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
 const at = '2026-12-08T10:00:00.000Z';
@@ -120,6 +120,13 @@ describe('a Job the person stopped', () => {
   it('is in review or done once no Stage is left, as a mark from a finished run does not hold it back', () => {
     expect(jobStatus(lecture({ done: ['transcribe', 'analyze'], stopped }))).toEqual({ state: 'done' });
   });
+  it('is one rule for every reader: stopped while a Stage is left, and not once none is', () => {
+    expect(stoppedByYou(deck({ done: ['plan'], stopped }))).toBe(true);
+    expect(stoppedByYou(handout({ done: ['inventory', 'plan'], stopped }))).toBe(true);
+    expect(stoppedByYou(deck({ done: ['plan'] }))).toBe(false);
+    expect(stoppedByYou(lecture({ done: ['transcribe', 'analyze'], stopped }))).toBe(false);
+    expect(stoppedByYou(handout({ done: RUNNABLE, stopped }))).toBe(false);
+  });
   it('reads as none in a Job saved before Stop, and when the mark is not a time', () => {
     expect(deck().stopped).toBeUndefined();
     expect(lecture({ stopped: 'yes' }).stopped).toBeUndefined();
@@ -128,8 +135,9 @@ describe('a Job the person stopped', () => {
 });
 
 describe('what a status says', () => {
-  it('names a paused Job as paused, and a stopped one as stopped by the person, in words a screen reader says', () => {
-    expect(statusWords({ state: 'paused', done: 2, of: 6 })).toEqual({ note: '2 of 6', words: 'Paused, 2 of 6 Stages done' });
+  it('names a part-way Job by its Stages done, as nobody may have paused it, and a stopped one as stopped by the person', () => {
+    expect(statusWords({ state: 'paused', done: 2, of: 6 })).toEqual({ note: '2 of 6', words: '2 of 6 Stages done' });
+    expect(statusWords(jobStatus(deck())).words).toBe('0 of 6 Stages done');
     expect(statusWords({ state: 'stopped', reason: 'Stopped by you', by: 'person' })).toEqual({ note: 'Stopped', words: 'Stopped by you' });
     expect(statusWords({ state: 'stopped', reason: 'No credit.' })).toEqual({ note: 'Stopped', tone: 'bad', words: 'Stopped: No credit.' });
   });

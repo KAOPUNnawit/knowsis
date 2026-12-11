@@ -33,7 +33,8 @@ import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, splitBrowsers, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
 import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, unlessDeleted, updateJob } from '../jobs.ts';
-import { followRun, haltRun, halts, runOnce } from '../runs.ts';
+import { followRun, haltRun, halting, runOnce } from '../runs.ts';
+import { stoppedByYou } from '../status.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
 const route = useRoute();
@@ -330,6 +331,9 @@ const numbers = computed(() => {
   return numbersLine(jobNumbers({ ...j, flags: flags.value, spent: j.spent.transcribe === undefined ? {} : j.spent }));
 });
 const resumable = computed(() => job.value && !job.value.done.includes('analyze') && !busy.value);
+const turn = computed(() => (job.value ? halting(job.value.id) : { running: false }));
+// The handout check runs on a finished lecture: a halt marks nothing, and the check's own button takes it up again.
+const CHECK_SAYS = { pause: 'The check is paused. Check against this handout takes it up where it left off.', stop: 'The check is stopped. Check against this handout takes it up where it left off.' };
 </script>
 
 <template>
@@ -427,10 +431,10 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
     <h2>{{ busy }}</h2>
     <p v-if="stopping" class="muted small">The Knowsis App ends the transcription at the end of its current step, which can take a few minutes on this computer.</p>
     <div class="bar"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
-    <div v-if="fetching && !stopping" class="actions"><RunControls name="the transcription on this computer" :running="true" stop-only @stop="stopFetching" /></div>
+    <div v-if="fetching && !stopping" class="actions"><RunControls name="the transcription on this computer" :turn="{ running: true }" stop-only @stop="stopFetching" /></div>
   </section>
-  <div v-if="job && (resumable || halts(job.id))" class="actions">
-    <RunControls :name="lecture?.source.title ?? job.title" :running="halts(job.id)" :next="resumable ? '' : undefined" :stopped="Boolean(job.stopped)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+  <div v-if="job && (resumable || turn.running || turn.why)" class="actions">
+    <RunControls :name="lecture?.source.title ?? job.title" :turn="turn" :next="resumable ? '' : undefined" :stopped="stoppedByYou(job)" :says="lecture ? CHECK_SAYS : undefined" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
   </div>
 
   <div class="cols">
