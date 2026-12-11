@@ -7,12 +7,15 @@ file on this computer. It answers only to this computer's own names, so a domain
 
 from __future__ import annotations
 
+import gc
 import html
 import logging
 import os
+import re
 import shutil
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -70,6 +73,29 @@ class Job:
 
 class Stopped(Exception):
     """Raised at the next progress step of a job the Studio stopped, which ends its fetch or transcription."""
+
+
+# A job's id: the Companion's own, or one the Studio chose so that its Stop reaches a job it has no answer for yet.
+JOB_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+log = logging.getLogger("knowsis_companion")
+
+
+def remove(folder: Path, waits: tuple[float, ...] = (0.2, 1, 3, 10)) -> None:
+    """Deletes a job's folder and everything in it. yt-dlp's fragment downloader (HLS) keeps its part file open in a
+    reference cycle when a download ends part-way, and Windows deletes no open file: a garbage collection closes it.
+    A file something else still holds is tried again after each wait; one that stays is logged."""
+    for wait in (*waits, None):
+        gc.collect()
+        try:
+            shutil.rmtree(folder)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            if wait is None:
+                log.warning("The Companion could not remove %s: %s", folder, error)
+                return
+            time.sleep(wait)
 
 
 def origins() -> list[str]:
@@ -149,8 +175,6 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
                 try:
                     got = fetcher(source, browser, cleanup, lambda f, m: progress(f, m, 0.0, FETCH_SHARE))
                 except Exception as error:  # yt-dlp's words and the person's sign-in stay inside; the screen gets ours
-                    if job.stop.is_set():
-                        raise Stopped from None
                     raise SourceError(sources.explain(error, browser)) from None
                 job.title, job.duration = source.title or got.title, got.duration
                 source, start, share = got.path, FETCH_SHARE, 1 - FETCH_SHARE
@@ -158,14 +182,13 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
             if job.stop.is_set():
                 raise Stopped
             job.segments = [{"start": s.start, "end": s.end, "text": s.text} for s in segments]
-            job.backend, job.progress, job.message, job.status = backend, 1.0, "Done", "done"
-        except Stopped:
-            job.status, job.message = "stopped", "Stopped by you."
-        except Exception as error:  # reported to the screen, never raised into the server
-            job.status, job.message = "error", str(error) or error.__class__.__name__
-        finally:
-            if cleanup:
-                shutil.rmtree(cleanup, ignore_errors=True)
+            job.backend, job.progress, ended = backend, 1.0, ("done", "Done")
+        except Exception as error:  # reported to the screen, never raised into the server; after a Stop, any end is the stop's
+            ended = ("stopped", "Stopped by you.") if job.stop.is_set() else ("error", str(error) or error.__class__.__name__)
+        # Here, once no traceback holds the downloader's files, and before the job says it ended, so an end leaves nothing.
+        if cleanup:
+            remove(cleanup)
+        job.status, job.message = ended
 
     @app.post("/transcribe")
     async def start(
@@ -178,7 +201,10 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
         model: str = Form("large-v3"),
         language: str = Form("th"),
         prompt: str = Form(DEFAULT_PROMPT),
+        id: str | None = Form(None),
     ) -> dict:
+        if id is not None and not JOB_ID.fullmatch(id):
+            raise HTTPException(400, "A transcription id is 8 to 64 letters, digits, - or _.")
         if backend not in BACKENDS:
             raise HTTPException(400, f"Unknown backend {backend}.")
         if browser and browser not in BROWSERS:
@@ -203,9 +229,14 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
             cleanup = Path(tempfile.mkdtemp(prefix="knowsis-link-"))
         else:
             raise HTTPException(400, "Send a file, a path or a link.")
-        job_id = uuid.uuid4().hex[:12]
-        job = jobs[job_id] = Job()
-        opts = AsrOptions(backend=backend, model=model, language=language, prompt=prompt)
+        job_id, job = id or uuid.uuid4().hex[:12], Job()
+        if jobs.setdefault(job_id, job) is not job:
+            if cleanup:
+                remove(cleanup)
+            if jobs[job_id].stop.is_set():  # the Studio stopped it before it started, so it never runs
+                return {"id": job_id}
+            raise HTTPException(409, "That transcription id is already in use.")
+        opts = AsrOptions(backend=backend, model=model, language=language, prompt=prompt, stop=job.stop)
         threading.Thread(target=run, args=(job, source, opts, cleanup, browser), daemon=True).start()
         return {"id": job_id}
 
@@ -218,10 +249,11 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
 
     @app.post("/transcribe/{job_id}/stop")
     def stop(job_id: str) -> dict:
-        """Stops a fetch or transcription at its next step. One that already ended stays as it ended."""
-        job = jobs.get(job_id)
-        if not job:
+        """Stops a fetch or transcription at its next step. One that already ended stays as it ended. A stop for an id
+        not started yet is kept, so a transcription stopped while its upload was on the way never runs."""
+        if not JOB_ID.fullmatch(job_id):
             raise HTTPException(404, "No such transcription.")
+        job = jobs.setdefault(job_id, Job(status="stopped", message="Stopped by you."))
         job.stop.set()
         return {"status": job.status}
 
