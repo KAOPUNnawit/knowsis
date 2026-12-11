@@ -6,7 +6,7 @@ type Example = { kind: string; title: string; url: string };
 const EXAMPLES = (JSON.parse(readFileSync(new URL('../../../data/gallery.json', import.meta.url), 'utf8')) as { examples: Example[] }).examples;
 const first = (kind: string) => EXAMPLES.find((e) => e.kind === kind)!;
 const PILLARS = [
-  { name: 'Lecture', screen: /#\/lecture$/, example: undefined },
+  { name: 'Lecture Digested™', screen: /#\/lecture$/, example: undefined },
   { name: 'Peer Tutoring Studio', screen: /#\/tutoring$/, example: first('deck') },
   { name: 'Handout ProMax™', screen: /#\/handout$/, example: first('handout') },
 ];

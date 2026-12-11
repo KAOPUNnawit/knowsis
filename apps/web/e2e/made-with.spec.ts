@@ -31,7 +31,7 @@ for (const [address, heading, kinds] of STARTS) {
   });
 }
 
-for (const [address, heading] of [['#/lecture', 'Lecture'], ['#/spot', 'Spot test']] as const) {
+for (const [address, heading] of [['#/lecture', 'Lecture Digested™'], ['#/spot', 'Spot test']] as const) {
   test(`the ${heading} start screen, with no example in the Gallery yet, shows no section`, async ({ page }) => {
     await page.goto(address);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);

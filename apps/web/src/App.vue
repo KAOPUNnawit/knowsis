@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
 import { anyConnection, doing, preset } from './ai.ts';
-import { APP, KNOWSIS, PROMAX } from './brand.ts';
+import { APP, DIGESTED, KNOWSIS, PROMAX } from './brand.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
@@ -97,7 +97,7 @@ watch(() => route.fullPath, () => jobStore.value && (jobStore.value.deleted.valu
 const main = [
   { to: '/', label: 'Home' },
   { to: '/mdcu', label: 'For MDCU' },
-  { to: '/lecture', label: 'Lecture' },
+  { to: '/lecture', label: DIGESTED },
   { to: '/tutoring', label: 'Peer Tutoring Studio' },
   { to: '/handout', label: PROMAX },
 ];

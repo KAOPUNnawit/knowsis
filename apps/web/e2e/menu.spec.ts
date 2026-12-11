@@ -207,7 +207,7 @@ test('the menu shows the first tools, and folds Case presentation, Spot test, Pl
   await openMenu(page);
   const nav = page.getByRole('navigation', { name: 'Main' });
   const group = nav.locator('details.more');
-  await expect(nav.getByRole('link')).toHaveText(['Home', 'For MDCU', 'Lecture', 'Peer Tutoring Studio', 'Handout ProMax™']);
+  await expect(nav.getByRole('link')).toHaveText(['Home', 'For MDCU', 'Lecture Digested™', 'Peer Tutoring Studio', 'Handout ProMax™']);
   await expect(group).not.toHaveAttribute('open', '');
   // The group follows the pillars, behind a rule.
   const last = (await nav.getByRole('link', { name: 'Handout ProMax™' }).boundingBox())!;
