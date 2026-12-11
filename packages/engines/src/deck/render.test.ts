@@ -109,14 +109,14 @@ describe('deck Engine', () => {
     expect(() => renderDeck({ ...FIXTURE, key: 'cvs 1' }, 'student')).toThrow(/letters, digits and hyphens/);
   });
 
-  it('reads the engine files exactly as copied from ns-peer-tutoring at ff3df6e, with the sub-points of cellbio-peer-tutoring at 287655a', () => {
+  it('reads the engine files exactly as copied from ns-peer-tutoring at ff3df6e, with the sub-points of cellbio-peer-tutoring at 287655a and Knowsis’s two fixes to them (#371)', () => {
     const pinned: Record<string, string> = {
       'base.css': 'fe8f91ac098a2ce86c6fbac6aa9ee1a61abe37fc54078b97ed81223aedc78990',
       'deck-app.js': '6c547de9ecac0552410ef731aa62adbdf26a1f5b600681637c6c7a61ebfca03b',
       'deck-body.html': 'd0d5a6e4cf8a09382f14101ab765cffc48c9f5ab79dac96d9cad9208b50bd815',
       'deck.css': 'e69676afc10bcdd2d8d360311f62b45f4ec79da47e34f089b3f062f15200dc39',
-      'lib.js': '62b2507c3ced1ecb2ec7fe5f4edc313471dad6fd329e9196ec185da70b16c6d6',
-      'lite-engine.js': 'f82c5d404e2e6ebb58c21b43d9fd173a3dba8282d62e694049c8c1413b1099aa',
+      'lib.js': 'e026d1db16edf3129d66d9f790ae41f2c763a24d378cfcad24ba4f9e2455a9c4',
+      'lite-engine.js': 'df999e3dc6b60150b6479dfb9e65e8b5e09159cae2890c9b08ee33f5af321971',
       'notes-app.js': 'b225e2a62b75f70047655c7371f8848c26097bdeebb0a2e1572d9d991114582e',
       'notes-body.html': 'de744a93ccab3cad5f3bb11dc6d61064610446e77a771bcb01298c8467de11a4',
       'notes.css': 'cde520975b04b5fecad2eaaf8f8a7ef4e89aa6f82adbff962286bf33f82f992b',
