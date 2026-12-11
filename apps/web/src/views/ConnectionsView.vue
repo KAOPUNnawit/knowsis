@@ -9,6 +9,7 @@ import {
   SAME_FAMILY_WARNING,
   describeChoice,
   findModel,
+  localSetup,
   testConnection,
   verifierFamily,
 } from '@knowsis/ai';
@@ -126,6 +127,13 @@ function report(provider: TestableProvider): string | undefined {
   const found = t.models ? `; ${t.models.length} models found` : '';
   return `${t.model} answered in ${(t.ms / 1000).toFixed(1)} s${found}`;
 }
+
+// What this computer still needs for local models, with the commands for its own system and this page's own address.
+const SYSTEM = /Windows/.test(navigator.userAgent) ? 'windows' : /Mac/.test(navigator.userAgent) ? 'mac' : 'linux';
+const setup = computed(() => {
+  const t = tests.local;
+  return t && t !== 'testing' ? localSetup(t, { origin: location.origin, system: SYSTEM }) : [];
+});
 
 const github = reactive<{ state: 'testing' | 'ok' | 'bad' | undefined; message: string | undefined }>({ state: undefined, message: undefined });
 async function testGithub() {
@@ -364,6 +372,17 @@ function status(provider: TestableProvider) {
               <button class="btn" type="submit">Save and test</button>
             </form>
             <span v-if="report('local')" class="meta" role="status">{{ report('local') }}</span>
+            <div v-if="setup.length" class="setup small">
+              <span>What this computer still needs, with Ollama:</span>
+              <ol>
+                <li v-for="step in setup" :key="step.text">
+                  {{ step.text }}
+                  <a v-if="step.link" :href="step.link.href" target="_blank" rel="noopener">{{ step.link.text }}</a>
+                  <pre v-if="step.commands.length" class="mono">{{ step.commands.join('\n') }}</pre>
+                </li>
+              </ol>
+              <span>Then press Save and test again.</span>
+            </div>
           </div>
           <span :class="status('local').cls">{{ status('local').text }}</span>
           <button v-if="ai.connections.local" class="btn" type="button" @click="remove('local')">Forget</button>
@@ -434,4 +453,7 @@ function status(provider: TestableProvider) {
 .notes { display: flex; flex-direction: column; gap: 16px; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .small { font-size: 13.5px; }
+.setup { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.setup ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.setup pre { margin: 4px 0 0; padding: 8px 10px; background: var(--inset); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 </style>

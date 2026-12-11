@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { type Connections, type ModelChoice, PRESETS, type Roles, familyOf, listCost, verifierFamily } from './catalog.ts';
 import { GatewayError, OpenedPage, createGateway, explain, openedPages } from './gateway.ts';
-import { testConnection } from './probe.ts';
+import { type ConnectionTest, localSetup, testConnection } from './probe.ts';
 import { recordedGateway } from './recorded.ts';
 
 type Seen = { url: string; headers: Record<string, string>; body: unknown };
@@ -771,6 +771,70 @@ describe('connection test', () => {
     const { fetch } = fakeFetch(() => ({ json: { data: [] } }));
     const result = await testConnection('local', connections, { fetch });
     expect(result).toMatchObject({ ok: false, problem: 'no-model' });
+  });
+
+  // A browser reports a refused page as a failed request; only a request that asks to read nothing gets through.
+  it('says a local server that is up refuses this page, when only a request that reads nothing is answered', async () => {
+    const fetch = (async (_: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.mode !== 'no-cors') throw new TypeError('Failed to fetch');
+      return new Response(null);
+    }) as typeof globalThis.fetch;
+    const result = await testConnection('local', connections, { fetch });
+    expect(result).toMatchObject({ ok: false, problem: 'not-allowed', message: expect.stringContaining('does not let this page talk to it') });
+  });
+
+  it('says a local server refuses this page when it answers 403', async () => {
+    const { fetch } = fakeFetch(() => ({ status: 403, json: {} }));
+    expect(await testConnection('local', connections, { fetch })).toMatchObject({ ok: false, problem: 'not-allowed' });
+  });
+});
+
+describe('what a computer still needs for local models', () => {
+  const web = { origin: 'https://knowsis.vercel.app', system: 'windows' } as const;
+  const failed = (problem: string, extra: object = {}) => ({ ok: false, problem, message: '', ...extra }) as ConnectionTest;
+  const PULLS = ['ollama pull gpt-oss:20b', 'ollama pull gemma4:12b', 'ollama pull qwen3.6:27b'];
+
+  it('lists Ollama, every model of the Fully local Preset and both settings when nothing answers', () => {
+    const steps = localSetup(failed('not-running'), web);
+    expect(steps.map((s) => s.commands)).toEqual([[], PULLS, ['setx OLLAMA_ORIGINS "https://knowsis.vercel.app"', 'setx OLLAMA_CONTEXT_LENGTH "32768"']]);
+    expect(steps[0]!.link?.href).toBe('https://ollama.com/download');
+    expect(steps[1]!.text).toContain('gpt-oss:20b (planner, writer)');
+  });
+
+  it('does not ask a page on this computer to be allowed: Ollama answers it already', () => {
+    expect(localSetup(failed('not-running'), { ...web, origin: 'http://localhost:5173' }).at(-1)!.commands).toEqual(['setx OLLAMA_CONTEXT_LENGTH "32768"']);
+  });
+
+  it('asks only for the settings, with this page\'s address, when the server refuses the page', () => {
+    expect(localSetup(failed('not-allowed'), { ...web, origin: 'http://localhost:5173' }).map((s) => s.commands)).toEqual([
+      ['setx OLLAMA_ORIGINS "http://localhost:5173"', 'setx OLLAMA_CONTEXT_LENGTH "32768"'],
+    ]);
+  });
+
+  it('names only the models the server lacks, and nothing once it has them all', () => {
+    const ok = (models: string[]) => ({ ok: true, model: models[0]!, ms: 1, models }) as ConnectionTest;
+    expect(localSetup(ok(['gpt-oss:20b', 'qwen3.6:27b']), web).map((s) => s.commands)).toEqual([['ollama pull gemma4:12b']]);
+    expect(localSetup(ok(['gpt-oss:20b', 'gemma4:12b', 'qwen3.6:27b', 'phi4:14b']), web)).toEqual([]);
+    expect(localSetup(failed('no-model'), web).map((s) => s.commands)).toEqual([PULLS]);
+  });
+
+  it('asks for the same wider context the test\'s message names', () => {
+    const steps = localSetup(failed('small-context', { context: 20_000, models: ['gpt-oss:20b', 'gemma4:12b', 'qwen3.6:27b'] }), web);
+    expect(steps.map((s) => s.commands)).toEqual([['setx OLLAMA_CONTEXT_LENGTH "40000"']]);
+  });
+
+  it('writes the settings the way each system takes them', () => {
+    expect(localSetup(failed('not-allowed'), { ...web, system: 'mac' })[0]!.commands[0]).toBe('launchctl setenv OLLAMA_ORIGINS "https://knowsis.vercel.app"');
+    expect(localSetup(failed('not-allowed'), { ...web, system: 'linux' })[0]!.commands).toEqual([
+      'sudo systemctl edit ollama.service',
+      'Environment="OLLAMA_ORIGINS=https://knowsis.vercel.app"',
+      'Environment="OLLAMA_CONTEXT_LENGTH=32768"',
+      'sudo systemctl daemon-reload && sudo systemctl restart ollama',
+    ]);
+  });
+
+  it('lists nothing for a failure these steps would not fix', () => {
+    expect(localSetup(failed('bad-output'), web)).toEqual([]);
   });
 });
 

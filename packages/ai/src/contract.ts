@@ -71,6 +71,7 @@ export type Problem =
   | 'no-model'
   | 'no-role'
   | 'not-running'
+  | 'not-allowed'
   | 'small-context'
   | 'offline'
   | 'provider-down'
