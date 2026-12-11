@@ -23,7 +23,7 @@ const player = mediaPlayer(document.querySelector('video'));
 for (const part of document.querySelectorAll('knowsis-transcript, knowsis-quiz')) Object.assign(part, { lecture, player });
 ```
 
-Three starters are in `packages/lecture-kit/examples` of [the repository](https://github.com/kaopunnawit/knowsis/tree/main/packages/lecture-kit/examples). Each needs your own `lecture.mp4`. To use the Vue or Angular starter outside the repository, set `@knowsis/lecture-kit` in its `package.json` to the published version in place of `workspace:*`.
+Three starters are in `packages/lecture-kit/examples` of [the repository](https://github.com/kaopunnawit/knowsis/tree/main/packages/lecture-kit/examples). Each needs your own `lecture.mp4`. To use the Vue or Angular starter outside the repository, copy the `examples` folder, since both read the sample lecture in `examples/html`, and set `@knowsis/lecture-kit` in the starter's `package.json` to the published version in place of `workspace:*`.
 
 - `examples/html`: one page with no build step. Put the video beside `index.html`, run `pnpm --filter @knowsis/lecture-kit exec vite` and open `/examples/html/`.
 - `examples/vue`: Vue 3 with video.js 8, as in el-player. Put the video in `examples/vue/public` and run `pnpm --filter @knowsis/example-vue dev`.

@@ -4,7 +4,7 @@ import { type Library, type Workspace, codeTurn, newWorkspace, openTemplate, pre
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import MadeWith from '../components/MadeWith.vue';
 import PublishDialog from '../components/PublishDialog.vue';
-import { anyConnection, gateway, roles } from '../ai.ts';
+import { CONNECT, anyConnection, gateway, roles } from '../ai.ts';
 import { download } from '../files.ts';
 import { listWorkspaces, saveWorkspace } from '../jobs.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
@@ -193,7 +193,7 @@ const canCode = computed(() => anyConnection.value && !!roles.value.coder);
     Published at <a :href="published.url" target="_blank" rel="noopener">{{ published.url }}</a><template v-if="published.building">; GitHub Pages is still building, so the link works in a few minutes</template>.
   </p>
 
-  <p v-if="!canCode" class="inset">The coder needs a model. Add a key or a local model in <RouterLink to="/connections">AI connections</RouterLink>.</p>
+  <p v-if="!canCode" class="inset">The coder needs a model. Add a key or a local model in <RouterLink :to="CONNECT">AI connections</RouterLink>.</p>
 
   <div class="pg">
     <div class="sheet preview" :class="{ empty: !('index.html' in files) }">

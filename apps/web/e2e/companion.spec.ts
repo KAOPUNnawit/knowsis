@@ -76,7 +76,8 @@ test('switches to the Knowsis App and transcribes a lecture file on this compute
   expect(polls).toBeGreaterThanOrEqual(2);
 });
 
-const BROWSERS = ['chrome', 'firefox', 'safari'];
+// The browsers a Companion names today (BROWSERS in companion/src/knowsis_companion/sources.py).
+const BROWSERS = ['brave', 'chrome', 'chromium', 'edge', 'firefox', 'opera', 'safari', 'vivaldi', 'whale'];
 const DRIVE = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing';
 
 /** A Companion that can fetch links: `start` answers the POST, `poll` answers each progress request (1-based). */
@@ -164,4 +165,45 @@ test('shows the Companion’s plain message as it is when a link cannot be read'
   await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
   await expect(page.getByRole('alert')).toHaveText(NOT_A_FILE);
   await expect(page.locator('.tx-line')).toHaveCount(0);
+});
+
+test('offers Chrome, Firefox and Safari first, and the Companion’s other browsers behind “Other browsers…” (#401)', async ({ page }) => {
+  await connect(page);
+  const STOPPED = 'That video is private. If your own account can watch it, choose the browser you are signed in with and try again.';
+  const posted = await fakeCompanion(
+    page,
+    () => ({ id: 'job1' }),
+    async () => ({ status: 'error', progress: 0.05, message: STOPPED, segments: [], title: null, durationSec: null }),
+  );
+  const use = (...names: string[]) => names.map((name) => `Use my ${name} sign-in`);
+
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=QYNaUkXtS-E');
+  const first = page.getByLabel('Sign-in to use');
+  // By its exact name: a label's text takes in its select's options, so getByLabel would also find the first list by its “Other browsers…” option.
+  const others = page.getByRole('combobox', { name: 'Other browsers', exact: true });
+  const start = page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' });
+  await expect(first.locator('option')).toHaveText(['None: the link is public', ...use('Chrome', 'Firefox', 'Safari'), 'Other browsers…']);
+  await expect(others).toHaveCount(0);
+  await expect(start).toBeEnabled();
+
+  // The second list holds the rest. Until one is chosen there the fetch waits: it must not start as if the link were public.
+  await first.selectOption({ label: 'Other browsers…' });
+  await expect(others.locator('option:not([disabled])')).toHaveText(use('Brave', 'Chromium', 'Edge', 'Opera', 'Vivaldi', 'Whale'));
+  await expect(start).toBeDisabled();
+  await expect(page.getByText('Choose the browser you are signed in with. Start waits until you do.')).toBeVisible();
+  await others.selectOption('edge');
+  await expect(start).toBeEnabled();
+
+  // Going back to one of the three hides the second list and forgets its choice.
+  await first.selectOption('chrome');
+  await expect(others).toHaveCount(0);
+  await first.selectOption({ label: 'Other browsers…' });
+  await expect(others).toHaveValue('');
+  await expect(start).toBeDisabled();
+
+  await others.selectOption('vivaldi');
+  await start.click();
+  await expect(page.getByRole('alert')).toHaveText(STOPPED, { timeout: 10_000 });
+  expect(posted[0]).toMatch(/name="browser"\r\n\r\nvivaldi\r\n/);
 });

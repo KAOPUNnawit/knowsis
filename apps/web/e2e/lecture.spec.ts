@@ -414,7 +414,7 @@ test('a link checked before the saved lectures have loaded keeps its video when 
   await checkLink(page);
 
   await loadSavedLectures();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
   await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 Physiology');
@@ -428,7 +428,7 @@ test('a link typed before the saved lectures have loaded stays in its field when
   await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
 
   await loadSavedLectures();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await expect(page.getByLabel('YouTube link')).toHaveValue('https://youtu.be/QYNaUkXtS-E');
   await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
   expect(await olderShown()).toBe(false);
@@ -453,7 +453,7 @@ test('a lecture file picked before the saved lectures have loaded stays when the
   await page.getByLabel('Lecture file', { exact: true }).setInputFiles({ name: 'NS tutoring.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a real video') });
 
   await loadSavedLectures();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await expect(page.getByRole('button', { name: 'Start: transcribe on this computer' })).toBeVisible();
   await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
 });
@@ -474,13 +474,15 @@ test('a link the Companion is still fetching when the saved lectures load stays,
     return route.fulfill({ json: { status: 'done', progress: 1, message: 'Done', title: 'NS EP.10', durationSec: 180, segments: [{ start: 0, end: 4, text: 'one' }] }, headers: CORS });
   });
   await page.goto('#/lecture');
+  // This Companion names one browser, so there are no others to offer (#401).
+  await expect(page.getByLabel('Sign-in to use').locator('option')).toHaveText(['None: the link is public', 'Use my Chrome sign-in']);
   await page.getByLabel('YouTube link').fill('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing');
   await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
   const fetching = page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' });
   await expect(fetching).toBeVisible({ timeout: 10_000 });
 
   await loadSavedLectures();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await expect(fetching).toBeVisible();
   fetched();
   await expect(page.getByText('NS EP.10 · 3:00 · transcribed on this computer by the Companion')).toBeVisible({ timeout: 20_000 });

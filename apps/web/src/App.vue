@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
-import { anyConnection, doing, preset } from './ai.ts';
-import { APP, KNOWSIS, PROMAX } from './brand.ts';
+import { CONNECT, anyConnection, doing, preset } from './ai.ts';
+import { APP, DIGESTED, KNOWSIS, PROMAX } from './brand.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
@@ -57,6 +57,11 @@ async function onLink(event: MouseEvent) {
       void router.push(route.fullPath);
     }
   }
+  // On AI connections itself, the question of how to connect opens in place, and the history gains no second entry.
+  if (plain && route.path === '/connections' && link.href.endsWith(`#${CONNECT}`)) {
+    event.preventDefault();
+    void router.replace(CONNECT);
+  }
   if (!menuOpen.value) return;
   menuOpen.value = false;
   // The chosen link is hidden with the menu; the focus goes on to the screen, not back to the top of the page.
@@ -97,7 +102,7 @@ watch(() => route.fullPath, () => jobStore.value && (jobStore.value.deleted.valu
 const main = [
   { to: '/', label: 'Home' },
   { to: '/mdcu', label: 'For MDCU' },
-  { to: '/lecture', label: 'Lecture' },
+  { to: '/lecture', label: DIGESTED },
   { to: '/tutoring', label: 'Peer Tutoring Studio' },
   { to: '/handout', label: PROMAX },
 ];
@@ -147,7 +152,8 @@ watch(() => route.path, (path) => inGroup(path) && (groupOpen.value = true));
           </template>
           <span v-if="judging" class="mode on" role="status">Judge mode: AI runs on Knowsis’s account</span>
           <span v-else class="mode" :class="{ on: local.version }">{{ local.version ? `${APP} · Companion ${local.version}` : 'Knowsis Web' }}</span>
-          <RouterLink to="/connections">AI connections</RouterLink>
+          <!-- With no AI connected, the screen opens on the question of how to connect one. -->
+          <RouterLink :to="anyConnection ? '/connections' : CONNECT">AI connections</RouterLink>
         </div>
       </div>
     </aside>
