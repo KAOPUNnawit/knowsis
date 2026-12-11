@@ -106,3 +106,57 @@ test('verify 409: a Stop pressed while a Pause is ending', async ({ page }) => {
     words.startsWith('Stopped') ? { words, button: expect.stringMatching(/^Start again/) } : { words, button: expect.stringMatching(/^Continue/) },
   );
 });
+
+// A free Gemini key's per-minute limit (#416): the gateway waits out Gemini's retryDelay, and the run ends only after it.
+test('verify 409: Pause and then Stop while the gateway waits out a rate limit', async ({ page }) => {
+  const sent: number[] = [];
+  await page.context().route(/^https:\/\/generativelanguage\.googleapis\.com\//, async (route) => {
+    sent.push(Date.now());
+    const body = { error: { code: 429, message: 'Quota exceeded for quota metric per minute', status: 'RESOURCE_EXHAUSTED', details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '8s' }] } };
+    await route.fulfill({ status: 429, json: body, headers: { ...CORS, 'access-control-expose-headers': 'retry-after-ms', 'retry-after-ms': '1' } }).catch(() => undefined);
+  });
+  await page.context().route(/^https:\/\/api\.anthropic\.com\//, () => {});
+  await connect(page);
+  const source = { id: 'x-1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.evaluate(async (src) => {
+    const store = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const image = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    for (const key of ['pdf:x-1', 'view:x-1:1', 'full:x-1:1']) await store.putFile(key, image);
+    await store.saveJob({ id: 'x-1', kind: 'handout', createdAt: '2026-12-11T10:00:00.000Z', reviews: [], log: [], title: 'Heme', source: src, papers: [], done: [] });
+  }, source);
+  await go(page, '#/handout?job=x-1');
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  // The AI SDK's own tries go first; then the gateway waits.
+  await expect.poll(() => sent.length, { timeout: 30_000 }).toBeGreaterThanOrEqual(3);
+  await page.waitForTimeout(300);
+  const before = sent.length;
+  await page.getByRole('button', { name: 'Pause Heme' }).click();
+  const pausedAt = Date.now();
+  await page.waitForTimeout(2000);
+  // Two seconds after Pause: what the screen shows.
+  const shown = {
+    pause: await page.getByRole('button', { name: 'Pause Heme' }).count(),
+    stop: await page.getByRole('button', { name: 'Stop Heme' }).count(),
+    resume: await page.getByRole('button', { name: /^(Continue|Start again)/ }).count(),
+    stage: await page.locator('.step.now').allInnerTexts(),
+  };
+  console.log('two seconds after Pause', JSON.stringify(shown));
+  expect.soft(shown, 'the screen two seconds after Pause').toMatchObject({ pause: 0, stop: 0, resume: 1 });
+  // The person, seeing it still run, presses Stop.
+  if (shown.stop) await page.getByRole('button', { name: 'Stop Heme' }).click();
+  const resume = page.getByRole('button', { name: /^(Continue|Start again)/ });
+  await expect(resume).toBeVisible({ timeout: 30_000 });
+  const ended = Date.now() - pausedAt;
+  const words = await page.getByRole('status').filter({ hasText: /^(Paused|Stopped)/ }).innerText();
+  const button = await resume.innerText();
+  console.log('after the wait', JSON.stringify({ ended, words, button, sentAfterPause: sent.length - before }));
+  expect.soft({ words, button }, 'status line and button once the run has ended').toEqual(
+    words.startsWith('Stopped') ? { words, button: expect.stringMatching(/^Start again/) } : { words, button: expect.stringMatching(/^Continue/) },
+  );
+  await page.reload();
+  await expect(resume).toBeVisible();
+  await expect.soft(page.getByText('Stopped by you', { exact: true }), 'the Stop the person pressed, after a reload').toBeVisible({ timeout: 5000 });
+  expect(sent.length - before).toBe(0);
+});
