@@ -15,7 +15,7 @@ import {
 import type { Role } from '@knowsis/core';
 import { computed, reactive, ref, watch } from 'vue';
 import { AUTOMATIC, ai, choosePreset, preset, roles } from '../ai.ts';
-import { plan, readPlan, signInPlan, signOutPlan } from '../chatgpt.ts';
+import { plan, readPlan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
 import { local } from '../companion.ts';
 import { judge, judging, signIn, signOut } from '../judge.ts';
 import { PROFILES, profileId } from '../profiles.ts';
@@ -162,6 +162,7 @@ const githubStatus = computed(() =>
 
 // The ChatGPT sign-in is the Companion's, so the row has something to ask only once a Companion answers.
 watch(() => local.version, (version) => version && void readPlan().catch(() => undefined), { immediate: true });
+const planNote = computed(() => plan.note ?? unplacedNote(roles.value));
 const planStatus = computed(() =>
   !local.version
     ? { cls: 'tag', text: 'Local only' }
@@ -343,7 +344,7 @@ function status(provider: TestableProvider) {
               <template v-if="plan.state === 'in'">Signed in as {{ plan.email ?? 'your ChatGPT account' }} · </template>
               Official Sign in with ChatGPT; comes with the Knowsis App
             </span>
-            <span v-if="plan.note" class="meta" role="status">{{ plan.note }}</span>
+            <span v-if="planNote" class="meta" role="status">{{ planNote }}</span>
           </div>
           <span :class="planStatus.cls">{{ planStatus.text }}</span>
           <button v-if="plan.state === 'in'" class="btn" type="button" aria-label="Sign out of ChatGPT" @click="signOutPlan">Sign out</button>

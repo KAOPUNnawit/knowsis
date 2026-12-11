@@ -299,18 +299,102 @@ def test_only_a_page_of_knowsis_may_spend_the_person_s_plan(c, openai):
     assert len(openai.asked) == 1
 
 
-def test_the_models_are_the_ones_openai_lists_for_this_account(c, openai):
+def test_the_models_are_the_ones_openai_lists_for_this_account(c, openai, clock):
     listed = [{"slug": "gpt-6.1-sol", "display_name": "GPT-6.1 Sol", "visibility": "list"}, {"slug": "internal", "visibility": "hide"}, {"slug": "no-visibility"}, "odd", {"slug": "gpt-6.2-sol", "display_name": "GPT-6.2 Sol", "visibility": "list"}]
     openai.answers = [(401, {}), (200, {"models": listed})]
     answer = c.get("/chatgpt/v1/models", headers={**FROM, "Authorization": "Bearer what-the-studio-sent"})
     assert answer.status_code == 200 and answer.json() == {"models": [listed[0], listed[4]]}
     assert [(r.method, str(r.url), r.headers["authorization"]) for r in openai.asked] == [("GET", MODELS, "Bearer access-1"), ("GET", MODELS, "Bearer access-2")]
+    clock.t += chatgpt_api.KEEP_MODELS  # past the time the list is kept, so each answer below is OpenAI's
     for unreadable in ((200, {"data": []}), (200, ["gpt"]), httpx.Response(200, content=b"<html>")):
         openai.answers = [unreadable]
         answer = c.get("/chatgpt/v1/models", headers=FROM)
         assert answer.status_code == 502 and "list of models could not be read" in answer.json()["detail"]
     openai.answers = [(429, {"error": {"code": "subscription_sharing_usage_limit_exceeded"}})]
     assert c.get("/chatgpt/v1/models", headers=FROM).status_code == 429
+
+
+SOL, LUNA = {"slug": "gpt-6.1-sol", "visibility": "list"}, {"slug": "gpt-6-luna", "visibility": "list"}
+
+
+def listed(c) -> object:
+    answer = c.get("/chatgpt/v1/models", headers=FROM)
+    return answer.json()["models"] if answer.status_code == 200 else answer.status_code
+
+
+def test_the_companion_answers_the_list_of_models_from_the_one_openai_gave_in_the_last_ten_minutes(c, openai, clock):
+    openai.answers = [(200, {"models": [SOL]}), (200, {"models": [LUNA]})]
+    assert listed(c) == [SOL]
+    clock.t += 599
+    assert listed(c) == [SOL] and len(openai.asked) == 1
+    clock.t += 1
+    assert listed(c) == [LUNA] and len(openai.asked) == 2
+
+
+def test_an_answer_that_is_not_a_list_is_never_kept(c, openai):
+    openai.answers = [(429, {"error": {"code": "subscription_sharing_usage_limit_exceeded"}}), (200, {"data": []}), (200, {"models": [SOL]})]
+    assert [listed(c), listed(c), listed(c), listed(c)] == [429, 502, [SOL], [SOL]]
+    assert len(openai.asked) == 3
+
+
+def test_the_kept_list_is_dropped_on_sign_out_and_on_a_sign_in(c, signin, openai):
+    # The clock stands still, so the sign-in after each is made at the very same moment as the one before.
+    openai.answers = [(200, {"models": [SOL]}), (200, {"models": [LUNA]}), (200, {"models": [SOL]})]
+    assert listed(c) == [SOL]
+    assert c.post("/chatgpt/sign-out", headers=FROM).json()["signedIn"] is False
+    assert listed(c) == 401
+    sign_in(signin, openai)
+    assert listed(c) == [LUNA]
+    sign_in(signin, openai)
+    assert listed(c) == [SOL] and len(openai.asked) == 3
+
+
+@pytest.mark.parametrize("then", ["signs in as another account", "signs out and in again", "renews the sign-in", "signs out"])
+def test_the_kept_list_is_never_served_after_another_companion_changed_the_sign_in(c, signin, openai, clock, then):
+    openai.answers = [(200, {"models": [SOL]}), (200, {"models": [LUNA]})]
+    assert listed(c) == [SOL]
+    other = second(signin, clock)
+    other.opened, other.browser = [], lambda url: other.opened.append(url) or True
+    clock.t += 60
+    if then == "renews the sign-in":
+        assert other.access_token(refused="access-1") == "access-2"
+    else:
+        assert other.sign_out() is True
+    if then == "signs in as another account":
+        openai.id_token = {"sub": "user-other", "email": "other@example.com"}
+    if then.startswith("signs in") or then == "signs out and in again":
+        sign_in(other, openai)
+    assert listed(c) == (401 if then == "signs out" else [LUNA])
+    assert len(openai.asked) == (1 if then == "signs out" else 2)
+
+
+def test_a_list_kept_is_the_one_the_caller_was_given_and_an_empty_one_is_not_kept(c, openai):
+    hidden = {"slug": "gpt-6-inner", "visibility": "hide"}
+    openai.answers = [(200, {"models": []}), (200, {"models": [hidden]}), (200, {"models": [SOL, hidden]})]
+    # A list with nothing to show may be OpenAI's passing mistake, so the next call asks again.
+    assert [listed(c), listed(c), listed(c), listed(c)] == [[], [], [SOL], [SOL]]
+    assert len(openai.asked) == 3
+
+
+def test_a_list_that_arrives_after_the_sign_in_changed_is_not_kept(c, signin, openai, clock):
+    other = second(signin, clock)
+    other.opened, other.browser = [], lambda url: other.opened.append(url) or True
+    first = openai.id_token
+
+    def while_openai_answers():
+        # Another Companion signs this account out and another account in before the list is back.
+        assert other.sign_out() is True
+        openai.id_token = {"sub": "user-other", "email": "other@example.com"}
+        sign_in(other, openai)
+        yield json.dumps({"models": [SOL]}).encode()
+
+    openai.answers = [httpx.Response(200, headers={"content-type": "application/json"}, stream=Chunks(while_openai_answers())), (200, {"models": [LUNA]})]
+    assert listed(c) == [SOL]
+    # The first account comes back at the very same moment (the clock stands still): nothing was kept under its name.
+    assert other.sign_out() is True
+    openai.id_token = first
+    sign_in(other, openai)
+    assert listed(c) == [LUNA] and len(openai.asked) == 2
 
 
 def test_no_log_line_holds_a_token_a_request_or_an_answer(c, openai, caplog):

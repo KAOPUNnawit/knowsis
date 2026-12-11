@@ -100,6 +100,7 @@ class ChatGPT:
         self.lock = threading.Lock()
         self.across = filelock.FileLock(self.path.with_name("chatgpt.lock"), timeout=LOCK_WAIT)
         self.renewed = ("", 0.0)  # the access token this Companion got last from a renewal, and when
+        self.listed: tuple | None = None  # the list of models OpenAI gave last: whose, until when, the list (chatgpt_api.py)
 
     @contextmanager
     def _held(self, wait: float | None = None):
@@ -162,6 +163,14 @@ class ChatGPT:
     def status(self) -> dict:
         with self.lock:
             return _status(self._read())
+
+    def list_owner(self) -> tuple[str, float] | None:
+        """Whose list of models a call gets now: the account, and when its token ends, which every sign-in and renewal
+        changes, here or in another Companion on the same file. It holds no token. None without plan usage."""
+        with self.lock:
+            state = self._read()
+        tokens = state.get("tokens")
+        return (state["account"]["sub"], tokens["expires_at"]) if tokens and PLAN in tokens["scopes"] else None
 
     def begin(self) -> bool:
         """Starts a sign-in, in place of any still waiting, and opens OpenAI's page in the person's browser.
@@ -237,6 +246,7 @@ class ChatGPT:
                 raise SignInError("Another ChatGPT account is signed in here. Sign out in Knowsis first, then sign in again.")
             state = {**state, "client_id": client, "account": {"sub": who["sub"], "email": who.get("email")}, "tokens": tokens}
             self._write(state)
+            self.listed = None
             return _status(state)
 
     def _kept(self, body: object, before: dict | None = None) -> dict:
@@ -299,7 +309,7 @@ class ChatGPT:
         host id stay, because OpenAI keeps the registration and the next sign-in names it.
         """
         with self._held(SHORT_WAIT):  # then it says the file is in use, and changes nothing
-            self.pending = None
+            self.pending = self.listed = None
             state = self._read()
             tokens = state.pop("tokens", None)
             if not tokens:

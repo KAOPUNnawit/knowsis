@@ -1,4 +1,4 @@
-import { CASE_STAGES, CaseJob, DECK_STAGES, DeckJob, HandoutJob, LectureJob, SPOT_STAGES, STAGES, SpotJob, stationId } from '@knowsis/pipelines/jobs';
+import { CASE_STAGES, CaseJob, DECK_STAGES, DeckJob, HandoutJob, LectureJob, SPOT_STAGES, STAGES, SpotJob, stationId, unresolved } from '@knowsis/pipelines/jobs';
 import { type Zippable, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { z } from 'zod';
 
@@ -160,7 +160,8 @@ export function unpackJob(zip: Uint8Array): { job: AnyJob; files: Map<string, By
   if (!envelope) throw new Error(NOT_KNOWSIS);
   if (envelope.version > VERSION) throw new Error('This ZIP was made by a newer version of Knowsis. Update Knowsis, then import it again. Nothing was imported.');
   const parsed = AnyJob.safeParse(envelope.job);
-  const lacks = parsed.success ? unwritten(parsed.data) : undefined;
+  // A reference that does not resolve is refused too (#369): a screen or the print would read it without asking.
+  const lacks = parsed.success ? (unwritten(parsed.data) ?? unresolved(parsed.data)) : undefined;
   if (!parsed.success || lacks) {
     const where = lacks ?? (parsed.error?.issues[0]?.path.join('.') || 'the Job');
     throw new Error(`This ZIP's job.json is damaged or is not a handout, deck, lecture, case or spot test (see ${where}). Nothing was imported.`);

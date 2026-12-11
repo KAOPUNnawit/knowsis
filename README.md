@@ -19,7 +19,7 @@ Every claim cites its slide, page or timestamp. A second model from another fami
 
 ## Two ways to power it
 
-- **Cloud:** your own API key for Claude, Gemini, OpenAI or OpenRouter, or your ChatGPT Plus/Pro plan through OpenAI's official Sign in with ChatGPT (the Knowsis App only). Claude and Gemini subscriptions cannot be used inside other apps, so their subscribers run the [Skill Pack](skills/) inside Claude Code, claude.ai, Antigravity or Gemini CLI.
+- **Cloud:** your own API key for Claude, Gemini, OpenAI or OpenRouter, or your ChatGPT Plus/Pro plan through OpenAI's official Sign in with ChatGPT (this needs the Knowsis App running on your computer). Claude and Gemini subscriptions cannot be used inside other apps, so their subscribers run the [Skill Pack](skills/) inside Claude Code, claude.ai, Antigravity or Gemini CLI.
 - **Local:** Ollama, LM Studio, llama.cpp or vLLM on your own computer, with local Whisper speech-to-text through the Companion.
 
 ## Repository
@@ -52,4 +52,4 @@ Agents and contributors: read [AGENTS.md](AGENTS.md) first.
 
 ## License
 
-Knowsis is not open source for now: all rights reserved (see [LICENSE](LICENSE)). The plan is to open it under an open-source licence after the Visionaries Pitching 2026 competition. The drama list in [data/dramas](data/dramas) stays CC BY-SA 4.0, because its summaries come from Wikipedia and Fandom wikis; see its LICENSE.md for sources.
+Knowsis is open source under the [MIT License](LICENSE). The drama list in [data/dramas](data/dramas) is CC BY-SA 4.0, because its summaries come from Wikipedia and Fandom wikis; see its LICENSE.md for sources. Third-party files copied into the repository (three.js, MQTT.js) keep their own licences. [NOTICE.md](NOTICE.md) lists them.
