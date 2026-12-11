@@ -59,7 +59,7 @@ export function statusWords(status: JobStatus): { note?: string; tone?: string; 
     case 'review':
       return { note: `Review ${status.open}`, tone: 'warn', words: `Review ${status.open} open ${status.open === 1 ? 'Flag' : 'Flags'}` };
     case 'paused':
-      return { note: `${status.done} of ${status.of}`, words: `Paused, ${status.done} of ${status.of} Stages done` };
+      return { note: `${status.done} of ${status.of}`, words: `${status.done} of ${status.of} Stages done` };
     case 'done':
       return { words: 'done' };
   }
