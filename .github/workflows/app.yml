@@ -81,7 +81,14 @@ jobs:
           osascript -e 'tell application "System Events" to click (first button of window 1 of process "Knowsis App" whose subrole is "AXCloseButton")'
           wait "$pid"
           test -z "$(lsof -nP -iTCP:8780 -sTCP:LISTEN)"
-      - name: Quit in its menu (Command-Q) stops it too
+      # multiprocessing's helpers (a resource tracker) run as helpers, not as commands the App refuses.
+      - name: It transcribes a file with what is inside it
+        run: |
+          uv run --locked python -c "import wave; w = wave.open('quiet.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(64000)); w.close()"
+          "dist/Knowsis App.app/Contents/MacOS/Knowsis App" transcribe quiet.wav --model tiny --backend faster-whisper-cpu --out out 2>&1 | tee transcribe.log
+          test -f out/quiet/transcript.json
+          test -z "$(grep -E 'invalid choice|resource_tracker' transcribe.log)"
+      - name: Beside its window it transcribes a file the way the Studio asks, and Quit in its menu (Command-Q) stops it
         timeout-minutes: 5
         run: |
           trap 'cat app.log' EXIT
@@ -89,15 +96,13 @@ jobs:
           (cd / && exec "$app") > app.log 2>&1 &
           pid=$!
           curl --silent --fail --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:8780/health | grep '"runMode":"Knowsis App"'
-          sleep 2
+          job=$(curl --silent --fail -F path="$PWD/quiet.wav" -F model=tiny -F backend=faster-whisper-cpu http://127.0.0.1:8780/transcribe | jq -r .id)
+          for i in $(seq 60); do status=$(curl --silent http://127.0.0.1:8780/transcribe/$job | jq -r .status); test "$status" = running || break; sleep 2; done
+          test "$status" = done
           osascript -e 'tell application "System Events" to tell process "Knowsis App" to click (first menu item of menu 1 of menu bar item 2 of menu bar 1 whose name starts with "Quit")'
           wait "$pid"
           test -z "$(lsof -nP -iTCP:8780 -sTCP:LISTEN)"
-      - name: It transcribes a file with what is inside it
-        run: |
-          uv run --locked python -c "import wave; w = wave.open('quiet.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(64000)); w.close()"
-          "dist/Knowsis App.app/Contents/MacOS/Knowsis App" transcribe quiet.wav --model tiny --backend faster-whisper-cpu --out out
-          test -f out/quiet/transcript.json
+          test -z "$(grep -E 'invalid choice|resource_tracker' app.log)"
       - name: The .dmg holds the App and a link to Applications to drag it to
         run: |
           mkdir dmg && ditto "dist/Knowsis App.app" "dmg/Knowsis App.app" && ln -s /Applications dmg/Applications
