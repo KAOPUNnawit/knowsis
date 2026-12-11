@@ -1,4 +1,6 @@
-import type { Browser, Fixtures, Page, PlaywrightTestOptions } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { Browser, Fixtures, Page, PlaywrightTestArgs, PlaywrightTestOptions } from '@playwright/test';
 
 /** A landscape lecture deck: a title page with no number, then slides 2–4 and 6–9 (slide 5 was hidden before export). */
 export const DECK = [
@@ -89,12 +91,43 @@ export async function everShown(page: Page, text: string): Promise<() => Promise
   return () => page.evaluate((text) => (window as unknown as Record<string, boolean | undefined>)[`shown ${text}`] === true, text);
 }
 
+// The four families' files, the ones the Studio serves itself (#326).
+const FONTSOURCE = fileURLToPath(new URL('../node_modules/@fontsource/', import.meta.url));
+
+/** The @fontsource stylesheets a Google Fonts address asks for: "IBM Plex Sans:ital,wght@0,400;1,400" is ibm-plex-sans/400.css and 400-italic.css. */
+const fontSheets = (url: URL) =>
+  url.searchParams.getAll('family').flatMap((family) => {
+    const [name, spec = ''] = family.split(':');
+    const [axes, values = '400'] = spec.split('@');
+    const pkg = name!.toLowerCase().replaceAll(' ', '-');
+    return values.split(';').map((value) => {
+      const parts = value.split(',');
+      return { pkg, file: `${parts.at(-1)}${axes === 'ital,wght' && parts[0] === '1' ? '-italic' : ''}.css` };
+    });
+  });
+
 /**
- * For `test.use` in a spec whose result depends on the real font faces, such as a count of printed pages: its pages
- * reach the two font hosts, which the config's proxy refuses to every other test. Such a spec waits on Google again.
+ * For `test.use` in a spec whose result depends on the real font faces, such as a count of printed pages. A document
+ * that links Google's fonts gets the same families from this machine's own files: the test answers both font hosts
+ * itself, so it waits on no server, and the config's proxy still refuses those hosts to every request it does not answer.
+ * A face the packages do not hold fails the test with the missing file's name.
  */
-export const realFonts: Fixtures<object, object, PlaywrightTestOptions> = {
-  proxy: async ({ proxy }, use) => use({ ...proxy!, bypass: `${proxy!.bypass},fonts.googleapis.com,fonts.gstatic.com` }),
+export const realFonts: Fixtures<object, object, PlaywrightTestArgs & PlaywrightTestOptions> = {
+  page: async ({ page }, use) => {
+    await page.route('https://fonts.googleapis.com/**', (route) =>
+      route.fulfill({
+        contentType: 'text/css',
+        body: fontSheets(new URL(route.request().url()))
+          .map(({ pkg, file }) => readFileSync(`${FONTSOURCE}${pkg}/${file}`, 'utf8').replaceAll('url(./files/', `url(https://fonts.gstatic.com/${pkg}/`))
+          .join('\n'),
+      }),
+    );
+    await page.route('https://fonts.gstatic.com/**', (route) => {
+      const [pkg, file] = new URL(route.request().url()).pathname.split('/').slice(1);
+      return route.fulfill({ path: `${FONTSOURCE}${pkg}/files/${file}`, headers: { 'access-control-allow-origin': '*' } });
+    });
+    await use(page);
+  },
 };
 
 export const geminiJson = (data: unknown) => ({
