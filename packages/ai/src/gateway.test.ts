@@ -979,7 +979,7 @@ describe('the ChatGPT plan', () => {
       throw new DOMException('The operation was aborted.', 'AbortError');
     }) as typeof globalThis.fetch;
     const error = await createGateway({ connections: planned, roles: { writer: luna }, fetch }).generate({ ...request, signal: controller.signal }).catch((e: unknown) => e);
-    const cancelled = { name: 'GatewayError', provider: 'chatgpt', message: 'The request to the ChatGPT plan was cancelled before it finished.' };
+    const cancelled = { name: 'GatewayError', problem: 'unknown', provider: 'chatgpt', message: 'The request to the ChatGPT plan was cancelled before it finished.' };
     expect(error).toMatchObject(cancelled);
     expect(explain(new DOMException('The operation was aborted.', 'AbortError'), luna)).toMatchObject(cancelled);
   });
@@ -992,6 +992,20 @@ describe('the ChatGPT plan', () => {
     expect(seen).toHaveLength(1);
     expect(outcome).toMatchObject({ problem: 'bad-output', provider: 'chatgpt', message: expect.stringContaining('ran out of room') });
     expect((outcome as GatewayError).message).not.toContain('twice');
+  });
+
+  it('says the plan ran out of room when the answer is cut while the model is still thinking, with no text at all', async () => {
+    for (const output of [[], [{ id: 'rs_1', type: 'reasoning', summary: [] }]]) {
+      const { outcome, seen } = await ask(() => ({ json: { ...cut, output } }));
+      expect(seen).toHaveLength(1);
+      expect(outcome).toMatchObject({ name: 'GatewayError', problem: 'bad-output', provider: 'chatgpt', message: 'GPT-6 Luna ran out of room before it finished its answer. Try a smaller request, or pick another model for this Role.' });
+    }
+  });
+
+  it('still asks the plan once more for an answer in the wrong shape that was not cut', async () => {
+    const { outcome, seen } = await ask(() => ({ json: openaiResponse('{"title":') }));
+    expect(seen).toHaveLength(2);
+    expect(outcome).toMatchObject({ problem: 'bad-output', provider: 'chatgpt', message: expect.stringContaining('wrong shape twice') });
   });
 
   it('still asks a key’s model once more after a length cut, since its thinking may fit the next time', async () => {
