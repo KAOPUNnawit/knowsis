@@ -110,7 +110,7 @@ export const LABEL_FIXTURE: DeckDoc = {
   },
 };
 
-/** The fixture deck written with sub-points ('Head:\n- a\n- b'): in a bullet, a trap, a table cell that starts with one, and the Thai layers. */
+/** The fixture deck written with sub-points ('Head:\n- a\n- b'): in a bullet, a trap, a table cell that starts with one, the Thai layers, a tutor note and the 80% list. */
 export const SUB_FIXTURE: DeckDoc = {
   ...FIXTURE,
   key: 'cvs1-sub',
@@ -136,6 +136,11 @@ export const SUB_FIXTURE: DeckDoc = {
     concept: { 'R-C1': ['Baroreceptor สองตำแหน่ง:\n- carotid sinus\n- aortic arch'] },
     question: { R1: ['Carotid sinus nerve:\n- มาจาก <b>CN IX</b>\n- ส่งสัญญาณไป NTS'] },
     explain: { 'R-C1': ['<b>Baroreflex</b>:\n- BP ↑ → vagus ↑\n- HR ↓'] },
+  },
+  tutor: {
+    ...FIXTURE.tutor,
+    notes: { 'R-C1': { ...FIXTURE.tutor!.notes!['R-C1']!, b: ['เปรียบเหมือน thermostat ของความดัน:\n- BP ↑ → vagus ↑\n- HR ↓'] } },
+    sec: { R: { ...FIXTURE.tutor!.sec!.R!, u: ['Stretch drives the reflex:\n- carotid sinus (CN IX)\n- aortic arch (CN X)'] } },
   },
 };
 

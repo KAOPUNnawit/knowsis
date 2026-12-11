@@ -40,8 +40,20 @@ window.CVS = {
   /* One fact per line: a text line may carry sub-points written 'Head:\n- point\n- point'.
      It renders as the head followed by a nested list. Never join separate facts with ' · ' (node check.js rejects it). */
   sub: function (h) {
-    var p = String(h).split('\n- ');
-    return p.length < 2 ? p[0] : p[0] + '<ul class="sub">' + p.slice(1).map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>';
+    var p = String(h).split('\n- '), open = [];
+    if (p.length < 2) return p[0];
+    /* Knowsis (#371): an element that a break cuts, such as a {{blank}} or <b>, closes at the break and opens again after it */
+    p = p.map(function (x) {
+      var s = open.map(function (o) { return o[0]; }).join('') + x;
+      x.replace(/<(\/?)([a-z][a-z0-9]*)\b[^>]*>/gi, function (tag, end, name) {
+        name = name.toLowerCase();
+        if (!end && !/^(br|hr|img|wbr)$/.test(name)) open.push([tag, name]);
+        for (var i = open.length - 1; end && i >= 0; i--) if (open[i][1] === name) { open.splice(i, 1); break; }
+        return tag;
+      });
+      return s + open.map(function (o) { return '</' + o[1] + '>'; }).reverse().join('');
+    });
+    return p[0] + '<ul class="sub">' + p.slice(1).map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>';
   },
   li: function (h) { return '<li>' + window.CVS.sub(h) + '</li>'; },
   cloze: function (h) { return String(h).replace(/\{\{([\s\S]*?)\}\}/g, '<span class="cz">$1</span>'); },

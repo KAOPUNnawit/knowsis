@@ -30,7 +30,8 @@
       b = b.replace(/<(?![A-Za-z\/!])/g, '&lt;');  /* a bare < (as in "< 80") is text, not a tag */
       var k = b.slice(0, 2), t = b.slice(2);
       if (k === '- ') { if (tb) flush(); (ul = ul || []).push('<li>' + inl(t) + '</li>'); return; }
-      if (b[0] === '|') { if (ul) flush(); (tb = tb || []).push(b.replace(/^\| *| *\| *$/g, '').split(/ *\| */)); return; }
+      /* Knowsis (#371): a cell edge drops any space but a line break, which a sub-point needs; a row drops the line break it ends in */
+      if (b[0] === '|') { if (ul) flush(); (tb = tb || []).push(b.replace(/^\|[^\S\n]*|[^\S\n]*\|\s*$/g, '').split(/[^\S\n]*\|[^\S\n]*/)); return; }
       flush();
       if (b === '---') { below = []; out = below; return; }
       if (k === '> ') out.push('<div class="lt-chain">' + inl(t) + '</div>');

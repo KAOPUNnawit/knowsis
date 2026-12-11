@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE, FLOW_FIXTURE, SUB_FIXTURE, WIDE_FLOW_FIXTURE, XSS_FLOW_FIXTURE } from './deck.fixture.ts';
 import flowApp from './flow-app.js?raw';
-import { type DeckDoc, deckSlug, renderDeck, renderDeckPdf } from './render.ts';
+import { type DeckConcept, type DeckDoc, deckSlug, renderDeck, renderDeckPdf } from './render.ts';
 
 const student = renderDeck(FIXTURE, 'student');
 const tutor = renderDeck(FIXTURE, 'tutor');
@@ -20,6 +20,39 @@ function engine(html: string) {
   const CVS = page.CVS as { sections: Array<{ items: Array<{ id: string; html?: string }> }>; li: (text: string) => string };
   return { CVS, card: (id: string) => CVS.sections.flatMap((s) => s.items).find((it) => it.id === id)!.html! };
 }
+
+/** Runs a rendered PDF page's script (the engine, the data and print-app.js) on a stand-in page where everything fits,
+ * and returns all the html the page builder put on its pages. */
+function printed(html: string) {
+  const out: string[] = [];
+  const node = () => {
+    const el: Record<string, unknown> = { style: {}, childNodes: [], scrollHeight: 0, clientHeight: 0, append() {}, setAttribute() {}, toggleAttribute() {}, querySelectorAll: () => [] };
+    el.insertAdjacentHTML = (_: string, h: string) => out.push(h);
+    el.parentElement = el.firstElementChild = el.lastElementChild = el;
+    return el;
+  };
+  const page: Record<string, unknown> = { document: { querySelector: node, createElement: node, documentElement: node(), fonts: { ready: Promise.resolve() }, images: [] } };
+  page.window = page;
+  runInNewContext(html.slice(html.indexOf('<script>\n') + 9, html.lastIndexOf('</script>')), page);
+  return out.join('');
+}
+
+/** True when every element closes inside the one it opened in, so no list item holds half of a blank or a bold. */
+function balanced(html: string) {
+  const open: string[] = [];
+  for (const [, end, name] of html.matchAll(/<(\/?)([a-z][a-z0-9]*)\b[^>]*>/gi)) {
+    if (/^(br|img|hr|wbr)$/i.test(name!)) continue;
+    if (!end) open.push(name!);
+    else if (open.pop() !== name) return false;
+  }
+  return open.length === 0;
+}
+/** SUB_FIXTURE with R-C1 written as these lines, run with the bundled engine: the card's html. */
+const cardWith = (lines: string[]) => {
+  const doc: DeckDoc = structuredClone(SUB_FIXTURE);
+  (doc.sections[0]!.items[0] as DeckConcept).lines = lines;
+  return engine(renderDeck(doc, 'student')).card('R-C1');
+};
 
 describe('deck Engine', () => {
   it('names the deck after this course everywhere the source deck named its own', () => {
@@ -76,14 +109,14 @@ describe('deck Engine', () => {
     expect(() => renderDeck({ ...FIXTURE, key: 'cvs 1' }, 'student')).toThrow(/letters, digits and hyphens/);
   });
 
-  it('reads the engine files exactly as copied from ns-peer-tutoring at ff3df6e, with the sub-points of cellbio-peer-tutoring at 287655a', () => {
+  it('reads the engine files exactly as copied from ns-peer-tutoring at ff3df6e, with the sub-points of cellbio-peer-tutoring at 287655a and Knowsis’s two fixes to them (#371)', () => {
     const pinned: Record<string, string> = {
       'base.css': 'fe8f91ac098a2ce86c6fbac6aa9ee1a61abe37fc54078b97ed81223aedc78990',
       'deck-app.js': '6c547de9ecac0552410ef731aa62adbdf26a1f5b600681637c6c7a61ebfca03b',
       'deck-body.html': 'd0d5a6e4cf8a09382f14101ab765cffc48c9f5ab79dac96d9cad9208b50bd815',
       'deck.css': 'e69676afc10bcdd2d8d360311f62b45f4ec79da47e34f089b3f062f15200dc39',
-      'lib.js': '62b2507c3ced1ecb2ec7fe5f4edc313471dad6fd329e9196ec185da70b16c6d6',
-      'lite-engine.js': 'f82c5d404e2e6ebb58c21b43d9fd173a3dba8282d62e694049c8c1413b1099aa',
+      'lib.js': 'e026d1db16edf3129d66d9f790ae41f2c763a24d378cfcad24ba4f9e2455a9c4',
+      'lite-engine.js': 'df999e3dc6b60150b6479dfb9e65e8b5e09159cae2890c9b08ee33f5af321971',
       'notes-app.js': 'b225e2a62b75f70047655c7371f8848c26097bdeebb0a2e1572d9d991114582e',
       'notes-body.html': 'de744a93ccab3cad5f3bb11dc6d61064610446e77a771bcb01298c8467de11a4',
       'notes.css': 'cde520975b04b5fecad2eaaf8f8a7ef4e89aa6f82adbff962286bf33f82f992b',
@@ -128,6 +161,40 @@ describe('sub-points, run with the bundled engine', () => {
     const text = (h: string) => h.replace(/<[^>]+>/g, '');
     expect(text(plain)).toBe(text(before));
     expect(plain).toBe(before.replace(/<p (class="lt-\w+")>/g, '<div $1>').replace(/<\/p>/g, '</div>'));
+  });
+
+  it('gives each piece of a blank or a bold that a sub-point break cuts its own complete markup', () => {
+    const html = cardWith([
+      '- {{Baroreceptors:\n- carotid sinus}}\n- aortic arch (CN X)',
+      '! <b>Not the same:\n- carotid sinus = baroreceptor</b>\n- carotid body = chemoreceptor',
+    ]);
+    expect(html).toContain('<ul class="lt-pts"><li><span class="cz">Baroreceptors:</span><ul class="sub"><li><span class="cz">carotid sinus</span></li><li>aortic arch (CN X)</li></ul></li></ul>');
+    expect(html).toContain('<div class="lt-trap"><b>Not the same:</b><ul class="sub"><li><b>carotid sinus = baroreceptor</b></li><li>carotid body = chemoreceptor</li></ul></div>');
+    expect(balanced(html)).toBe(true);
+    expect(CVS.li('<b>Baroreflex:\n- BP ↑ → vagus ↑</b>\n- HR ↓')).toBe('<li><b>Baroreflex:</b><ul class="sub"><li><b>BP ↑ → vagus ↑</b></li><li>HR ↓</li></ul></li>');
+    // One element inside another closes inner first and opens outer first; a line break is never an open element.
+    expect(CVS.li('<b><i>Baroreflex:\n- BP ↑ → vagus ↑</i></b>')).toBe('<li><b><i>Baroreflex:</i></b><ul class="sub"><li><b><i>BP ↑ → vagus ↑</i></b></li></ul></li>');
+    expect(CVS.li('Baroreflex:<br>BP ↑\n- vagus ↑')).toBe('<li>Baroreflex:<br>BP ↑<ul class="sub"><li>vagus ↑</li></ul></li>');
+  });
+
+  it('renders a table row that ends in a line break with the columns it has, and trims a tab or no-break space at a cell edge', () => {
+    const html = cardWith(['| Site | Senses |\n', '|\tCarotid sinus\t| {{stretch}} of the wall |\r\n']);
+    expect(html).toContain('<thead><tr><th>Site</th><th>Senses</th></tr></thead><tbody><tr><td>Carotid sinus</td><td><span class="cz">stretch</span> of the wall</td></tr></tbody>');
+  });
+});
+
+describe('sub-points in the PDFs, run with the page builder', () => {
+  it('renders a sub-point in the Tutor PDF’s 80% list, tutor notes and traps as its head and a nested list', () => {
+    const pdf = printed(renderDeckPdf(SUB_FIXTURE, 'tutor'));
+    expect(pdf).toContain('<div class="tu80"><div class="tp-head">Understand it: the 80%</div><ol><li>Stretch drives the reflex:<ul class="sub"><li>carotid sinus (CN IX)</li><li>aortic arch (CN X)</li></ul></li></ol></div>');
+    expect(pdf).toContain('<div class="tnotes"><div class="tn-head">โน้ตผู้สอน · นอกเหนือจากสไลด์</div><ul><li>เปรียบเหมือน thermostat ของความดัน:<ul class="sub"><li>BP ↑ → vagus ↑</li><li>HR ↓</li></ul></li></ul>');
+    expect(pdf).toContain('<div class="ttraps"><div class="tp-head">จุดหลอกข้อสอบที่พบบ่อย (Exam Traps)</div><ul><li>Carotid:<ul class="sub"><li>sinus = baroreceptor</li><li>body = chemoreceptor</li></ul></li></ul></div>');
+  });
+
+  it('renders a sub-point in the AC-based learning PDF’s Thai explanations as its head and a nested list', () => {
+    const pdf = printed(renderDeckPdf(SUB_FIXTURE, 'ac'));
+    expect(pdf).toContain('<ul class="xtx"><li><b>Baroreflex</b>:<ul class="sub"><li>BP ↑ → vagus ↑</li><li>HR ↓</li></ul></li></ul>');
+    expect(pdf).not.toContain('tu80');
   });
 });
 
