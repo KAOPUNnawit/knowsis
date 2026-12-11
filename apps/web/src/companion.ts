@@ -51,3 +51,11 @@ export async function transcribeLink(link: string, browser: string | undefined, 
   const { segments, title, durationSec } = await runCompanionJob(form, onProgress);
   return { segments, title: title ?? undefined, durationSec: durationSec ?? undefined };
 }
+
+/** The browsers most people use, in the order the Lecture screen offers them. */
+const COMMON_BROWSERS = ['chrome', 'firefox', 'safari'];
+
+/** A Companion's browsers in two lists: the common ones it can read, and its others, which sit behind "Other browsers…". */
+export function splitBrowsers(all: string[] = []): { common: string[]; others: string[] } {
+  return { common: COMMON_BROWSERS.filter((b) => all.includes(b)), others: all.filter((b) => !COMMON_BROWSERS.includes(b)) };
+}
