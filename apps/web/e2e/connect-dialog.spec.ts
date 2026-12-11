@@ -532,6 +532,17 @@ test.describe('a tab that has not chosen to look around', () => {
     await companion(page, { signedIn: true, email: 'student@example.com', planUsage: true }, [{ slug: 'a-model-of-tomorrow' }]);
     await page.goto('#/library');
     await expect(dialog(page)).toBeVisible();
+    await expect(side(page).getByText('Nothing connected can write yet')).toBeAttached();
+    // The question's done line says so too, and its button closes rather than says Done, since closing warns.
+    await dialog(page).getByRole('button', { name: /^Sign in with ChatGPT/ }).click();
+    await expect(dialog(page).locator('.done')).toHaveText(/^Connected, but nothing you connected can fill the planner, writer, .*vision yet\./);
+    await expect(dialog(page).getByRole('button', { name: 'Done' })).toHaveCount(0);
+    await dialog(page).getByRole('button', { name: 'Close' }).click();
+    await expect(warning(page)).toBeVisible();
+    await warning(page).getByRole('button', { name: 'Look around without an AI' }).click();
+    // Home is not Ready either.
+    await page.goto('#/');
+    await expect(page.locator('.hero .status')).toContainText('One more step');
   });
 
   test('a ChatGPT plan whose models fill the writer is never asked', async ({ page }) => {
