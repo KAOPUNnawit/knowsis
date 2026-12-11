@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { MDCU_MEDICINE, type SpecialtyProfile } from '@knowsis/core';
 import { describe, expect, it } from 'vitest';
@@ -148,6 +150,71 @@ describe('handout Engine', () => {
 
   it('leaves slide boxes empty for the template’s PDF loader when no image is given', () => {
     expect(renderHandout(doc, { profile: MDCU_MEDICINE })).toContain('<figure class="slide" data-page="31"><figcaption>s31</figcaption></figure>');
+  });
+});
+
+// A handout printed on Windows drew Thai with Leelawadee UI, whose PDF text the Chrome and Edge viewers read back garbled (#248).
+describe('Thai text in the handout', () => {
+  const file = (weight: number) =>
+    readFileSync(createRequire(import.meta.url).resolve(`@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-${weight}-normal.woff2`));
+
+  it('is set in IBM Plex Sans Thai, after the Latin faces, so Latin text keeps the template’s faces', () => {
+    expect(html).toContain('font-family: "Helvetica Neue", Helvetica, Arial, "IBM Plex Sans Thai", Thonburi, "Leelawadee UI", "Noto Sans Thai", sans-serif;');
+    expect(html).not.toContain('Arial, Thonburi');
+  });
+
+  it('carries the font inside the page, so a printed, exported or published handout needs no server to draw it', () => {
+    const faces = [...html.matchAll(/@font-face \{ font-family: "IBM Plex Sans Thai"; font-weight: (\d+); src: url\("data:font\/woff2;base64,([^"]+)"\) format\("woff2"\); unicode-range: ([^}]+) \}/g)];
+    expect(faces.map(([, weight]) => Number(weight))).toEqual([400, 700]);
+    for (const [, weight, base64, range] of faces) {
+      // The files of the package the Studio serves its own Thai from, measured clean in PDFium on 11 Dec.
+      expect(Buffer.from(base64!, 'base64').equals(file(Number(weight)))).toBe(true);
+      // Thai letters only, so no Latin letter is drawn from it.
+      expect(range!.trim()).toBe('U+02D7, U+0303, U+0331, U+0E01-0E5B, U+200C-200D, U+25CC');
+    }
+    expect(html).not.toContain('fonts.googleapis.com');
+    // The study page, which the ZIP holds and Publish puts online, is the same handout with the study layer.
+    expect(renderHandout(doc, { profile: MDCU_MEDICINE, study: { css: '', js: '' } })).toContain(faces[0]![0]);
+  });
+
+  // The template's fit() ran on load, which can come before a font held as data has loaded. A page measured with the
+  // fallback's narrower Thai and printed in this font lost its last lines, cut off with no "too long" mark.
+  it('fits its pages only after its Thai faces have loaded, and still fits them when a face cannot load', async () => {
+    const script = html.slice(html.lastIndexOf('<script>') + '<script>'.length, html.lastIndexOf('</script>'));
+    const run = (load: (font: string, text: string) => Promise<unknown>) => {
+      const seen = { fits: 0, asked: [] as string[][] };
+      const document = {
+        fonts: { load: (font: string, text: string) => (seen.asked.push([font, text]), load(font, text)) },
+        // fit() starts by asking for the pages; with none it does nothing more.
+        querySelectorAll: (selector: string) => ((seen.fits += selector === '.page' ? 1 : 0), []),
+        querySelector: () => null,
+      };
+      const fit = new Function('document', 'addEventListener', `${script}\nreturn fit;`)(document, () => {}) as () => void;
+      return { seen, fit };
+    };
+    const turn = () => new Promise((done) => setTimeout(done));
+
+    const loads: Array<() => void> = [];
+    const held = run(() => new Promise<void>((loaded) => loads.push(loaded)));
+    held.fit();
+    await turn();
+    expect(held.seen.asked).toEqual([['400 10pt "IBM Plex Sans Thai"', 'ก'], ['700 10pt "IBM Plex Sans Thai"', 'ก']]);
+    expect(held.seen.fits).toBe(0);
+    loads[0]!();
+    await turn();
+    expect(held.seen.fits).toBe(0);
+    loads[1]!();
+    await turn();
+    expect(held.seen.fits).toBe(1);
+    // A later call, as after the lecture PDF is placed, fits again.
+    held.fit();
+    await turn();
+    expect(held.seen.fits).toBe(2);
+
+    const broken = run(() => Promise.reject(new Error('no such face')));
+    broken.fit();
+    await turn();
+    expect(broken.seen.fits).toBe(1);
   });
 });
 

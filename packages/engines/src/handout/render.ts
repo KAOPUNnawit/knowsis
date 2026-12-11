@@ -1,3 +1,5 @@
+import thai400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-400-normal.woff2?inline';
+import thai700 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-700-normal.woff2?inline';
 import type { SpecialtyProfile } from '@knowsis/core';
 import { generate } from 'lean-qr';
 import { toSvgSource } from 'lean-qr/extras/svg';
@@ -84,6 +86,26 @@ export interface RenderOptions {
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 export const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ESCAPES[c]!);
 export const inline = (text: string) => escapeHtml(text.trim()).replace(/\[\[(.+?)\]\]/g, '<span class="k">$1</span>');
+
+// Thai is set in IBM Plex Sans Thai (#248). The template's Thai faces, Leelawadee UI on Windows, print to PDFs whose Thai
+// the Chrome and Edge viewers read back garbled, so a student cannot search or copy it. The font travels inside the page
+// as data, so the preview, the print, the ZIP and the published page all draw it with no server. Its range holds Thai
+// letters only, and it comes after Arial, so Latin text keeps the template's faces. Semibold text (600) uses the bold file.
+const THAI = 'IBM Plex Sans Thai';
+const THAI_RANGE = 'U+02D7, U+0303, U+0331, U+0E01-0E5B, U+200C-200D, U+25CC';
+const THAI_FACES = `/* ${THAI}: Copyright © 2017 IBM Corp. with Reserved Font Name "Plex", under the SIL Open Font License 1.1 (https://openfontlicense.org) */\n${([[400, thai400], [700, thai700]] as const)
+  .map(([weight, url]) => `@font-face { font-family: "${THAI}"; font-weight: ${weight}; src: url("${url}") format("woff2"); unicode-range: ${THAI_RANGE} }\n`)
+  .join('')}`;
+
+// A font held as data loads only when layout first meets a Thai letter, which can be inside the template's fit(). A page
+// measured with the fallback's narrower Thai and printed in this font lost its last lines with no "too long" mark. So
+// fit() waits for both faces, and still runs if one cannot load.
+const FIT_AFTER_THAI = `{
+  const faces = Promise.all([400, 700].map(weight => document.fonts.load(weight + ' 10pt "${THAI}"', 'ก')));
+  const measure = fit;
+  fit = () => { faces.then(() => measure(), () => measure()); };
+}
+`;
 
 const LETTERS = 'ABCDEFGH';
 /** The template's run of per-subject colour rules, which the Specialty profile's subjects replace. */
@@ -300,7 +322,7 @@ export function renderHandout(doc: HandoutDoc, options: RenderOptions): string {
   ];
   const css = TEMPLATE_CSS.replace(SUBJECT_RULES, () =>
     options.profile.subjects.map((s) => `body[data-subject="${s.id}"] { --accent: ${s.accent}; --accent-soft: ${s.soft} }\n`).join(''),
-  );
+  ).replace('Arial, Thonburi,', `Arial, "${THAI}", Thonburi,`);
   const study = options.study ? `<style>\n${options.study.css}\n</style>\n` : '';
   const studyScript = options.study ? `<script>\n${options.study.js}\n</script>\n` : '';
   return `<!doctype html>
@@ -310,7 +332,7 @@ export function renderHandout(doc: HandoutDoc, options: RenderOptions): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(doc.title)} · lecture handout</title>
 <style>
-${css}</style>
+${THAI_FACES}${css}</style>
 ${study}</head>
 <body${doc.subject ? ` data-subject="${escapeHtml(doc.subject)}"` : ''}>
 <div class="loader" hidden>Choose the lecture PDF to place its pages: <input type="file" accept="application/pdf"> <span class="status"></span></div>
@@ -318,7 +340,7 @@ ${study}</head>
 ${pages.join('\n\n')}
 
 <script>
-${TEMPLATE_SCRIPT}</script>
+${TEMPLATE_SCRIPT}${FIT_AFTER_THAI}</script>
 ${studyScript}</body>
 </html>
 `;
