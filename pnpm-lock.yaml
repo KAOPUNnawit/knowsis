@@ -133,6 +133,9 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: ^3.0.98
         version: 3.0.99(zod@4.6.7)
+      '@ai-sdk/provider-utils':
+        specifier: ^5.0.88
+        version: 5.0.88(zod@4.6.7)
       '@knowsis/core':
         specifier: workspace:*
         version: link:../core

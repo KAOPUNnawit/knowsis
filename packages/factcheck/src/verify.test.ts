@@ -210,10 +210,25 @@ describe('a Claim the verifier returns no Verdict for (#245)', () => {
     expect(report).toMatchObject({ checked: 15, supported: 11, uncertain: 4, unchecked: 0, openHigh: 0 });
   });
 
-  it('hands the caller the second ask’s answer with the first’s, so its cost is counted', async () => {
+  it('hands the caller the second ask’s answer too, so its cost is counted', async () => {
     const { finished, answers } = await run(verifier((id) => LEFT_OUT.includes(id)));
-    expect(finished.map((f) => f.answers.length)).toEqual([2]);
+    expect(finished.map((f) => f.answers.length)).toEqual([1, 1]);
     expect(answers).toHaveLength(2);
+  });
+
+  it('hands the caller the first ask’s answer and Verdicts before it asks again, so a pause during the second ask keeps them (#416)', async () => {
+    const reply = verifier((id) => LEFT_OUT.includes(id));
+    const finished: Array<{ done: number; verdicts: string[]; answers: number }> = [];
+    const handed: string[][] = [];
+    const gateway = recordedGateway({ 'factcheck.evidence': (req) => (handed.push(finished.flatMap((f) => f.verdicts)), reply(req)) });
+    await verifyClaims(gateway, { groups: [{ claims: fifteen, pages }], outside: [] }, (done, _, f) => void finished.push({ done, verdicts: f.verdicts.map((v) => v.claimId), answers: f.answers.length }));
+    const answered = fifteen.map((c) => c.id).filter((id) => !LEFT_OUT.includes(id));
+    // What the caller held as each ask was sent: nothing before the first, the first's Verdicts before the second.
+    expect(handed).toEqual([[], answered]);
+    expect(finished).toEqual([
+      { done: 0, verdicts: answered, answers: 1 },
+      { done: 1, verdicts: LEFT_OUT, answers: 1 },
+    ]);
   });
 
   it('hands the caller the first ask’s answer and Verdicts when the second ask fails, and no Verdict for the Claims it left out', async () => {
