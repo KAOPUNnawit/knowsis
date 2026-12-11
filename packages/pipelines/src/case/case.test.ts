@@ -91,10 +91,29 @@ describe('case Pipeline', () => {
     expect(factcheckReport(job.verdicts, job.flags, job.reviews)).toMatchObject({ checked: claims.length, supported: claims.length, flags: 0, openHigh: 0 });
   });
 
-  it('tells the flow and slide writers the one-fact rule', async () => {
+  it('tells the planner, the flow and the slide writers the one-fact rule', async () => {
     const gateway = gatewayWith({}, [web]);
     await run(gateway);
-    expectRule(gateway.calls, 'case.flow', 'case.slide');
+    expectRule(gateway.calls, 'case.plan', 'case.flow', 'case.slide');
+  });
+
+  it('sends a lede that joins facts with " · " back to the planner, and reads no name: a " · " in the title or a section name passes', async () => {
+    const gateway = gatewayWith({}, [web], [{ ...plan, lede: 'ATP ↓ · Ca²⁺ ↑' }, plan]);
+    const job = await runCase(start(), deps(gateway), 'plan');
+    const asked = gateway.calls.filter((c) => c.task === 'case.plan');
+    expect(asked).toHaveLength(2);
+    expect(textOf(asked[1]!)).toContain('The lede joins facts with " · ": "ATP ↓ · Ca²⁺ ↑"');
+    expect(job.plan!.lede).toBe(plan.lede);
+    // A lede that keeps its " · " through both repairs is kept with an issue, as a deck plan's blurb is: it is a matter of style, and stopping would pay for the plan again.
+    const dotted = { ...plan, lede: 'ATP ↓ · Ca²⁺ ↑' };
+    const stuck = gatewayWith({}, [web], [dotted, dotted, dotted]);
+    const kept = await runCase(start(), deps(stuck), 'plan');
+    expect(stuck.calls.filter((c) => c.task === 'case.plan')).toHaveLength(3);
+    expect(kept.plan!.lede).toBe(dotted.lede);
+    expect(kept.issues).toEqual([{ slide: 'cover', severity: 'medium', message: expect.stringContaining('The lede joins facts with " · "') }]);
+    const named = gatewayWith({}, [web], [{ ...plan, title: `${plan.title} · case`, sections: plan.sections.map((s, i) => (i ? s : `${s} · ${plan.sections[1]}`)) }]);
+    await runCase(start(), deps(named), 'plan');
+    expect(named.calls.filter((c) => c.task === 'case.plan')).toHaveLength(1);
   });
 
   it('keeps the time of each Stage, and a Job saved before that still opens', async () => {

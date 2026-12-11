@@ -1,5 +1,6 @@
 import type { Answer, Gateway } from '@knowsis/ai';
 import { z } from 'zod';
+import { ONE_FACT_RULE } from '../one-fact.ts';
 
 /** One row of data/dramas/episodes.tsv. */
 export const DramaRow = z.object({
@@ -71,7 +72,7 @@ const SYSTEM = `You add "Netflix-based learning" lines to a lecture handout: a m
 Use only the candidate episodes given for each topic, by their exact episode id. Never use an episode from memory.
 Use an episode only when its topic names the disease, condition, organism, cell type or process that the page teaches, or what its mechanism directly produces. A shared word is not a match; read the case and summary to confirm. Prefer an episode where the condition is the main patient's final diagnosis.
 At most one episode per topic, and each episode once in the whole handout. Most topics have none, and that is correct.
-For each episode you use, write one short sentence of 15 to 30 words from the episode's summary and case: name the patient or characters, the clinical situation or dilemma, and how it connects to the disease. Never add a plot point the summary does not state.`;
+For each episode you use, write one short sentence of 15 to 30 words from the episode's summary and case: name the patient or characters, the clinical situation or dilemma, and how it connects to the disease. Never add a plot point the summary does not state. ${ONE_FACT_RULE}`;
 
 /** Picks at most one Hook per topic from the candidates, then keeps only picks that match a candidate row exactly. */
 export async function pickHooks(

@@ -49,7 +49,7 @@ describe('one fact per line on a station', () => {
     expect(problemsOf(GOOD[1]!)).toEqual([]);
     expect(problemsOf(GOOD[3]!.board ? { ...GOOD[1]!, board: GOOD[3]!.board } : GOOD[1]!)).toEqual([]);
     const explained = problemsOf({ ...GOOD[1]!, answers: [{ explanation: 'Pale cone · no Nissl bodies.', doubt: null }, GOOD[1]!.answers[1]!] });
-    expect(explained).toEqual(['Q1: the explanation joins facts with " · ": "Pale cone · no Nissl bodies.". One fact per line; write a separate sentence for each fact.']);
+    expect(explained).toEqual(['Q1: the explanation joins facts with " · ": "Pale cone · no Nissl bodies.". One fact per line; write a separate sentence for each fact. Write a product or a compound unit with × or an unspaced dot, as in "HR × SV" or "mg·kg⁻¹".']);
     const cell = problemsOf({ ...GOOD[1]!, board: { kind: 'table', title: 'T', columns: ['Part', 'Nissl'], rows: [['Soma · hillock', 'many']] } });
     expect(cell).toHaveLength(1);
     expect(cell[0]).toContain('A table cell joins facts with " · "');

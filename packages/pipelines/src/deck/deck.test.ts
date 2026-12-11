@@ -6,6 +6,7 @@ import { checkCards, writeCards } from './cards.ts';
 import { type DeckJob, DeckJob as DeckJobSchema, deckDoc, deckImagePath, newDeckJob, runDeck } from './job.ts';
 import { checkSectionPlan, planSections } from './plan.ts';
 import { expectRule } from '../one-fact.fixture.ts';
+import { JOINS_FACTS } from '../one-fact.ts';
 import { unresolved } from '../references.ts';
 
 const source = (id: string, name: string, texts: string[]): LectureSource => ({
@@ -95,6 +96,26 @@ describe('one fact per line on a card', () => {
     const split = card('Receptors', ['## Carotid', '- sinus = {{baroreceptor}}', '- body = chemoreceptor', '> BP ↑ → {{NTS}}', '> {{one}} → {{two}}']);
     expect(checkCards([split], section)).toEqual([]);
   });
+
+  it('flags " · " between facts in a figure caption', () => {
+    const captioned = card('The pressure reflex arc', goodR.cards[0]!.lines, [{ page: 2, caption: 'carotid sinus = baroreceptor · carotid body = chemoreceptor' }]);
+    expect(checkCards([captioned], section).filter((p) => p.includes(JOINS_FACTS))).toEqual([
+      expect.stringContaining('card 1 ("The pressure reflex arc"): figure 1\'s caption joins facts with " · "'),
+    ]);
+  });
+
+  it('reads no name: a " · " in a card title is not a problem', () => {
+    expect(checkCards([{ ...goodR.cards[0]!, title: 'Carotid sinus · aortic arch' }], section)).toEqual([]);
+  });
+});
+
+describe('one fact per line in the section plan', () => {
+  it('flags " · " between facts in a section blurb, and not in its title or short name', () => {
+    const dotted = { sections: [{ ...goodPlan.sections[0]!, blurb: 'Carotid sinus = baroreceptor · carotid body = chemoreceptor' }, goodPlan.sections[1]!] };
+    expect(checkSectionPlan(dotted as never, sources)).toEqual([expect.stringContaining('section R ("Regulation"): the blurb joins facts with " · "')]);
+    const named = { sections: [{ ...goodPlan.sections[0]!, short: 'Baro · chemo', title: 'Baroreceptors · chemoreceptors' }, goodPlan.sections[1]!] };
+    expect(checkSectionPlan(named as never, sources)).toEqual([]);
+  });
 });
 
 describe('card rules the Engine needs', () => {
@@ -159,10 +180,10 @@ describe('deck Job', () => {
     expect(unresolved(job)).toBeUndefined();
   });
 
-  it('tells the card writer the one-fact rule', async () => {
+  it('tells the planner and the card writer the one-fact rule', async () => {
     const gateway = recordedGateway({ 'deck.plan': [goodPlan], 'deck.cards': [goodR, goodL] });
     await runDeck(newDeckJob('job3', sources, { course: 'CVS I', brand: 'Peer support 82' }), deps(gateway), 'cards');
-    expectRule(gateway.calls, 'deck.cards');
+    expectRule(gateway.calls, 'deck.plan', 'deck.cards');
   });
 
   it('resumes at the first section without cards', async () => {

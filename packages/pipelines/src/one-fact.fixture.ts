@@ -2,7 +2,7 @@ import type { GenerateRequest } from '@knowsis/ai';
 import { expect } from 'vitest';
 
 /** The rule as a writer reads it, spelled out here so that a prompt that loses it fails a test. */
-export const RULE_AS_WRITTEN = 'One fact per line: never put " · " between facts.';
+export const RULE_AS_WRITTEN = 'One fact per line: never put " · " between facts. Write a product or a compound unit with × or an unspaced dot, as in "HR × SV" or "mg·kg⁻¹".';
 
 /** Every request a gateway got for these tasks carried the rule in its system prompt, and at least one was made. */
 export function expectRule(calls: GenerateRequest<unknown>[], ...tasks: string[]) {

@@ -75,6 +75,7 @@ export function checkCards(
       if (line.startsWith('|') && !card.lines[k - 1]?.startsWith('|') && line.includes('{{')) problems.push(`${who}: the first row of a table has a blank. Never blank a table's header row.`);
     });
     problems.push(...dotProblems(card.lines.map((text) => ({ where: `${who}: the line`, text })), 'write facts that share a subject as a "## " label followed by "- " lines, and others as separate lines or table rows'));
+    problems.push(...dotProblems(card.figures.map((f, k) => ({ where: `${who}: figure ${k + 1}'s caption`, text: f.caption })), 'keep the caption to what the figure shows'));
     const words = wordCount(card.lines);
     if (words > MAX_WORDS) problems.push(`${who} has ${words} words; keep it to about 40–70, cutting minor details.`);
     for (const answer of leakedBlanks(card)) problems.push(`${who}: the blank "${answer}" also shows unblanked on the card. Reword the other place.`);
@@ -88,6 +89,15 @@ export function checkCards(
     }
     const slideText = source?.pages[flow.page - 1]?.text ?? '';
     for (const p of checkDeckFlow(toDeckFlow(flow, source?.id ?? section.source), slideText)) problems.push(p.message);
+    // The title and the case labels are names. The Engine joins an edge's label and cut-off with " · " when it draws
+    // them, so each is read on its own.
+    const who = `Flowchart "${flow.id}":`;
+    const texts = [
+      ...flow.nodes.flatMap((n) => [{ where: `${who} the box ${n.id}`, text: n.label }, { where: `${who} the note of box ${n.id}`, text: n.note ?? '' }]),
+      ...flow.edges.flatMap((e) => [{ where: `${who} the label of edge ${e.from} -> ${e.to}`, text: e.label ?? '' }, { where: `${who} the cut-off of edge ${e.from} -> ${e.to}`, text: e.cutoff ?? '' }]),
+      ...flow.cases.map((c) => ({ where: `${who} the vignette of case ${c.id}`, text: c.vignette })),
+    ];
+    problems.push(...dotProblems(texts, 'in a box, label or cut-off use ", " between names of the same kind and "; " between attributes, and write a note or vignette as separate sentences'));
   }
   return problems;
 }

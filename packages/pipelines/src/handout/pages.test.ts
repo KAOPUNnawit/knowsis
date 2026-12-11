@@ -6,7 +6,8 @@ import { type HandoutJob, handoutHtml, newHandoutJob, runHandout } from './job.t
 import { expectRule } from '../one-fact.fixture.ts';
 import { decideNumbering } from './numbering.ts';
 import gptOss20bPage from './fixtures/gpt-oss-20b-page-unchecked.json';
-import { TopicPage, checkTopicPage, writeTopicPage } from './pages.ts';
+import { TopicPage, checkSummaries, checkTopicPage, writeTopicPage } from './pages.ts';
+import { JOINS_FACTS } from '../one-fact.ts';
 import type { TopicPlan } from './plan.ts';
 import type { LectureSource } from './source.ts';
 
@@ -40,7 +41,9 @@ describe('page rules', () => {
   it('flags " · " in bullets, contrast, memory aids, Check and AC explanations, and passes the split bullets', () => {
     const joined = (p: TopicPage) => checkTopicPage(p, topic, []).filter((m) => m.includes(' · '));
     const sentence = 'Carotid sinus = [[baroreceptor]] · carotid body = chemoreceptor';
-    expect(joined(bullet(sentence))).toEqual([`The bullet "${sentence}" joins facts with " · ": "${sentence}". One fact per line; make each fact its own bullet under the same subtopic heading.`]);
+    expect(joined(bullet(sentence))).toEqual([
+      `The bullet "${sentence}" joins facts with " · ": "${sentence}". One fact per line; make each fact its own bullet under the same subtopic heading. Write a product or a compound unit with × or an unspaced dot, as in "HR × SV" or "mg·kg⁻¹".`,
+    ]);
     expect(joined({ ...page, sections: [{ heading: 'H', bullets: [{ text: 'A [[b]]', contrast: 'whereas x · y', pages: [31] }] }] })).toHaveLength(1);
     expect(joined({ ...page, lookalike: 'a · b', mnemonic: 'c · d', usmle: 'e · f' })).toHaveLength(3);
     expect(joined({ ...page, checks: [{ ...page.checks[0]!, explanation: 'a · b' }] })).toHaveLength(1);
@@ -48,6 +51,39 @@ describe('page rules', () => {
     const key = { id: 'ac-1', answer: 'A', explanation: 'x · y', basis: 'handout' as const, recallNote: 'p · q' };
     expect(checkTopicPage({ ...page, checks: [], acKey: [key] }, topic, [item as never]).filter((m) => m.includes(' · '))).toHaveLength(2);
     expect(joined(bullet('Carotid sinus = [[baroreceptor]]'))).toEqual([]);
+  });
+
+  it('flags " · " between facts in a diagram box, whatever its shape, and in a Check stem, option or answer and an AC answer', () => {
+    const joined = (p: TopicPage, items: never[] = []) => checkTopicPage(p, topic, items).filter((m) => m.includes(JOINS_FACTS));
+    const mermaid = 'flowchart TD\n  A[Deficiency of PBG deaminase · port-wine urine] --> B(ALA · porphobilinogen)\n  B --> C{"Lead · ferrochelatase"}\n  C --> D[Lead poisoning]';
+    expect(joined({ ...page, diagram: { title: 'Heme', mermaid } })).toEqual([
+      expect.stringContaining('The diagram box "Deficiency of PBG deaminase · port-wine urine" joins facts'),
+      expect.stringContaining('The diagram box "ALA · porphobilinogen" joins facts'),
+      expect.stringContaining('The diagram box "Lead · ferrochelatase" joins facts'),
+    ]);
+    // An arrow's label, a subgraph's title and a comment are not boxes, whatever brackets they hold.
+    const notBoxes = 'flowchart TD\n  %% note (ALA · porphobilinogen)\n  subgraph Liver (ALA · porphobilinogen)\n  A [Lead poisoning] -->|inhibits (ALA dehydratase · ferrochelatase)| B[Heme falls]\n  end';
+    expect(joined({ ...page, diagram: { title: 'Heme', mermaid: notBoxes } })).toEqual([]);
+    const check = page.checks[0]!;
+    expect(joined({ ...page, checks: [{ ...check, stem: 'Which enzyme is deficient in AIP · lead poisoning?' }] })).toEqual([expect.stringContaining('The Check stem "Which enzyme is deficient in AIP · lead poisoning?" joins facts')]);
+    expect(joined({ ...page, checks: [{ ...check, options: ['ALA synthase · ALA dehydratase', 'PBG deaminase'] }] })).toEqual([expect.stringContaining('An option of "Which enzyme is deficient in AIP?" joins facts')]);
+    expect(joined({ ...page, checks: [{ ...check, options: null, answer: 'PBG deaminase · ferrochelatase' }] })).toEqual([expect.stringContaining('The answer to "Which enzyme is deficient in AIP?" joins facts')]);
+    const item = { id: 'ac-1', topic: 1, stem: 'Q', options: null, gloss: null, years: ['AC70', 'AC74'], keyAnswer: null, sources: [] };
+    const key = { id: 'ac-1', answer: 'PBG deaminase · ferrochelatase', explanation: 'x', basis: 'handout' as const, recallNote: null };
+    expect(joined({ ...page, checks: [], acKey: [key] }, [item as never])).toEqual([expect.stringContaining('The answer to AC item ac-1 joins facts')]);
+    // An answer that keeps the official key is the key file's text, which the writer must keep as it is.
+    const keyed = { ...item, keyAnswer: key.answer, sources: [{ file: 'a', number: '1' }] };
+    expect(joined({ ...page, checks: [], acKey: [{ ...key, basis: 'key' }] }, [keyed as never])).toEqual([]);
+  });
+
+  it('reads no name: a " · " in a heading or a diagram title is not a problem', () => {
+    const named: TopicPage = { ...page, sections: [{ ...page.sections[0]!, heading: 'AIP · lead' }, page.sections[1]!], diagram: { title: 'AIP · lead', mermaid: 'flowchart TD\n  A[PBG deaminase] --> B[Port-wine urine]' } };
+    expect(checkTopicPage(named, topic)).toEqual([]);
+  });
+
+  it('flags " · " between facts in a summary quiz stem, option or answer', () => {
+    const quiz = { stem: 'Which enzyme is deficient in AIP · lead poisoning?', options: ['ALA synthase · ALA dehydratase', 'PBG deaminase'], answer: 'PBG deaminase · ferrochelatase', explanation: 'PBG deaminase is deficient.', pages: [31] };
+    expect(checkSummaries([{ title: 'Heme', sections: page.sections, quiz: [quiz, page.checks[0]!] }])).toHaveLength(3);
   });
 
   it.each([
@@ -207,14 +243,14 @@ describe('pages and build Stages', () => {
     expect(run.gateway.calls.at(2)?.content.at(-1)).toMatchObject({ text: expect.stringContaining('AC item ac-1: write its answer without a closing full stop; the page prints one.') });
   });
 
-  it('tells the page, summary and shorten writers the one-fact rule', async () => {
+  it('tells the page, summary, shorten and hook writers the one-fact rule', async () => {
     const written: HandoutJob = { ...planned(), done: ['inventory', 'plan', 'papers', 'pages'], pages: [synthesis, porphyrias], summaries: summary.pages };
     const layouts = [{ overflow: [2], diagramErrors: [] }, { overflow: [], diagramErrors: [] }];
     const built = deps({ 'handout.shorten': [porphyrias] }, { measure: async () => layouts.shift()! });
     await runHandout(written, built.deps, 'build');
     const run = deps({ 'handout.page': [synthesis, porphyrias], 'handout.summary': [summary], 'handout.hooks': [hook] });
     await runHandout(planned(), run.deps, 'pages');
-    expectRule([...run.gateway.calls, ...built.gateway.calls], 'handout.page', 'handout.summary', 'handout.shorten');
+    expectRule([...run.gateway.calls, ...built.gateway.calls], 'handout.page', 'handout.summary', 'handout.shorten', 'handout.hooks');
   });
 
   it('takes a shortened page that keeps a " · " the long page already had', async () => {

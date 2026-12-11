@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { BUILT_T, RESERVED, type Evidence, docIssues, evidence, lookup, sectionOf } from './doc.ts';
 import type { CaseDeps, CaseJob } from './job.ts';
 import { pagePicture } from '../handout/source.ts';
-import { ONE_FACT_RULE, dotProblems } from '../one-fact.ts';
+import { dotProblems, JOINS_FACTS, ONE_FACT_RULE } from '../one-fact.ts';
 
 /** A place a line can cite: a course file's id and PDF page, the case ("case", 1) or a web page a tool opened (its address, 1). */
 export const Ref = z.object({ source: z.string().min(1), page: z.number().int().positive() });
@@ -97,6 +97,8 @@ function planProblems(job: CaseJob, plan: CasePlan): string[] {
     ...plan.slides.filter((s) => !s.bonus && s.sec >= plan.sections.length).map((s) => `Slide ${s.id} is in section ${s.sec}, but there are ${plan.sections.length} sections, counted from 0.`),
     ...(talk + BUILT_T > slot ? [`The talk slides take ${talk} s and the Sources and References slides ${BUILT_T} s more, over the ${slot} s the slot allows. Shorten t.`] : []),
     ...leakProblems(job, { title: plan.title, lede: plan.lede, cover: plan.cover, sections: plan.sections, tags: plan.slides.map((s) => s.tag) }).map((p) => p.message),
+    // The title, section names and slide tags are names; the lede is a line the student reads.
+    ...dotProblems([{ where: 'The lede', text: plan.lede }], 'write it as separate sentences'),
   ];
 }
 
@@ -108,7 +110,8 @@ ${PAGES}
 The Sources and References slides are made by code, so plan only the talk, in this shape: a tap slide (the case verbatim with tappable findings); one or two poll slides (questions about the case: cause, source); the mechanism flowchart built box by box (flowtap and flowpoll slides, each asking one question and revealing the next boxes); a trace slide, always (tap a finding and its path through the flowchart lights up); a lab-link poll; a take-home concept slide of three lines.
 After the talk come bonus slides (bonus true): other useful questions, concept cards and a recall slide that rebuilds the whole flowchart.
 One idea per slide; a question quick to read aloud. Give each talk slide t seconds so that the talk and the 35 s of the Sources and References slides fit the slot minus 5 s. A slide has an id (letters, digits, hyphens), a tag (a short English label) and an idea (what it asks or teaches, one line).
-sections: three to six short names for the talk; a slide's sec counts them from 0. flow: the pages the mechanism flowchart comes from. A slide's pages: the pages it may cite, at most four.`;
+sections: three to six short names for the talk; a slide's sec counts them from 0. flow: the pages the mechanism flowchart comes from. A slide's pages: the pages it may cite, at most four.
+lede: the line under the title. ${ONE_FACT_RULE}`;
 
 const FLOW = `You write the mechanism flowchart of a case presentation, from the pages given only. Accuracy outranks coverage: each arrow must state a cause leading to an effect that the pages state.
 - nodes: a name of letters, digits and hyphens for each box, with t (the box text, English), col (grid columns of six, like "2 / 6"), and optionally sub (a second line), hot (the box the chart turns on) and chip (a box the arrows reach as a chip).
@@ -156,8 +159,11 @@ async function repaired<T>(
   return { data: answers.at(-1)!.data, problems, answers };
 }
 
-/** Step 0: the planner reads the case, every course file and the opened pages, and plans the talk. A plan that still breaks a rule stops the Stage. */
-export async function planCase(gateway: Gateway, job: CaseJob, deps: Pick<CaseDeps, 'pdf' | 'image'>): Promise<{ plan: CasePlan; answers: Answer<CasePlan>[] }> {
+/**
+ * Step 0: the planner reads the case, every course file and the opened pages, and plans the talk. A plan that still
+ * breaks a rule stops the Stage, but for a lede that still joins facts: that is style, so it is kept with an issue (#330).
+ */
+export async function planCase(gateway: Gateway, job: CaseJob, deps: Pick<CaseDeps, 'pdf' | 'image'>): Promise<{ plan: CasePlan; problems: Problem[]; answers: Answer<CasePlan>[] }> {
   const base: Part[] = [brief(job)];
   for (const source of job.sources) {
     const pages = await Promise.all(source.pages.map(async (p) => ({ page: p.page, text: p.text, image: await deps.image(source.id, p.page, 'view') })));
@@ -166,8 +172,10 @@ export async function planCase(gateway: Gateway, job: CaseJob, deps: Pick<CaseDe
   }
   for (const page of job.opened) base.push({ type: 'text', text: `Web page ${page.url} (page 1), "${page.title}", opened by a tool. Its start:\n${page.text.slice(0, 1500)}` });
   const { data, problems, answers } = await repaired(gateway, { role: 'planner', task: 'case.plan', schema: CasePlan, system: PLAN, base, ask: 'Plan the case presentation.' }, (plan) => planProblems(job, plan).map(high));
-  if (problems.length) throw new Error(`The plan still breaks these rules after two repairs:\n- ${problems.map((p) => p.message).join('\n- ')}`);
-  return { plan: data, answers };
+  const style = problems.filter((p) => p.message.includes(JOINS_FACTS));
+  const broken = problems.filter((p) => !style.includes(p));
+  if (broken.length) throw new Error(`The plan still breaks these rules after two repairs:\n- ${broken.map((p) => p.message).join('\n- ')}`);
+  return { plan: data, problems: style.map((p) => ({ ...p, severity: 'medium' as const })), answers };
 }
 
 /** Step 1: the writer draws the mechanism flowchart from its pages. */
