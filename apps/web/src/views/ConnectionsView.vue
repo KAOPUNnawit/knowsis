@@ -1,26 +1,24 @@
 <script setup lang="ts">
 import {
-  type ConnectionTest,
   MODELS,
   type ModelChoice,
   PRESETS,
   PROVIDERS,
-  type TestableProvider,
   SAME_FAMILY_WARNING,
   describeChoice,
   findModel,
-  localSetup,
-  testConnection,
   verifierFamily,
 } from '@knowsis/ai';
 import type { Role } from '@knowsis/core';
-import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import ConnectDialog from '../components/ConnectDialog.vue';
 import LocalReport from '../components/LocalReport.vue';
-import { AUTOMATIC, ai, anyConnection, choosePreset, missing, preset, roles, stuck } from '../ai.ts';
+import { AUTOMATIC, ai, anyConnection, choosePreset, preset, roles } from '../ai.ts';
 import { APP_DOWNLOAD } from '../brand.ts';
 import { plan, readPlan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
-import { detectCompanion, local } from '../companion.ts';
+import { local } from '../companion.ts';
+import { FIRST_RUN, KEY_ROWS, type KeyProvider, connected, drafts, editing, remove, report, save, saveLocal, setup, status, test, tests } from '../connections.ts';
 import { judge, judging, signIn, signOut } from '../judge.ts';
 import { PROFILES, profileId } from '../profiles.ts';
 import { TOKEN_URL, githubLogin, publishing } from '../publish.ts';
@@ -35,26 +33,12 @@ const ROLE_ROWS: Array<{ role: Role; label: string; does: string }> = [
   { role: 'fast', label: 'Fast', does: 'Titles and small formatting jobs' },
 ];
 
-type KeyProvider = 'anthropic' | 'google' | 'openai' | 'openrouter';
-const KEY_ROWS: Array<{ provider: KeyProvider; blurb: string; keysAt: string }> = [
-  { provider: 'anthropic', blurb: 'Claude models, pay as you go', keysAt: 'https://console.anthropic.com/settings/keys' },
-  { provider: 'google', blurb: 'Gemini models; reads public YouTube links directly; small free tier', keysAt: 'https://aistudio.google.com/apikey' },
-  { provider: 'openai', blurb: 'GPT models, pay as you go', keysAt: 'https://platform.openai.com/api-keys' },
-  { provider: 'openrouter', blurb: 'One key for many models, some free', keysAt: 'https://openrouter.ai/settings/keys' },
-];
-
-const drafts = reactive<Record<string, string>>({ local: ai.connections.local?.baseURL ?? 'http://localhost:11434/v1' });
-const editing = ref<string | null>(null);
-const tests = reactive<Partial<Record<TestableProvider, ConnectionTest | 'testing'>>>({});
-
 // One answer for ADR 0004, whether Automatic, a Preset or a pick of the person's own filled the writer and verifier.
 const family = computed(() => verifierFamily(roles.value));
 const PICKERS = [AUTOMATIC, ...PRESETS];
 const customised = computed(() => Object.keys(ai.choices.overrides).length);
 
 const value = (c: ModelChoice) => `${c.provider}|${c.model}`;
-const connected = (provider: string) =>
-  provider === 'companion' ? false : Boolean(ai.connections[provider as keyof typeof ai.connections]);
 
 // Every catalogued model, plus any model a local server reported and the models the ChatGPT plan listed, grouped by provider.
 const groups = computed(() => {
@@ -84,63 +68,6 @@ function masked(provider: KeyProvider) {
   const connection = ai.connections[provider];
   return `····${connection && 'apiKey' in connection ? connection.apiKey.slice(-4) : ''}`;
 }
-
-async function save(provider: KeyProvider) {
-  const key = (drafts[provider] ?? '').trim();
-  if (!key) return;
-  ai.connections[provider] = { apiKey: key };
-  drafts[provider] = '';
-  editing.value = null;
-  await test(provider);
-}
-
-function remove(provider: KeyProvider | 'local') {
-  delete ai.connections[provider];
-  delete tests[provider];
-}
-
-async function saveLocal() {
-  const address = (drafts.local ?? '').trim().replace(/\/+$/, '');
-  try {
-    new URL(address);
-  } catch {
-    tests.local = { ok: false, problem: 'unknown', message: 'That address is not a web address. Try http://localhost:11434/v1' };
-    return;
-  }
-  ai.connections.local = { baseURL: address };
-  await test('local');
-}
-
-async function test(provider: TestableProvider) {
-  tests[provider] = 'testing';
-  const prefer = Object.values(roles.value).find((c) => c?.provider === 'local')?.model;
-  const plain = JSON.parse(JSON.stringify(ai.connections));
-  const result = await testConnection(provider, plain, prefer ? { prefer } : {});
-  tests[provider] = result;
-  // A server whose context is too small still lists its models, so they can be picked once it is widened.
-  if (provider === 'local' && result.models) ai.choices.localModels = result.models;
-}
-
-/** The last test's outcome in one plain sentence. */
-function report(provider: TestableProvider): string | undefined {
-  const t = tests[provider];
-  if (!t || t === 'testing') return undefined;
-  if (!t.ok) return t.message;
-  const found = t.models ? `; ${t.models.length} models found` : '';
-  return `${t.model} answered in ${(t.ms / 1000).toFixed(1)} s${found}`;
-}
-
-// What this computer still needs for local models, with the commands for its own system and this page's own address.
-const UA = navigator.userAgent;
-// A phone's own user agent names Mac or Linux too, and Ollama does not run on it.
-const SYSTEM = /Android|iPhone|iPad/.test(UA) ? 'other' : /Windows/.test(UA) ? 'windows' : /Mac/.test(UA) ? 'mac' : 'linux';
-const setup = computed(() => {
-  const t = tests.local;
-  if (!t || t === 'testing') return undefined;
-  const steps = localSetup(t, { origin: location.origin, system: SYSTEM });
-  // A server that works may be meant for another Preset, so its missing models are an offer, not a fault.
-  return steps.length ? { steps, title: t.ok ? 'The Fully local Preset uses models this server does not have. With Ollama:' : 'What this computer still needs, with Ollama:' } : undefined;
-});
 
 const github = reactive<{ state: 'testing' | 'ok' | 'bad' | undefined; message: string | undefined }>({ state: undefined, message: undefined });
 async function testGithub() {
@@ -189,67 +116,16 @@ const planStatus = computed(() =>
         : plan.usable ? { cls: 'v v-ok', text: 'Connected' } : { cls: 'v v-bad', text: 'No plan usage' },
 );
 
-function status(provider: TestableProvider) {
-  const t = tests[provider];
-  if (t === 'testing') return { cls: 'tag', text: 'Testing…' };
-  if (t?.ok) return { cls: 'v v-ok', text: 'Connected' };
-  if (t && !t.ok) return { cls: 'v v-bad', text: 'Not working' };
-  return connected(provider) ? { cls: 'tag', text: 'Saved, not tested' } : { cls: 'tag', text: 'Not connected' };
-}
-
-const FIRST_RUN = 'The first time, Windows asks before it runs: choose More info, then Run anyway.';
 const NO_APP = `The Knowsis App is not running on this computer. Download it for Windows and open it, then reload this page. ${FIRST_RUN}`;
 
-// The question of how to connect an AI (#399). Each way drives this screen's own sign-in, local model and key parts, and
-// the dialog keeps nothing of its own. A link asks for it with ?connect, which is answered only when no AI is connected.
-const WAYS = [
-  { id: 'chatgpt', name: 'Sign in with ChatGPT', who: 'For people with a paid ChatGPT plan, such as Plus or Pro. Needs the Knowsis App on this computer.' },
-  { id: 'local', name: PROVIDERS.local, who: 'For private or offline work. Needs a powerful computer, and making material can take a long time.' },
-  { id: 'key', name: 'An API key', who: 'For people with an API key from Anthropic, Google, OpenAI or OpenRouter.' },
-] as const;
-type Way = (typeof WAYS)[number];
-const connectEl = ref<HTMLDialogElement>();
+// The question of how to connect an AI (#399). A link asks for it with ?connect, which is answered only when no AI is
+// connected.
+const connect = ref<InstanceType<typeof ConnectDialog>>();
 const opener = ref<HTMLButtonElement>();
-const way = ref<Way>();
-const keyFor = ref<KeyProvider>('anthropic');
-const tested = computed(() => (way.value?.id === 'local' ? 'local' : keyFor.value));
-const busy = computed(() => tests[tested.value] === 'testing');
-
-async function openConnect() {
-  way.value = undefined;
-  await nextTick();
-  connectEl.value?.showModal();
-}
+const openConnect = () => connect.value?.open();
 // The keyboard goes back to this screen's button, which opened the dialog, or which opens it again when a link on
 // another screen did.
 const connectClosed = () => opener.value?.focus();
-async function step(to: Way | undefined) {
-  const left = way.value;
-  way.value = to;
-  if (to?.id === 'chatgpt') void detectCompanion();
-  await nextTick();
-  connectEl.value?.querySelector<HTMLElement>(to ? 'h3' : `[data-way="${left?.id}"]`)?.focus();
-}
-// The Knowsis App started while the ChatGPT way waits for it is noticed when the person comes back to this page.
-const askAgain = () => way.value?.id === 'chatgpt' && !local.version && void detectCompanion();
-window.addEventListener('focus', askAgain);
-onUnmounted(() => window.removeEventListener('focus', askAgain));
-
-const done = computed(() => {
-  if (way.value?.id === 'chatgpt') return plan.usable;
-  const t = way.value && tests[tested.value];
-  return typeof t === 'object' && t.ok;
-});
-const and = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
-// The screen's own notes point at its Roles table; inside the dialog, the table is behind it.
-const planLine = computed(() => plan.note ?? (unplacedNote(roles.value) && 'Knowsis does not know this plan’s models yet, so Automatic gives them no Role. To use the plan, close this and pick one of its models for each Role in the Roles table.'));
-const doneLine = computed(() =>
-  missing.value.length
-    ? `Connected, but your Roles also run on ${and(missing.value)}, which ${missing.value.length > 1 ? 'are' : 'is'} not connected. Close this and connect ${missing.value.length > 1 ? 'them' : 'it'}, or pick another Preset.`
-    : stuck.value.length
-      ? `Connected, but nothing you connected can fill the ${and(stuck.value)} yet. Close this and pick a model in the Roles table, or connect another AI.`
-      : 'Connected. Knowsis can make a handout now.',
-);
 
 const route = useRoute();
 const router = useRouter();
@@ -275,59 +151,7 @@ watch([() => route.query.connect, () => judge.state], async ([asked, state]) => 
     <button v-if="!judging" ref="opener" class="btn" type="button" @click="openConnect">Choose how to connect</button>
   </header>
 
-  <dialog ref="connectEl" class="sheet pad ask connect" aria-labelledby="connect-h" @close="connectClosed">
-    <div class="stack">
-      <h2 id="connect-h">How do you want to connect an AI?</h2>
-      <template v-if="!way">
-        <button v-for="(w, i) in WAYS" :key="w.id" class="way" type="button" :data-way="w.id" :autofocus="i === 0" @click="step(w)">
-          <b>{{ w.name }}</b><span class="meta">{{ w.who }}</span>
-        </button>
-        <div class="actions"><button class="btn btn-quiet" type="button" @click="connectEl?.close()">Not now</button></div>
-      </template>
-      <template v-else>
-        <h3 tabindex="-1">{{ way.name }}</h3>
-        <template v-if="way.id === 'chatgpt'">
-          <template v-if="local.checked && !local.version">
-            <p>The Knowsis App is not running on this computer. Download it for Windows and open it, then come back to this page. {{ FIRST_RUN }}</p>
-            <a class="btn" :href="APP_DOWNLOAD">Download the Knowsis App</a>
-          </template>
-          <p v-if="planLine" class="meta" role="status">{{ planLine }}</p>
-          <div class="actions">
-            <button v-if="plan.state === 'in'" class="btn" type="button" aria-label="Sign out of ChatGPT" @click="signOutPlan">Sign out</button>
-            <button v-else class="btn" type="button" :disabled="!local.version || plan.state === 'waiting'" @click="signInPlan">Continue with ChatGPT</button>
-          </div>
-        </template>
-        <form v-else-if="way.id === 'local'" @submit.prevent="saveLocal">
-          <p>Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow. The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.</p>
-          <label class="field">Model server address<input v-model="drafts.local" class="select mono" type="url" spellcheck="false" /></label>
-          <div class="actions"><button class="btn" type="submit" :disabled="busy">Save and test</button></div>
-          <LocalReport :report="report('local')" :setup="setup" />
-        </form>
-        <form v-else @submit.prevent="save(keyFor)">
-          <p>A Claude Pro or Google AI Pro plan does not include an API key: a key is made in the provider’s developer console and billed apart from the plan.</p>
-          <label class="field">Provider
-            <select v-model="keyFor" class="select">
-              <option v-for="row in KEY_ROWS" :key="row.provider" :value="row.provider">{{ PROVIDERS[row.provider] }}</option>
-            </select>
-          </label>
-          <label class="field">{{ PROVIDERS[keyFor] }} API key
-            <input v-model="drafts[keyFor]" class="select" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your API key" />
-          </label>
-          <div class="actions">
-            <a class="btn btn-quiet" :href="KEY_ROWS.find((r) => r.provider === keyFor)!.keysAt" target="_blank" rel="noopener">Get a key</a>
-            <button class="btn" type="submit" :disabled="busy || !drafts[keyFor]?.trim()">Save and test</button>
-          </div>
-          <p v-if="report(keyFor)" class="meta" role="status">{{ report(keyFor) }}</p>
-        </form>
-        <p v-if="busy && way.id !== 'chatgpt'" class="meta" role="status">Testing…</p>
-        <p v-if="done" class="done inset" role="status">{{ doneLine }}</p>
-        <div class="actions">
-          <button class="btn btn-quiet" type="button" @click="step(undefined)">Back</button>
-          <button class="btn" :class="{ 'btn-primary': done }" type="button" @click="connectEl?.close()">{{ done ? 'Done' : 'Close' }}</button>
-        </div>
-      </template>
-    </div>
-  </dialog>
+  <ConnectDialog ref="connect" @close="connectClosed" />
 
   <section v-if="judge.state === 'signed-out' || judging" class="section" aria-labelledby="judge-h">
     <div class="section-h">
@@ -568,9 +392,4 @@ watch([() => route.query.connect, () => judge.state], async ([asked, state]) => 
 .notes { display: flex; flex-direction: column; gap: 16px; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .small { font-size: 13.5px; }
-.connect { width: min(520px, calc(100vw - 32px)); }
-.connect .meta { font-size: 13.5px; color: var(--ink-2); }
-.way { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border: 1px solid var(--rule-2); border-radius: 8px; background: var(--sheet); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-.way:hover { border-color: var(--ink-2); }
-.field { display: flex; flex-direction: column; gap: 6px; }
 </style>

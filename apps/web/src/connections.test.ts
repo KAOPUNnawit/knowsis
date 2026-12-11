@@ -1,0 +1,94 @@
+import type { ConnectionTest } from '@knowsis/ai';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { testConnection } = vi.hoisted(() => ({ testConnection: vi.fn<(...args: unknown[]) => Promise<ConnectionTest>>() }));
+vi.mock('@knowsis/ai', async (actual) => ({ ...(await actual<typeof import('@knowsis/ai')>()), testConnection }));
+// ai.ts reads localStorage, which Node does not have.
+vi.mock('./ai.ts', async () => {
+  const { reactive, ref } = await import('vue');
+  return { ai: reactive({ connections: {} as Record<string, unknown>, choices: { localModels: [] as string[] } }), roles: ref({}) };
+});
+vi.stubGlobal('location', { origin: 'http://localhost:5173' });
+
+const { ai, roles } = (await import('./ai.ts')) as unknown as {
+  ai: { connections: Record<string, unknown>; choices: { localModels: string[] } };
+  roles: { value: Record<string, { provider: string; model: string }> };
+};
+const { drafts, editing, remove, report, save, saveLocal, setup, status, tests } = await import('./connections.ts');
+
+beforeEach(() => {
+  testConnection.mockReset();
+  for (const key of Object.keys(ai.connections)) delete ai.connections[key];
+  for (const key of Object.keys(tests)) delete tests[key as keyof typeof tests];
+  ai.choices.localModels = [];
+  roles.value = {};
+});
+
+describe('a key', () => {
+  it('is saved as a Connection without its spaces, leaves the draft and the open form empty, and is tested', async () => {
+    let answer = (_: ConnectionTest) => {};
+    testConnection.mockReturnValueOnce(new Promise((go) => (answer = go)));
+    drafts.anthropic = '  sk-ant-unit  ';
+    editing.value = 'anthropic';
+    const saving = save('anthropic');
+    expect(ai.connections.anthropic).toEqual({ apiKey: 'sk-ant-unit' });
+    expect(drafts.anthropic).toBe('');
+    expect(editing.value).toBeNull();
+    expect(status('anthropic')).toEqual({ cls: 'tag', text: 'Testing…' });
+    expect(report('anthropic')).toBeUndefined();
+    answer({ ok: true, model: 'claude-haiku-5-5', ms: 1234 });
+    await saving;
+    expect(testConnection).toHaveBeenCalledWith('anthropic', { anthropic: { apiKey: 'sk-ant-unit' } }, {});
+    expect(status('anthropic')).toEqual({ cls: 'v v-ok', text: 'Connected' });
+    expect(report('anthropic')).toBe('claude-haiku-5-5 answered in 1.2 s');
+  });
+
+  it('that is only spaces saves nothing and tests nothing', async () => {
+    drafts.openai = '   ';
+    await save('openai');
+    expect(ai.connections).toEqual({});
+    expect(testConnection).not.toHaveBeenCalled();
+    expect(status('openai')).toEqual({ cls: 'tag', text: 'Not connected' });
+  });
+
+  it('its provider refuses says so in the provider’s own sentence, and removing it forgets the test', async () => {
+    testConnection.mockResolvedValueOnce({ ok: false, problem: 'bad-key', message: 'Anthropic did not accept this key.' });
+    drafts.anthropic = 'sk-ant-wrong';
+    await save('anthropic');
+    expect(status('anthropic')).toEqual({ cls: 'v v-bad', text: 'Not working' });
+    expect(report('anthropic')).toBe('Anthropic did not accept this key.');
+    remove('anthropic');
+    expect(ai.connections).toEqual({});
+    expect(status('anthropic')).toEqual({ cls: 'tag', text: 'Not connected' });
+  });
+});
+
+describe('a local model server', () => {
+  it('at an address that is not a web address is not saved, and the line says so', async () => {
+    drafts.local = 'localhost 11434';
+    await saveLocal();
+    expect(ai.connections.local).toBeUndefined();
+    expect(testConnection).not.toHaveBeenCalled();
+    expect(report('local')).toBe('That address is not a web address. Try http://localhost:11434/v1');
+  });
+
+  it('is saved without trailing slashes, tested with the model a Role names, and its listed models are kept', async () => {
+    roles.value = { writer: { provider: 'local', model: 'gemma3:12b' } };
+    testConnection.mockResolvedValueOnce({ ok: true, model: 'gemma3:12b', ms: 500, models: ['gemma3:12b', 'qwen3.6:27b'] });
+    drafts.local = ' http://localhost:11434/v1// ';
+    await saveLocal();
+    expect(testConnection).toHaveBeenCalledWith('local', { local: { baseURL: 'http://localhost:11434/v1' } }, { prefer: 'gemma3:12b' });
+    expect(ai.choices.localModels).toEqual(['gemma3:12b', 'qwen3.6:27b']);
+    expect(report('local')).toBe('gemma3:12b answered in 0.5 s; 2 models found');
+    // A server that works but lacks the Fully local Preset's models is offered them, not told it failed.
+    expect(setup.value?.title).toBe('The Fully local Preset uses models this server does not have. With Ollama:');
+  });
+
+  it('that does not answer is told what this computer still needs', async () => {
+    testConnection.mockResolvedValueOnce({ ok: false, problem: 'not-running', message: 'No model server answered at that address.' });
+    drafts.local = 'http://localhost:11434/v1';
+    await saveLocal();
+    expect(setup.value?.title).toBe('What this computer still needs, with Ollama:');
+    expect(setup.value?.steps[0]?.link?.href).toBe('https://ollama.com/download');
+  });
+});
