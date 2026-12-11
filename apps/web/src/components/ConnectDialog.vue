@@ -2,13 +2,15 @@
 import { PROVIDERS } from '@knowsis/ai';
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import LocalReport from './LocalReport.vue';
-import { missing, roles, stuck } from '../ai.ts';
+import { anyConnection, missing, roles, stuck } from '../ai.ts';
 import { APP_DOWNLOAD } from '../brand.ts';
 import { plan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
 import { detectCompanion, local } from '../companion.ts';
 import { FIRST_RUN, KEY_ROWS, type KeyProvider, drafts, report, save, saveLocal, setup, tests } from '../connections.ts';
 
-const emit = defineEmits<{ close: [] }>();
+// `warn`: closing the question with nothing connected warns first, as it does until the tab chooses to look around.
+const props = defineProps<{ warn: boolean }>();
+const emit = defineEmits<{ close: []; lookAround: [] }>();
 
 // The question of how to connect an AI (#399). Each way drives the AI connections screen's own sign-in, local model and
 // key parts, and the dialog keeps nothing of its own.
@@ -19,6 +21,7 @@ const WAYS = [
 ] as const;
 type Way = (typeof WAYS)[number];
 const connectEl = ref<HTMLDialogElement>();
+const warnEl = ref<HTMLDialogElement>();
 const way = ref<Way>();
 const keyFor = ref<KeyProvider>('anthropic');
 const tested = computed(() => (way.value?.id === 'local' ? 'local' : keyFor.value));
@@ -33,6 +36,18 @@ async function open() {
   connectEl.value?.showModal();
 }
 onMounted(open);
+// Closing the question with nothing connected ("Not now", "Close" or Escape) warns first (#411).
+function closed() {
+  if (!props.warn || anyConnection.value) return finish();
+  warnEl.value!.returnValue = '';
+  warnEl.value!.showModal();
+}
+// The warning's first button goes back to the question; its other button, and Escape, look around without an AI.
+function warned() {
+  if (warnEl.value!.returnValue === 'connect') return void open();
+  emit('lookAround');
+  finish();
+}
 function finish() {
   emit('close');
   if (before instanceof HTMLElement) before.focus();
@@ -71,7 +86,7 @@ const doneLine = computed(() =>
 </script>
 
 <template>
-  <dialog ref="connectEl" class="sheet pad ask connect" aria-labelledby="connect-h" @close="finish">
+  <dialog ref="connectEl" class="sheet pad ask connect" aria-labelledby="connect-h" @close="closed">
     <div class="stack">
       <h2 id="connect-h">How do you want to connect an AI?</h2>
       <template v-if="!way">
@@ -123,6 +138,21 @@ const doneLine = computed(() =>
         </div>
       </template>
     </div>
+  </dialog>
+
+  <dialog ref="warnEl" class="sheet pad ask" aria-labelledby="warn-h" @close="warned">
+    <form method="dialog">
+      <h2 id="warn-h">Knowsis cannot make new material without an AI</h2>
+      <p>A handout, a deck, a case, a spot test, a Playground app, and a lecture’s chapters, summary and quiz each need an AI connection.</p>
+      <p>
+        You can still read the Guide, open the examples on Examples, and open the finished material on For MDCU. To
+        connect one later, choose AI connections in the sidebar.
+      </p>
+      <div class="actions">
+        <button class="btn btn-primary" value="connect" autofocus>Connect an AI</button>
+        <button class="btn" value="look">Look around without an AI</button>
+      </div>
+    </form>
   </dialog>
 </template>
 
