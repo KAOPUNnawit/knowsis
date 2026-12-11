@@ -19,7 +19,7 @@ Every claim cites its slide, page or timestamp. A second model from another fami
 
 ## Two ways to power it
 
-- **Cloud:** your own API key for Claude, Gemini, OpenAI or OpenRouter, or your ChatGPT Plus/Pro plan through OpenAI's official Sign in with ChatGPT (the Knowsis App only). Claude and Gemini subscriptions cannot be used inside other apps, so their subscribers run the [Skill Pack](skills/) inside Claude Code, claude.ai, Antigravity or Gemini CLI.
+- **Cloud:** your own API key for Claude, Gemini, OpenAI or OpenRouter, or your ChatGPT Plus/Pro plan through OpenAI's official Sign in with ChatGPT (this needs the Knowsis App running on your computer). Claude and Gemini subscriptions cannot be used inside other apps, so their subscribers run the [Skill Pack](skills/) inside Claude Code, claude.ai, Antigravity or Gemini CLI.
 - **Local:** Ollama, LM Studio, llama.cpp or vLLM on your own computer, with local Whisper speech-to-text through the Companion.
 
 ## Repository
