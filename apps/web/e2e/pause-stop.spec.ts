@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
-import { CORS, connect, openMenu } from './fixtures.ts';
+import { CORS, connect, holdStore, openMenu } from './fixtures.ts';
 
 // Pause, Continue and Stop for a running Job (#400). Every model request is held until the test lets it go, so the
 // Job is mid-call when a button is pressed; a request answered after a Pause or Stop is the late answer.
@@ -54,15 +54,42 @@ async function holdModels(page: Page) {
 }
 
 /**
- * Model calls that a Pause or Stop does not cut short, as a provider's rate-limit wait or the Build Stage does not: the
- * call keeps going without its signal, so a halt is still ending until the test lets the held request go.
+ * Starts a deck's run that a halt cannot end at once. A model call ends as soon as its Job is halted (#425), but work
+ * that is no model call runs on to its next model call or save: here the plan Stage's read of the page images, which a
+ * long write from elsewhere holds in IndexedDB, as a stalled disk would. The function returned lets the read land.
  */
-const slowToHalt = (page: Page) =>
-  page.addInitScript(() => {
-    const send = window.fetch.bind(window);
-    const model = /^https:\/\/(api\.anthropic\.com|generativelanguage\.googleapis\.com)\//;
-    window.fetch = (input, init) => send(input, init && model.test(input instanceof Request ? input.url : String(input)) ? { ...init, signal: null } : init);
-  });
+async function startHeld(page: Page) {
+  await page.getByRole('button', { name: /^Continue/ }).waitFor();
+  const release = await holdStore(page, 'synapse-files', 'files');
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  return release;
+}
+
+/** A finished lecture and a handout to check it against, as the Lecture screen's handout check needs. */
+async function seedCheck(page: Page) {
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.evaluate(async (at) => {
+    const { putFile, saveJob, saveLecture } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const pages = [{ page: 1, text: 'Ca raises the threshold potential', landscape: true }];
+    const segments = [{ start: 905, end: 910, text: 'hypercalcemia ก็จะ block excitability' }];
+    await saveJob({ id: 'h-cvs', kind: 'handout', title: 'CVS handout', createdAt: at, source: { id: 'src-cvs', name: 'cvs.pdf', pageCount: 1, pages }, papers: [], done: [] } as never);
+    await putFile('full:h-cvs:1', new Uint8Array([255, 216, 255, 217]));
+    await saveLecture({
+      id: 'l-check', kind: 'lecture', createdAt: at, source: 'file', url: 'session.mp4', title: 'CVS EP.1', durationSec: 1500, done: ['transcribe', 'analyze'], windowsDone: 0, segments,
+      analysis: { title: 'CVS EP.1', overview: 'ติว CVS', topics: [], youtube: { intro: 'ติว CVS', chapters: [{ time: '00:00:00', title: 'Intro' }], hashtags: [] }, issues: [], summary: [], quiz: [], glossary: [] },
+      lecture: { version: 1, source: { title: 'CVS EP.1', durationSec: 1500, language: 'th' }, chapters: [], summary: { overview: '', bullets: [] }, quiz: [], flags: [], provenance: { models: {}, createdAt: at }, segments },
+      reviews: [], log: [],
+    } as never);
+  }, at);
+}
+/** Starts the handout check on the Lecture screen. */
+async function startCheck(page: Page) {
+  await go(page, '#/lecture?job=l-check');
+  await page.getByRole('button', { name: /^Flags/ }).click();
+  await page.getByLabel('Handout to check against').selectOption('h-cvs');
+  await page.getByRole('button', { name: 'Check against this handout' }).click();
+}
 
 for (const kind of Object.keys(JOBS) as Kind[]) {
   const { screen, title } = JOBS[kind];
@@ -142,6 +169,8 @@ test('the Library pauses and stops a running Job and a running batch', async ({ 
   await go(page, '#/library');
   await row('CVS I').getByRole('button', { name: 'Stop CVS I' }).click();
   await expect(page.getByRole('status').filter({ hasText: /^Stopped/ })).toHaveCount(1);
+  // The row has no Start again of its own: its line says where the Job is started again.
+  await expect(row('CVS I').getByRole('status')).toHaveText('Stopped. Nothing continues it until you start it again on its screen.');
   await expect(row('CVS I').getByRole('button', { name: 'Stop CVS I' })).toHaveCount(0);
   models.release();
 
@@ -150,8 +179,9 @@ test('the Library pauses and stops a running Job and a running batch', async ({ 
   await expect.poll(() => models.asked).toBe(2);
   await batch.getByRole('button', { name: 'Pause the batch' }).click();
   await expect(batch.getByRole('button', { name: 'Resume the batch' })).toBeVisible();
-  // The row's line names the row's own button.
+  // The row's line names the row's own button, and the line of the Job it ran names the same one, as that row has no Continue.
   await expect(batch.getByRole('status')).toHaveText('Paused. Resume the batch takes it up where it was.');
+  await expect(row('lecture-01').getByRole('status')).toHaveText('Paused. Resume the batch takes it up at the Stage it was in.');
   models.release();
   await expect(row('lecture-01')).toContainText('Inventory and numbering is next');
   expect(models.asked).toBe(2);
@@ -160,6 +190,7 @@ test('the Library pauses and stops a running Job and a running batch', async ({ 
   await batch.getByRole('button', { name: 'Resume the batch' }).click();
   await expect.poll(() => models.asked).toBe(3);
   await row('lecture-01').getByRole('button', { name: 'Stop lecture-01' }).click();
+  await expect(row('lecture-01').getByRole('status')).toHaveText('Stopped. The batch passes it over until you start it again on its screen.');
   await expect.poll(() => models.asked).toBe(4);
   await expect(row('lecture-02')).toContainText('Running:');
   await batch.getByRole('button', { name: 'Stop the batch' }).click();
@@ -180,15 +211,13 @@ test('the Library pauses and stops a running Job and a running batch', async ({ 
 
 test('while a Pause or a Stop ends, the button pressed says so, and the line says only how the run ended', async ({ page }) => {
   const models = await holdModels(page);
-  await slowToHalt(page);
   await connect(page);
   await seed(page, [stored('deck', 'x-1')]);
   await go(page, '#/tutoring?job=x-1');
-  await page.getByRole('button', { name: /^Continue/ }).click();
-  await expect.poll(() => models.asked).toBe(1);
+  const release = await startHeld(page);
   const said = page.getByRole('status').filter({ hasText: /^(Paused|Stopped)/ });
 
-  // Pause waits for the call in flight: its button says so and takes no second press, and Stop can still be pressed.
+  // Pause waits for the read in hand: its button says so and takes no second press, and Stop can still be pressed.
   await page.getByRole('button', { name: 'Pause CVS I' }).click();
   const pausing = page.getByRole('button', { name: 'Pausing CVS I' });
   await expect(pausing).toHaveText('Pausing…');
@@ -205,22 +234,23 @@ test('while a Pause or a Stop ends, the button pressed says so, and the line say
   await expect(said).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^(Continue|Start again)/ })).toHaveCount(0);
 
-  models.release();
+  // Once the read lands, the run ends before its first model request, and the line says how.
+  await release();
   await expect(said).toHaveText('Stopped. Nothing continues it until you start it again.');
   await expect(page.getByRole('button', { name: /^Start again/ })).toBeFocused();
+  expect(models.asked).toBe(0);
 });
 
 test('Stop pressed while a Pause is still ending wins: the Job ends stopped, and stays stopped after a reload', async ({ page }) => {
   const models = await holdModels(page);
-  await slowToHalt(page);
   await connect(page);
   await seed(page, [stored('deck', 'x-1'), stored('deck', 'y-1', { course: 'Neuro I', createdAt: '2026-12-10T10:00:00.000Z' })]);
   await go(page, '#/tutoring?job=x-1');
-  await page.getByRole('button', { name: /^Continue/ }).click();
-  await expect.poll(() => models.asked).toBe(1);
+  const release = await startHeld(page);
   await page.getByRole('button', { name: 'Pause CVS I' }).click();
+  await expect(page.getByRole('button', { name: 'Pausing CVS I' })).toBeVisible();
   await page.getByRole('button', { name: 'Stop CVS I' }).click();
-  models.release();
+  await release();
 
   const again = page.getByRole('button', { name: /^Start again/ });
   await expect(again).toBeFocused();
@@ -231,31 +261,14 @@ test('Stop pressed while a Pause is still ending wins: the Job ends stopped, and
   await go(page, '#/');
   await expect(page.getByRole('link', { name: 'Open Neuro I' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open CVS I' })).toHaveCount(0);
-  expect(models.asked).toBe(1);
+  expect(models.asked).toBe(0);
 });
 
 test('Stop on the handout check of a finished lecture stops the check and leaves the lecture finished', async ({ page }) => {
   const models = await holdModels(page);
   await connect(page);
-  await page.goto('#/library');
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
-  await page.evaluate(async (at) => {
-    const { putFile, saveJob, saveLecture } = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
-    const pages = [{ page: 1, text: 'Ca raises the threshold potential', landscape: true }];
-    const segments = [{ start: 905, end: 910, text: 'hypercalcemia ก็จะ block excitability' }];
-    await saveJob({ id: 'h-cvs', kind: 'handout', title: 'CVS handout', createdAt: at, source: { id: 'src-cvs', name: 'cvs.pdf', pageCount: 1, pages }, papers: [], done: [] } as never);
-    await putFile('full:h-cvs:1', new Uint8Array([255, 216, 255, 217]));
-    await saveLecture({
-      id: 'l-check', kind: 'lecture', createdAt: at, source: 'file', url: 'session.mp4', title: 'CVS EP.1', durationSec: 1500, done: ['transcribe', 'analyze'], windowsDone: 0, segments,
-      analysis: { title: 'CVS EP.1', overview: 'ติว CVS', topics: [], youtube: { intro: 'ติว CVS', chapters: [{ time: '00:00:00', title: 'Intro' }], hashtags: [] }, issues: [], summary: [], quiz: [], glossary: [] },
-      lecture: { version: 1, source: { title: 'CVS EP.1', durationSec: 1500, language: 'th' }, chapters: [], summary: { overview: '', bullets: [] }, quiz: [], flags: [], provenance: { models: {}, createdAt: at }, segments },
-      reviews: [], log: [],
-    } as never);
-  }, at);
-  await go(page, '#/lecture?job=l-check');
-  await page.getByRole('button', { name: /^Flags/ }).click();
-  await page.getByLabel('Handout to check against').selectOption('h-cvs');
-  await page.getByRole('button', { name: 'Check against this handout' }).click();
+  await seedCheck(page);
+  await startCheck(page);
   await expect.poll(() => models.asked).toBe(1);
   await page.getByRole('button', { name: 'Stop CVS EP.1' }).click();
 
@@ -278,4 +291,64 @@ test('Stop on the handout check of a finished lecture stops the check and leaves
   const row = page.locator('.row').filter({ hasText: 'CVS EP.1' });
   await expect(row).toContainText('2 of 2 Stages done');
   await expect(row).not.toContainText('Stopped by you');
+});
+
+test("Pause and Stop on the handout check from the lecture's Library row say the check's own words, and mark nothing", async ({ page }) => {
+  const models = await holdModels(page);
+  await connect(page);
+  await seedCheck(page);
+  const row = page.locator('.row').filter({ hasText: 'CVS EP.1' });
+
+  // The row has no Continue, and the lecture no Stage left: the line names the check's own button and where it is.
+  await startCheck(page);
+  await expect.poll(() => models.asked).toBe(1);
+  await go(page, '#/library');
+  await row.getByRole('button', { name: 'Pause CVS EP.1' }).click();
+  await expect(row.getByRole('status')).toHaveText("The check is paused. Check against this handout, under the lecture's Flags, takes it up where it left off.");
+  models.release();
+
+  await startCheck(page);
+  await expect.poll(() => models.asked).toBe(2);
+  await go(page, '#/library');
+  await row.getByRole('button', { name: 'Stop CVS EP.1' }).click();
+  await expect(row.getByRole('status')).toHaveText("The check is stopped. Check against this handout, under the lecture's Flags, takes it up where it left off.");
+  models.release();
+  await page.reload();
+  await expect(row).toContainText('2 of 2 Stages done');
+  await expect(row).not.toContainText('Stopped by you');
+});
+
+test('after the batch is stopped, Approve plan approves that plan and runs nothing; only Resume the batch runs it', async ({ page }) => {
+  const models = await holdModels(page);
+  await connect(page);
+  const queued = (id: string, title: string, minute: number, extra: object = {}) => stored('handout', id, { title, batch: 'b-1', createdAt: `2026-12-11T10:0${minute}:00.000Z`, ...extra });
+  // A Job whose topic plan waits for the person, with what its Pages Stage reads.
+  const planned = {
+    done: ['inventory', 'plan'],
+    numbering: { source: 'slides', labels: { 1: '1' }, unreadable: [], doubts: [] },
+    plan: { lecture: null, topics: [{ title: 'Heme', from: 1, to: 1 }], skipped: [] },
+    pages: [null],
+  };
+  await seed(page, [queued('h-1', 'lecture-01', 1), queued('h-2', 'lecture-02', 2, planned)]);
+  const batch = page.locator('.row').filter({ hasText: 'Batch of 2 handouts' });
+  const row = (title: string) => page.locator('.row').filter({ has: page.getByText(title, { exact: true }) });
+
+  await batch.getByRole('button', { name: 'Resume the batch' }).click();
+  await expect.poll(() => models.asked).toBe(1);
+  await batch.getByRole('button', { name: 'Stop the batch' }).click();
+  await expect(batch.getByRole('status')).toHaveText('Stopped. The batch starts no other Job until you resume it, and not the one you stopped.');
+  models.release();
+
+  // Approve plan approves that plan only: the batch stays stopped, and the screen says what runs it now.
+  await row('lecture-02').getByRole('button', { name: 'Approve the topic plan of lecture-02' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is approved' })).toHaveText('The topic plan of “lecture-02” is approved. The batch is stopped, so Resume the batch runs it.');
+  await expect(row('lecture-02')).toContainText('Queued: Past-paper pool is next');
+  await expect(batch.getByText('Running', { exact: true })).toHaveCount(0);
+  expect(models.asked).toBe(1);
+
+  // Resume the batch runs the approved Job, and not the one the person stopped.
+  await batch.getByRole('button', { name: 'Resume the batch' }).click();
+  await expect.poll(() => models.asked).toBe(2);
+  await expect(row('lecture-02')).toContainText('Running: Pages');
+  await expect(row('lecture-01')).toContainText('Stopped by you');
 });
