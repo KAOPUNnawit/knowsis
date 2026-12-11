@@ -248,10 +248,13 @@ async def responses(signin: ChatGPT, request: Request) -> dict | AsyncIterator[b
 async def models(signin: ChatGPT, request: Request) -> dict:
     """The models OpenAI lists for the signed-in account. Each page load of Knowsis asks for them, so the list OpenAI
     gave last answers for KEEP_MODELS seconds, while the account and its sign-in are the ones it came with."""
-    try:
-        whose = await asyncio.get_running_loop().run_in_executor(SIGN_IN_THREADS, signin.list_owner)
-    except Unavailable:
-        whose = None  # the call below says why
+    async def owner() -> tuple[str, float] | None:
+        try:
+            return await asyncio.get_running_loop().run_in_executor(SIGN_IN_THREADS, signin.list_owner)
+        except Unavailable:
+            return None  # the call below says why
+
+    whose = await owner()
     kept = signin.listed
     if whose and kept and kept[0] == whose and signin.now() < kept[1]:
         return kept[2]
@@ -266,6 +269,8 @@ async def models(signin: ChatGPT, request: Request) -> dict:
     if not isinstance(listed, dict) or not isinstance(listed.get("models"), list):
         raise Refused(502, "OpenAI's list of models could not be read. Try again in a moment.")
     answer = {"models": [model for model in listed["models"] if isinstance(model, dict) and model.get("visibility") == "list"]}
-    if whose:
+    # Kept only when there is something to show, and when the sign-in is still the one the call began with: the token
+    # is read after the owner, so a sign-in that changed meanwhile would file this list under the wrong one.
+    if whose and answer["models"] and await owner() == whose:
         signin.listed = (whose, signin.now() + KEEP_MODELS, answer)
     return answer
