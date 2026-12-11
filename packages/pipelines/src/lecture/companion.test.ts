@@ -86,6 +86,18 @@ describe('a transcription the Studio stops', () => {
     expect(asked).toEqual(['POST /transcribe', `POST /transcribe/${id}/stop`, `GET /transcribe/${id}`]);
   });
 
+  it('gives no transcript when the Stop lands while the answer that the job is done is being read', async () => {
+    vi.useFakeTimers();
+    const stop = new AbortController();
+    const done = { status: 'done', progress: 1, message: 'Done', segments: [{ start: 0, end: 1, text: 'never' }] };
+    vi.stubGlobal('fetch', async (url: string) =>
+      url.endsWith('/transcribe') ? Response.json({ id: 'j1' }) : { ok: true, json: async () => (stop.abort(), done) },
+    );
+    const ended = expect(runCompanionJob(new FormData(), () => undefined, undefined, stop.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(1000);
+    await ended;
+  });
+
   it('ends at once when the Companion is gone after a Stop', async () => {
     vi.useFakeTimers();
     companion();
