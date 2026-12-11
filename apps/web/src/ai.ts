@@ -1,6 +1,6 @@
 import type { Gateway } from '@knowsis/ai';
 import { automaticRoles } from '@knowsis/ai/automatic';
-import { Connections, ModelChoice, PRESETS, type ProviderId, type Roles, describeChoice, findModel } from '@knowsis/ai/catalog';
+import { Connections, ModelChoice, PRESETS, PROVIDERS, type ProviderId, type Roles, describeChoice, findModel } from '@knowsis/ai/catalog';
 import { Role } from '@knowsis/core';
 import { computed, reactive, toRaw, watch } from 'vue';
 import { z } from 'zod';
@@ -71,6 +71,16 @@ export const unfilled = computed(() => Role.options.filter((role) => !roles.valu
 const HANDOUT: Role[] = ['planner', 'writer', 'verifier', 'vision'];
 /** The Roles a handout needs that no model fills: what stops a handout first, once an AI is connected. */
 export const stuck = computed(() => unfilled.value.filter((role) => HANDOUT.includes(role)));
+/**
+ * The providers a Role runs on that are not connected, by name. Judge mode runs every Role on Knowsis's account, and
+ * the Companion is a helper on this computer, not a Connection.
+ */
+export const missing = computed(() => {
+  const unmet = Object.values(roles.value).filter((c): c is ModelChoice => !!c && !judging.value && c.provider !== 'companion' && !ai.connections[c.provider as keyof Connections]);
+  return [...new Set(unmet.map((c) => PROVIDERS[c.provider]))];
+});
+/** Where a link to connect an AI goes: AI connections, which asks how to connect one when none is (#399). */
+export const CONNECT = '/connections?connect';
 
 const DOING = { writer: ['writes', 'write'], verifier: ['checks', 'check'] } as const;
 /** "Claude Sonnet 5.5 writes", or a plain sentence when nothing connected can fill the Role. */
