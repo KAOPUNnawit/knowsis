@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { openMenu } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { openMenu, test } from './fixtures.ts';
 
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const opened = async (page: Page) => {

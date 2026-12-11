@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { CORS, LONG_DECK, claudeJson, connect, geminiRouter, longDeckPdf } from './fixtures.ts';
+import { CORS, LONG_DECK, claudeJson, connect, geminiRouter, longDeckPdf, test } from './fixtures.ts';
 
 test.setTimeout(180_000);
 

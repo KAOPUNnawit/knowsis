@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { CORS, connect, openMenu } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { CORS, connect, openMenu, test } from './fixtures.ts';
 
 // The dialog that asks which of three ways to connect an AI (#399). It uses the screen's own sign-in, key and local
 // model parts, so every request here is answered by a fake, as in chatgpt.spec.ts and connections.spec.ts.
@@ -56,7 +56,8 @@ test('with no AI connected, Connect an AI on Home asks which of three ways, Chat
 
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Choose how to connect' })).toBeFocused();
+  // The link that asked is gone with Home, so the keyboard goes to the heading of the screen the question was over.
+  await expect(page.getByRole('heading', { name: 'AI connections', level: 1 })).toBeFocused();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'AI connections' })).toBeVisible();
   await expect(dialog(page)).toBeHidden();
@@ -251,4 +252,230 @@ test('on AI connections itself, the sidebar’s link asks the question without a
   await expect(dialog(page)).toBeVisible();
   await expect(page).toHaveURL(/#\/connections$/);
   expect(await page.evaluate(() => history.length)).toBe(before);
+});
+
+// #411: with no AI connected, the question opens by itself on every screen but Home and For MDCU.
+const WARNING = 'Knowsis cannot make new material without an AI';
+const warning = (page: Page) => page.getByRole('dialog', { name: WARNING });
+const side = (page: Page) => page.getByRole('complementary', { name: 'Knowsis' });
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+
+/** Notes where the address was each time the question opened in this page, from the first paint on. */
+async function recordQuestions(page: Page): Promise<() => Promise<string[]>> {
+  await page.addInitScript((question) => {
+    if (window !== window.top) return;
+    const opened: string[] = [];
+    Object.assign(window, { 'questions opened': opened });
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as Element;
+        if (r.oldValue === null && el.hasAttribute('open') && el.textContent?.includes(question)) opened.push(location.hash);
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['open'], attributeOldValue: true });
+  }, QUESTION);
+  return () => page.evaluate(() => (window as unknown as Record<string, string[]>)['questions opened']!);
+}
+
+/** Waits until the site has said whether this is a judge's session and the Companion has answered or not. */
+const settled = (page: Page) =>
+  expect.poll(() => page.evaluate(async () => {
+    const { judge } = await import(/* @vite-ignore */ '/knowsis/src/judge.ts');
+    const { local } = await import(/* @vite-ignore */ '/knowsis/src/companion.ts');
+    return judge.state !== 'checking' && local.checked;
+  })).toBe(true);
+
+test('after looking around, ?connect on any screen asks, the screen’s button opens the same one question, and closing asks nothing more', async ({ page }) => {
+  await noCompanion(page);
+  await page.goto('#/library?connect');
+  await expect(dialog(page)).toBeVisible();
+  await expect(page).toHaveURL(/#\/library$/);
+  await page.keyboard.press('Escape');
+  // This tab has chosen to look around already, so no warning follows.
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(heading(page)).toHaveText('Library');
+  await expect(heading(page)).toBeFocused();
+
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Choose how to connect' }).click();
+  await expect(dialog(page)).toBeVisible();
+  await expect(page.locator('dialog', { hasText: QUESTION })).toHaveCount(1);
+});
+
+test.describe('a tab that has not chosen to look around', () => {
+  test.use({ lookedAround: false });
+
+  test('Home and For MDCU never ask nor load the question; the next screen asks on arrival, keyboard on its first way', async ({ page }) => {
+    await noCompanion(page);
+    const asked = await recordQuestions(page);
+    const loaded: string[] = [];
+    page.on('request', (request) => request.url().includes('ConnectDialog') && loaded.push(request.url()));
+    await page.goto('#/');
+    await expect(heading(page)).toHaveText('What do you want to make today?');
+    await settled(page);
+    await page.goto('#/gallery');
+    await expect(page).toHaveURL(/#\/mdcu$/);
+    await expect(heading(page)).toHaveText('For MDCU');
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'Home', exact: true }).click();
+    await expect(heading(page)).toHaveText('What do you want to make today?');
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'For MDCU' }).click();
+    await expect(heading(page)).toHaveText('For MDCU');
+    expect(await asked()).toEqual([]);
+    expect(loaded).toEqual([]);
+
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'Peer Tutoring Studio' }).click();
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: /^Sign in with ChatGPT/ })).toBeFocused();
+    expect(await asked()).toEqual(['#/tutoring']);
+    expect(loaded).not.toEqual([]);
+  });
+
+  test('a screen asks on arrival by a typed address, and again after a reload', async ({ page }) => {
+    await noCompanion(page);
+    await page.goto('#/library');
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: /^Sign in with ChatGPT/ })).toBeFocused();
+    await page.reload();
+    await expect(heading(page)).toHaveText('Library');
+    await expect(dialog(page)).toBeVisible();
+  });
+
+  test('leaving the screen closes the question with no warning, and coming back to it asks again', async ({ page }) => {
+    await noCompanion(page);
+    await page.goto('#/lecture');
+    await expect(dialog(page)).toBeVisible();
+    await page.goto('#/');
+    await expect(heading(page)).toHaveText('What do you want to make today?');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/lecture$/);
+    await expect(dialog(page)).toBeVisible();
+  });
+
+  test('arriving with ?connect asks twice over, and one question opens', async ({ page }) => {
+    await noCompanion(page);
+    const asked = await recordQuestions(page);
+    await page.goto('#/connections?connect');
+    await expect(page).toHaveURL(/#\/connections$/);
+    await expect(dialog(page)).toBeVisible();
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+    // Opened once, whether arriving or ?connect asked first.
+    expect(await asked()).toHaveLength(1);
+  });
+
+  test('closing the question warns; the warning goes back to the question; Escape on the warning is looking around', async ({ page }) => {
+    await noCompanion(page);
+    await page.goto('#/lecture');
+    const firstWay = dialog(page).getByRole('button', { name: /^Sign in with ChatGPT/ });
+    await expect(firstWay).toBeFocused();
+    await dialog(page).getByRole('button', { name: 'Not now' }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(warning(page)).toBeVisible();
+    await expect(warning(page).locator('p')).toHaveText([
+      'A handout, a deck, a case, a spot test, a Playground app, and a lecture’s chapters, summary and quiz each need an AI connection.',
+      'You can still read the Guide, open the examples on Examples, and open the finished material on For MDCU. To connect one later, choose AI connections in the sidebar.',
+    ]);
+    await expect(warning(page).getByRole('button')).toHaveText(['Connect an AI', 'Look around without an AI']);
+    await expect(warning(page).getByRole('button', { name: 'Connect an AI' })).toBeFocused();
+
+    await warning(page).getByRole('button', { name: 'Connect an AI' }).click();
+    await expect(warning(page)).toBeHidden();
+    await expect(dialog(page)).toBeVisible();
+    await expect(firstWay).toBeFocused();
+
+    // Escape on the question warns as Not now does.
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toBeHidden();
+    await expect(warning(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(heading(page)).toBeFocused();
+    // One plain flag for this tab, nothing about a plan or a key. The router keeps its scroll places there too.
+    const kept = Object.entries(await page.evaluate(() => ({ ...sessionStorage }))).filter(([key]) => !key.startsWith('vue-router:'));
+    expect(Object.fromEntries(kept)).toEqual({ 'knowsis.lookAround': 'true' });
+  });
+
+  test('looking around ends the asking in this tab, after a reload too; the sidebar still asks; a new tab asks again', async ({ page, context }) => {
+    await noCompanion(page);
+    const asked = await recordQuestions(page);
+    await page.goto('#/handout');
+    await dialog(page).getByRole('button', { name: 'Not now' }).click();
+    await warning(page).getByRole('button', { name: 'Look around without an AI' }).click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(heading(page)).toBeFocused();
+
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'Peer Tutoring Studio' }).click();
+    await expect(heading(page)).toHaveText('Deck builder');
+    await page.goto('#/library');
+    await expect(heading(page)).toHaveText('Library');
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'AI connections' }).click();
+    await expect(dialog(page)).toBeVisible();
+    expect(await asked()).toEqual(['#/handout', '#/connections']);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+    await page.reload();
+    await expect(heading(page)).toHaveText('AI connections');
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'AI connections' }).click();
+    await expect(dialog(page)).toBeVisible();
+    // The reload asked nothing: the only question since is the sidebar's.
+    expect(await asked()).toEqual(['#/connections']);
+
+    // The choice is this tab's: another tab asks again.
+    const tab = await context.newPage();
+    await noCompanion(tab);
+    await tab.goto('#/library');
+    await expect(dialog(tab)).toBeVisible();
+  });
+
+  test('connecting closes the question with no warning, it does not come back, and AI connections shows the same test', async ({ page }) => {
+    await noCompanion(page);
+    const asked = await recordQuestions(page);
+    await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: CLAUDE_OK, headers: CORS }));
+    await page.goto('#/lecture');
+    await dialog(page).getByRole('button', { name: /^An API key/ }).click();
+    await dialog(page).getByLabel('Provider').selectOption('anthropic');
+    await dialog(page).getByLabel('Anthropic API key').fill('sk-ant-e2e-gate');
+    await dialog(page).getByRole('button', { name: 'Save and test' }).click();
+    await expect(dialog(page).locator('.done')).toHaveText('Connected. Knowsis can make a handout now.');
+    await dialog(page).getByRole('button', { name: 'Done' }).click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(warning(page)).toHaveCount(0);
+    await expect(heading(page)).toBeFocused();
+
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'Peer Tutoring Studio' }).click();
+    await expect(heading(page)).toHaveText('Deck builder');
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'AI connections' }).click();
+    await expect(heading(page)).toHaveText('AI connections');
+    const anthropic = page.locator('.row', { hasText: 'Anthropic' });
+    await expect(anthropic.getByText(/claude-haiku-5-5 answered in/)).toBeVisible();
+    await expect(anthropic.getByText('Connected')).toBeVisible();
+    expect(await asked()).toEqual(['#/lecture']);
+  });
+
+  test('a judge is never asked, not even before the site has said it is a judge’s session', async ({ page }) => {
+    await noCompanion(page);
+    const asked = await recordQuestions(page);
+    let answer = () => {};
+    const held = new Promise<void>((go) => (answer = go));
+    await page.route('**/api/session', async (route) => (await held, route.fulfill({ json: { role: 'judge' } })));
+    await page.goto('#/lecture');
+    // The Lecture screen says no Companion answered, so only the site's answer is missing.
+    await expect(page.getByText(/is transcribed on this computer by the/)).toBeVisible();
+    answer();
+    await expect(side(page).getByText('Judge mode: AI runs on Knowsis’s account')).toBeAttached();
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'Peer Tutoring Studio' }).click();
+    await expect(heading(page)).toHaveText('Deck builder');
+    await page.goto('#/library');
+    await expect(heading(page)).toHaveText('Library');
+    expect(await asked()).toEqual([]);
+  });
 });

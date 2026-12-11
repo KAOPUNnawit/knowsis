@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { DECK, anthropicRouter, connect, deckPdf, geminiRouter } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { DECK, anthropicRouter, connect, deckPdf, geminiRouter, test } from './fixtures.ts';
 
 test.setTimeout(90_000);
 

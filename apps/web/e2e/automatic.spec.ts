@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { CORS, DECK, HEME_PLAN, anthropicRouter, claudeJson, deckPdf, geminiJson, geminiRouter } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { CORS, DECK, HEME_PLAN, anthropicRouter, claudeJson, deckPdf, geminiJson, geminiRouter, test } from './fixtures.ts';
 
 const SAME_FAMILY = 'Checks use the same family as the writer. Add a second key for a stronger check.';
 /** The Fact-check Stage's line when a Role is unfilled or a family is unknown. */

@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { CORS, DECK, claudeJson, connect, deckPdf, geminiJson } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { CORS, DECK, claudeJson, connect, deckPdf, geminiJson, test } from './fixtures.ts';
 
 const PLAN = {
   lecture: { title: 'Heme metabolism', course: 'Hematology · Year 2', lecturer: null, date: null },
