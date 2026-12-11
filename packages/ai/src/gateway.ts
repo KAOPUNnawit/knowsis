@@ -84,6 +84,11 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
         if (error.finishReason === 'content-filter') {
           throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
         }
+        // A plan's answer cut for length is not asked for again: the Companion sends the plan no output limit, so a second
+        // ask is cut at the same place and spends the plan twice. A key's cut is at the limit set above, and thinking may fit next time.
+        if (choice.provider === 'chatgpt' && error.finishReason === 'length') {
+          throw new GatewayError('bad-output', `${describeChoice(choice)} ran out of room before it finished its answer. Try a smaller request, or pick another model for this Role.`, choice.provider);
+        }
         // An answer that does not fit the schema is usually a one-off; ask once more before giving up.
         if (attempt < 2) continue;
         const cut = error.finishReason === 'length' ? ' It ran out of room before it finished.' : '';
@@ -468,8 +473,10 @@ export function explain(error: unknown, choice: ModelChoice): GatewayError {
   const apiError = apiErrorOf(error);
   if (provider === 'chatgpt' && apiError?.statusCode && apiError.statusCode >= 400) return explainPlan(apiError, apiError.statusCode, choice);
   // A plan request the Companion did not answer is `not-running` already (languageModel); anything else but a cancel is an answer.
-  if (provider === 'chatgpt' && (error as { name?: unknown } | undefined)?.name !== 'AbortError') {
-    return new GatewayError('bad-output', 'The Knowsis App returned an answer Knowsis could not read. Try again, or pick another model for this Role.', provider);
+  if (provider === 'chatgpt') {
+    return (error as { name?: unknown } | undefined)?.name === 'AbortError'
+      ? new GatewayError('unknown', 'The request to the ChatGPT plan was cancelled before it finished.', provider)
+      : new GatewayError('bad-output', 'The Knowsis App returned an answer Knowsis could not read. Try again, or pick another model for this Role.', provider);
   }
   // A failed fetch (server down, blocked by the browser, no internet) has no HTTP status.
   if (!apiError || apiError.statusCode == null) {
