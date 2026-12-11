@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { ai } = vi.hoisted(() => ({ ai: { connections: {} as Record<string, unknown>, choices: { planModels: [] as string[] } } }));
 vi.mock('./ai.ts', () => ({ ai }));
 
-import { plan, readPlan, signInPlan, signOutPlan } from './chatgpt.ts';
+import { plan, readPlan, signInPlan, signOutPlan, unplacedNote } from './chatgpt.ts';
 
 const OUT = { signedIn: false, email: null, planUsage: false };
 const IN = { signedIn: true, email: 'student@example.com', planUsage: true };
@@ -164,5 +164,32 @@ describe('the ChatGPT sign-in', () => {
     expect(ai.connections).toEqual({});
     expect(ai.choices.planModels).toEqual([]);
     expect(plan).toMatchObject({ state: 'out', usable: false });
+  });
+});
+
+describe('a plan that fills no Role', () => {
+  const tomorrow = { provider: 'chatgpt' as const, model: 'a-model-of-tomorrow' };
+  const claude = { provider: 'anthropic' as const, model: 'claude-sonnet-5-5' };
+
+  it('says to pick a plan model for each Role when Automatic fills none with the plan and no Role names one', () => {
+    Object.assign(plan, { state: 'in', usable: true });
+    ai.choices.planModels = ['a-model-of-tomorrow'];
+    expect(unplacedNote({})).toBe('Knowsis does not know this plan’s models yet, so Automatic gives them no Role. To use the plan, pick one of its models for each Role above.');
+    // Another Connection filling the Roles does not make the plan used.
+    expect(unplacedNote({ writer: claude })).toBe(unplacedNote({}));
+  });
+
+  it('says nothing once a Role names a plan model, when Automatic can fill a Role with the plan, or when no Role can use it', () => {
+    Object.assign(plan, { state: 'in', usable: true });
+    ai.choices.planModels = ['a-model-of-tomorrow'];
+    expect(unplacedNote({ writer: claude, verifier: tomorrow })).toBeUndefined();
+    ai.choices.planModels = ['a-model-of-tomorrow', 'gpt-6-luna'];
+    expect(unplacedNote({})).toBeUndefined();
+    // An empty list and a sign-in without plan usage have notes of their own.
+    ai.choices.planModels = [];
+    expect(unplacedNote({})).toBeUndefined();
+    ai.choices.planModels = ['a-model-of-tomorrow'];
+    plan.usable = false;
+    expect(unplacedNote({})).toBeUndefined();
   });
 });
