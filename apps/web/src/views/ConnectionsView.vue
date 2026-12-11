@@ -404,7 +404,7 @@ function status(provider: TestableProvider) {
           Those plans can’t be used inside other apps. Run the same pipelines with the Knowsis Skill Pack inside Claude
           Code, claude.ai, Antigravity or Gemini CLI.
         </p>
-        <a class="btn" href="https://github.com/KAOPUNnawit/knowsis/tree/main/skills" target="_blank" rel="noopener">Get the Skill Pack</a>
+        <a class="btn" href="https://github.com/KAOPUNnawit/knowsis-skills" target="_blank" rel="noopener">Get the Skill Pack</a>
       </section>
       <section class="sheet pad stack" aria-labelledby="where-h">
         <h3 id="where-h">Where your keys go</h3>

@@ -15,6 +15,8 @@ The Knowsis pipelines as Agent Skills (SKILL.md), for people who pay for Claude,
 
 Each skill adds the Knowsis rules (cite everything, an independent second check, a person reviews before publishing) on top of its source prompt in [../prompts](../prompts).
 
+Published for Claude Code, Gemini CLI and other agents at [KAOPUNnawit/knowsis-skills](https://github.com/KAOPUNnawit/knowsis-skills), which syncs these sources with its `scripts/sync.sh` and adds a blind `fact-check` skill.
+
 ## Build
 
 ```sh
