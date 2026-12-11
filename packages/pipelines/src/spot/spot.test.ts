@@ -6,6 +6,7 @@ import { GOOGLE, bestCloud, checking, claimsIn, supportedIn } from '../cloud.fix
 import type { LectureSource } from '../handout/source.ts';
 import { applySpotReview } from './factcheck.ts';
 import { expectRule } from '../one-fact.fixture.ts';
+import { unresolved } from '../references.ts';
 import { type SpotDeps, SpotJob, newSpotJob, runSpot, spotDoc } from './job.ts';
 import type { SpotStation } from './station.ts';
 import { type WrittenStation, candidatePages, stationProblems } from './write.ts';
@@ -124,6 +125,12 @@ describe('spot-test Pipeline: the explanations', () => {
     expect(textOf(first)).toContain('Key: A · Astrocyte');
     expect(textOf(first)).toContain('Handout page: source tissue, page 2 ("Nervous tissue.pdf")');
     expect(textOf(first)).not.toContain('source ear');
+  });
+
+  it('cites only handouts the Job holds, so the Job imports again once exported (#369)', async () => {
+    const done = await runSpot(job(), deps().d);
+    expect(done.written.flatMap((w) => w?.lecture ?? []).map((ref) => ref.source)).toEqual(['tissue', 'ear']);
+    expect(unresolved(done)).toBeUndefined();
   });
 
   it("prints the key's questions and answers with the explanations, the table or map and the handout page each shows", async () => {
