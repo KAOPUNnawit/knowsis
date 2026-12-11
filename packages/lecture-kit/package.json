@@ -2,7 +2,7 @@
   "name": "@knowsis/lecture-kit",
   "version": "0.1.0",
   "description": "Web components that show a Knowsis Lecture Format file beside any video player",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kaopunnawit/knowsis.git",

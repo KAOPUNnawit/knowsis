@@ -11,7 +11,7 @@ const README = `${import.meta.env.BASE_URL}lecture-kit.html`;
   <div class="pad kit">
     <p>The Lecture Kit shows this lecture’s transcript, chapters, summary and quiz beside your own video player. Pressing a line or an explanation plays that moment.</p>
     <ol class="steps">
-      <li>Get the kit and build it, as <a :href="README" target="_blank" rel="noopener">its README</a> shows.</li>
+      <li>Install the kit, as <a :href="README" target="_blank" rel="noopener">its README</a> shows.</li>
       <li>Put this lecture in place of <code>examples/html/lecture.json</code>. <button class="btn" type="button" @click="$emit('download')">Download lecture.json</button></li>
       <li>Run the README’s plain HTML, Vue or Angular starter, then build on it.</li>
     </ol>
