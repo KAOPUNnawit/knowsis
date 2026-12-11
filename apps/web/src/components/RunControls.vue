@@ -52,7 +52,8 @@ watch(
       <span v-if="stopped" class="tag">Stopped by you</span>
       <button ref="again" class="btn btn-primary" type="button" @click="start">{{ stopped ? 'Start again' : 'Continue' }}{{ next ? `: ${next}` : '' }}</button>
     </template>
-    <span class="sr" role="status">{{ said }}</span>
+    <!-- Only there once it has something to say, as the Studio's other status lines, so one screen holds few. -->
+    <span v-if="said" class="sr" role="status">{{ said }}</span>
   </span>
 </template>
 
