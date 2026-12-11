@@ -4,7 +4,7 @@ name: Knowsis App
 # builds it and checks that it runs; a tag app-v<version> also publishes it as a GitHub release (companion/README.md).
 on:
   pull_request:
-    paths: ['companion/**', '.github/workflows/app.yml']
+    paths: ['companion/**', '.github/workflows/app.yml', 'apps/web/public/apple-touch-icon.png']
   push:
     tags: ['app-v*']
 
@@ -25,7 +25,8 @@ jobs:
       - if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "app-v$(uv run --locked python -c 'import knowsis_companion; print(knowsis_companion.__version__)')"
       # faster-whisper loads its voice detector from a data file that PyInstaller does not find on its own.
-      - run: uv run --locked --extra asr --extra app pyinstaller --onefile --console --name KnowsisApp --paths src --collect-data faster_whisper scripts/knowsis_app.py
+      # The icon is the Knowsis mark as the Studio's home-screen picture draws it (pnpm build:brand).
+      - run: uv run --locked --extra asr --extra app pyinstaller --onefile --console --name KnowsisApp --paths src --collect-data faster_whisper --icon ../apps/web/public/apple-touch-icon.png scripts/knowsis_app.py
       - name: Opened with no arguments, it serves as the Knowsis App
         run: |
           ./dist/KnowsisApp.exe &
