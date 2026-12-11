@@ -102,7 +102,7 @@ async function saveLocal() {
   try {
     new URL(address);
   } catch {
-    tests.local = { ok: false, problem: 'not-running', message: 'That address is not a web address. Try http://localhost:11434/v1' };
+    tests.local = { ok: false, problem: 'unknown', message: 'That address is not a web address. Try http://localhost:11434/v1' };
     return;
   }
   ai.connections.local = { baseURL: address };
@@ -129,10 +129,15 @@ function report(provider: TestableProvider): string | undefined {
 }
 
 // What this computer still needs for local models, with the commands for its own system and this page's own address.
-const SYSTEM = /Windows/.test(navigator.userAgent) ? 'windows' : /Mac/.test(navigator.userAgent) ? 'mac' : 'linux';
+const UA = navigator.userAgent;
+// A phone's own user agent names Mac or Linux too, and Ollama does not run on it.
+const SYSTEM = /Android|iPhone|iPad/.test(UA) ? 'other' : /Windows/.test(UA) ? 'windows' : /Mac/.test(UA) ? 'mac' : 'linux';
 const setup = computed(() => {
   const t = tests.local;
-  return t && t !== 'testing' ? localSetup(t, { origin: location.origin, system: SYSTEM }) : [];
+  if (!t || t === 'testing') return undefined;
+  const steps = localSetup(t, { origin: location.origin, system: SYSTEM });
+  // A server that works may be meant for another Preset, so its missing models are an offer, not a fault.
+  return steps.length ? { steps, title: t.ok ? 'The Fully local Preset uses models this server does not have. With Ollama:' : 'What this computer still needs, with Ollama:' } : undefined;
 });
 
 const github = reactive<{ state: 'testing' | 'ok' | 'bad' | undefined; message: string | undefined }>({ state: undefined, message: undefined });
@@ -372,13 +377,13 @@ function status(provider: TestableProvider) {
               <button class="btn" type="submit">Save and test</button>
             </form>
             <span v-if="report('local')" class="meta" role="status">{{ report('local') }}</span>
-            <div v-if="setup.length" class="setup small">
-              <span>What this computer still needs, with Ollama:</span>
+            <div v-if="setup" class="setup small">
+              <span>{{ setup.title }}</span>
               <ol>
-                <li v-for="step in setup" :key="step.text">
+                <li v-for="step in setup.steps" :key="step.text">
                   {{ step.text }}
                   <a v-if="step.link" :href="step.link.href" target="_blank" rel="noopener">{{ step.link.text }}</a>
-                  <pre v-if="step.commands.length" class="mono">{{ step.commands.join('\n') }}</pre>
+                  <code v-for="line in step.commands" :key="line" class="mono">{{ line }}</code>
                 </li>
               </ol>
               <span>Then press Save and test again.</span>
@@ -455,5 +460,5 @@ function status(provider: TestableProvider) {
 .small { font-size: 13.5px; }
 .setup { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .setup ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
-.setup pre { margin: 4px 0 0; padding: 8px 10px; background: var(--inset); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.setup code { display: block; margin-top: 4px; padding: 6px 10px; background: var(--inset); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
 </style>

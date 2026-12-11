@@ -73,6 +73,8 @@ test('says a local server that refuses this page is running, and how to let the 
   await expect(page.getByText(new RegExp(`OLLAMA_ORIGINS.*${new URL(page.url()).origin}`))).toBeVisible();
   await expect(page.getByRole('link', { name: 'Download Ollama' })).toHaveCount(0);
   await expect(page.getByText(/ollama pull/)).toHaveCount(0);
+  // The commands wrap inside the card, also at a phone's width.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('fits the screen without sideways scrolling', async ({ page }) => {
