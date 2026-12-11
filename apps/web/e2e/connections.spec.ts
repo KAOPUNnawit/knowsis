@@ -77,6 +77,47 @@ test('says a local server that refuses this page is running, and how to let the 
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
+// A person with no terminal: Ollama answers, and Knowsis asks it for the models it lacks.
+test('downloads the models Ollama lacks from the card, shows it working, and tests again', async ({ page }) => {
+  const CORS = { 'access-control-allow-origin': '*' };
+  let have = ['gpt-oss:20b'];
+  const asked: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  await page.route('http://localhost:11434/**', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/v1/models') return route.fulfill({ json: { data: have.map((id) => ({ id })) }, headers: CORS });
+    if (pathname === '/api/ps') return route.fulfill({ json: { models: [{ name: 'gpt-oss:20b', context_length: 32_768 }] }, headers: CORS });
+    if (pathname === '/api/pull') {
+      const { model } = route.request().postDataJSON() as { model: string };
+      asked.push(model);
+      if (asked.length === 1) await held;
+      have = [...have, model];
+      const lines = [{ status: 'pulling a', digest: `sha256:${model}`, total: 8e9, completed: 8e9 }, { status: 'success' }];
+      return route.fulfill({ body: lines.map((l) => `${JSON.stringify(l)}\n`).join(''), headers: { ...CORS, 'content-type': 'application/x-ndjson' } });
+    }
+    const reply = { id: 'c1', object: 'chat.completion', created: 1, model: 'gpt-oss:20b', choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
+    return route.fulfill({ json: reply, headers: CORS });
+  });
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Save and test' }).click();
+  await expect(page.getByText('The Fully local Preset uses models this server does not have.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Download all 2 in Knowsis' }).click();
+
+  // While Ollama works on the first, the card says which, and that one more follows, beside a light that blinks.
+  const status = page.locator('.pulling');
+  await expect(status).toHaveText('Asking Ollama for gemma4:12b…, then 1 more');
+  await expect(status.locator('.pulse')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download all 2 in Knowsis' })).toBeDisabled();
+  release();
+
+  // Once both are in, the card tests again by itself and has nothing left to ask for.
+  await expect(page.getByText(/gpt-oss:20b answered in [\d.]+ s; 3 models found/)).toBeVisible();
+  expect(asked).toEqual(['gemma4:12b', 'qwen3.6:27b']);
+  await expect(status).toHaveCount(0);
+  await expect(page.getByText(/ollama pull/)).toHaveCount(0);
+});
+
 test('fits the screen without sideways scrolling', async ({ page }) => {
   await page.goto('#/connections');
   await expect(page.getByRole('heading', { name: 'Providers' })).toBeVisible();
