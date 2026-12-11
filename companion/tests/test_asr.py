@@ -2,6 +2,8 @@
 
 import platform
 import sys
+import threading
+import time
 
 import pytest
 
@@ -123,3 +125,24 @@ def test_whisper_cpp_is_ended_when_the_transcription_is_stopped(monkeypatch, tmp
     with pytest.raises(Stopped):
         asr._whisper_cpp(tmp_path / "a.wav", asr.AsrOptions(backend="whisper.cpp-cpu", model=str(model), vad=False), "cpu", progress)
     assert ended == ["kill", "wait"]
+
+
+def test_whisper_cpp_is_killed_as_soon_as_it_is_stopped_not_at_its_next_progress_line(monkeypatch, tmp_path):
+    model = tmp_path / "ggml.bin"
+    model.write_bytes(b"model")
+    monkeypatch.setattr(asr, "_whisper_cpp_cli", lambda kind: tmp_path / "whisper-cli")
+    # A whisper-cli that reports one step, then works for a minute without another line, as large-v3 on a CPU does.
+    slow = [sys.executable, "-c", "import time; print('progress = 10%', flush=True); time.sleep(60)"]
+    real, ran = asr.subprocess.Popen, []
+    monkeypatch.setattr(asr.subprocess, "Popen", lambda cmd, **options: ran.append(real(slow, **options)) or ran[-1])
+    stop = threading.Event()
+
+    def progress(fraction, message):
+        if fraction:
+            stop.set()  # the Studio's Stop arrives just after the first step
+
+    began = time.monotonic()
+    with pytest.raises(RuntimeError, match="stopped"):
+        asr._whisper_cpp(tmp_path / "a.wav", asr.AsrOptions(backend="whisper.cpp-cpu", model=str(model), vad=False, stop=stop), "cpu", progress)
+    assert time.monotonic() - began < 10
+    assert ran[0].poll() is not None

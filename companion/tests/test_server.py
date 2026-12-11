@@ -1,13 +1,17 @@
 """The Companion's local API, with a stand-in transcriber so no model runs."""
 
+import gc
 import logging
+import tempfile
 import threading
 import time
+import weakref
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from knowsis_companion import server
 from knowsis_companion.asr import AsrOptions, Segment
 from knowsis_companion.server import create_app, default_transcriber
 from knowsis_companion.sources import BROWSERS, NO_AUDIO, Fetched, SourceError
@@ -245,10 +249,116 @@ def test_a_fetch_the_studio_stops_ends_before_any_transcription_and_leaves_no_fi
     assert not folders[0].exists()
 
 
-def test_stopping_a_transcription_it_does_not_know_is_refused_and_one_that_ended_stays_as_it_ended():
+def test_stopping_a_malformed_id_is_refused_and_a_transcription_that_ended_stays_as_it_ended():
     c = client()
     assert stop(c, "nope").status_code == 404
     job = c.post("/transcribe", files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS}).json()
     assert finished(c, job["id"])["status"] == "done"
     assert stop(c, job["id"]).status_code == 200
     assert c.get(f"/transcribe/{job['id']}").json()["status"] == "done"
+
+
+CHOSEN = "0f8e2c4a-6b1d-4e7f-9a3c-5d2b1e0f4a6c"  # as the Studio's crypto.randomUUID() names one
+
+
+def test_the_studio_names_its_transcription_and_an_id_in_use_or_malformed_is_refused():
+    c = client()
+    started = c.post("/transcribe", data={"id": CHOSEN}, files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS})
+    assert started.json() == {"id": CHOSEN}
+    assert finished(c, CHOSEN)["status"] == "done"
+    again = c.post("/transcribe", data={"id": CHOSEN}, files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS})
+    assert again.status_code == 409
+    assert c.post("/transcribe", data={"id": "a b"}, files={"file": ("lecture.mp4", b"x", "video/mp4")}).status_code == 400
+
+
+def test_a_transcription_the_studio_stops_before_it_has_started_never_runs_and_leaves_no_file(monkeypatch, tmp_path):
+    # The Studio's Stop can land while its upload is still on the way, before the Companion has answered with an id.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    ran = []
+
+    def transcriber(source, opts, progress):
+        ran.append(source)
+        return [Segment(0.0, 1.0, "never")], "fake"
+
+    c = TestClient(create_app(transcriber), base_url="http://127.0.0.1:8780")
+    assert stop(c, CHOSEN).json() == {"status": "stopped"}
+    started = c.post("/transcribe", data={"id": CHOSEN}, files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS})
+    assert started.json() == {"id": CHOSEN}
+    done = finished(c, CHOSEN)
+    assert (done["status"], done["message"], done["segments"]) == ("stopped", "Stopped by you.", [])
+    time.sleep(0.1)
+    assert ran == [] and list(tmp_path.iterdir()) == []
+
+
+def test_a_transcriber_whose_program_the_stop_ended_says_stopped_not_failed():
+    seen = []
+
+    def whisper_cpp(source, opts, progress):
+        progress(0.1, "whisper.cpp 10%")
+        seen.append(opts.stop)
+        assert opts.stop.wait(5)  # the program is killed when the Stop arrives, so its run fails
+        raise RuntimeError("whisper.cpp failed:\n")
+
+    c = TestClient(create_app(whisper_cpp), base_url="http://127.0.0.1:8780")
+    job = c.post("/transcribe", files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS}).json()
+    for _ in range(100):
+        if seen:
+            break
+        time.sleep(0.02)
+    assert stop(c, job["id"]).status_code == 200
+    done = finished(c, job["id"])
+    assert (done["status"], done["message"]) == ("stopped", "Stopped by you.")
+
+
+@pytest.fixture
+def no_automatic_collection():
+    # Objects that live through a long download are collected rarely in an idle Companion: minutes, not milliseconds.
+    gc.disable()
+    yield
+    gc.enable()
+
+
+def test_a_download_stopped_part_way_leaves_no_file_on_disk_and_none_held_open(no_automatic_collection):
+    # As yt-dlp's fragment downloader (HLS) does: its context holds the open part file and a hook that holds the context,
+    # so the file stays open after the download ends part-way, until a garbage collection, and Windows deletes no open file.
+    folders, files, started = [], [], threading.Event()
+
+    def fetcher(source, browser, folder, progress):
+        folders.append(folder)
+        ctx = {"dest_stream": (folder / "lecture.mp4.part").open("wb")}
+        ctx["hooks"] = [lambda: ctx]
+        files.append(weakref.ref(ctx["dest_stream"]))
+        for n in range(250):
+            ctx["dest_stream"].write(b"\x47" * 1024)
+            progress(n / 250, f"Downloading from the stream: {n}%")
+            started.set()
+            time.sleep(0.02)
+        return Fetched(folder / "lecture.mp4", "NS I", 90.5)
+
+    c = TestClient(create_app(fake_transcriber, fetcher), base_url="http://127.0.0.1:8780")
+    job = c.post("/transcribe", data={"link": "https://cdn.example.org/live/lecture.m3u8"}, headers={"Origin": KNOWSIS}).json()
+    assert started.wait(5)
+    assert stop(c, job["id"]).status_code == 200
+    assert finished(c, job["id"])["status"] == "stopped"
+    # Once the job says it stopped, its file is closed and its folder is gone.
+    assert files[0]() is None
+    assert not folders[0].exists()
+
+
+def test_a_folder_still_held_is_tried_again_and_one_that_stays_is_logged_not_swallowed(monkeypatch, tmp_path, caplog):
+    tries = []
+
+    def held(path):
+        tries.append(path)
+        raise PermissionError(32, "The process cannot access the file because it is being used by another process")
+
+    monkeypatch.setattr(server.shutil, "rmtree", held)
+    server.remove(tmp_path / "knowsis-link-x", waits=(0, 0))
+    assert len(tries) == 3
+    assert "knowsis-link-x" in caplog.text and "being used by another process" in caplog.text
+
+    tries.clear()
+    caplog.clear()
+    monkeypatch.setattr(server.shutil, "rmtree", lambda path: tries.append(path) if len(tries) else held(path))
+    server.remove(tmp_path / "knowsis-link-y", waits=(0, 0))
+    assert len(tries) == 2 and caplog.text == ""
