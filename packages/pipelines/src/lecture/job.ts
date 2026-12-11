@@ -1,6 +1,7 @@
 import { type Gateway, GatewayError } from '@knowsis/ai/contract';
 import type { Review } from '@knowsis/core';
 import { logAnswers } from '../handout/job.ts';
+import { type Halt, halting } from '../halt.ts';
 import { timeStage } from '../spent.ts';
 import { analyzeLecture, toLectureFormat } from './analyze.ts';
 import { NOT_PUBLIC } from './link.ts';
@@ -11,7 +12,7 @@ import { buildDescription, stamp } from './youtube.ts';
 // The Job's schema is in schema.ts, which a list of Jobs imports without this Stage code.
 export { LECTURE_STAGES, LectureJob } from './schema.ts';
 
-export interface LectureDeps {
+export interface LectureDeps extends Halt {
   gateway: Gateway;
   save: (job: LectureJob) => Promise<void>;
   progress?: (text: string, fraction: number) => void;
@@ -55,7 +56,8 @@ export function fileLectureJob(input: { id: string; name: string; title?: string
 const CANNOT_READ = new Set(['bad-key', 'unknown', 'no-model', 'bad-output']);
 
 /** Transcribes window by window, then analyses; saves after every window and Stage. */
-export async function runLecture(job: LectureJob, deps: LectureDeps): Promise<LectureJob> {
+export async function runLecture(job: LectureJob, given: LectureDeps): Promise<LectureJob> {
+  const deps = halting(given);
   let current = job;
   const clock = () => deps.now?.() ?? new Date();
   if (!current.done.includes('transcribe')) {
