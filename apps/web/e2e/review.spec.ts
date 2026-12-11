@@ -268,9 +268,17 @@ test('a handout with no topic plan yet, opened at its own Review address, says t
   await page.evaluate(async () => {
     const store = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
     const source = { id: 'h-noplan1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
-    for (const key of ['pdf:h-noplan1', 'view:h-noplan1:1', 'full:h-noplan1:1']) await store.putFile(key, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+    for (const key of ['pdf:h-noplan1', 'view:h-noplan1:1', 'full:h-noplan1:1', 'pdf:h-noplan2', 'view:h-noplan2:1', 'full:h-noplan2:1']) await store.putFile(key, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
     await store.saveJob({ id: 'h-noplan1', kind: 'handout', title: 'Heme', createdAt: '2026-12-08T10:00:00.000Z', done: [], source });
+    // And one whose slide numbers are read but whose plan Stage has not run: it has no plan to draw from either.
+    const numbering = { source: 'slides', labels: { 1: '1' }, unreadable: [], doubts: [] };
+    await store.saveJob({ id: 'h-noplan2', kind: 'handout', title: 'Bilirubin', createdAt: '2026-12-08T10:00:00.000Z', done: ['inventory'], source: { ...source, id: 'h-noplan2' }, numbering });
   });
+
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('#/review?job=h-noplan2');
+  await expect(page.getByText('“Bilirubin” has no topic plan yet, so there is no handout to draw or review. Its Flags appear here after its fact-check.')).toBeVisible();
 
   await page.goto('#/review?job=h-noplan1');
   // The screen shows its empty state, headed Review, until the Job is read, so the sentence is waited for first.
@@ -279,4 +287,5 @@ test('a handout with no topic plan yet, opened at its own Review address, says t
   await expect(page.getByText('This handout has no flags.')).toHaveCount(0);
   await page.getByRole('link', { name: 'Go to Handout ProMax™' }).click();
   await expect(page).toHaveURL(/#\/handout\?job=h-noplan1$/);
+  expect(errors).toEqual([]);
 });

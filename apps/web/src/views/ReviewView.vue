@@ -272,7 +272,8 @@ async function downloadZip() {
         <iframe ref="frame" class="preview" title="Handout page" :srcdoc="preview" @load="scrollPreview"></iframe>
       </section>
     </FlagReview>
-    <p v-else class="sheet pad">This handout has no flags. Its fact-check found nothing to review.</p>
+    <p v-else-if="checked" class="sheet pad">This handout has no flags. Its fact-check found nothing to review.</p>
+    <p v-else class="sheet pad">This handout has not been fact-checked yet. Its Flags appear here after its fact-check.</p>
 
     <dialog ref="ankiDialog" class="sheet pad publish" aria-labelledby="exports-h">
       <div class="stack">
