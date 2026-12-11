@@ -192,6 +192,35 @@ describe('refusing a ZIP', () => {
     expect(unpackJob(packJob(exported, stored(exported))).job).toEqual(exported);
   });
 
+  describe('a reference between fields (#369)', () => {
+    const damaged = (where: string) => `This ZIP's job.json is damaged or is not a handout, deck, lecture, case or spot test (see ${where}). Nothing was imported.`;
+    const station = (topic: number) => ({ file: 'p1', page: 1, name: 'Spot 1', topic, years: ['AC72'], items: [{ number: '1', stem: 'Identify A', options: ['First nerve', 'Second nerve'], answer: 'A' }] });
+    const section = (source: string) => ({ id: 'H', short: 'Heart', title: 'The heart as a pump', kind: 'Lecture', blurb: 'How the heart fills and empties.', source, from: 1, to: 2 });
+    const shows = (source: string) => ({ chapter: 'Ear', answers: [{ explanation: 'The malleus.', doubt: null }], board: null, lecture: [{ source, page: 2, shows: 'the malleus' }] });
+    // Each ZIP holds every file its Job names, so before #369 each imported.
+    const zipOf = (job: object) => packJob(job as AnyJob, stored(job as AnyJob));
+
+    it('refuses a handout station on a topic the plan does not have, which the Review screen draws beside its topic', () => {
+      expect(refusal(zipOf({ ...handout(), spots: [station(9)], spotReview: ['p1-1'] }))).toBe(damaged('spots.0.topic'));
+      expect(refusal(zipOf({ ...handout(), spots: [station(1), station(2)] }))).toBe(damaged('spots.1.topic'));
+    });
+
+    it('refuses a deck section that names a file the Job does not hold, which the deck pages and the fact-check open', () => {
+      expect(refusal(zipOf({ ...deck(), plan: { sections: [section('f9')] } }))).toBe(damaged('plan.sections.0.source'));
+    });
+
+    it('refuses a spot station that cites a handout the Job does not hold, which the print names', () => {
+      expect(refusal(zipOf({ ...spotJob(), done: ['write'], written: [shows('f1'), shows('f9')] }))).toBe(damaged('written.1.lecture.0.source'));
+    });
+
+    it('opens a Job whose every reference resolves', () => {
+      const placed: AnyJob = { ...handout(), spots: [station(1)], spotReview: ['p1-1'] };
+      const sections = { ...deck(), plan: { sections: [section('f1'), { ...section('f2'), id: 'L', to: 1 }] } } as AnyJob;
+      const shown = { ...spotJob(), done: ['write'], written: [shows('f1'), shows('f1')] } as AnyJob;
+      for (const job of [placed, sections, shown]) expect(unpackJob(zipOf(job)).job).toEqual(job);
+    });
+  });
+
   it('opens a Job exported before a Stage ran, which holds no output of it yet', () => {
     const fresh: HandoutJob = { ...handout(), done: [], numbering: undefined, plan: undefined, flags: [], reviews: [] };
     const numbered: HandoutJob = { ...fresh, done: ['inventory'], numbering: handout().numbering };
