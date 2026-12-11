@@ -237,6 +237,28 @@ test('a Job this tab is running carries a dot that pulses on any screen, until t
   await expect(link.locator('.live')).toHaveCount(0);
 });
 
+// A computer's own models can take minutes over one call, with nothing else to show that the run goes on.
+test('the screen running a Job names the Stage in flight beside a light that blinks, over a bar of the whole Job', async ({ page, context }) => {
+  let answer!: () => void;
+  const held = new Promise<void>((done) => (answer = done));
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    await held;
+    await route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'No.' } }, headers: CORS });
+  });
+  await seed(page, [{ save: 'saveDeck', job: deck('x-2') }]);
+  await page.goto('#/tutoring');
+  await page.getByRole('button', { name: /^Continue/ }).click();
+  const now = page.locator('section.now');
+  // The Stage's own name, not "Starting…", while its first model call is out.
+  await expect(now.getByRole('heading', { level: 2 })).toHaveText('Section plan…');
+  const light = now.locator('.pulse');
+  await expect(light).toBeVisible();
+  expect(await light.evaluate((el) => getComputedStyle(el).animationName)).toBe('live');
+  await expect(now.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+  answer();
+  await expect(now).toHaveCount(0);
+});
+
 test('a row is a 44 px touch target', async ({ page }) => {
   await seed(page, [{ save: 'saveJob', job: handout('h-h1') }]);
   expect((await recent(page).getByRole('link').boundingBox())!.height).toBeGreaterThanOrEqual(44);

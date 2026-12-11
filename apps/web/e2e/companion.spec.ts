@@ -125,7 +125,8 @@ test('fetches a Google Drive link through the Companion, shows its progress, the
   await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
 
   await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('.bar i')).toHaveAttribute('style', /width: 40%/);
+  // Half of the transcription, the first of the lecture's two Stages.
+  await expect(page.locator('.bar i')).toHaveAttribute('style', /width: 25%/);
   release();
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('NS I tutoring', { timeout: 20_000 });

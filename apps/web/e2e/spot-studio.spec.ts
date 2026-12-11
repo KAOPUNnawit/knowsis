@@ -95,7 +95,8 @@ test('builds a spot test from a key and handouts, prints its question and answer
 
   // Station 4 is the second of the three stations that can be printed.
   await expect(page.locator('.now h2')).toHaveText('Writing station 4, 2 of 3', BUILT);
-  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '33');
+  // A third of the writing, the first of the spot test's two Stages.
+  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '17');
   await expect(page.getByRole('status').first()).toHaveText('Read 3 stations of the key. Could not read pages 3, 4; they are left out and listed for you to decide.');
   await shot(page, info, 'progress');
   release();
