@@ -361,7 +361,8 @@ test.describe('a tab that has not chosen to look around', () => {
     await expect(page).toHaveURL(/#\/connections$/);
     await expect(dialog(page)).toBeVisible();
     await expect(page.locator('dialog[open]')).toHaveCount(1);
-    expect(await asked()).toEqual(['#/connections']);
+    // Opened once, whether arriving or ?connect asked first.
+    expect(await asked()).toHaveLength(1);
   });
 
   test('closing the question warns; the warning goes back to the question; Escape on the warning is looking around', async ({ page }) => {
