@@ -8,6 +8,7 @@ import { MAX_HINTS, handoutTerms } from './hints.ts';
 import { LectureJob, fileLectureJob, lectureDescription, newLectureJob, pinnedCorrections, reviewLectureFlag, runLecture, toVtt } from './job.ts';
 import { NOT_PUBLIC, checkLectureLink, youtubeId } from './link.ts';
 import { type Segment, transcribeWindow, windows } from './transcribe.ts';
+import { expectRule } from '../one-fact.fixture.ts';
 
 const URL_ = 'https://www.youtube.com/watch?v=QYNaUkXtS-E';
 const analysis: LectureAnalysis = {
@@ -185,6 +186,12 @@ describe('Lecture Job', () => {
     const lecture = LectureFormat.parse(done.lecture);
     expect(lecture.source.url).toBeUndefined();
     expect(lecture.provenance.models.transcriber).toBe('companion:faster-whisper-cpu');
+  });
+
+  it('tells the Lecture review writer the one-fact rule', async () => {
+    const gateway = recordedGateway({ 'lecture.analyze': [analysis] });
+    await runLecture(fileLectureJob({ id: 'f2', name: 'CVS EP.1.mp4', durationSec: 1500, segments: [{ start: 0, end: 5, text: 'สวัสดีครับ' }], backend: 'faster-whisper-cpu' }), { gateway, save: async () => {} });
+    expectRule(gateway.calls, 'lecture.analyze');
   });
 
   it('keeps a fetched lecture’s title as it is, and drops the extension from a picked file’s name', () => {

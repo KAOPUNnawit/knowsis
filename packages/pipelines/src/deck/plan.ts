@@ -1,6 +1,7 @@
 import type { Answer, Gateway, Part, PdfPage } from '@knowsis/ai';
 import { z } from 'zod';
 import { type LectureSource, NO_SUCH_PAGES, hasPages } from '../handout/source.ts';
+import { ONE_FACT_RULE, dotProblems } from '../one-fact.ts';
 
 /** Step 0 of the deck prompt: one section per lecture and one per lab, each a run of one file's pages. */
 export const SectionPlan = z.object({
@@ -41,6 +42,8 @@ export function checkSectionPlan(plan: SectionPlan, sources: LectureSource[]): s
     const overlap = plan.sections.find((o) => o !== s && o.source === s.source && o.from <= s.to && s.from <= o.to);
     if (overlap && ids.indexOf(overlap.id) > ids.indexOf(s.id)) problems.push(`${who} and section ${overlap.id} share pages of ${source.name}.`);
   }
+  // The short name and the title are names; the blurb is a line the student reads.
+  problems.push(...dotProblems(plan.sections.map((s) => ({ where: `section ${s.id} ("${s.short}"): the blurb`, text: s.blurb })), 'write it as one line, with ", " between the things it covers'));
   for (const source of sources) {
     if (!plan.sections.some((s) => s.source === source.id)) problems.push(`No section covers ${source.name}. Build from every file.`);
   }
@@ -52,7 +55,7 @@ Use only the attached files. Accuracy outranks coverage.
 
 Split the scope into sections: one per lecture and one per lab. A file usually holds one lecture or one lab; split a file only when it clearly holds several. For each section give:
 - id: one capital letter, unique, in the order of the files (for example R, F, T).
-- short: a short name of one to three words; title: the section's full title; kind: Lecture or Lab; blurb: one line on what it covers.
+- short: a short name of one to three words; title: the section's full title; kind: Lecture or Lab; blurb: one line on what it covers. ${ONE_FACT_RULE}
 - source: the id of the file it comes from; from and to: the run of PDF pages it covers, counting that file's first page as 1.
 Leave out nothing examinable.`;
 

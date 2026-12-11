@@ -8,6 +8,7 @@ import { checkCards, writeCards } from './cards.ts';
 import { applyDeckReview, deckClaims, deckRawText, flowRuleFlags } from './factcheck.ts';
 import { type DeckFlow, DeckFlow as DeckFlowSchema, type ModelDeckFlow, checkDeckFlow, cutoffInSlide, isSafeFlowId } from './flow.ts';
 import { type DeckDeps, type DeckJob, DeckJob as DeckJobSchema, deckDoc, newDeckJob, runDeck } from './job.ts';
+import { JOINS_FACTS } from '../one-fact.ts';
 
 const SLIDE_TEXT = 'Pure-tone audiogram: Bone conduction normal when BC ≤ 25 dB HL. Air-bone gap ≥ 10 dB indicates mixed loss; < 10 dB indicates sensorineural loss.';
 
@@ -149,6 +150,28 @@ describe('deck cards and pipeline wiring with flowcharts', () => {
     expect(result.flows).toHaveLength(1);
     expect(result.flows[0]!.cite).toEqual({ kind: 'page', sourceId: 'aud', page: 2 });
     expect(JSON.stringify(gateway.calls[1]!.content)).toContain('BC ≤ 80 dB');
+  });
+
+  it('flags " · " between facts in a box, its note, an edge label, a cut-off and a vignette, each read on its own', () => {
+    const joined = (edit: (f: ModelDeckFlow) => void) => {
+      const flow = validModelFlow();
+      edit(flow);
+      return checkCards([cardWithFlow], section, [flow], audioSource).filter((p) => p.includes(JOINS_FACTS));
+    };
+    expect(joined((f) => (f.nodes[0]!.label = 'Bone conduction normal? · Air-bone gap present?'))).toEqual([expect.stringContaining('Flowchart "audiogram": the box q1 joins facts')]);
+    expect(joined((f) => (f.nodes[1]!.note = 'Compare AC and BC thresholds · Check AC next.'))).toEqual([expect.stringContaining('Flowchart "audiogram": the note of box q2 joins facts')]);
+    expect(joined((f) => (f.edges[2]!.label = 'gap present · no gap'))).toEqual([expect.stringContaining('Flowchart "audiogram": the label of edge q2 -> mix joins facts')]);
+    expect(joined((f) => (f.edges[2]!.cutoff = '≥ 10 dB · < 10 dB'))).toEqual([expect.stringContaining('Flowchart "audiogram": the cut-off of edge q2 -> mix joins facts')]);
+    expect(joined((f) => (f.cases[0]!.vignette = 'BC 42 dB HL · AC 43 dB HL.'))).toEqual([expect.stringContaining('Flowchart "audiogram": the vignette of case case_snhl joins facts')]);
+    // The Engine joins a label and its cut-off with " · " when it draws them; the check reads the two fields apart.
+    expect(validModelFlow().edges[0]).toMatchObject({ label: 'yes', cutoff: 'BC ≤ 25 dB HL' });
+    expect(joined(() => {})).toEqual([]);
+  });
+
+  it('reads no name: a " · " in a flowchart title or a case label is not a problem', () => {
+    const flow = { ...validModelFlow(), title: 'Audiogram · pure tone' };
+    flow.cases[0] = { ...flow.cases[0]!, label: 'Sensorineural · p.2' };
+    expect(checkCards([cardWithFlow], section, [flow], audioSource)).toEqual([]);
   });
 
   it('threads flows into DeckJob and DeckDoc, and omits flows when a deck has none', () => {

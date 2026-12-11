@@ -91,20 +91,31 @@ export function checkAcKeys(keys: AcKey[], items: PoolItem[]): string[] {
     }
     if (words(line.explanation) > 30) problems.push(`The explanation for AC item ${item.id} is longer than 25 words.`);
     problems.push(...dotProblems([{ where: `The explanation for AC item ${item.id}`, text: line.explanation }, { where: `The recall note for AC item ${item.id}`, text: line.recallNote ?? '' }], 'write it as separate sentences'));
+    // An answer that keeps the official key is the key file's text, not the writer's.
+    problems.push(...dotProblems([{ where: `The answer to AC item ${item.id}`, text: keeps ? '' : line.answer }], ONE_ITEM));
   }
   return problems;
 }
 
 const bulletLines = (sections: WrittenSection[]) =>
   sections.flatMap((s) => s.bullets.flatMap((b) => [{ where: `The bullet "${b.text}"`, text: b.text }, { where: `The contrast of "${b.text}"`, text: b.contrast ?? '' }]));
+const explanations = (items: CheckItem[]) => items.map((c) => ({ where: `The explanation for "${c.stem}"`, text: c.explanation }));
+/** A Check or quiz item's stem, options and answer. */
+const itemLines = (items: CheckItem[]) =>
+  items.flatMap((c) => [
+    { where: `The Check stem "${c.stem}"`, text: c.stem },
+    ...(c.options ?? []).map((text) => ({ where: `An option of "${c.stem}"`, text })),
+    { where: `The answer to "${c.stem}"`, text: c.answer },
+  ]);
+/** The text of each Mermaid box, whatever its shape: A[..], A(..), A{..}, A>..]. Edge labels, subgraph titles and the diagram's title are not boxes. */
+const diagramBoxes = (mermaid: string) =>
+  [...mermaid.replace(/^\s*subgraph\b.*$/gm, '').matchAll(/\w\s*(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}|>([^\]]*)\])/g)].map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4]!).replace(/^[[({/\\\s"]+|[\])}/\\\s"]+$/g, ''));
 const SPLIT = 'make each fact its own bullet under the same subtopic heading';
+const ONE_ITEM = 'give a question, option, answer or diagram box one fact, with ", " between names of the same kind';
 
-/** The summary pages' one-fact rule: a bullet, its contrast or a quiz explanation that joins facts with " · ". */
+/** The summary pages' one-fact rule: a bullet, its contrast or a quiz item that joins facts with " · ". */
 export function checkSummaries(pages: SummaryPage[]): string[] {
-  return dotProblems(
-    pages.flatMap((p) => [...bulletLines(p.sections), ...p.quiz.map((c) => ({ where: `The explanation for "${c.stem}"`, text: c.explanation }))]),
-    SPLIT,
-  );
+  return [...dotProblems(pages.flatMap((p) => [...bulletLines(p.sections), ...explanations(p.quiz)]), SPLIT), ...dotProblems(pages.flatMap((p) => itemLines(p.quiz)), ONE_ITEM)];
 }
 
 /** The concept-layer rules of the handout prompt that code can check. Each problem is a sentence the writer can act on. */
@@ -166,9 +177,10 @@ export function checkTopicPage(page: TopicPage, topic: Pick<Topic, 'title' | 'fr
   const lines = [
     ...bulletLines(page.sections),
     ...[['The m.) line', page.mnemonic], ['The x.) line', page.lookalike], ['The [USMLE] line', page.usmle]].map(([where, text]) => ({ where: where!, text: text ?? '' })),
-    ...page.checks.map((c) => ({ where: `The explanation for "${c.stem}"`, text: c.explanation })),
+    ...explanations(page.checks),
   ];
-  return [...problems, ...dotProblems(lines, SPLIT)];
+  const itemTexts = [...itemLines(page.checks), ...diagramBoxes(page.diagram?.mermaid ?? '').map((text) => ({ where: `The diagram box "${text}"`, text }))];
+  return [...problems, ...dotProblems(lines, SPLIT), ...dotProblems(itemTexts, ONE_ITEM)];
 }
 
 const WRITER_RULES = `You are an expert medical educator writing one page of a follow-along lecture handout that a medical student opens in GoodNotes during the lecture.

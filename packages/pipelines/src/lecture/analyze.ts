@@ -2,6 +2,7 @@ import type { Answer, Gateway } from '@knowsis/ai';
 import type { Flag, Item, LectureFormat } from '@knowsis/core';
 import { z } from 'zod';
 import prompt from '../../../../prompts/lecture-review/PROMPT.md?raw';
+import { ONE_FACT_RULE } from '../one-fact.ts';
 import type { Segment } from './transcribe.ts';
 import { seconds, stamp } from './youtube.ts';
 
@@ -50,7 +51,8 @@ const SYSTEM = `${INSTRUCTIONS}
 Also produce, for the Lecture screen:
 4. summary: 5-10 bullets, in Thai with English terms, each a key point of the lecture with the time it is taught.
 5. quiz: 6-12 multiple-choice questions that test the lecture's key points, each with 4 options, the answer letter, an explanation of at most 30 words, and the start and end time of the stretch that teaches it. Ask only what the lecture itself teaches; the times must come from the transcript.
-6. glossary: up to 12 English medical terms the lecturer explains. term is the English term spelled exactly as the transcript writes it. definition is at most 30 words, in Thai with English terms, and says only what the lecturer says, with no outside knowledge. time is the line where the lecturer explains it. Leave out a term the lecturer only mentions, and return an empty list when nothing is explained.`;
+6. glossary: up to 12 English medical terms the lecturer explains. term is the English term spelled exactly as the transcript writes it. definition is at most 30 words, in Thai with English terms, and says only what the lecturer says, with no outside knowledge. time is the line where the lecturer explains it. Leave out a term the lecturer only mentions, and return an empty list when nothing is explained.
+In every field a student reads: ${ONE_FACT_RULE}`;
 
 export const transcriptText = (segments: Segment[]) => segments.map((s) => `[${stamp(s.start)}] ${s.text}`).join('\n');
 
