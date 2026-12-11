@@ -166,8 +166,8 @@ export async function runJob(
 ): Promise<JobRunResult> {
   const attempt = await tryLock(`knowsis-job-${id}`, async (): Promise<JobRunResult> => {
     let fresh = await loadJob(id);
-    // A batch runs no Job the person stopped; the person's own run starts it again.
-    if (!fresh || (options.stopAtWait && (waitingFor(fresh) || stoppedByYou(fresh)))) return { status: 'skipped', job: fresh };
+    // A batch runs no Job the person stopped, nor any Job once the person halted it, even while this lock and read waited. The person's own run starts it.
+    if (!fresh || (options.stopAtWait && (waitingFor(fresh) || stoppedByYou(fresh) || held.has(fresh.batch ?? '')))) return { status: 'skipped', job: fresh };
     if (!nextStage(fresh)) {
       options.show?.(fresh);
       return { status: 'skipped', job: fresh };
