@@ -13,13 +13,12 @@ const props = defineProps<{
   /** Shown when the Job can be continued here: the Stage it takes up, or '' to name none. */
   next?: string | undefined;
   stopped?: boolean | undefined;
-  /** What the line says once a halt has ended a turn that is not a run of a Job's Stages: a batch's, a check's. */
-  says?: Record<Halt, string> | undefined;
+  /** What the line says once a halt has ended the turn, in the words of the place that shows it (`SAYS` in halt-words.ts). */
+  says: Record<Halt, string>;
 }>();
 const emit = defineEmits<{ pause: []; stop: []; continue: [] }>();
 
-const SAID: Record<Halt, string> = { pause: 'Paused. Continue takes it up at the Stage it was in.', stop: 'Stopped. Nothing continues it until you start it again.' };
-const said = computed(() => (!props.turn.running && props.turn.why ? (props.says ?? SAID)[props.turn.why] : ''));
+const said = computed(() => (!props.turn.running && props.turn.why ? props.says[props.turn.why] : ''));
 const root = ref<HTMLElement>();
 const again = ref<HTMLButtonElement>();
 const told = ref<HTMLElement>();

@@ -32,6 +32,7 @@ import { APP, APP_DOWNLOAD, DIGESTED } from '../brand.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, splitBrowsers, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
+import { SAYS } from '../halt-words.ts';
 import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, unlessDeleted, updateJob } from '../jobs.ts';
 import { followRun, haltRun, halting, runOnce } from '../runs.ts';
 import { stoppedByYou } from '../status.ts';
@@ -306,8 +307,6 @@ const numbers = computed(() => {
 });
 const resumable = computed(() => job.value && !job.value.done.includes('analyze') && !busy.value);
 const turn = computed(() => (job.value ? halting(job.value.id) : { running: false }));
-// The handout check runs on a finished lecture: a halt marks nothing, and the check's own button takes it up again.
-const CHECK_SAYS = { pause: 'The check is paused. Check against this handout takes it up where it left off.', stop: 'The check is stopped. Check against this handout takes it up where it left off.' };
 </script>
 
 <template>
@@ -405,7 +404,7 @@ const CHECK_SAYS = { pause: 'The check is paused. Check against this handout tak
     <div class="bar"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
   </section>
   <div v-if="job && (resumable || turn.running || turn.why)" class="actions">
-    <RunControls :name="lecture?.source.title ?? job.title" :turn="turn" :next="resumable ? '' : undefined" :stopped="stoppedByYou(job)" :says="lecture ? CHECK_SAYS : undefined" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+    <RunControls :name="lecture?.source.title ?? job.title" :turn="turn" :next="resumable ? '' : undefined" :stopped="stoppedByYou(job)" :says="lecture ? SAYS.check : SAYS.screen" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
   </div>
 
   <div class="cols">

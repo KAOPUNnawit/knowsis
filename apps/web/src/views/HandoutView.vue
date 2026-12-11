@@ -13,6 +13,7 @@ import { preset, roles } from '../ai.ts';
 import { PROMAX } from '../brand.ts';
 import { errorText } from '../errors.ts';
 import { fitPreview, printDocument } from '../files.ts';
+import { SAYS } from '../halt-words.ts';
 import { FACTCHECK_TEXT, STAGE_TEXT, current, inHand, live, lockedNotice, makeHandout, pageUrls, queueHandouts, runBatch, runJob, turns, unread } from '../handouts.ts';
 import { listJobs, loadJob, opened, showing } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
@@ -244,7 +245,7 @@ const numberingLine = computed(() => {
         <p v-if="numbers" class="lede">{{ numbers }}</p>
       </div>
       <div class="actions">
-        <RunControls v-if="job" :name="job.title" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+        <RunControls v-if="job" :name="job.title" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" :says="SAYS.screen" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
         <RouterLink v-if="report && report.flags" class="btn" :to="{ path: '/review', query: { job: job!.id } }">Review {{ report.open }} {{ report.open === 1 ? 'flag' : 'flags' }}</RouterLink>
         <button v-if="built && !preview" class="btn" type="button" @click="showPreview">Preview pages</button>
         <button v-if="preview" class="btn" type="button" :disabled="Boolean(printLock)" :title="printLock" @click="printHandout">Print to PDF</button>
