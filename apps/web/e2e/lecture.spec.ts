@@ -474,6 +474,8 @@ test('a link the Companion is still fetching when the saved lectures load stays,
     return route.fulfill({ json: { status: 'done', progress: 1, message: 'Done', title: 'NS EP.10', durationSec: 180, segments: [{ start: 0, end: 4, text: 'one' }] }, headers: CORS });
   });
   await page.goto('#/lecture');
+  // This Companion names one browser, so there are no others to offer (#401).
+  await expect(page.getByLabel('Sign-in to use').locator('option')).toHaveText(['None: the link is public', 'Use my Chrome sign-in']);
   await page.getByLabel('YouTube link').fill('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing');
   await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
   const fetching = page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' });
