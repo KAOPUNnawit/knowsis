@@ -23,10 +23,14 @@ test('verify 419: drafts, the open form and the last test line outlast leaving A
   await expect(heading(page)).toBeVisible();
   await page.evaluate(() => void ((window as unknown as { marker: number }).marker = 419));
 
+  // A local server that does not answer: a saved Connection whose test says Not working. Then a second address is typed
+  // and not saved.
+  await page.route('http://localhost:12345/**', (route) => route.abort('connectionrefused'));
   const localRow = page.locator('.row', { hasText: 'Models on your computer' });
-  await localRow.getByLabel('Model server address').fill('localhost 11434');
+  await localRow.getByLabel('Model server address').fill('http://localhost:12345/v1');
   await localRow.getByRole('button', { name: 'Save and test' }).click();
-  await expect(localRow.getByText(/That address is not a web address/)).toBeVisible();
+  await expect(localRow.getByText(/No model server answered at that address/)).toBeVisible();
+  await localRow.getByLabel('Model server address').fill('http://localhost:9999/v1');
 
   const anthropic = page.locator('.row', { hasText: 'Anthropic' });
   await anthropic.getByRole('button', { name: 'Add key' }).click();
@@ -37,9 +41,9 @@ test('verify 419: drafts, the open form and the last test line outlast leaving A
 
   // Said in the PR body: a half-typed key, the open Add key form and the last test's line stay.
   await expect.soft(anthropic.getByLabel('Anthropic API key')).toHaveValue('sk-ant-half-typed');
-  await expect.soft(localRow.getByText(/That address is not a web address/)).toBeVisible();
+  await expect.soft(localRow.getByText(/No model server answered at that address/)).toBeVisible();
   await expect.soft(localRow.getByText('Not working', { exact: true })).toBeVisible();
-  await expect.soft(localRow.getByLabel('Model server address')).toHaveValue('localhost 11434');
+  await expect.soft(localRow.getByLabel('Model server address')).toHaveValue('http://localhost:9999/v1');
   // Not named in the PR body: the judge code being typed stays too.
   await expect.soft(page.getByLabel('Judge code')).toHaveValue('JUDGE-half-typed');
 
@@ -53,7 +57,8 @@ test('verify 419: drafts, the open form and the last test line outlast leaving A
   // Nothing typed reaches storage.
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
   expect.soft(stored).not.toContain('half');
-  expect.soft(stored).not.toContain('localhost 11434');
+  expect.soft(stored).not.toContain('9999');
+  expect.soft(stored).toContain('localhost:12345');
 
   // A reload clears all of it.
   await page.reload();
@@ -61,6 +66,7 @@ test('verify 419: drafts, the open form and the last test line outlast leaving A
   await expect.soft(github.getByLabel('GitHub token')).toHaveCount(0);
   await expect.soft(anthropic.getByLabel('Anthropic API key')).toHaveCount(0);
   await expect.soft(page.getByLabel('Judge code')).toHaveValue('');
-  await expect.soft(localRow.getByLabel('Model server address')).toHaveValue('http://localhost:11434/v1');
-  await expect.soft(localRow.getByText(/That address is not a web address/)).toHaveCount(0);
+  await expect.soft(localRow.getByLabel('Model server address')).toHaveValue('http://localhost:12345/v1');
+  await expect.soft(localRow.getByText(/No model server answered at that address/)).toHaveCount(0);
+  await expect.soft(localRow.getByText('Saved, not tested', { exact: true })).toBeVisible();
 });
