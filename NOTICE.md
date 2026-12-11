@@ -1,0 +1,7 @@
+# Notices
+
+Knowsis is under the MIT License; see [LICENSE](LICENSE). These parts of the repository are under other licences:
+
+- The drama list in `data/dramas/` is CC BY-SA 4.0, because its summaries come from Wikipedia and Fandom wikis; see [data/dramas/LICENSE.md](data/dramas/LICENSE.md).
+- three.js in `apps/web/public/vendor/` is MIT, under its own copyright; see `three.LICENSE` and `VENDOR.md` there.
+- MQTT.js in `prompts/case-presentation/engine/vendor/` is MIT, under its own copyright.

@@ -19,10 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-The files in data/dramas/ are licensed separately under CC BY-SA 4.0; see
-data/dramas/LICENSE.md.
-
-Third-party files copied into this repository keep their own licences: three.js
-in apps/web/public/vendor/ (see three.LICENSE and VENDOR.md there) and MQTT.js in
-prompts/case-presentation/engine/vendor/.
