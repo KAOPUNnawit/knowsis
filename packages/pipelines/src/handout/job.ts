@@ -13,13 +13,14 @@ import { PaperFile, PaperReport, buildPool, capPerTopic, readPaper, topicOutline
 import { planTopics } from './plan.ts';
 import { HandoutJob, Issue, type RunStage, type Stage, nextStage } from './schema.ts';
 import { LectureSource } from './source.ts';
+import { type Halt, halting } from '../halt.ts';
 import { timeStage } from '../spent.ts';
 import { isMock, placeStations, splitStations, spotLabel, stationId } from './spots.ts';
 
 // The Job's schema and what it waits for are in schema.ts, which a list of Jobs imports without this Stage code.
 export * from './schema.ts';
 
-export interface HandoutDeps {
+export interface HandoutDeps extends Halt {
   gateway: Gateway;
   pdf: () => Promise<Uint8Array>;
   /** A lecture page as JPEG: 'view' (1024 px) for reading numbers and planning, 'full' (1600 px) for writing. */
@@ -420,7 +421,8 @@ RUNNERS.factcheck = async (job, deps) => {
  * Runs the Job's remaining Stages in order and saves after each one, so a closed tab resumes at the next Stage.
  * Stops after `until` when given.
  */
-export async function runHandout(job: HandoutJob, deps: HandoutDeps, until?: Stage): Promise<HandoutJob> {
+export async function runHandout(job: HandoutJob, given: HandoutDeps, until?: Stage): Promise<HandoutJob> {
+  const deps = halting(given);
   let current = job;
   for (let stage = nextStage(current); stage; stage = nextStage(current)) {
     current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage]!(current, d))), done: [...current.done, stage] };

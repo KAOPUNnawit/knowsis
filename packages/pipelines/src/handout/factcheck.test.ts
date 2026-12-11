@@ -220,8 +220,10 @@ describe('a Claim the verifier returns no Verdict for (#245)', () => {
   it('keeps the Verdicts the second ask gave, the same as a run where the verifier left nothing out', async () => {
     const { job, report } = await check(leftOutOnce());
     const whole = await check(() => false);
-    expect(job.verdicts).toEqual(whole.job.verdicts);
-    expect(job.flags).toEqual(whole.job.flags);
+    // A Claim asked for again comes after the rest of its request, whose Verdicts are saved before that ask (#416).
+    const sorted = <T>(all: T[], key: (x: T) => string) => all.toSorted((a, b) => key(a).localeCompare(key(b)));
+    expect(sorted(job.verdicts, (v) => v.claimId)).toEqual(sorted(whole.job.verdicts, (v) => v.claimId));
+    expect(sorted(job.flags, (f) => f.id)).toEqual(sorted(whole.job.flags, (f) => f.id));
     expect(report).toMatchObject({ checked: 15, unchecked: 0 });
   });
 

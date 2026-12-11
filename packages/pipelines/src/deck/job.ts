@@ -4,6 +4,7 @@ import { logAnswers } from '../handout/job.ts';
 import { bareAnswer } from '../handout/pages.ts';
 import { PaperFile, PaperReport, PoolItem, buildPool, readPaper } from '../handout/papers.ts';
 import { LectureSource } from '../handout/source.ts';
+import { type Halt, halting } from '../halt.ts';
 import { timeStage } from '../spent.ts';
 import { type ConceptCard, writeCards } from './cards.ts';
 import { deckUnit, factcheckDeck } from './factcheck.ts';
@@ -17,7 +18,7 @@ import { DECK_STAGES, DeckJob, type DeckStage } from './schema.ts';
 // The Job's schema is in schema.ts, which a list of Jobs imports without this Stage code.
 export * from './schema.ts';
 
-export interface DeckDeps {
+export interface DeckDeps extends Halt {
   gateway: Gateway;
   pdf: (sourceId: string) => Promise<Uint8Array>;
   /** A page as JPEG: 'view' (1024 px) for planning, 'full' (1600 px) for writing cards. */
@@ -189,7 +190,8 @@ function question(item: PoolItem, answer: DeckAnswer | undefined, id: string): D
 export const nextDeckStage = (job: DeckJob) => DECK_STAGES.find((s) => !job.done.includes(s));
 
 /** Runs the remaining Stages in order and saves after each one; stops after `until` when given. */
-export async function runDeck(job: DeckJob, deps: DeckDeps, until?: DeckStage): Promise<DeckJob> {
+export async function runDeck(job: DeckJob, given: DeckDeps, until?: DeckStage): Promise<DeckJob> {
+  const deps = halting(given);
   let current = job;
   for (let stage = nextDeckStage(current); stage; stage = nextDeckStage(current)) {
     current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage](current, d))), done: [...current.done, stage] };

@@ -2,6 +2,7 @@ import type { Gateway } from '@knowsis/ai';
 import type { SpotTestDoc } from '@knowsis/engines';
 import { logAnswers } from '../handout/job.ts';
 import { LectureSource } from '../handout/source.ts';
+import { type Halt, halting } from '../halt.ts';
 import { timeStage } from '../spent.ts';
 import { SpotStation } from './station.ts';
 import { factcheckSpot, keyNote, spotFlags } from './factcheck.ts';
@@ -11,7 +12,7 @@ import { type PageRef, writeStation } from './write.ts';
 // The Job's schema is in schema.ts, which a list of Jobs imports without this Stage code.
 export * from './schema.ts';
 
-export interface SpotDeps {
+export interface SpotDeps extends Halt {
   gateway: Gateway;
   /** A station's picture from the key, by its page. */
   photo: (page: number) => Promise<Uint8Array>;
@@ -77,7 +78,8 @@ const RUNNERS: Record<SpotStage, (job: SpotJob, deps: SpotDeps) => Promise<SpotJ
 export const nextSpotStage = (job: SpotJob) => SPOT_STAGES.find((s) => !job.done.includes(s));
 
 /** Runs the remaining Stages in order and saves after each one; stops after `until` when given. */
-export async function runSpot(job: SpotJob, deps: SpotDeps, until?: SpotStage): Promise<SpotJob> {
+export async function runSpot(job: SpotJob, given: SpotDeps, until?: SpotStage): Promise<SpotJob> {
+  const deps = halting(given);
   let current = job;
   for (let stage = nextSpotStage(current); stage; stage = nextSpotStage(current)) {
     current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage](current, d))), done: [...current.done, stage] };

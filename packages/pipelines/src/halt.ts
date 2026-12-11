@@ -1,0 +1,46 @@
+import type { Gateway } from '@knowsis/ai/contract';
+
+/** What a Job's run takes to be halted: Pause and Stop abort it. */
+export interface Halt {
+  signal?: AbortSignal;
+}
+
+/**
+ * A Job's dependencies, halted when `signal` aborts: no model request is sent, the one in flight is given up through
+ * the provider call's own signal, an answer that arrives after it is dropped, and nothing more is saved. The run
+ * rejects at once, whatever the call is still waiting on. What finished Stages and a Stage's own progress saved before
+ * it stays, so the next turn continues from there.
+ */
+export function halting<D extends Halt & { gateway: Gateway; save: (job: never) => Promise<void> }>(deps: D): D {
+  const { signal, gateway } = deps;
+  if (!signal) return deps;
+  const ask = async <A>(own: AbortSignal | undefined, send: (signal: AbortSignal) => Promise<A>): Promise<A> => {
+    signal.throwIfAborted();
+    let halt!: () => void;
+    const halted = new Promise<never>((_, reject) => signal.addEventListener('abort', (halt = () => reject(signal.reason)), { once: true }));
+    let answer: A;
+    try {
+      answer = await Promise.race([send(own ? AbortSignal.any([signal, own]) : signal), halted]);
+    } catch (error) {
+      // A provider library words a cancelled call its own way; it is the halt all the same.
+      signal.throwIfAborted();
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', halt);
+    }
+    signal.throwIfAborted();
+    return answer;
+  };
+  const browse = gateway.browse?.bind(gateway);
+  return {
+    ...deps,
+    gateway: {
+      generate: (request) => ask(request.signal, (s) => gateway.generate({ ...request, signal: s })),
+      ...(browse ? { browse: (request) => ask(request.signal, (s) => browse({ ...request, signal: s })) } : {}),
+    } satisfies Gateway,
+    save: (async (job: never) => {
+      signal.throwIfAborted();
+      await deps.save(job);
+    }) as D['save'],
+  };
+}

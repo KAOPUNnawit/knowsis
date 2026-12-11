@@ -1,6 +1,7 @@
 import type { Gateway } from '@knowsis/ai/contract';
 import { logAnswers } from '../handout/job.ts';
 import { LectureSource } from '../handout/source.ts';
+import { type Halt, halting } from '../halt.ts';
 import { timeStage } from '../spent.ts';
 import { factcheckCase } from './factcheck.ts';
 import { CASE_STAGES, CaseJob, type CaseStage } from './schema.ts';
@@ -9,7 +10,7 @@ import { planCase, writeFlow, writeSlide } from './write.ts';
 // The Job's schema is in schema.ts, which a list of Jobs imports without this Stage code.
 export * from './schema.ts';
 
-export interface CaseDeps {
+export interface CaseDeps extends Halt {
   gateway: Gateway;
   pdf: (sourceId: string) => Promise<Uint8Array>;
   image: (sourceId: string, page: number, size?: 'view' | 'full') => Promise<Uint8Array>;
@@ -65,7 +66,8 @@ const RUNNERS: Record<CaseStage, (job: CaseJob, deps: CaseDeps) => Promise<CaseJ
 export const nextCaseStage = (job: CaseJob) => CASE_STAGES.find((s) => !job.done.includes(s));
 
 /** Runs the remaining Stages in order and saves after each one; stops after `until` when given. */
-export async function runCase(job: CaseJob, deps: CaseDeps, until?: CaseStage): Promise<CaseJob> {
+export async function runCase(job: CaseJob, given: CaseDeps, until?: CaseStage): Promise<CaseJob> {
+  const deps = halting(given);
   let current = job;
   for (let stage = nextCaseStage(current); stage; stage = nextCaseStage(current)) {
     current = { ...(await timeStage(current, stage, deps, (d) => RUNNERS[stage](current, d))), done: [...current.done, stage] };
