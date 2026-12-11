@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { type Browser, type Page, type TestInfo, expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect, everShown, geminiRouter, holdDatabase, silenceModels, spotKeyPdf } from './fixtures.ts';
+import { type Browser, type Page, type TestInfo, expect } from '@playwright/test';
+import { CORS, claudeJson, connect, everShown, geminiRouter, holdDatabase, lookAround, silenceModels, spotKeyPdf, test } from './fixtures.ts';
 
 test.setTimeout(120_000);
 // Building reads the key and draws every handout page before the first reply: about 3 s on an idle PC, far longer on a busy one.
@@ -222,6 +222,8 @@ test('reviews each flag against its picture or handout page, prints the decision
 
   // A new browser holds nothing, so the pictures and handout pages it prints come out of the ZIP.
   const fresh = await browser.newContext({ baseURL });
+  // Its tab, too, has chosen to look around without an AI, so the Library opens with no question over it (#411).
+  await lookAround(fresh);
   const other = await fresh.newPage();
   await recordPrints(other);
   await other.goto('#/library');

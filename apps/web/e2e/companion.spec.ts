@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { CORS, SIGNED_OUT, claudeJson, connect, openMenu } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { CORS, SIGNED_OUT, claudeJson, connect, openMenu, test } from './fixtures.ts';
 
 const ANALYSIS = {
   title: 'NS I tutoring',

@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { openMenu } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { openMenu, test } from './fixtures.ts';
 
 test('on a phone the menu is a slim bar: Home comes first, and Menu opens and closes the links', async ({ page }) => {
   test.skip(page.viewportSize()!.width >= 820, 'the sidebar is always open on a wide screen');

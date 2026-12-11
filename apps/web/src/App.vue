@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
-import { CONNECT, anyConnection, doing, preset } from './ai.ts';
+import { CONNECT, anyConnection, asking, doing, preset } from './ai.ts';
 import { APP, DIGESTED, KNOWSIS, PROMAX } from './brand.ts';
 import { detectCompanion, local } from './companion.ts';
-import { checkJudge, judging } from './judge.ts';
+import { checkJudge, judge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
 const router = useRouter();
 // The first screen's code comes first: the history and the Job store load once the router has that screen, so they
@@ -14,10 +14,43 @@ const drawn = ref(false);
 void first.then(() => (drawn.value = true));
 const RecentJobs = defineAsyncComponent(() => import('./components/RecentJobs.vue'));
 
-void detectCompanion();
+// A person signed in with ChatGPT has a Connection once the Companion has answered, so the question waits for it.
+const heard = ref(false);
+void detectCompanion().then(() => (heard.value = true));
 void checkJudge();
 
 const route = useRoute();
+// The question of how to connect an AI (#399) loads only when it is asked: it brings the gateway's connection test.
+const ConnectDialog = defineAsyncComponent(() => import('./components/ConnectDialog.vue'));
+// This tab chose to look around without an AI, so the question no longer opens by itself; a new tab asks again (#411).
+// One plain flag, nothing about a plan or a key. A browser that refuses storage asks again on each load.
+const LOOKING = 'knowsis.lookAround';
+const looking = ref(false);
+try {
+  looking.value = sessionStorage.getItem(LOOKING) === 'true';
+} catch {}
+function lookAround() {
+  looking.value = true;
+  try {
+    sessionStorage.setItem(LOOKING, 'true');
+  } catch {}
+}
+// The question belongs to the screen it is over, so leaving that screen closes it with no warning. With no AI
+// connected, every screen but Home and For MDCU asks on arrival, whatever brought the person there: a link, the menu,
+// Back, an address typed in or a reload. Not before the site has said whether this is a judge's session, whose AI is
+// Knowsis's, nor before the Companion has answered.
+watch([() => route.path, () => judge.state !== 'checking' && heard.value], ([path, ready], [left]) => {
+  if (path !== left) asking.value = false;
+  if (ready && !anyConnection.value && !looking.value && path !== '/' && path !== '/mdcu') asking.value = true;
+});
+// A link asks with ?connect on any screen. The address loses it, so a reload asks nothing more, and a person with a
+// Connection is not asked.
+watch([() => route.query.connect, () => judge.state], async ([asked, state]) => {
+  if (asked === undefined || state === 'checking') return;
+  const { connect: _, ...query } = route.query;
+  await router.replace({ query });
+  if (!anyConnection.value) asking.value = true;
+});
 // On a phone the sidebar is a bar with a Menu button. The menu closes when a link is chosen, on Escape, on a tap on the
 // screen below, when focus moves on to that screen, and when the browser goes back or forward. The first screen
 // finishing its load does not close it, so a menu opened meanwhile stays open.
@@ -176,6 +209,8 @@ watch(() => route.path, (path) => inGroup(path) && (groupOpen.value = true));
         </div>
       </div>
     </main>
+    <!-- One question, whatever asked it: arriving, ?connect, or the AI connections screen's button. -->
+    <ConnectDialog v-if="asking" :warn="!looking" @look-around="lookAround" @close="asking = false" />
   </div>
 </template>
 

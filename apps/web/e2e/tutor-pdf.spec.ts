@@ -1,6 +1,7 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
 import { LONG_LABEL } from '../../../packages/engines/src/deck/deck.fixture.ts';
 import { letters, printed, squash } from './deck/pdf.ts';
+import { test } from './fixtures.ts';
 
 test.setTimeout(120_000);
 

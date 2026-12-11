@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { openMenu } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { openMenu, test } from './fixtures.ts';
 
 // A mistyped or outdated link: an address the Studio has no screen for, at the top level, under a real screen, with a
 // query, in Thai, and long enough to need wrapping on a phone.

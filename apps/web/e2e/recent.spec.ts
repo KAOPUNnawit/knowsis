@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiRouter, openMenu } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiRouter, openMenu, test } from './fixtures.ts';
 
 const BUILT = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck'];
 const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };

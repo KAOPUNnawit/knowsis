@@ -1,5 +1,5 @@
-import { type Page, type Route, expect, test } from '@playwright/test';
-import { CORS, DECK, HEME_PLAN, claudeJson, connect, deckPdf, geminiJson, geminiRouter, openMenu } from './fixtures.ts';
+import { type Page, type Route, expect } from '@playwright/test';
+import { CORS, DECK, HEME_PLAN, claudeJson, connect, deckPdf, geminiJson, geminiRouter, openMenu, test } from './fixtures.ts';
 
 const PLANNER = 'https://api.anthropic.com/**';
 const NO_CREDIT = { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } };

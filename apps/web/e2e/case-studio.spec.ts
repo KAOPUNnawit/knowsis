@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { CORS, claudeJson, connect, deckPdf, everShown, geminiJson, holdDatabase, silenceModels } from './fixtures.ts';
+import { CORS, claudeJson, connect, deckPdf, everShown, geminiJson, holdDatabase, silenceModels, test } from './fixtures.ts';
 
 test.setTimeout(120_000);
 

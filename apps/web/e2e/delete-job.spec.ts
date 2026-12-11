@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { openMenu } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { openMenu, test } from './fixtures.ts';
 
 const FILES = { 'pdf:h-del1': [37, 80, 68, 70], 'full:h-del1:1': [1, 2, 3], 'view:h-del1:1': [4, 5] };
 const HANDOUT = {

@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { connect } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { connect, test } from './fixtures.ts';
 
 // A Lecture as stored: one logged call at a catalog price, and one Flag in its Lecture Format file.
 async function openStored(page: import('@playwright/test').Page, done: string[], spent: Record<string, number>) {
