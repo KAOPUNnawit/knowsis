@@ -1,0 +1,125 @@
+<script setup lang="ts">
+import { PROVIDERS } from '@knowsis/ai';
+import { computed, nextTick, onUnmounted, ref } from 'vue';
+import LocalReport from './LocalReport.vue';
+import { missing, roles, stuck } from '../ai.ts';
+import { APP_DOWNLOAD } from '../brand.ts';
+import { plan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
+import { detectCompanion, local } from '../companion.ts';
+import { FIRST_RUN, KEY_ROWS, type KeyProvider, drafts, report, save, saveLocal, setup, tests } from '../connections.ts';
+
+const emit = defineEmits<{ close: [] }>();
+
+// The question of how to connect an AI (#399). Each way drives the AI connections screen's own sign-in, local model and
+// key parts, and the dialog keeps nothing of its own.
+const WAYS = [
+  { id: 'chatgpt', name: 'Sign in with ChatGPT', who: 'For people with a paid ChatGPT plan, such as Plus or Pro. Needs the Knowsis App on this computer.' },
+  { id: 'local', name: PROVIDERS.local, who: 'For private or offline work. Needs a powerful computer, and making material can take a long time.' },
+  { id: 'key', name: 'An API key', who: 'For people with an API key from Anthropic, Google, OpenAI or OpenRouter.' },
+] as const;
+type Way = (typeof WAYS)[number];
+const connectEl = ref<HTMLDialogElement>();
+const way = ref<Way>();
+const keyFor = ref<KeyProvider>('anthropic');
+const tested = computed(() => (way.value?.id === 'local' ? 'local' : keyFor.value));
+const busy = computed(() => tests[tested.value] === 'testing');
+
+async function open() {
+  way.value = undefined;
+  await nextTick();
+  connectEl.value?.showModal();
+}
+defineExpose({ open });
+async function step(to: Way | undefined) {
+  const left = way.value;
+  way.value = to;
+  if (to?.id === 'chatgpt') void detectCompanion();
+  await nextTick();
+  connectEl.value?.querySelector<HTMLElement>(to ? 'h3' : `[data-way="${left?.id}"]`)?.focus();
+}
+// The Knowsis App started while the ChatGPT way waits for it is noticed when the person comes back to this page.
+const askAgain = () => way.value?.id === 'chatgpt' && !local.version && void detectCompanion();
+window.addEventListener('focus', askAgain);
+onUnmounted(() => window.removeEventListener('focus', askAgain));
+
+const done = computed(() => {
+  if (way.value?.id === 'chatgpt') return plan.usable;
+  const t = way.value && tests[tested.value];
+  return typeof t === 'object' && t.ok;
+});
+const and = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
+// The screen's own notes point at its Roles table; inside the dialog, the table is behind it.
+const planLine = computed(() => plan.note ?? (unplacedNote(roles.value) && 'Knowsis does not know this plan’s models yet, so Automatic gives them no Role. To use the plan, close this and pick one of its models for each Role in the Roles table.'));
+const doneLine = computed(() =>
+  missing.value.length
+    ? `Connected, but your Roles also run on ${and(missing.value)}, which ${missing.value.length > 1 ? 'are' : 'is'} not connected. Close this and connect ${missing.value.length > 1 ? 'them' : 'it'}, or pick another Preset.`
+    : stuck.value.length
+      ? `Connected, but nothing you connected can fill the ${and(stuck.value)} yet. Close this and pick a model in the Roles table, or connect another AI.`
+      : 'Connected. Knowsis can make a handout now.',
+);
+</script>
+
+<template>
+  <dialog ref="connectEl" class="sheet pad ask connect" aria-labelledby="connect-h" @close="emit('close')">
+    <div class="stack">
+      <h2 id="connect-h">How do you want to connect an AI?</h2>
+      <template v-if="!way">
+        <button v-for="(w, i) in WAYS" :key="w.id" class="way" type="button" :data-way="w.id" :autofocus="i === 0" @click="step(w)">
+          <b>{{ w.name }}</b><span class="meta">{{ w.who }}</span>
+        </button>
+        <div class="actions"><button class="btn btn-quiet" type="button" @click="connectEl?.close()">Not now</button></div>
+      </template>
+      <template v-else>
+        <h3 tabindex="-1">{{ way.name }}</h3>
+        <template v-if="way.id === 'chatgpt'">
+          <template v-if="local.checked && !local.version">
+            <p>The Knowsis App is not running on this computer. Download it for Windows and open it, then come back to this page. {{ FIRST_RUN }}</p>
+            <a class="btn" :href="APP_DOWNLOAD">Download the Knowsis App</a>
+          </template>
+          <p v-if="planLine" class="meta" role="status">{{ planLine }}</p>
+          <div class="actions">
+            <button v-if="plan.state === 'in'" class="btn" type="button" aria-label="Sign out of ChatGPT" @click="signOutPlan">Sign out</button>
+            <button v-else class="btn" type="button" :disabled="!local.version || plan.state === 'waiting'" @click="signInPlan">Continue with ChatGPT</button>
+          </div>
+        </template>
+        <form v-else-if="way.id === 'local'" @submit.prevent="saveLocal">
+          <p>Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow. The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.</p>
+          <label class="field">Model server address<input v-model="drafts.local" class="select mono" type="url" spellcheck="false" /></label>
+          <div class="actions"><button class="btn" type="submit" :disabled="busy">Save and test</button></div>
+          <LocalReport :report="report('local')" :setup="setup" />
+        </form>
+        <form v-else @submit.prevent="save(keyFor)">
+          <p>A Claude Pro or Google AI Pro plan does not include an API key: a key is made in the provider’s developer console and billed apart from the plan.</p>
+          <label class="field">Provider
+            <select v-model="keyFor" class="select">
+              <option v-for="row in KEY_ROWS" :key="row.provider" :value="row.provider">{{ PROVIDERS[row.provider] }}</option>
+            </select>
+          </label>
+          <label class="field">{{ PROVIDERS[keyFor] }} API key
+            <input v-model="drafts[keyFor]" class="select" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your API key" />
+          </label>
+          <div class="actions">
+            <a class="btn btn-quiet" :href="KEY_ROWS.find((r) => r.provider === keyFor)!.keysAt" target="_blank" rel="noopener">Get a key</a>
+            <button class="btn" type="submit" :disabled="busy || !drafts[keyFor]?.trim()">Save and test</button>
+          </div>
+          <p v-if="report(keyFor)" class="meta" role="status">{{ report(keyFor) }}</p>
+        </form>
+        <p v-if="busy && way.id !== 'chatgpt'" class="meta" role="status">Testing…</p>
+        <p v-if="done" class="done inset" role="status">{{ doneLine }}</p>
+        <div class="actions">
+          <button class="btn btn-quiet" type="button" @click="step(undefined)">Back</button>
+          <button class="btn" :class="{ 'btn-primary': done }" type="button" @click="connectEl?.close()">{{ done ? 'Done' : 'Close' }}</button>
+        </div>
+      </template>
+    </div>
+  </dialog>
+</template>
+
+<style scoped>
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.connect { width: min(520px, calc(100vw - 32px)); }
+.connect .meta { font-size: 13.5px; color: var(--ink-2); }
+.way { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border: 1px solid var(--rule-2); border-radius: 8px; background: var(--sheet); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.way:hover { border-color: var(--ink-2); }
+.field { display: flex; flex-direction: column; gap: 6px; }
+</style>
