@@ -125,15 +125,35 @@ test('the local way says what it needs before the person commits, and says when 
   await expect(localWay).not.toContainText('Knowsis App');
   await localWay.click();
 
+  // Nothing is assumed installed: the steps follow a failed test.
+  await expect(dialog(page)).toContainText('Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow.');
   await expect(dialog(page)).toContainText('The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.');
   await expect(dialog(page).getByLabel('Model server address')).toHaveValue('http://localhost:11434/v1');
   await dialog(page).getByRole('button', { name: 'Save and test' }).click();
   await expect(dialog(page).getByRole('status')).toContainText('No model server answered at that address');
+  // The same steps as the card (#402): Ollama, the Fully local Preset's models and Ollama's settings.
+  await expect(dialog(page).getByRole('link', { name: 'Download Ollama' })).toHaveAttribute('href', 'https://ollama.com/download');
+  await expect(dialog(page).getByText('ollama pull gpt-oss:20b')).toBeVisible();
+  await expect(dialog(page).getByText(/OLLAMA_CONTEXT_LENGTH/)).toBeVisible();
+  await expect(dialog(page)).toContainText('Then press Save and test again.');
   await expect(dialog(page).locator('.done')).toHaveCount(0);
   await dialog(page).getByRole('button', { name: 'Back' }).click();
   await expect(dialog(page).locator('.way')).toHaveCount(3);
   // The keyboard is back on the way it left.
   await expect(localWay).toBeFocused();
+});
+
+test('the local way shows how to let this page in when the model server refuses it', async ({ page }) => {
+  await noCompanion(page);
+  // Ollama answers 403 to a page whose address OLLAMA_ORIGINS does not name.
+  await page.route('http://localhost:11434/**', (route) => route.fulfill({ status: 403 }));
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Choose how to connect' }).click();
+  await dialog(page).getByRole('button', { name: /^Models on your computer/ }).click();
+  await dialog(page).getByRole('button', { name: 'Save and test' }).click();
+  await expect(dialog(page).getByText(/is running at that address, but it does not let this page talk to it/)).toBeVisible();
+  await expect(dialog(page).getByText(new RegExp(`OLLAMA_ORIGINS.*${new URL(page.url()).origin}`))).toBeVisible();
+  await expect(dialog(page).getByRole('link', { name: 'Download Ollama' })).toHaveCount(0);
 });
 
 test('the ChatGPT way offers the Knowsis App when no Companion answers', async ({ page }) => {
