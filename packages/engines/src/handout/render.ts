@@ -93,9 +93,19 @@ export const inline = (text: string) => escapeHtml(text.trim()).replace(/\[\[(.+
 // letters only, and it comes after Arial, so Latin text keeps the template's faces. Semibold text (600) uses the bold file.
 const THAI = 'IBM Plex Sans Thai';
 const THAI_RANGE = 'U+02D7, U+0303, U+0331, U+0E01-0E5B, U+200C-200D, U+25CC';
-const THAI_FACES = `/* ${THAI}: Copyright 2019 IBM Corp., under the SIL Open Font License 1.1 (https://openfontlicense.org) */\n${([[400, thai400], [700, thai700]] as const)
+const THAI_FACES = `/* ${THAI}: Copyright © 2017 IBM Corp. with Reserved Font Name "Plex", under the SIL Open Font License 1.1 (https://openfontlicense.org) */\n${([[400, thai400], [700, thai700]] as const)
   .map(([weight, url]) => `@font-face { font-family: "${THAI}"; font-weight: ${weight}; src: url("${url}") format("woff2"); unicode-range: ${THAI_RANGE} }\n`)
   .join('')}`;
+
+// A font held as data loads only when layout first meets a Thai letter, which can be inside the template's fit(). A page
+// measured with the fallback's narrower Thai and printed in this font lost its last lines with no "too long" mark. So
+// fit() waits for both faces, and still runs if one cannot load.
+const FIT_AFTER_THAI = `{
+  const faces = Promise.all([400, 700].map(weight => document.fonts.load(weight + ' 10pt "${THAI}"', 'ก')));
+  const measure = fit;
+  fit = () => { faces.then(() => measure(), () => measure()); };
+}
+`;
 
 const LETTERS = 'ABCDEFGH';
 /** The template's run of per-subject colour rules, which the Specialty profile's subjects replace. */
@@ -330,7 +340,7 @@ ${study}</head>
 ${pages.join('\n\n')}
 
 <script>
-${TEMPLATE_SCRIPT}</script>
+${TEMPLATE_SCRIPT}${FIT_AFTER_THAI}</script>
 ${studyScript}</body>
 </html>
 `;
