@@ -392,8 +392,9 @@ test.describe('a tab that has not chosen to look around', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     await expect(heading(page)).toBeFocused();
-    // One plain flag for this tab, nothing about a plan or a key.
-    expect(await page.evaluate(() => ({ ...sessionStorage }))).toEqual({ 'knowsis.lookAround': 'true' });
+    // One plain flag for this tab, nothing about a plan or a key. The router keeps its scroll places there too.
+    const kept = Object.entries(await page.evaluate(() => ({ ...sessionStorage }))).filter(([key]) => !key.startsWith('vue-router:'));
+    expect(Object.fromEntries(kept)).toEqual({ 'knowsis.lookAround': 'true' });
   });
 
   test('looking around ends the asking in this tab, after a reload too; the sidebar still asks; a new tab asks again', async ({ page, context }) => {
