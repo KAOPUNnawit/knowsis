@@ -176,6 +176,46 @@ describe('Thai text in the handout', () => {
     // The study page, which the ZIP holds and Publish puts online, is the same handout with the study layer.
     expect(renderHandout(doc, { profile: MDCU_MEDICINE, study: { css: '', js: '' } })).toContain(faces[0]![0]);
   });
+
+  // The template's fit() ran on load, which can come before a font held as data has loaded. A page measured with the
+  // fallback's narrower Thai and printed in this font lost its last lines, cut off with no "too long" mark.
+  it('fits its pages only after its Thai faces have loaded, and still fits them when a face cannot load', async () => {
+    const script = html.slice(html.lastIndexOf('<script>') + '<script>'.length, html.lastIndexOf('</script>'));
+    const run = (load: (font: string, text: string) => Promise<unknown>) => {
+      const seen = { fits: 0, asked: [] as string[][] };
+      const document = {
+        fonts: { load: (font: string, text: string) => (seen.asked.push([font, text]), load(font, text)) },
+        // fit() starts by asking for the pages; with none it does nothing more.
+        querySelectorAll: (selector: string) => ((seen.fits += selector === '.page' ? 1 : 0), []),
+        querySelector: () => null,
+      };
+      const fit = new Function('document', 'addEventListener', `${script}\nreturn fit;`)(document, () => {}) as () => void;
+      return { seen, fit };
+    };
+    const turn = () => new Promise((done) => setTimeout(done));
+
+    const loads: Array<() => void> = [];
+    const held = run(() => new Promise<void>((loaded) => loads.push(loaded)));
+    held.fit();
+    await turn();
+    expect(held.seen.asked).toEqual([['400 10pt "IBM Plex Sans Thai"', 'ก'], ['700 10pt "IBM Plex Sans Thai"', 'ก']]);
+    expect(held.seen.fits).toBe(0);
+    loads[0]!();
+    await turn();
+    expect(held.seen.fits).toBe(0);
+    loads[1]!();
+    await turn();
+    expect(held.seen.fits).toBe(1);
+    // A later call, as after the lecture PDF is placed, fits again.
+    held.fit();
+    await turn();
+    expect(held.seen.fits).toBe(2);
+
+    const broken = run(() => Promise.reject(new Error('no such face')));
+    broken.fit();
+    await turn();
+    expect(broken.seen.fits).toBe(1);
+  });
 });
 
 describe('spot stations', () => {
