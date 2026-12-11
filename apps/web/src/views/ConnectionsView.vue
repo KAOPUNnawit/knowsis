@@ -15,6 +15,7 @@ import {
 import type { Role } from '@knowsis/core';
 import { computed, reactive, ref, watch } from 'vue';
 import { AUTOMATIC, ai, choosePreset, preset, roles } from '../ai.ts';
+import { APP_DOWNLOAD } from '../brand.ts';
 import { plan, readPlan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
 import { local } from '../companion.ts';
 import { judge, judging, signIn, signOut } from '../judge.ts';
@@ -345,8 +346,10 @@ function status(provider: TestableProvider) {
               Official Sign in with ChatGPT; comes with the Knowsis App
             </span>
             <span v-if="planNote" class="meta" role="status">{{ planNote }}</span>
+            <span v-if="local.checked && !local.version" class="meta">The Knowsis App is not running on this computer. Download it for Windows and open it, then reload this page. The first time, Windows asks before it runs: choose More info, then Run anyway.</span>
           </div>
           <span :class="planStatus.cls">{{ planStatus.text }}</span>
+          <a v-if="local.checked && !local.version" class="btn" :href="APP_DOWNLOAD">Download the Knowsis App</a>
           <button v-if="plan.state === 'in'" class="btn" type="button" aria-label="Sign out of ChatGPT" @click="signOutPlan">Sign out</button>
           <button v-else class="btn" type="button" :disabled="!local.version || plan.state === 'waiting'" @click="signInPlan">Continue with ChatGPT</button>
         </div>
