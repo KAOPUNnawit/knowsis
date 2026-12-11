@@ -28,7 +28,7 @@ Knowsis Studio finds the Companion on its own and switches to the Knowsis App: l
 
 ## The download
 
-For a person with no Python, the Knowsis App is one program for Windows, `KnowsisApp.exe`, on the repository's [releases](https://github.com/kaopunnawit/knowsis/releases/latest). Opened with no arguments it serves as above and opens Knowsis Studio in the browser; with arguments it is `knowsis-companion` (`KnowsisApp.exe doctor`). It holds the speech-to-text extra and runs it on the processor: the NVIDIA libraries and the whisper.cpp builds are not inside it.
+For a person with no Python, the Knowsis App is one program for Windows, `KnowsisApp.exe`, on the repository's [releases](https://github.com/kaopunnawit/knowsis/releases/latest). Its icon is the Knowsis mark, from the Studio's home-screen picture. Opened with no arguments it serves as above and opens Knowsis Studio in the browser; with arguments it is `knowsis-companion` (`KnowsisApp.exe doctor`). It holds the speech-to-text extra and runs it on the processor: the NVIDIA libraries and the whisper.cpp builds are not inside it.
 
 `.github/workflows/app.yml` builds it with PyInstaller from `scripts/knowsis_app.py`, and checks that it serves and transcribes, on every pull request that touches the Companion. To publish a version, set it in `pyproject.toml` and `src/knowsis_companion/__init__.py`, merge, then push a tag of that name:
 

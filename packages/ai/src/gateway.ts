@@ -205,7 +205,9 @@ async function patiently<T>(send: () => Promise<T>): Promise<T> {
 }
 
 /** What to set Ollama's context to: 32,768 tokens holds the text of a long lecture, and a server already there needs more. */
-export const widenContext = (context = 0) => `For Ollama, quit it, set OLLAMA_CONTEXT_LENGTH=${Math.max(32_768, context * 2)}, start it again, then try again.`;
+/** The context to ask Ollama for: room for a long lecture, and at least twice what was too small. */
+export const widerContext = (context = 0) => Math.max(32_768, context * 2);
+export const widenContext = (context = 0) => `For Ollama, quit it, set OLLAMA_CONTEXT_LENGTH=${widerContext(context)}, start it again, then try again.`;
 
 /** How many tokens Ollama reads at a time with a model it has loaded. Other servers do not say. */
 export async function ollamaContext(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch): Promise<number | undefined> {

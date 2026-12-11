@@ -58,6 +58,23 @@ test('says a local server is not running in plain language', async ({ page }) =>
   await page.goto('#/connections');
   await page.getByRole('button', { name: 'Save and test' }).click();
   await expect(page.getByText(/No model server answered at that address/)).toBeVisible();
+  // The card then says what this computer still needs: Ollama, the Fully local Preset's models and Ollama's settings.
+  await expect(page.getByRole('link', { name: 'Download Ollama' })).toHaveAttribute('href', 'https://ollama.com/download');
+  await expect(page.getByText('ollama pull gpt-oss:20b')).toBeVisible();
+  await expect(page.getByText(/OLLAMA_CONTEXT_LENGTH/)).toBeVisible();
+});
+
+test('says a local server that refuses this page is running, and how to let the page in', async ({ page }) => {
+  // Ollama answers 403 to a page whose address OLLAMA_ORIGINS does not name.
+  await page.route('http://localhost:11434/**', (route) => route.fulfill({ status: 403 }));
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Save and test' }).click();
+  await expect(page.getByText(/is running at that address, but it does not let this page talk to it/)).toBeVisible();
+  await expect(page.getByText(new RegExp(`OLLAMA_ORIGINS.*${new URL(page.url()).origin}`))).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download Ollama' })).toHaveCount(0);
+  await expect(page.getByText(/ollama pull/)).toHaveCount(0);
+  // The commands wrap inside the card, also at a phone's width.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('fits the screen without sideways scrolling', async ({ page }) => {

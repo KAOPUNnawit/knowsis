@@ -9,6 +9,7 @@ import {
   SAME_FAMILY_WARNING,
   describeChoice,
   findModel,
+  localSetup,
   testConnection,
   verifierFamily,
 } from '@knowsis/ai';
@@ -101,7 +102,7 @@ async function saveLocal() {
   try {
     new URL(address);
   } catch {
-    tests.local = { ok: false, problem: 'not-running', message: 'That address is not a web address. Try http://localhost:11434/v1' };
+    tests.local = { ok: false, problem: 'unknown', message: 'That address is not a web address. Try http://localhost:11434/v1' };
     return;
   }
   ai.connections.local = { baseURL: address };
@@ -126,6 +127,18 @@ function report(provider: TestableProvider): string | undefined {
   const found = t.models ? `; ${t.models.length} models found` : '';
   return `${t.model} answered in ${(t.ms / 1000).toFixed(1)} s${found}`;
 }
+
+// What this computer still needs for local models, with the commands for its own system and this page's own address.
+const UA = navigator.userAgent;
+// A phone's own user agent names Mac or Linux too, and Ollama does not run on it.
+const SYSTEM = /Android|iPhone|iPad/.test(UA) ? 'other' : /Windows/.test(UA) ? 'windows' : /Mac/.test(UA) ? 'mac' : 'linux';
+const setup = computed(() => {
+  const t = tests.local;
+  if (!t || t === 'testing') return undefined;
+  const steps = localSetup(t, { origin: location.origin, system: SYSTEM });
+  // A server that works may be meant for another Preset, so its missing models are an offer, not a fault.
+  return steps.length ? { steps, title: t.ok ? 'The Fully local Preset uses models this server does not have. With Ollama:' : 'What this computer still needs, with Ollama:' } : undefined;
+});
 
 const github = reactive<{ state: 'testing' | 'ok' | 'bad' | undefined; message: string | undefined }>({ state: undefined, message: undefined });
 async function testGithub() {
@@ -364,6 +377,17 @@ function status(provider: TestableProvider) {
               <button class="btn" type="submit">Save and test</button>
             </form>
             <span v-if="report('local')" class="meta" role="status">{{ report('local') }}</span>
+            <div v-if="setup" class="setup small">
+              <span>{{ setup.title }}</span>
+              <ol>
+                <li v-for="step in setup.steps" :key="step.text">
+                  {{ step.text }}
+                  <a v-if="step.link" :href="step.link.href" target="_blank" rel="noopener">{{ step.link.text }}</a>
+                  <code v-for="line in step.commands" :key="line" class="mono">{{ line }}</code>
+                </li>
+              </ol>
+              <span>Then press Save and test again.</span>
+            </div>
           </div>
           <span :class="status('local').cls">{{ status('local').text }}</span>
           <button v-if="ai.connections.local" class="btn" type="button" @click="remove('local')">Forget</button>
@@ -434,4 +458,7 @@ function status(provider: TestableProvider) {
 .notes { display: flex; flex-direction: column; gap: 16px; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .small { font-size: 13.5px; }
+.setup { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.setup ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.setup code { display: block; margin-top: 4px; padding: 6px 10px; background: var(--inset); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
 </style>

@@ -22,15 +22,15 @@ import {
   toVtt,
   youtubeId,
 } from '@knowsis/pipelines';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
 import HowItWorks from '../components/HowItWorks.vue';
 import RunControls from '../components/RunControls.vue';
 import { gateway, roles } from '../ai.ts';
-import { APP, APP_DOWNLOAD } from '../brand.ts';
+import { APP, APP_DOWNLOAD, DIGESTED } from '../brand.ts';
 import { download, printDocument } from '../files.ts';
-import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
+import { detectCompanion, local, splitBrowsers, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
 import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, unlessDeleted, updateJob } from '../jobs.ts';
 import { followRun, haltRun, halts, runOnce } from '../runs.ts';
@@ -55,7 +55,15 @@ const localFile = ref<File>();
 /** The Companion's fetch or transcription in progress; Stop ends it there too, and the screen then says so. */
 const fetching = ref<AbortController>();
 const halted = ref(false);
+// The first list's choice: none, one of the common browsers, or OTHER, which opens the second list.
 const browser = ref('');
+const otherBrowser = ref('');
+// Not a name a browser could have, so no browser a Companion names can be taken for it.
+const OTHER = '*';
+const browsers = computed(() => splitBrowsers(local.capabilities?.cookieBrowsers));
+/** The browser whose sign-in the fetch uses; undefined while "Other browsers…" has no browser chosen. */
+const signIn = computed(() => (browser.value === OTHER ? otherBrowser.value || undefined : browser.value));
+watch(browser, () => (otherBrowser.value = ''));
 const handouts = ref<Array<{ id: string; title: string; terms: string[] }>>([]);
 const handoutId = ref('');
 const sources = ref<Array<{ id: string; title: string }>>([]);
@@ -142,7 +150,7 @@ async function startLink() {
   halted.value = false;
   try {
     busy.value = 'Asking the Companion to fetch the link…';
-    const got = await transcribeLink(link.value.trim(), browser.value || undefined, (fraction, message) => {
+    const got = await transcribeLink(link.value.trim(), signIn.value || undefined, (fraction, message) => {
       busy.value = message;
       progress.value = fraction * 0.8;
     }, halt.signal);
@@ -312,8 +320,8 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
 <template>
   <header class="head">
     <div>
-      <p class="crumbs"><span>Lecture</span><template v-if="job"><span>/</span><span>{{ job.channel ?? (job.source === 'file' ? 'Companion' : 'YouTube') }}</span></template></p>
-      <h1>{{ lecture?.source.title ?? job?.title ?? 'Lecture' }}</h1>
+      <p class="crumbs"><span>{{ DIGESTED }}</span><template v-if="job"><span>/</span><span>{{ job.channel ?? (job.source === 'file' ? 'Companion' : 'YouTube') }}</span></template></p>
+      <h1>{{ lecture?.source.title ?? job?.title ?? DIGESTED }}</h1>
       <p class="lede">
         <template v-if="job">
           <template v-if="job.source === 'file'">{{ job.url }} · {{ t(job.durationSec) }} · transcribed on this computer by the Companion</template>
@@ -367,11 +375,20 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         <span>Sign-in to use</span>
         <select v-model="browser" class="select">
           <option value="">None: the link is public</option>
-          <option v-for="b in local.capabilities?.cookieBrowsers" :key="b" :value="b">Use my {{ browserName(b) }} sign-in</option>
+          <option v-for="b in browsers.common" :key="b" :value="b">Use my {{ browserName(b) }} sign-in</option>
+          <option v-if="browsers.others.length" :value="OTHER">Other browsers…</option>
         </select>
         <span class="muted small">For a video that plays only while you are signed in. The Companion reads that browser’s sign-in on this computer and never sends it anywhere else.</span>
       </label>
-      <button class="btn btn-primary" type="button" :disabled="!link.trim() || !!busy" @click="startLink">Start: fetch and transcribe on this computer</button>
+      <div v-if="browser === OTHER" class="field">
+        <span id="other-browsers">Other browsers</span>
+        <select v-model="otherBrowser" class="select" aria-labelledby="other-browsers" aria-describedby="other-browsers-hint">
+          <option value="" disabled>Choose a browser</option>
+          <option v-for="b in browsers.others" :key="b" :value="b">Use my {{ browserName(b) }} sign-in</option>
+        </select>
+        <span id="other-browsers-hint" class="muted small">Choose the browser you are signed in with. Start waits until you do.</span>
+      </div>
+      <button class="btn btn-primary" type="button" :disabled="!link.trim() || !!busy || signIn === undefined" @click="startLink">Start: fetch and transcribe on this computer</button>
     </div>
     <div v-if="local.version" class="field local">
       <span>Or a lecture file, transcribed on this computer ({{ APP }})</span>
