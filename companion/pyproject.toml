@@ -1,6 +1,6 @@
 [project]
 name = "knowsis-companion"
-version = "0.1.0"
+version = "0.1.1"
 description = "Knowsis Companion: any-source video, local speech-to-text for Thai lectures with English terms, PDFs and publishing for the Knowsis App."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,7 +29,8 @@ asr = ["faster-whisper>=1.1", "huggingface_hub>=0.24"]
 nvidia = ["nvidia-cublas-cu12"]
 dev = ["pytest>=8", "ruff>=0.6"]
 # Builds the Knowsis App's download (.github/workflows/app.yml).
-app = ["pyinstaller>=6.11"]
+# Pillow lets PyInstaller make the program's icon from the Studio's home-screen picture.
+app = ["pyinstaller>=6.11", "pillow>=10"]
 
 [project.scripts]
 knowsis-companion = "knowsis_companion.cli:main"
