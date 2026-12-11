@@ -14,21 +14,26 @@ export const stoppedField = z.iso.datetime().optional().catch(undefined);
 
 /**
  * A Job's dependencies, halted when `signal` aborts: no model request is sent, the one in flight is given up through
- * the provider call's own signal, an answer that arrives after it is dropped, and nothing more is saved. What finished
- * Stages and a Stage's own progress saved before it stays, so the next turn continues from there.
+ * the provider call's own signal, an answer that arrives after it is dropped, and nothing more is saved. The run
+ * rejects at once, whatever the call is still waiting on. What finished Stages and a Stage's own progress saved before
+ * it stays, so the next turn continues from there.
  */
 export function halting<D extends Halt & { gateway: Gateway; save: (job: never) => Promise<void> }>(deps: D): D {
   const { signal, gateway } = deps;
   if (!signal) return deps;
   const ask = async <A>(own: AbortSignal | undefined, send: (signal: AbortSignal) => Promise<A>): Promise<A> => {
     signal.throwIfAborted();
+    let halt!: () => void;
+    const halted = new Promise<never>((_, reject) => signal.addEventListener('abort', (halt = () => reject(signal.reason)), { once: true }));
     let answer: A;
     try {
-      answer = await send(own ? AbortSignal.any([signal, own]) : signal);
+      answer = await Promise.race([send(own ? AbortSignal.any([signal, own]) : signal), halted]);
     } catch (error) {
       // A provider library words a cancelled call its own way; it is the halt all the same.
       signal.throwIfAborted();
       throw error;
+    } finally {
+      signal.removeEventListener('abort', halt);
     }
     signal.throwIfAborted();
     return answer;

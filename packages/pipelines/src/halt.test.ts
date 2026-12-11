@@ -1,5 +1,5 @@
-import { type GenerateRequest, recordedGateway } from '@knowsis/ai';
-import { describe, expect, it } from 'vitest';
+import { type Gateway, type GenerateRequest, PRESETS, createGateway, recordedGateway } from '@knowsis/ai';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newCaseJob, runCase } from './case/job.ts';
 import { newDeckJob, runDeck } from './deck/job.ts';
 import { type HandoutJob, newHandoutJob, runHandout } from './handout/job.ts';
@@ -92,6 +92,51 @@ describe('a lecture paused while a window is transcribed', () => {
     await expect(runLecture(kept.job!, { gateway: again, save })).rejects.toThrow('No recorded reply left for task "lecture.analyze"');
     expect(again.calls.map((c) => c.task)).toEqual(['lecture.transcribe', 'lecture.analyze']);
     expect(kept.job!.windowsDone).toBe(2);
+  });
+});
+
+describe('a lecture paused while its model call waits (#416)', () => {
+  afterEach(() => void vi.useRealTimers());
+  const job = () => newLectureJob({ id: 'l-2', url: 'https://www.youtube.com/watch?v=QYNaUkXtS-E', title: 'CVS EP.1', durationSec: 1000 });
+
+  it('settles at once while the gateway waits out a rate limit, sends nothing more and saves nothing', async () => {
+    vi.useFakeTimers();
+    const best = PRESETS.find((p) => p.id === 'best')!;
+    const sent: string[] = [];
+    // A free Gemini key over its per-minute limit; as in a browser, a cancelled request is never sent.
+    const limit = { error: { code: 429, message: 'Quota exceeded for quota metric per minute', status: 'RESOURCE_EXHAUSTED', details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '30s' }] } };
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      init?.signal?.throwIfAborted();
+      sent.push(String(input));
+      return new Response(JSON.stringify(limit), { status: 429, headers: { 'content-type': 'application/json' } });
+    }) as typeof globalThis.fetch;
+    const gateway = createGateway({ connections: { google: { apiKey: 'AIza-test' } }, roles: best.roles, fallbacks: best.fallbacks, fetch });
+    const pause = new AbortController();
+    const { kept, save } = store<LectureJob>();
+    let settled = Number.NaN;
+    const run = runLecture(job(), { gateway, save, signal: pause.signal })
+      .then(() => undefined, (e: unknown) => e)
+      .finally(() => void (settled = Date.now()));
+    // The AI SDK's own three tries; then the gateway waits Gemini's 30 s.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sent).toHaveLength(3);
+    const paused = Date.now();
+    pause.abort();
+    await vi.runAllTimersAsync();
+    expect(await run).toMatchObject(halted);
+    expect(settled - paused).toBe(0);
+    expect(sent).toHaveLength(3);
+    expect(kept.saves).toBe(0);
+  });
+
+  it('settles at once even while the call waits on something its signal does not reach', async () => {
+    const pause = new AbortController();
+    const { kept, save } = store<LectureJob>();
+    const gateway: Gateway = { generate: () => (queueMicrotask(() => pause.abort()), new Promise(() => {})) };
+    const run = runLecture(job(), { gateway, save, signal: pause.signal }).catch((e: unknown) => e);
+    const outcome = await Promise.race([run, new Promise((resolve) => setTimeout(() => resolve('still running a second after the pause'), 1000))]);
+    expect(outcome).toMatchObject(halted);
+    expect(kept.saves).toBe(0);
   });
 });
 

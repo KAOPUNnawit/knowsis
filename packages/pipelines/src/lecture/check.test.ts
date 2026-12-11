@@ -151,6 +151,34 @@ describe('tutor check against the linked handout', () => {
     expect(done.lecture!.flags.map((f) => f.id)).toEqual(['issue-1', 'flag-s1', 'flag-s5']);
   });
 
+  it('paused while a statement the verifier left out is asked for again, keeps the first ask’s Verdicts, as after a failure (#416)', async () => {
+    // The verifier leaves s4 out of the request for page 3, so it is asked for again; that second ask is stopped.
+    const leaving = (req: GenerateRequest<unknown>) => ({ verdicts: verify(req).verdicts.filter((v) => !(v.claim === 's4' && texts(req).includes('claim s1'))) });
+    const stopped = async (by: 'pause' | 'failure') => {
+      const pause = new AbortController();
+      const saved: LectureJob[] = [];
+      let requests = 0;
+      const gateway = recordedGateway({
+        'lecture.check': [listing],
+        'factcheck.evidence': (req) => {
+          if (++requests === 2 && by === 'failure') throw new Error('The verifier went offline.');
+          if (requests === 2) pause.abort();
+          return leaving(req);
+        },
+      });
+      const run = checkAgainstHandout(session(), handout, { gateway, save: async (j) => void saved.push(j), signal: pause.signal });
+      await expect(run).rejects.toMatchObject(by === 'pause' ? { name: 'AbortError' } : { message: 'The verifier went offline.' });
+      const job = saved.at(-1)!;
+      // Continue: no listing is left in this gateway.
+      const retry = recordedGateway({ 'factcheck.evidence': verify });
+      await checkAgainstHandout(job, handout, { gateway: retry, save: async () => {} });
+      return { kept: job.check!.verdicts.map((v) => v.claimId), logged: job.log.length, asked: retry.calls.map((c) => [...texts(c).matchAll(/claim (s\d+)/g)].map((m) => m[1]).join()) };
+    };
+    const afterFailure = await stopped('failure');
+    expect(afterFailure).toMatchObject({ kept: ['s1'], asked: ['s2', 's4', 's5'] });
+    expect(await stopped('pause')).toEqual(afterFailure);
+  });
+
   it('asks again at once for a statement the verifier left out, flags it high when left out again, and asks no third time on a retry (#245)', async () => {
     const leaving = (req: GenerateRequest<unknown>) => ({ verdicts: verify(req).verdicts.filter((v) => v.claim !== 's2') });
     const gateway = recordedGateway({ 'lecture.check': [listing], 'factcheck.evidence': leaving });
