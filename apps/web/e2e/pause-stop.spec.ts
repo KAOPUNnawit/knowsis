@@ -36,6 +36,8 @@ async function seed(page: Page, jobs: Array<[string, Record<string, unknown>]>) 
     }
   }, jobs as never);
 }
+/** Opens a screen inside the loaded Studio, as a link does. */
+const go = (page: Page, hash: string) => page.evaluate((to) => (location.hash = to), hash);
 const stored = (kind: Kind, id: string, extra: object = {}): [string, Record<string, unknown>] => [JOBS[kind].save, { id, kind, createdAt: at, reviews: [], log: [], ...JOBS[kind].job, ...extra }];
 
 /** Holds every model request; `release()` answers the oldest one held with a refusal. Counts the requests sent. */
@@ -58,7 +60,7 @@ for (const kind of Object.keys(JOBS) as Kind[]) {
     await connect(page);
     // Another Job, so Home's Continue rows are drawn.
     await seed(page, [stored(kind, 'x-1'), stored('deck', 'y-1', { course: 'Neuro I', createdAt: '2026-12-10T10:00:00.000Z' })]);
-    await page.goto(`#/${screen}?job=x-1`);
+    await go(page, `#/${screen}?job=x-1`);
     const resume = page.getByRole('button', { name: /^Continue/ });
     const pause = page.getByRole('button', { name: `Pause ${title}` });
     const stop = page.getByRole('button', { name: `Stop ${title}` });
@@ -97,12 +99,12 @@ for (const kind of Object.keys(JOBS) as Kind[]) {
     expect(models.asked).toBe(2);
 
     // Home offers the other Job to continue, not the stopped one.
-    await page.goto('#/');
+    await go(page, '#/');
     await expect(page.getByRole('link', { name: 'Open Neuro I' })).toBeVisible();
     await expect(page.getByRole('link', { name: `Open ${title}` })).toHaveCount(0);
 
     // Starting it again from its screen clears the mark: the run ends in the refusal, and the button says Continue.
-    await page.goto(`#/${screen}?job=x-1`);
+    await go(page, `#/${screen}?job=x-1`);
     await again.click();
     await expect.poll(() => models.asked).toBe(3);
     models.release();
@@ -118,15 +120,14 @@ test('the Library pauses and stops a running Job and a running batch', async ({ 
   await connect(page);
   const queued = (id: string, title: string, minute: number) => stored('handout', id, { title, batch: 'b-1', createdAt: `2026-12-11T10:0${minute}:00.000Z` });
   await seed(page, [queued('h-1', 'lecture-01', 1), queued('h-2', 'lecture-02', 2), stored('deck', 'd-1')]);
-  await page.reload();
   const batch = page.locator('.row').filter({ hasText: 'Batch of 2 handouts' });
   const row = (title: string) => page.locator('.row').filter({ has: page.getByText(title, { exact: true }) });
 
   // A deck runs from its screen; its Library row stops it.
-  await page.goto('#/tutoring?job=d-1');
+  await go(page, '#/tutoring?job=d-1');
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect.poll(() => models.asked).toBe(1);
-  await page.goto('#/library');
+  await go(page, '#/library');
   await row('CVS I').getByRole('button', { name: 'Stop CVS I' }).click();
   await expect(page.getByRole('status').filter({ hasText: /^Stopped/ })).toHaveCount(1);
   await expect(row('CVS I').getByRole('button', { name: 'Stop CVS I' })).toHaveCount(0);
