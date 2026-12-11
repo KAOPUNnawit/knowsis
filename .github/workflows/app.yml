@@ -15,6 +15,7 @@ permissions:
 jobs:
   windows:
     name: Windows download (build, run)
+    if: false # (verify) proven in run 1
     runs-on: windows-latest
     defaults:
       run:
@@ -163,18 +164,28 @@ jobs:
           name: KnowsisApp-mac
           path: ${{ runner.temp }}/dl
       - name: P1 a downloaded .dmg, Gatekeeper, signature, contents
+        timeout-minutes: 8
         run: bash .github/verify-426/gatekeeper.sh
       - name: P2 opened by LaunchServices, a real browser, second launches
+        timeout-minutes: 6
         run: bash .github/verify-426/launch.sh
       - name: P6 the frozen sign-in pieces and webbrowser
+        timeout-minutes: 6
         run: bash .github/verify-426/frozen.sh
-      - name: P4 path with spaces, -psn_, the Open Knowsis Studio button
+      - name: P4 path with spaces, -psn_, the Open Knowsis Studio button, About
+        timeout-minutes: 4
         run: bash .github/verify-426/button.sh
       - name: P5 port held by another program
+        timeout-minutes: 4
         run: bash .github/verify-426/port.sh
       - name: P3 Quit and close while transcribing
+        timeout-minutes: 12
         run: bash .github/verify-426/busy.sh
+      - name: P8 hidden behind the browser (App Nap), and doctor
+        timeout-minutes: 12
+        run: bash .github/verify-426/nap.sh
       - name: P7 no screen
+        timeout-minutes: 4
         run: bash .github/verify-426/noscreen.sh
       - if: always()
         uses: actions/upload-artifact@v4
@@ -182,8 +193,43 @@ jobs:
           name: verify-426-shots
           path: ${{ runner.temp }}/shots
 
+  probe-14:
+    name: (verify) the Mac App on macOS 14
+    needs: macos
+    runs-on: macos-14
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - uses: actions/download-artifact@v4
+        with:
+          name: KnowsisApp-mac
+          path: ${{ runner.temp }}/dl
+      - name: P1 a downloaded .dmg on macOS 14
+        timeout-minutes: 8
+        run: bash .github/verify-426/gatekeeper.sh
+      - name: P4 the window, the button, About, close on macOS 14
+        timeout-minutes: 4
+        run: bash .github/verify-426/button.sh
+      - name: P5 port held on macOS 14
+        timeout-minutes: 4
+        run: bash .github/verify-426/port.sh
+      - name: P8 transcription and App Nap on macOS 14, and doctor
+        timeout-minutes: 12
+        run: bash .github/verify-426/nap.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-426-shots-14
+          path: ${{ runner.temp }}/shots
+
   release:
     name: Release (a tag) (verify, dry)
+    if: false # (verify) proven in run 1
     needs: [windows, macos]
     runs-on: ubuntu-latest
     permissions:
