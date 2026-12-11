@@ -7,5 +7,6 @@ export { HandoutJob, PLAN_WAIT, STAGES, nextStage, waitingFor } from './handout/
 export { stationId } from './handout/spots.ts';
 export { LECTURE_STAGES, LectureJob } from './lecture/schema.ts';
 export { Workspace } from './playground/workspace.ts';
+export { unresolved } from './references.ts';
 export { jobNumbers } from './spent.ts';
 export { SPOT_STAGES, SpotJob } from './spot/schema.ts';

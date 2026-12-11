@@ -1,5 +1,6 @@
 import { recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
+import { unresolved } from '../references.ts';
 import type { SpotItem } from '../spot/station.ts';
 import { HandoutJob, runHandout } from './job.ts';
 import type { PaperFile, PoolItem } from './papers.ts';
@@ -123,6 +124,24 @@ describe('where a station prints', () => {
         { stem: 'Identify structure 2', options: ['A', 'B'], answer: 'A', explanation: '' },
       ],
     });
+  });
+});
+
+describe('the stations the papers Stage places (#369)', () => {
+  it('sit only on topics the plan has, so the Job imports again once exported', async () => {
+    const job = HandoutJob.parse({
+      id: 'h-1', kind: 'handout', title: 'T', createdAt: '2026-12-07T00:00:00.000Z', done: ['inventory', 'plan'],
+      source: { id: 'h-1', name: 'T.pdf', pageCount: 2, pages: [1, 2].map((p) => ({ page: p, text: '', landscape: true })) },
+      numbering: { source: 'pages', labels: {}, unreadable: [], doubts: [] },
+      plan: { lecture: null, topics: [{ title: 'One', from: 1, to: 1 }, { title: 'Two', from: 2, to: 2 }], skipped: [] },
+      pages: [null, null],
+      papers: [key('p1', 'AC79', [station(2, item('1', ['First nerve', 'Second nerve'], 'B')), station(3, item('2', ['First artery', 'Second artery'], 'A'))])],
+    });
+    const gateway = recordedGateway({ 'handout.spots': [{ stations: [{ station: 1, topic: 2 }, { station: 2, topic: 7 }] }] });
+    const none = async () => new Uint8Array();
+    const done = await runHandout(job, { gateway, pdf: none, image: none, save: async () => {} }, 'papers');
+    expect(done.spots.map((s) => [s.name, s.topic])).toEqual([['Spot 1', 2]]);
+    expect(unresolved(done)).toBeUndefined();
   });
 });
 

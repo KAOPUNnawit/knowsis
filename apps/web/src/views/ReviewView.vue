@@ -32,6 +32,8 @@ const selected = ref<string>();
 const busy = ref<string>();
 
 const waiting = (j: HandoutJob) => j.flags.filter((f) => !j.reviews.some((r) => r.flagId === f.id)).length;
+// The handout is drawn from its numbering and topic plan. A handout opened at its own address before its plan Stage has neither (#369).
+const drawable = computed(() => Boolean(job.value?.numbering && job.value.plan));
 
 onMounted(async () => {
   const id = typeof route.query.job === 'string' ? route.query.job : undefined;
@@ -78,7 +80,7 @@ async function decide(review: Review) {
 const preview = ref<string>();
 const frame = ref<HTMLIFrameElement>();
 async function renderPreview() {
-  if (!job.value) return;
+  if (!job.value || !drawable.value) return;
   const urls = new Map<number | string, string>();
   for (const [name, key] of pictures(job.value)) {
     const url = await fileUrl(key);
@@ -225,7 +227,7 @@ async function downloadZip() {
 </script>
 
 <template>
-  <template v-if="job">
+  <template v-if="job && drawable">
     <header class="head" :data-subject="job.subject">
       <div>
         <p class="crumbs"><RouterLink to="/handout">{{ PROMAX }}</RouterLink><span>/</span><span>Review</span></p>
@@ -318,8 +320,9 @@ async function downloadZip() {
   </template>
   <section v-else class="sheet pad stack">
     <h1>Review</h1>
-    <p class="muted">No handout is waiting for review. Flags appear here after a handout’s fact-check.</p>
-    <RouterLink class="btn" to="/handout">Go to {{ PROMAX }}</RouterLink>
+    <p v-if="job" class="muted">“{{ job.title }}” has no topic plan yet, so there is no handout to draw or review. Its Flags appear here after its fact-check.</p>
+    <p v-else class="muted">No handout is waiting for review. Flags appear here after a handout’s fact-check.</p>
+    <RouterLink class="btn" :to="job ? { path: '/handout', query: { job: job.id } } : '/handout'">Go to {{ PROMAX }}</RouterLink>
   </section>
 </template>
 
