@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiJson, geminiRouter, openMenu } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, connect, deckPdf, geminiJson, geminiRouter, openMenu, test } from './fixtures.ts';
 
 test.setTimeout(90_000);
 

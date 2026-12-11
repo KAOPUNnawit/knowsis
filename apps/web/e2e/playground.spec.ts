@@ -1,9 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, extname, join } from 'node:path';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { CORS, claudeJson, connect, holdDatabase } from './fixtures.ts';
+import { CORS, claudeJson, connect, holdDatabase, test } from './fixtures.ts';
 
 interface Reply { write: Array<{ path: string; content: string }>; remove?: string[]; libraries?: string[]; summary: string }
 

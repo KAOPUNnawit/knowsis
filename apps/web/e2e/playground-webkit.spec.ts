@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { CORS, claudeJson, connect, test } from './fixtures.ts';
 
 // WebKit hides the errors of an inline script in a sandboxed frame, so this runs there as well as in Chromium.
 test('the Playground shows the real message of an error in a script file, an inline script and a timer', async ({ page }) => {

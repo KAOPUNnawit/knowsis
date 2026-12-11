@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
-import { openMenu } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { openMenu, test } from './fixtures.ts';
 
 type Data = { collections: Array<{ id: string; title: string; when: string; url: string }>; examples: Array<{ kind: string }> };
 const DATA = JSON.parse(readFileSync(new URL('../../../data/gallery.json', import.meta.url), 'utf8')) as Data;

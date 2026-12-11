@@ -1,6 +1,33 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { Browser, Fixtures, Page, PlaywrightTestArgs, PlaywrightTestOptions } from '@playwright/test';
+import { type Browser, type BrowserContext, type Fixtures, type Page, type PlaywrightTestArgs, type PlaywrightTestOptions, test as base } from '@playwright/test';
+
+/** What App.vue keeps in sessionStorage once a tab chooses to look around without an AI (#411). */
+export const LOOKING = 'knowsis.lookAround';
+
+/** Every page `context` opens is a tab that already chose to look around without an AI, as a person's would be. */
+export const lookAround = (context: BrowserContext) =>
+  context.addInitScript((key) => {
+    try {
+      sessionStorage.setItem(key, 'true');
+    } catch {
+      // A page with no storage of its own, such as about:blank, is no screen of the Studio.
+    }
+  }, LOOKING);
+
+/**
+ * The screen tests' `test`. With no AI connected, every screen but Home and For MDCU asks how to connect one on arrival
+ * (#411). Each test's tab has already chosen to look around, so a test opens the screens it tests as it did before; a
+ * test of the question itself says `test.use({ lookedAround: false })`. A context a test makes itself is a new visit,
+ * which asks: `lookAround` tells it otherwise.
+ */
+export const test = base.extend<{ lookedAround: boolean }>({
+  lookedAround: [true, { option: true }],
+  context: async ({ context, lookedAround }, use) => {
+    if (lookedAround) await lookAround(context);
+    await use(context);
+  },
+});
 
 /** A landscape lecture deck: a title page with no number, then slides 2–4 and 6–9 (slide 5 was hidden before export). */
 export const DECK = [

@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { openMenu } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { openMenu, test } from './fixtures.ts';
 
 // The modules Home does not need to draw: the Job store, the Pipelines' barrel and the model gateway with its provider libraries.
 const LATER = /\/src\/jobs\.ts|\/packages\/pipelines\/src\/index\.ts|\/packages\/ai\/src\/gateway\.ts/;

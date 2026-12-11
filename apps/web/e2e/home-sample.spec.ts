@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { type Page, type Route, expect, test } from '@playwright/test';
-import { CORS, connect, geminiJson } from './fixtures.ts';
+import { type Page, type Route, expect } from '@playwright/test';
+import { CORS, connect, geminiJson, test } from './fixtures.ts';
 
 const base64 = (file: string) => readFileSync(new URL(`../public/samples/${file}`, import.meta.url)).toString('base64');
 

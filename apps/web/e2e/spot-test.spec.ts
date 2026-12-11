@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './fixtures.ts';
 
 // A stand-in for Mermaid. The link from the first box to the third runs behind the second, which would say that the second
 // branches into the third. It goes round only when drawn with the curve "linear", and in one map never. Two more maps are

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { type Page, type Route, expect, test } from '@playwright/test';
-import { CORS, connect, geminiJson } from './fixtures.ts';
+import { type Page, type Route, expect } from '@playwright/test';
+import { CORS, connect, geminiJson, test } from './fixtures.ts';
 
 const SAMPLES = [
   { label: 'Biology', file: 'cellular-respiration.pdf', title: 'Sample · Cellular respiration', pages: 11 },

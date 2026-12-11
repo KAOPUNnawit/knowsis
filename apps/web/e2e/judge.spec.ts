@@ -1,5 +1,5 @@
-import { type Page, type Request, expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect, openMenu } from './fixtures.ts';
+import { type Page, type Request, expect } from '@playwright/test';
+import { CORS, claudeJson, connect, openMenu, test } from './fixtures.ts';
 
 // The dev server has no Vercel Functions, so these routes stand in for /api/session and the Claude proxy.
 async function fakeSite(page: Page) {

@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect, deckPdf, everShown, geminiJson, holdDatabase, paperPdf, silenceModels } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { CORS, claudeJson, connect, deckPdf, everShown, geminiJson, holdDatabase, paperPdf, silenceModels, test } from './fixtures.ts';
 
 test.setTimeout(90_000);
 
