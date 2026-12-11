@@ -45,3 +45,6 @@ evals/.runs/
 
 # Lecture command output: transcripts of course lectures
 lectures/
+
+# The Lecture Kit packs the root LICENSE: its prepack script copies it in
+packages/lecture-kit/LICENSE
