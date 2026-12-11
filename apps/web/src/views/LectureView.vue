@@ -390,7 +390,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
   </p>
 
   <p v-if="error" class="inset err" role="alert">{{ error }}</p>
-  <p :class="halted ? 'inset' : 'sr'" role="status">{{ halted ? 'Stopped. The Knowsis App ended the transcription on this computer.' : '' }}</p>
+  <p v-if="halted" class="inset" role="status">Stopped. The Knowsis App ended the transcription on this computer.</p>
   <section v-if="busy" class="sheet pad stack" aria-live="polite">
     <h2>{{ busy }}</h2>
     <div class="bar"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
