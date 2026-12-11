@@ -25,7 +25,7 @@ export async function tryLock<T>(name: string, run: () => Promise<T>): Promise<{
  * are read), what it is doing and how far (`step` is unset once the turn ends), and why its last turn stopped (a new turn starts
  * without it). Gone after a restart.
  */
-const runs = reactive<Record<string, { kind: string; job?: unknown; step?: string | undefined; fraction: number; error?: string }>>({});
+const runs = reactive<Record<string, { kind: string; job?: unknown; step?: string | undefined; fraction?: number | undefined; error?: string }>>({});
 
 /** A new Job's run from its first step, while its files are read, so a screen opened meanwhile finds it with `inHand`. */
 export function newRun(id: string, kind: string, step: string) {
@@ -56,7 +56,7 @@ export function followRun<J extends { id: string }>(
       busy.value = run?.step;
       if (!run) return;
       // A new Job's files are read before it has Stages; after that the bar is the whole Job's.
-      progress.value = run.job ? runShare(run.job as AnyJob, run.fraction) : run.fraction;
+      progress.value = run.job ? runShare(run.job as AnyJob, run.fraction) : (run.fraction ?? 0);
       // A run that has ended keeps its last Job, which may have changed since, so the screen keeps the Job it loaded.
       if (run.step === undefined) error.value = run.error ?? error.value;
       else if (run.job) job.value = run.job as J;
@@ -85,8 +85,8 @@ export async function runOnce<J extends { id: string; kind: string; done: readon
         save: async (j) => {
           const before = (runs[id]!.job as J).done.length;
           runs[id]!.job = j;
-          // A Stage has ended: the next one starts from none of it done, under its own name.
-          if (j.done.length > before) Object.assign(runs[id]!, { step: stage(j) ?? runs[id]!.step, fraction: 0 });
+          // A Stage has ended: the next one starts from none of it done, under its own name. After the last, the Job is whole.
+          if (j.done.length > before) Object.assign(runs[id]!, { step: stage(j) ?? runs[id]!.step, fraction: undefined });
           await store.save(j);
         },
         progress: (step, fraction) => Object.assign(runs[id]!, { step, fraction }),

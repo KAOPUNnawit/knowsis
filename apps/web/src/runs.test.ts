@@ -10,7 +10,7 @@ const name = (job: Job) => {
 
 describe('a run of a Job', () => {
   it('names each Stage as it starts, and starts its share from none, until the Stage says more', async () => {
-    const seen: Array<[string | undefined, number]> = [];
+    const seen: Array<[string | undefined, number | undefined]> = [];
     const look = () => seen.push([tabRuns.r1!.step, tabRuns.r1!.fraction]);
     let saved: Job = { id: 'r1', kind: 'deck', done: [] };
     await runOnce(
@@ -25,6 +25,9 @@ describe('a run of a Job', () => {
         look();
         await report.save({ ...job, done: ['plan', 'write'] });
         look();
+        // The last Stage ends with nothing named after it, and the screen counts the Job whole.
+        await report.save({ ...job, done: STAGES });
+        look();
         return saved;
       },
       name,
@@ -33,7 +36,8 @@ describe('a run of a Job', () => {
       ['Stage plan…', 0],
       ['Writing part 2 of 2', 0.5],
       ['Writing part 2 of 2', 0.5],
-      ['Stage check…', 0],
+      ['Stage check…', undefined],
+      ['Stage check…', undefined],
     ]);
     expect(tabRuns.r1!.step).toBeUndefined();
   });

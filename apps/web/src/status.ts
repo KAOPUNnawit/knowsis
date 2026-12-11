@@ -45,7 +45,8 @@ const RUNS: { [K in AnyJob['kind']]: readonly string[] } = { handout: RUN_STAGES
 export function runShare(job: AnyJob, fraction?: number): number {
   const stages = RUNS[job.kind];
   const done = stages.filter((stage) => (job.done as readonly string[]).includes(stage)).length;
-  if (done === stages.length) return fraction ?? 0;
+  // Its own steps, or else the whole Job, which its last Stage has just finished.
+  if (done === stages.length) return fraction ?? 1;
   const writing = job.kind === 'handout' && job.plan && nextStage(job) === 'pages' ? job.pages.filter(Boolean).length / job.plan.topics.length : 0;
   return (done + Math.min(1, Math.max(0, fraction ?? writing))) / stages.length;
 }

@@ -57,8 +57,9 @@ describe('how far a run is through its whole Job', () => {
     expect(runShare(handout({ done: ['inventory', 'plan', 'papers', 'pages', 'build'] }), 1)).toBe(1);
   });
 
-  it('counts a run on a Job whose Stages are all done, such as a tutor check, by its own steps', () => {
+  it('counts a run on a Job whose Stages are all done, such as a tutor check, by its own steps, and the Job whole once its last Stage ends', () => {
     expect(runShare(lecture({ done: ['transcribe', 'analyze'] }), 0.4)).toBe(0.4);
+    expect(runShare(deck({ done: ['plan', 'cards', 'papers', 'answers', 'layers', 'factcheck'] }))).toBe(1);
     expect(runShare(lecture({ done: ['transcribe'] }), 0)).toBe(0.5);
   });
 
