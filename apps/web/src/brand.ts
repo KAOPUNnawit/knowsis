@@ -3,3 +3,5 @@ export const KNOWSIS = 'Knowsis™';
 export const PROMAX = 'Handout ProMax™';
 /** Knowsis on a person's own computer, with the Companion: the downloadable version. A sentence says "the Knowsis App". */
 export const APP = 'Knowsis™ App';
+/** The Knowsis App for Windows, from the newest release (companion/README.md, "The download"). */
+export const APP_DOWNLOAD = 'https://github.com/kaopunnawit/knowsis/releases/latest/download/KnowsisApp.exe';

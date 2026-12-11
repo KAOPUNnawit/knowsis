@@ -27,7 +27,7 @@ import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
 import HowItWorks from '../components/HowItWorks.vue';
 import { gateway, roles } from '../ai.ts';
-import { APP } from '../brand.ts';
+import { APP, APP_DOWNLOAD } from '../brand.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
@@ -367,6 +367,10 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
       <span class="muted small">The Companion {{ local.version }} runs Whisper with {{ local.capabilities?.auto ?? 'the best backend it finds' }}; the file never leaves this computer.</span>
       <button v-if="localFile" class="btn btn-primary" type="button" @click="startFile">Start: transcribe on this computer</button>
     </div>
+    <p v-if="local.checked && !local.version" class="muted small">
+      A lecture file, or a link that needs your sign-in, is transcribed on this computer by the {{ APP }}.
+      <a :href="APP_DOWNLOAD">Download it for Windows</a>, open it, then reload this page.
+    </p>
   </form>
   <p v-if="job?.source === 'file' && !busy" class="muted small">
     To play the recording beside the transcript, choose the file again:
