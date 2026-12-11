@@ -8,7 +8,7 @@ test('the names Knowsis and Handout ProMax carry the ™ mark where they stand a
   const side = page.getByRole('complementary', { name: 'Knowsis', exact: true });
   await expect(side.locator('.brand')).toContainText('Knowsis™');
   await expect(page.locator('.hero .eyebrow')).toHaveText('Knowsis™ Studio');
-  await expect(page.locator('.pillar h3')).toHaveText(['Lecture', 'Peer Tutoring Studio', 'Handout ProMax™']);
+  await expect(page.locator('.pillar h3')).toHaveText(['Lecture Digested™', 'Peer Tutoring Studio', 'Handout ProMax™']);
   await openMenu(page);
   await side.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Handout ProMax™' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Handout ProMax™');

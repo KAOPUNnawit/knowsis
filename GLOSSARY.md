@@ -66,8 +66,12 @@ _Avoid_: report (the fact-check report goes out with a handout)
 ### Making material
 
 **Pillar**:
-One of Knowsis's four product areas: Lecture, Peer Tutoring Studio, Handout ProMax and Playground.
+One of Knowsis's four product areas: Lecture Digested, Peer Tutoring Studio, Handout ProMax and Playground.
 _Avoid_: module, feature (a Pillar holds several features)
+
+**Lecture Digested**:
+The Pillar that turns a lecture video into captions, chapters, a summary and a quiz; written Lecture Digested™ where it stands as a name (the sidebar, a tile, a heading), plain "Lecture Digested" in running prose. The word "lecture" as a plain noun, a Job's kind "Lecture", the Lecture Format and the Lecture Kit keep their names.
+_Avoid_: Lecture AI, the Lecture pillar
 
 **Pipeline**:
 The ordered Stages that turn Sources into one kind of Material.

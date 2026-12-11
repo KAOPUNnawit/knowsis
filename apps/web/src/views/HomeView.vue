@@ -6,7 +6,7 @@ import { RouterLink } from 'vue-router';
 import ExampleCard from '../components/ExampleCard.vue';
 import PillarArt from '../components/PillarArt.vue';
 import { ai, anyConnection, doing, roles, unfilled } from '../ai.ts';
-import { KNOWSIS, PROMAX } from '../brand.ts';
+import { DIGESTED, KNOWSIS, PROMAX } from '../brand.ts';
 import { GALLERY, type Kind } from '../gallery.ts';
 import type { AnyJob } from '../job-zip.ts';
 import { judge, judging } from '../judge.ts';
@@ -30,7 +30,7 @@ const stop = computed(() => (!anyConnection.value ? 'connect' : missing.value.le
 const example = (kind: Kind) => GALLERY.examples.find((e) => e.kind === kind);
 // The three ways to start from a lecture, in the README's order. Each accent is one of the handout template's subject colours.
 const PILLARS = [
-  { id: 'lecture', accent: 'resp', to: '/lecture', name: 'Lecture', from: 'From a lecture video', gets: 'Captions, chapters, a summary, and a quiz that jumps to the moment each idea was taught.', example: undefined },
+  { id: 'lecture', accent: 'resp', to: '/lecture', name: DIGESTED, from: 'From a lecture video', gets: 'Captions, chapters, a summary, and a quiz that jumps to the moment each idea was taught.', example: undefined },
   { id: 'deck', accent: 'ns', to: '/tutoring', name: 'Peer Tutoring Studio', from: 'From handouts and past papers', gets: 'A student deck, a tutor deck and print-ready PDFs, built around the questions the exam asks.', example: example('deck') },
   { id: 'handout', accent: 'cvs', to: '/handout', name: PROMAX, from: 'From a lecture PDF', gets: 'A GoodNotes-ready handout: cited bullets, terms to tape over, diagrams and past-paper items.', example: example('handout') },
 ] as const;

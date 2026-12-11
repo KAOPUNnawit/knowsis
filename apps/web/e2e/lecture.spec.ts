@@ -414,7 +414,7 @@ test('a link checked before the saved lectures have loaded keeps its video when 
   await checkLink(page);
 
   await loadSavedLectures();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await expect(page.getByText('video QYNaUkXtS-E')).toBeVisible();
   await page.getByRole('button', { name: 'Start: transcribe and analyse' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('CVS EP.1 Physiology');
@@ -428,7 +428,7 @@ test('a link typed before the saved lectures have loaded stays in its field when
   await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
 
   await loadSavedLectures();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await expect(page.getByLabel('YouTube link')).toHaveValue('https://youtu.be/QYNaUkXtS-E');
   await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
   expect(await olderShown()).toBe(false);
@@ -453,7 +453,7 @@ test('a lecture file picked before the saved lectures have loaded stays when the
   await page.getByLabel('Lecture file', { exact: true }).setInputFiles({ name: 'NS tutoring.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a real video') });
 
   await loadSavedLectures();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await expect(page.getByRole('button', { name: 'Start: transcribe on this computer' })).toBeVisible();
   await expect(page.getByText('video OLDERVIDEO1')).toHaveCount(0);
 });
@@ -482,7 +482,7 @@ test('a link the Companion is still fetching when the saved lectures load stays,
   await expect(fetching).toBeVisible({ timeout: 10_000 });
 
   await loadSavedLectures();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await expect(fetching).toBeVisible();
   fetched();
   await expect(page.getByText('NS EP.10 · 3:00 · transcribed on this computer by the Companion')).toBeVisible({ timeout: 20_000 });
