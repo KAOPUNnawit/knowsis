@@ -52,4 +52,4 @@ Agents and contributors: read [AGENTS.md](AGENTS.md) first.
 
 ## License
 
-Knowsis is open source under the [MIT License](LICENSE). The drama list in [data/dramas](data/dramas) is CC BY-SA 4.0, because its summaries come from Wikipedia and Fandom wikis; see its LICENSE.md for sources. Third-party files copied into the repository (three.js, MQTT.js) keep their own licences.
+Knowsis is open source under the [MIT License](LICENSE). The drama list in [data/dramas](data/dramas) is CC BY-SA 4.0, because its summaries come from Wikipedia and Fandom wikis; see its LICENSE.md for sources. Third-party files copied into the repository (three.js, MQTT.js) keep their own licences. [NOTICE.md](NOTICE.md) lists them.
