@@ -54,7 +54,8 @@ const localFile = ref<File>();
 // The first list's choice: none, one of the common browsers, or OTHER, which opens the second list.
 const browser = ref('');
 const otherBrowser = ref('');
-const OTHER = 'other';
+// Not a name a browser could have, so no browser a Companion names can be taken for it.
+const OTHER = '*';
 const browsers = computed(() => splitBrowsers(local.capabilities?.cookieBrowsers));
 /** The browser whose sign-in the fetch uses; undefined while "Other browsers…" has no browser chosen. */
 const signIn = computed(() => (browser.value === OTHER ? otherBrowser.value || undefined : browser.value));
@@ -367,13 +368,14 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
         </select>
         <span class="muted small">For a video that plays only while you are signed in. The Companion reads that browser’s sign-in on this computer and never sends it anywhere else.</span>
       </label>
-      <label v-if="browser === OTHER" class="field">
-        <span>Other browsers</span>
-        <select v-model="otherBrowser" class="select">
+      <div v-if="browser === OTHER" class="field">
+        <span id="other-browsers">Other browsers</span>
+        <select v-model="otherBrowser" class="select" aria-labelledby="other-browsers" aria-describedby="other-browsers-hint">
           <option value="" disabled>Choose a browser</option>
           <option v-for="b in browsers.others" :key="b" :value="b">Use my {{ browserName(b) }} sign-in</option>
         </select>
-      </label>
+        <span id="other-browsers-hint" class="muted small">Choose the browser you are signed in with. Start waits until you do.</span>
+      </div>
       <button class="btn btn-primary" type="button" :disabled="!link.trim() || !!busy || signIn === undefined" @click="startLink">Start: fetch and transcribe on this computer</button>
     </div>
     <div v-if="local.version" class="field local">

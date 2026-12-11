@@ -180,7 +180,8 @@ test('offers Chrome, Firefox and Safari first, and the Companion’s other brows
   await page.goto('#/lecture');
   await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=QYNaUkXtS-E');
   const first = page.getByLabel('Sign-in to use');
-  const others = page.getByLabel('Other browsers');
+  // By its exact name: a label's text takes in its select's options, so getByLabel would also find the first list by its “Other browsers…” option.
+  const others = page.getByRole('combobox', { name: 'Other browsers', exact: true });
   const start = page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' });
   await expect(first.locator('option')).toHaveText(['None: the link is public', ...use('Chrome', 'Firefox', 'Safari'), 'Other browsers…']);
   await expect(others).toHaveCount(0);
@@ -190,6 +191,7 @@ test('offers Chrome, Firefox and Safari first, and the Companion’s other brows
   await first.selectOption({ label: 'Other browsers…' });
   await expect(others.locator('option:not([disabled])')).toHaveText(use('Brave', 'Chromium', 'Edge', 'Opera', 'Vivaldi', 'Whale'));
   await expect(start).toBeDisabled();
+  await expect(page.getByText('Choose the browser you are signed in with. Start waits until you do.')).toBeVisible();
   await others.selectOption('edge');
   await expect(start).toBeEnabled();
 
@@ -203,6 +205,5 @@ test('offers Chrome, Firefox and Safari first, and the Companion’s other brows
   await others.selectOption('vivaldi');
   await start.click();
   await expect(page.getByRole('alert')).toHaveText(STOPPED, { timeout: 10_000 });
-  expect(posted[0]).toContain('name="browser"');
-  expect(posted[0]).toContain('vivaldi');
+  expect(posted[0]).toMatch(/name="browser"\r\n\r\nvivaldi\r\n/);
 });
