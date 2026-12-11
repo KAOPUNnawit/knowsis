@@ -205,6 +205,14 @@ describe('refusing a ZIP', () => {
       expect(refusal(zipOf({ ...handout(), spots: [station(1), station(2)] }))).toBe(damaged('spots.1.topic'));
     });
 
+    it('refuses a handout station with a question the key gives no answer to, and a topic on pages the lecture does not have, which the handout draws', () => {
+      const unanswered = { ...station(1), items: [{ ...station(1).items[0]!, answer: null }] };
+      expect(refusal(zipOf({ ...handout(), spots: [station(1), unanswered] }))).toBe(damaged('spots.1.items.0.answer'));
+      const plan = (topics: Array<{ title: string; from: number; to: number }>) => ({ ...handout().plan!, topics });
+      expect(refusal(zipOf({ ...handout(), plan: plan([{ title: 'Heme', from: 1, to: 5_000_000_000 }]) }))).toBe(damaged('plan.topics.0.to'));
+      expect(refusal(zipOf({ ...handout(), plan: plan([{ title: 'Heme', from: 1, to: 2 }, { title: 'Bilirubin', from: 3, to: 2 }]) }))).toBe(damaged('plan.topics.1.to'));
+    });
+
     it('refuses a deck section that names a file the Job does not hold, which the deck pages and the fact-check open', () => {
       expect(refusal(zipOf({ ...deck(), plan: { sections: [section('f9')] } }))).toBe(damaged('plan.sections.0.source'));
     });
