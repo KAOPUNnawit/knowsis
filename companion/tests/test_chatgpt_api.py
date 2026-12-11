@@ -368,6 +368,35 @@ def test_the_kept_list_is_never_served_after_another_companion_changed_the_sign_
     assert len(openai.asked) == (1 if then == "signs out" else 2)
 
 
+def test_a_list_kept_is_the_one_the_caller_was_given_and_an_empty_one_is_not_kept(c, openai):
+    hidden = {"slug": "gpt-6-inner", "visibility": "hide"}
+    openai.answers = [(200, {"models": []}), (200, {"models": [hidden]}), (200, {"models": [SOL, hidden]})]
+    # A list with nothing to show may be OpenAI's passing mistake, so the next call asks again.
+    assert [listed(c), listed(c), listed(c), listed(c)] == [[], [], [SOL], [SOL]]
+    assert len(openai.asked) == 3
+
+
+def test_a_list_that_arrives_after_the_sign_in_changed_is_not_kept(c, signin, openai, clock):
+    other = second(signin, clock)
+    other.opened, other.browser = [], lambda url: other.opened.append(url) or True
+    first = openai.id_token
+
+    def while_openai_answers():
+        # Another Companion signs this account out and another account in before the list is back.
+        assert other.sign_out() is True
+        openai.id_token = {"sub": "user-other", "email": "other@example.com"}
+        sign_in(other, openai)
+        yield json.dumps({"models": [SOL]}).encode()
+
+    openai.answers = [httpx.Response(200, headers={"content-type": "application/json"}, stream=Chunks(while_openai_answers())), (200, {"models": [LUNA]})]
+    assert listed(c) == [SOL]
+    # The first account comes back at the very same moment (the clock stands still): nothing was kept under its name.
+    assert other.sign_out() is True
+    openai.id_token = first
+    sign_in(other, openai)
+    assert listed(c) == [LUNA] and len(openai.asked) == 2
+
+
 def test_no_log_line_holds_a_token_a_request_or_an_answer(c, openai, caplog):
     caplog.set_level(logging.DEBUG)
     openai.answers = [(401, {"detail": "no"}), sse(CREATED, DELTA, COMPLETED), (400, {"error": {"code": "odd", "message": "their words"}}), cut(sse(CREATED))]
