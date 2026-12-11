@@ -117,7 +117,10 @@ test('turns a YouTube lecture into a transcript, chapters, quiz and flags that s
 test('explains that a private video needs the file or the Companion', async ({ page }) => {
   await connect(page);
   await fakeYouTube(page, { status: 401 });
+  await page.route('http://127.0.0.1:8780/**', (route) => route.abort('connectionrefused'));
   await page.goto('#/lecture');
+  // No Companion answers, so the screen says where to get the Knowsis App.
+  await expect(page.getByRole('link', { name: 'Download it for Windows' })).toHaveAttribute('href', /\/releases\/latest\/download\/KnowsisApp\.exe$/);
   await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=QYNaUkXtS-E');
   await page.getByRole('button', { name: 'Check link' }).click();
   await expect(page.getByRole('alert')).toContainText('This video is private');
