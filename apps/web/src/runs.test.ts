@@ -7,7 +7,7 @@ type Job = { id: string; kind: string; done: string[]; stopped?: string };
 
 /**
  * A store of one Job, and a run that waits for its signal and then rejects as a Pipeline does on a halt. With `ending`,
- * the halted run rejects only once `end()` is called, as a run in a provider's rate-limit wait or in the Build Stage does.
+ * the halted run rejects only once `end()` is called, as a run in the Build Stage or in a stalled save does.
  */
 function world(job: Job, ending = false) {
   const saved: Job[] = [];
