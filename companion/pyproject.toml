@@ -28,6 +28,8 @@ asr = ["faster-whisper>=1.1", "huggingface_hub>=0.24"]
 # NVIDIA GPUs: CTranslate2 bundles cuDNN on Windows but needs cuBLAS.
 nvidia = ["nvidia-cublas-cu12"]
 dev = ["pytest>=8", "ruff>=0.6"]
+# Builds the Knowsis App's download (.github/workflows/app.yml).
+app = ["pyinstaller>=6.11"]
 
 [project.scripts]
 knowsis-companion = "knowsis_companion.cli:main"

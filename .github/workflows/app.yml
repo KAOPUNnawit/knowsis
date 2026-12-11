@@ -1,0 +1,41 @@
+name: Knowsis App
+
+# The Knowsis App's download: the Companion as one program for Windows. A pull request that touches the Companion
+# builds it and checks that it runs; a tag app-v<version> also publishes it as a GitHub release (companion/README.md).
+on:
+  pull_request:
+    paths: ['companion/**', '.github/workflows/app.yml']
+  push:
+    tags: ['app-v*']
+
+jobs:
+  windows:
+    name: Windows download (build, run, release)
+    runs-on: windows-latest
+    permissions:
+      contents: write # a tag makes the release
+    defaults:
+      run:
+        shell: bash
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # The Studio shows the version the Companion answers, so a release is named by it.
+      - if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "app-v$(uv run --locked python -c 'import knowsis_companion; print(knowsis_companion.__version__)')"
+      # faster-whisper loads its voice detector from a data file that PyInstaller does not find on its own.
+      - run: uv run --locked --extra asr --extra app pyinstaller --onefile --console --name KnowsisApp --paths src --collect-data faster_whisper scripts/knowsis_app.py
+      - name: Opened with no arguments, it serves as the Knowsis App
+        run: |
+          ./dist/KnowsisApp.exe &
+          curl --silent --fail --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:8780/health | grep '"runMode":"Knowsis App"'
+      - name: It transcribes a file with what is inside it
+        run: |
+          uv run --locked python -c "import wave; w = wave.open('quiet.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(64000)); w.close()"
+          ./dist/KnowsisApp.exe transcribe quiet.wav --model tiny --backend faster-whisper-cpu --out out
+          test -f out/quiet/transcript.json
+      - if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/KnowsisApp.exe --title "Knowsis App ${GITHUB_REF_NAME#app-v}" --notes-file release-notes.md

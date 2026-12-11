@@ -26,6 +26,18 @@ uv run knowsis-companion serve          # http://127.0.0.1:8780
 
 Knowsis Studio finds the Companion on its own and switches to the Knowsis App: lecture files are transcribed on this computer and never uploaded. The API listens on 127.0.0.1 only and answers only Knowsis's origins (`http://localhost:5173`, `https://knowsis.vercel.app`, `https://kaopunnawit.github.io`; add more with `KNOWSIS_ORIGINS`). Endpoints: `GET /health`, `GET /capabilities`, `POST /transcribe` (a file upload or a `path`), `GET /transcribe/{id}` for progress and the segments.
 
+## The download
+
+For a person with no Python, the Knowsis App is one program for Windows, `KnowsisApp.exe`, on the repository's [releases](https://github.com/kaopunnawit/knowsis/releases/latest). Opened with no arguments it serves as above and opens Knowsis Studio in the browser; with arguments it is `knowsis-companion` (`KnowsisApp.exe doctor`). It holds the speech-to-text extra and runs it on the processor: the NVIDIA libraries and the whisper.cpp builds are not inside it.
+
+`.github/workflows/app.yml` builds it with PyInstaller from `scripts/knowsis_app.py`, and checks that it serves and transcribes, on every pull request that touches the Companion. To publish a version, set it in `pyproject.toml` and `src/knowsis_companion/__init__.py`, merge, then push a tag of that name:
+
+```sh
+git tag app-v0.1.0 origin/main && git push origin app-v0.1.0
+```
+
+The release's text is `release-notes.md`. The program is not signed, so Windows asks before it runs the first time.
+
 ## Lecture from a link
 
 `POST /transcribe` also takes a `link` (instead of `file` or `path`): an unlisted or public YouTube video, a Google Drive file, a direct media file, an HLS `.m3u8` stream or an MDCU E-Learning page. The Companion fetches the audio with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), then transcribes it like any file; `GET /transcribe/{id}` reports the download and the transcription as one progress bar, and answers `title` and `durationSec` once the link is read.
