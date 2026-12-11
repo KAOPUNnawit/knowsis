@@ -301,7 +301,7 @@ watch([() => route.query.connect, () => judge.state], async ([asked, state]) => 
           <p>Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow. The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.</p>
           <label class="field">Model server address<input v-model="drafts.local" class="select mono" type="url" spellcheck="false" /></label>
           <div class="actions"><button class="btn" type="submit" :disabled="busy">Save and test</button></div>
-          <LocalReport :report="report('local')" :setup="setup" />
+          <LocalReport :report="report('local')" :setup="setup" @downloaded="test('local')" />
         </form>
         <form v-else @submit.prevent="save(keyFor)">
           <p>A Claude Pro or Google AI Pro plan does not include an API key: a key is made in the provider’s developer console and billed apart from the plan.</p>
@@ -497,7 +497,7 @@ watch([() => route.query.connect, () => judge.state], async ([asked, state]) => 
               <input id="local-url" v-model="drafts.local" class="select mono" type="url" spellcheck="false" />
               <button class="btn" type="submit">Save and test</button>
             </form>
-            <LocalReport :report="report('local')" :setup="setup" />
+            <LocalReport :report="report('local')" :setup="setup" @downloaded="test('local')" />
           </div>
           <span :class="status('local').cls">{{ status('local').text }}</span>
           <button v-if="ai.connections.local" class="btn" type="button" @click="remove('local')">Forget</button>

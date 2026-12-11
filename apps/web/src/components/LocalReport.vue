@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { SetupStep } from '@knowsis/ai';
+import { pullAll, pullLine, pulls } from '../pulls.ts';
 
 // What the local test said, and what this computer still needs (#402). The AI connections card and the connect
-// dialog's local step show the same.
+// dialog's local step show the same. A model Ollama lacks downloads from here, so no terminal is needed.
 defineProps<{ report: string | undefined; setup: { title: string; steps: SetupStep[] } | undefined }>();
+const emit = defineEmits<{ downloaded: [] }>();
 </script>
 
 <template>
@@ -16,10 +18,18 @@ defineProps<{ report: string | undefined; setup: { title: string; steps: SetupSt
           {{ step.text }}
           <a v-if="step.link" :href="step.link.href" target="_blank" rel="noopener">{{ step.link.text }}</a>
           <code v-for="line in step.commands" :key="line" class="mono">{{ line }}</code>
+          <button v-if="step.pull" class="btn pull" type="button" :disabled="Boolean(pulls.model)" @click="pullAll(step.pull, () => emit('downloaded'))">
+            Download {{ step.pull.length === 1 ? 'it' : `all ${step.pull.length}` }} in Knowsis
+          </button>
         </li>
       </ol>
       <span>Then press Save and test again.</span>
     </div>
+    <div v-if="pulls.model" class="pulling" role="status">
+      <span><span class="pulse" aria-hidden="true"></span>{{ pullLine() }}{{ pulls.left.length ? `, then ${pulls.left.length} more` : '' }}</span>
+      <div class="bar"><i :style="{ width: `${pulls.total ? Math.round((pulls.done / pulls.total) * 100) : 0}%` }"></i></div>
+    </div>
+    <span v-if="pulls.error" class="meta" role="alert">{{ pulls.error }}</span>
   </div>
 </template>
 
@@ -30,4 +40,6 @@ defineProps<{ report: string | undefined; setup: { title: string; steps: SetupSt
 .setup { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; font-size: 13.5px; }
 .setup ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
 .setup code { display: block; margin-top: 4px; padding: 6px 10px; background: var(--inset); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
+.pull { display: block; margin-top: 8px; }
+.pulling { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; font-size: 13.5px; overflow-wrap: anywhere; }
 </style>
