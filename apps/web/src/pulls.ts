@@ -1,4 +1,4 @@
-import { pullModel } from '@knowsis/ai';
+import { pullModel } from '@knowsis/ai/pull';
 import { reactive } from 'vue';
 import { ai } from './ai.ts';
 
