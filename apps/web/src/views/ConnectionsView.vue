@@ -1,16 +1,12 @@
 <script setup lang="ts">
 import {
-  type ConnectionTest,
   MODELS,
   type ModelChoice,
   PRESETS,
   PROVIDERS,
-  type TestableProvider,
   SAME_FAMILY_WARNING,
   describeChoice,
   findModel,
-  localSetup,
-  testConnection,
   verifierFamily,
 } from '@knowsis/ai';
 import type { Role } from '@knowsis/core';
@@ -21,6 +17,7 @@ import { AUTOMATIC, ai, anyConnection, choosePreset, missing, preset, roles, stu
 import { APP_DOWNLOAD } from '../brand.ts';
 import { plan, readPlan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
 import { detectCompanion, local } from '../companion.ts';
+import { FIRST_RUN, KEY_ROWS, type KeyProvider, connected, drafts, editing, remove, report, save, saveLocal, setup, status, test, tests } from '../connections.ts';
 import { judge, judging, signIn, signOut } from '../judge.ts';
 import { PROFILES, profileId } from '../profiles.ts';
 import { TOKEN_URL, githubLogin, publishing } from '../publish.ts';
@@ -35,26 +32,12 @@ const ROLE_ROWS: Array<{ role: Role; label: string; does: string }> = [
   { role: 'fast', label: 'Fast', does: 'Titles and small formatting jobs' },
 ];
 
-type KeyProvider = 'anthropic' | 'google' | 'openai' | 'openrouter';
-const KEY_ROWS: Array<{ provider: KeyProvider; blurb: string; keysAt: string }> = [
-  { provider: 'anthropic', blurb: 'Claude models, pay as you go', keysAt: 'https://console.anthropic.com/settings/keys' },
-  { provider: 'google', blurb: 'Gemini models; reads public YouTube links directly; small free tier', keysAt: 'https://aistudio.google.com/apikey' },
-  { provider: 'openai', blurb: 'GPT models, pay as you go', keysAt: 'https://platform.openai.com/api-keys' },
-  { provider: 'openrouter', blurb: 'One key for many models, some free', keysAt: 'https://openrouter.ai/settings/keys' },
-];
-
-const drafts = reactive<Record<string, string>>({ local: ai.connections.local?.baseURL ?? 'http://localhost:11434/v1' });
-const editing = ref<string | null>(null);
-const tests = reactive<Partial<Record<TestableProvider, ConnectionTest | 'testing'>>>({});
-
 // One answer for ADR 0004, whether Automatic, a Preset or a pick of the person's own filled the writer and verifier.
 const family = computed(() => verifierFamily(roles.value));
 const PICKERS = [AUTOMATIC, ...PRESETS];
 const customised = computed(() => Object.keys(ai.choices.overrides).length);
 
 const value = (c: ModelChoice) => `${c.provider}|${c.model}`;
-const connected = (provider: string) =>
-  provider === 'companion' ? false : Boolean(ai.connections[provider as keyof typeof ai.connections]);
 
 // Every catalogued model, plus any model a local server reported and the models the ChatGPT plan listed, grouped by provider.
 const groups = computed(() => {
@@ -84,63 +67,6 @@ function masked(provider: KeyProvider) {
   const connection = ai.connections[provider];
   return `····${connection && 'apiKey' in connection ? connection.apiKey.slice(-4) : ''}`;
 }
-
-async function save(provider: KeyProvider) {
-  const key = (drafts[provider] ?? '').trim();
-  if (!key) return;
-  ai.connections[provider] = { apiKey: key };
-  drafts[provider] = '';
-  editing.value = null;
-  await test(provider);
-}
-
-function remove(provider: KeyProvider | 'local') {
-  delete ai.connections[provider];
-  delete tests[provider];
-}
-
-async function saveLocal() {
-  const address = (drafts.local ?? '').trim().replace(/\/+$/, '');
-  try {
-    new URL(address);
-  } catch {
-    tests.local = { ok: false, problem: 'unknown', message: 'That address is not a web address. Try http://localhost:11434/v1' };
-    return;
-  }
-  ai.connections.local = { baseURL: address };
-  await test('local');
-}
-
-async function test(provider: TestableProvider) {
-  tests[provider] = 'testing';
-  const prefer = Object.values(roles.value).find((c) => c?.provider === 'local')?.model;
-  const plain = JSON.parse(JSON.stringify(ai.connections));
-  const result = await testConnection(provider, plain, prefer ? { prefer } : {});
-  tests[provider] = result;
-  // A server whose context is too small still lists its models, so they can be picked once it is widened.
-  if (provider === 'local' && result.models) ai.choices.localModels = result.models;
-}
-
-/** The last test's outcome in one plain sentence. */
-function report(provider: TestableProvider): string | undefined {
-  const t = tests[provider];
-  if (!t || t === 'testing') return undefined;
-  if (!t.ok) return t.message;
-  const found = t.models ? `; ${t.models.length} models found` : '';
-  return `${t.model} answered in ${(t.ms / 1000).toFixed(1)} s${found}`;
-}
-
-// What this computer still needs for local models, with the commands for its own system and this page's own address.
-const UA = navigator.userAgent;
-// A phone's own user agent names Mac or Linux too, and Ollama does not run on it.
-const SYSTEM = /Android|iPhone|iPad/.test(UA) ? 'other' : /Windows/.test(UA) ? 'windows' : /Mac/.test(UA) ? 'mac' : 'linux';
-const setup = computed(() => {
-  const t = tests.local;
-  if (!t || t === 'testing') return undefined;
-  const steps = localSetup(t, { origin: location.origin, system: SYSTEM });
-  // A server that works may be meant for another Preset, so its missing models are an offer, not a fault.
-  return steps.length ? { steps, title: t.ok ? 'The Fully local Preset uses models this server does not have. With Ollama:' : 'What this computer still needs, with Ollama:' } : undefined;
-});
 
 const github = reactive<{ state: 'testing' | 'ok' | 'bad' | undefined; message: string | undefined }>({ state: undefined, message: undefined });
 async function testGithub() {
@@ -189,15 +115,6 @@ const planStatus = computed(() =>
         : plan.usable ? { cls: 'v v-ok', text: 'Connected' } : { cls: 'v v-bad', text: 'No plan usage' },
 );
 
-function status(provider: TestableProvider) {
-  const t = tests[provider];
-  if (t === 'testing') return { cls: 'tag', text: 'Testing…' };
-  if (t?.ok) return { cls: 'v v-ok', text: 'Connected' };
-  if (t && !t.ok) return { cls: 'v v-bad', text: 'Not working' };
-  return connected(provider) ? { cls: 'tag', text: 'Saved, not tested' } : { cls: 'tag', text: 'Not connected' };
-}
-
-const FIRST_RUN = 'The first time, Windows asks before it runs: choose More info, then Run anyway.';
 const NO_APP = `The Knowsis App is not running on this computer. Download it for Windows and open it, then reload this page. ${FIRST_RUN}`;
 
 // The question of how to connect an AI (#399). Each way drives this screen's own sign-in, local model and key parts, and
