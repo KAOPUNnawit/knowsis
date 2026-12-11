@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { BUILT_T, RESERVED, type Evidence, docIssues, evidence, lookup, sectionOf } from './doc.ts';
 import type { CaseDeps, CaseJob } from './job.ts';
 import { pagePicture } from '../handout/source.ts';
-import { ONE_FACT_RULE, dotProblems } from '../one-fact.ts';
+import { dotProblems, JOINS_FACTS, ONE_FACT_RULE } from '../one-fact.ts';
 
 /** A place a line can cite: a course file's id and PDF page, the case ("case", 1) or a web page a tool opened (its address, 1). */
 export const Ref = z.object({ source: z.string().min(1), page: z.number().int().positive() });
@@ -159,8 +159,11 @@ async function repaired<T>(
   return { data: answers.at(-1)!.data, problems, answers };
 }
 
-/** Step 0: the planner reads the case, every course file and the opened pages, and plans the talk. A plan that still breaks a rule stops the Stage. */
-export async function planCase(gateway: Gateway, job: CaseJob, deps: Pick<CaseDeps, 'pdf' | 'image'>): Promise<{ plan: CasePlan; answers: Answer<CasePlan>[] }> {
+/**
+ * Step 0: the planner reads the case, every course file and the opened pages, and plans the talk. A plan that still
+ * breaks a rule stops the Stage, but for a lede that still joins facts: that is style, so it is kept with an issue (#330).
+ */
+export async function planCase(gateway: Gateway, job: CaseJob, deps: Pick<CaseDeps, 'pdf' | 'image'>): Promise<{ plan: CasePlan; problems: Problem[]; answers: Answer<CasePlan>[] }> {
   const base: Part[] = [brief(job)];
   for (const source of job.sources) {
     const pages = await Promise.all(source.pages.map(async (p) => ({ page: p.page, text: p.text, image: await deps.image(source.id, p.page, 'view') })));
@@ -169,8 +172,10 @@ export async function planCase(gateway: Gateway, job: CaseJob, deps: Pick<CaseDe
   }
   for (const page of job.opened) base.push({ type: 'text', text: `Web page ${page.url} (page 1), "${page.title}", opened by a tool. Its start:\n${page.text.slice(0, 1500)}` });
   const { data, problems, answers } = await repaired(gateway, { role: 'planner', task: 'case.plan', schema: CasePlan, system: PLAN, base, ask: 'Plan the case presentation.' }, (plan) => planProblems(job, plan).map(high));
-  if (problems.length) throw new Error(`The plan still breaks these rules after two repairs:\n- ${problems.map((p) => p.message).join('\n- ')}`);
-  return { plan: data, answers };
+  const style = problems.filter((p) => p.message.includes(JOINS_FACTS));
+  const broken = problems.filter((p) => !style.includes(p));
+  if (broken.length) throw new Error(`The plan still breaks these rules after two repairs:\n- ${broken.map((p) => p.message).join('\n- ')}`);
+  return { plan: data, problems: style.map((p) => ({ ...p, severity: 'medium' as const })), answers };
 }
 
 /** Step 1: the writer draws the mechanism flowchart from its pages. */

@@ -61,6 +61,9 @@ describe('page rules', () => {
       expect.stringContaining('The diagram box "ALA · porphobilinogen" joins facts'),
       expect.stringContaining('The diagram box "Lead · ferrochelatase" joins facts'),
     ]);
+    // An arrow's label, a subgraph's title and a comment are not boxes, whatever brackets they hold.
+    const notBoxes = 'flowchart TD\n  %% note (ALA · porphobilinogen)\n  subgraph Liver (ALA · porphobilinogen)\n  A [Lead poisoning] -->|inhibits (ALA dehydratase · ferrochelatase)| B[Heme falls]\n  end';
+    expect(joined({ ...page, diagram: { title: 'Heme', mermaid: notBoxes } })).toEqual([]);
     const check = page.checks[0]!;
     expect(joined({ ...page, checks: [{ ...check, stem: 'Which enzyme is deficient in AIP · lead poisoning?' }] })).toEqual([expect.stringContaining('The Check stem "Which enzyme is deficient in AIP · lead poisoning?" joins facts')]);
     expect(joined({ ...page, checks: [{ ...check, options: ['ALA synthase · ALA dehydratase', 'PBG deaminase'] }] })).toEqual([expect.stringContaining('An option of "Which enzyme is deficient in AIP?" joins facts')]);

@@ -107,9 +107,9 @@ const itemLines = (items: CheckItem[]) =>
     ...(c.options ?? []).map((text) => ({ where: `An option of "${c.stem}"`, text })),
     { where: `The answer to "${c.stem}"`, text: c.answer },
   ]);
-/** The text of each Mermaid box, whatever its shape: A[..], A(..), A{..}, A>..]. Edge labels, subgraph titles and the diagram's title are not boxes. */
+/** The text of each Mermaid box, whatever its shape: A[..], A(..), A{..}, A>..]. An arrow's label, a subgraph's title, a comment and the diagram's title are not boxes. */
 const diagramBoxes = (mermaid: string) =>
-  [...mermaid.replace(/^\s*subgraph\b.*$/gm, '').matchAll(/\w\s*(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}|>([^\]]*)\])/g)].map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4]!).replace(/^[[({/\\\s"]+|[\])}/\\\s"]+$/g, ''));
+  [...mermaid.replace(/^\s*(?:subgraph\b|%%).*$/gm, '').replace(/\|[^|\n]*\|/g, '').matchAll(/\w\s*(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}|>([^\]]*)\])/g)].map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4]!).replace(/^[[({/\\\s"]+|[\])}/\\\s"]+$/g, ''));
 const SPLIT = 'make each fact its own bullet under the same subtopic heading';
 const ONE_ITEM = 'give a question, option, answer or diagram box one fact, with ", " between names of the same kind';
 

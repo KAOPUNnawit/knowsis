@@ -40,8 +40,9 @@ const RUNNERS: Record<CaseStage, (job: CaseJob, deps: CaseDeps) => Promise<CaseJ
     return { ...job, opened: answer.data, log: logged(job, 'web', [answer], deps, 'web') };
   },
   async plan(job, deps) {
-    const { plan, answers } = await planCase(deps.gateway, job, deps);
-    return { ...job, plan, slides: plan.slides.map(() => null), log: logged(job, 'plan', answers, deps, 'plan') };
+    const { plan, problems, answers } = await planCase(deps.gateway, job, deps);
+    // The lede prints on the cover slide, so its issue is filed there.
+    return { ...job, plan, slides: plan.slides.map(() => null), issues: issuesOf(job, 'cover', problems), log: logged(job, 'plan', answers, deps, 'plan') };
   },
   async flow(job, deps) {
     const { written, problems, answers } = await writeFlow(deps.gateway, job, deps);

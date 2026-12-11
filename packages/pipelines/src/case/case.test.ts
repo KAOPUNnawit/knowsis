@@ -104,6 +104,13 @@ describe('case Pipeline', () => {
     expect(asked).toHaveLength(2);
     expect(textOf(asked[1]!)).toContain('The lede joins facts with " · ": "ATP ↓ · Ca²⁺ ↑"');
     expect(job.plan!.lede).toBe(plan.lede);
+    // A lede that keeps its " · " through both repairs is kept with an issue, as a deck plan's blurb is: it is a matter of style, and stopping would pay for the plan again.
+    const dotted = { ...plan, lede: 'ATP ↓ · Ca²⁺ ↑' };
+    const stuck = gatewayWith({}, [web], [dotted, dotted, dotted]);
+    const kept = await runCase(start(), deps(stuck), 'plan');
+    expect(stuck.calls.filter((c) => c.task === 'case.plan')).toHaveLength(3);
+    expect(kept.plan!.lede).toBe(dotted.lede);
+    expect(kept.issues).toEqual([{ slide: 'cover', severity: 'medium', message: expect.stringContaining('The lede joins facts with " · "') }]);
     const named = gatewayWith({}, [web], [{ ...plan, title: `${plan.title} · case`, sections: plan.sections.map((s, i) => (i ? s : `${s} · ${plan.sections[1]}`)) }]);
     await runCase(start(), deps(named), 'plan');
     expect(named.calls.filter((c) => c.task === 'case.plan')).toHaveLength(1);
