@@ -147,7 +147,8 @@ watch(() => route.path, (path) => inGroup(path) && (groupOpen.value = true));
           </template>
           <span v-if="judging" class="mode on" role="status">Judge mode: AI runs on Knowsis’s account</span>
           <span v-else class="mode" :class="{ on: local.version }">{{ local.version ? `${APP} · Companion ${local.version}` : 'Knowsis Web' }}</span>
-          <RouterLink to="/connections">AI connections</RouterLink>
+          <!-- With no AI connected, the screen opens on the question of how to connect one. -->
+          <RouterLink :to="anyConnection ? '/connections' : '/connections?connect'">AI connections</RouterLink>
         </div>
       </div>
     </aside>

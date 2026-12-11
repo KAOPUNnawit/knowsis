@@ -67,6 +67,10 @@ export const preset = computed<Plan>(() => {
 export const roles = computed<Partial<Roles>>(() => ({ ...preset.value.roles, ...(judging.value ? {} : ai.choices.overrides) }));
 /** The Roles no model fills, in Role order. Worked out from `roles`, so it cannot disagree with it. */
 export const unfilled = computed(() => Role.options.filter((role) => !roles.value[role]));
+// A handout calls the planner, writer, verifier and vision; the transcriber stops only a Lecture link.
+const HANDOUT: Role[] = ['planner', 'writer', 'verifier', 'vision'];
+/** The Roles a handout needs that no model fills: what stops a handout first, once an AI is connected. */
+export const stuck = computed(() => unfilled.value.filter((role) => HANDOUT.includes(role)));
 
 const DOING = { writer: ['writes', 'write'], verifier: ['checks', 'check'] } as const;
 /** "Claude Sonnet 5.5 writes", or a plain sentence when nothing connected can fill the Role. */
