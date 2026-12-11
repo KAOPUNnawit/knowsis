@@ -8,7 +8,7 @@ async function dropped(page: Page) {
   return () => void (down = false);
 }
 const line = (page: Page) => page.getByRole('alert').filter({ hasText: 'did not load' });
-const lecture = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Lecture', exact: true });
+const lecture = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Lecture Digested™', exact: true });
 
 test('a screen whose code cannot be fetched says so, and Try again opens it once it can', async ({ page }) => {
   await page.goto('#/');
@@ -29,7 +29,7 @@ test('a screen whose code cannot be fetched says so, and Try again opens it once
 
   back();
   await line(page).getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await expect(page).toHaveURL(/#\/lecture$/);
   await expect(line(page)).toHaveCount(0);
 });
@@ -59,7 +59,7 @@ test('an address typed for a screen whose code cannot be fetched says so too, an
   expect(logged.join('\n')).toContain('LectureView');
   back();
   await line(page).getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await expect(page).toHaveURL(/#\/lecture$/);
   await expect(line(page)).toHaveCount(0);
 });
@@ -69,7 +69,7 @@ test('Forward to a screen whose code cannot be fetched says so, and the screen a
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
   await openMenu(page);
   await lecture(page).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await page.goBack();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
   // A reload forgets the Lecture screen's code, and the connection drops before Forward asks for it again.
@@ -86,7 +86,7 @@ test('Forward to a screen whose code cannot be fetched says so, and the screen a
 
   back();
   await line(page).getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lecture Digested™');
   await page.goBack();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
   await expect(page).toHaveURL(/#\/$/);

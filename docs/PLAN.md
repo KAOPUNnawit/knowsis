@@ -122,7 +122,7 @@ _Diagram: fact-check protocol · 5 layers, a fix loop, a flags list (drawn in th
 
 Code catches broken rules first and sends them back to the writer. The verifier sees only each claim and its evidence. Every flag waits for a person, and nothing ships while a high-severity flag is open.
 
-## Pillar 1: Lecture
+## Pillar 1: Lecture Digested
 
 Paste any lecture link or file and get captions, chapters, a summary, a quiz that jumps to the moment each idea was taught, and flagged errors to review. It is your detector's pipeline with any source and any model.
 

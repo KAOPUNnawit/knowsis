@@ -36,7 +36,7 @@ test('the Guide has five Start here steps and each pillar has its four steps', a
   for (const step of await steps.all()) await expect(step.getByRole('link')).toHaveCount(1);
 
   const pillars = page.getByRole('region', { name: 'How each pillar works' });
-  await expect(pillars.getByRole('heading', { level: 3 })).toHaveText(['Lecture', 'Peer Tutoring Studio', 'Handout ProMax™']);
+  await expect(pillars.getByRole('heading', { level: 3 })).toHaveText(['Lecture Digested™', 'Peer Tutoring Studio', 'Handout ProMax™']);
   const says = ['Lecture Format file', 'Tutor PDF', 'one topic per page'];
   const groups = pillars.locator('section');
   await expect(groups).toHaveCount(3);
@@ -52,7 +52,7 @@ test('the Guide has five Start here steps and each pillar has its four steps', a
 test('every step links to its screen, and every pillar to its own', async ({ page }) => {
   // Link text, then the heading of the screen it must open.
   const start = [['Open AI connections', 'AI connections'], ['Open Home', 'What do you want to make today?'], ['See your Jobs', 'Library'], ['Open the handout Review screen', 'Review'], ['Find it in All Jobs', 'Library']] as const;
-  const pillars = [['Open Lecture', 'Lecture'], ['Open Peer Tutoring Studio', 'Deck builder'], ['Open Handout ProMax™', 'Handout ProMax™']] as const;
+  const pillars = [['Open Lecture Digested™', 'Lecture Digested™'], ['Open Peer Tutoring Studio', 'Deck builder'], ['Open Handout ProMax™', 'Handout ProMax™']] as const;
   for (const [region, links] of [['Start here', start], ['How each pillar works', pillars]] as const)
     for (const [link, heading] of links) {
       await page.goto('#/guide');

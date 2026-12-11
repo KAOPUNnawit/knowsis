@@ -27,7 +27,7 @@ import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
 import HowItWorks from '../components/HowItWorks.vue';
 import { gateway, roles } from '../ai.ts';
-import { APP, APP_DOWNLOAD } from '../brand.ts';
+import { APP, APP_DOWNLOAD, DIGESTED } from '../brand.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
@@ -300,8 +300,8 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
 <template>
   <header class="head">
     <div>
-      <p class="crumbs"><span>Lecture</span><template v-if="job"><span>/</span><span>{{ job.channel ?? (job.source === 'file' ? 'Companion' : 'YouTube') }}</span></template></p>
-      <h1>{{ lecture?.source.title ?? job?.title ?? 'Lecture' }}</h1>
+      <p class="crumbs"><span>{{ DIGESTED }}</span><template v-if="job"><span>/</span><span>{{ job.channel ?? (job.source === 'file' ? 'Companion' : 'YouTube') }}</span></template></p>
+      <h1>{{ lecture?.source.title ?? job?.title ?? DIGESTED }}</h1>
       <p class="lede">
         <template v-if="job">
           <template v-if="job.source === 'file'">{{ job.url }} · {{ t(job.durationSec) }} · transcribed on this computer by the Companion</template>
