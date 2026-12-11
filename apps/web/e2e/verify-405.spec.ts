@@ -218,6 +218,25 @@ test('verify-405 with a Connection: the sidebar link on AI connections adds no e
   await expect(dialog(page).getByRole('button', { name: /^Sign in with ChatGPT/ })).toBeFocused();
 });
 
+test('verify-405 a model server address that is not Ollama’s: the local step still says the address filled in is Ollama’s', async ({ page }) => {
+  await noCompanion(page);
+  await page.addInitScript(() => localStorage.getItem('synapse.connections') ?? localStorage.setItem('synapse.connections', JSON.stringify({ local: { baseURL: 'http://localhost:1234/v1' } })));
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Choose how to connect' }).click();
+  await dialog(page).getByRole('button', { name: /^Models on your computer/ }).click();
+  await expect(dialog(page).getByLabel('Model server address')).toHaveValue('http://localhost:1234/v1');
+  await expect(dialog(page)).toContainText('The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.');
+  await dialog(page).getByRole('button', { name: 'Close' }).click();
+  // Forgotten, with nothing else connected: the sidebar's link asks the question, and the step says the same.
+  await page.locator('.row', { has: page.locator('#local-url') }).getByRole('button', { name: 'Forget' }).click();
+  await openMenu(page);
+  await page.getByRole('complementary', { name: 'Knowsis' }).getByRole('link', { name: 'AI connections' }).click();
+  await expect(dialog(page)).toBeVisible();
+  await dialog(page).getByRole('button', { name: /^Models on your computer/ }).click();
+  await expect(dialog(page).getByLabel('Model server address')).toHaveValue('http://localhost:1234/v1');
+  await expect(dialog(page)).toContainText('The address filled in is Ollama’s.');
+});
+
 test('verify-405 judge mode answered late: the question waits and is not asked', async ({ page }) => {
   await noCompanion(page);
   await page.route('**/api/session', async (route) => {
