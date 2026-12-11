@@ -1,4 +1,4 @@
-import type { LectureFormat } from '@knowsis/core';
+import type { LectureFormat } from './format.ts';
 import type { LecturePlayer } from './players.ts';
 
 const clock = (seconds: number) => {
