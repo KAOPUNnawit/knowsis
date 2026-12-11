@@ -28,15 +28,19 @@ Knowsis Studio finds the Companion on its own and switches to the Knowsis App: l
 
 ## The download
 
-For a person with no Python, the Knowsis App is one program for Windows, `KnowsisApp.exe`, on the repository's [releases](https://github.com/kaopunnawit/knowsis/releases/latest). Its icon is the Knowsis mark, from the Studio's home-screen picture. Opened with no arguments it serves as above and opens Knowsis Studio in the browser; with arguments it is `knowsis-companion` (`KnowsisApp.exe doctor`). It holds the speech-to-text extra and runs it on the processor: the NVIDIA libraries and the whisper.cpp builds are not inside it.
+For a person with no Python, the Knowsis App is one download on the repository's [releases](https://github.com/kaopunnawit/knowsis/releases/latest): `KnowsisApp.exe` for Windows (64-bit), and `KnowsisApp-mac.dmg` for Macs with Apple silicon (macOS 14 or newer), which holds `Knowsis App.app`. Its icon is the Knowsis mark, from the Studio's home-screen picture. Opened with no arguments it serves as above and opens Knowsis Studio in the browser. On Windows its console window says it is running, and closing that window stops it; on macOS a small window (Python's own Tk) says the same, and closing it or Quit stops the server and the App. With arguments it is `knowsis-companion`: `KnowsisApp.exe doctor`, or in a Mac's Terminal `"/Applications/Knowsis App.app/Contents/MacOS/Knowsis App" doctor`. It holds the speech-to-text extra and runs it on the processor: the NVIDIA libraries and the whisper.cpp builds are not inside it.
 
-`.github/workflows/app.yml` builds it with PyInstaller from `scripts/knowsis_app.py`, and checks that it serves and transcribes, on every pull request that touches the Companion. To publish a version, set it in `pyproject.toml` and `src/knowsis_companion/__init__.py`, merge, then push a tag of that name:
+`.github/workflows/app.yml` builds both with PyInstaller from `scripts/knowsis_app.py` on every pull request that touches the Companion: the `.exe` on Windows, and the `.app` on GitHub's Apple silicon runner, packed with `hdiutil` into the `.dmg` beside a link to Applications. It checks that each serves and transcribes, and on macOS that the window is there and that its close button and Quit each stop the App and free the port. A pull request's run keeps the `.dmg` for a person with a Mac to try. To build the Mac App on a Mac, run the macOS job's `pyinstaller` line in this folder; it makes `dist/Knowsis App.app`.
+
+To publish a version, set it in `pyproject.toml` and `src/knowsis_companion/__init__.py`, merge, then push a tag of that name. The tag builds both downloads and makes one release with both files:
 
 ```sh
 git tag app-v0.1.0 origin/main && git push origin app-v0.1.0
 ```
 
-The release's text is `release-notes.md`. The program is not signed, so Windows asks before it runs the first time.
+The release's text is `release-notes.md`, with each system's first-run steps. Neither download is signed with a paid certificate, so Windows and macOS each ask before it runs the first time. PyInstaller signs the Mac App ad hoc, without which Apple silicon would not run it at all, but notarizing it needs an Apple Developer ID (paid, the owner's account).
+
+There is no Intel Mac download. GitHub has Intel macOS runners, but the locked onnxruntime 1.32 (faster-whisper's voice detector) and cryptography 51 (the ChatGPT sign-in's check) publish Mac builds for Apple silicon only, and onnxruntime has no source to build from. So neither the download nor the speech-to-text extra installs on an Intel Mac today. On Apple silicon, the locked onnxruntime and PyAV need macOS 14 or newer.
 
 ## Lecture from a link
 

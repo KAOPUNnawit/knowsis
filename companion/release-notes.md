@@ -1,9 +1,19 @@
-The Knowsis App for Windows (64-bit): the Companion as one program, with nothing to install.
+The Knowsis App: the Companion as one program, with nothing to install, for Windows and for Macs with Apple silicon.
+
+With it running, Knowsis Studio shows what the Knowsis App adds: Continue with ChatGPT on AI connections, and on the Lecture screen a lecture file or link transcribed on this computer. Speech-to-text runs on the processor in this download, which is slow for a long lecture; a graphics card needs the Companion from source.
+
+## Windows (64-bit)
 
 1. Download `KnowsisApp.exe` below and open it.
 2. Windows may say "Windows protected your PC", because the program is not signed. Choose **More info**, then **Run anyway**.
 3. A window opens and says the Knowsis App is running, and Knowsis Studio opens in your browser. Close the window to stop the Knowsis App.
 
-With it running, Knowsis Studio shows what the Knowsis App adds: Continue with ChatGPT on AI connections, and on the Lecture screen a lecture file or link transcribed on this computer. Speech-to-text runs on the processor in this download, which is slow for a long lecture; a graphics card needs the Companion from source.
+## macOS (Apple silicon: M1 or newer, with macOS 14 Sonoma or newer)
 
-On macOS and Linux, run the Companion from source: see `companion/README.md`.
+1. Download `KnowsisApp-mac.dmg` below and open it. Drag **Knowsis App** onto the **Applications** folder beside it, then open Knowsis App from Applications.
+2. macOS says it cannot open Knowsis App, because the download is not notarized by Apple (notarizing needs a paid Apple Developer ID). Close that message. Then, as Apple's guide [Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac) says: choose Apple menu > **System Settings**, then click **Privacy & Security** in the sidebar (you may need to scroll down). Go to **Security**, then click **Open**. Click **Open Anyway**; this button is available for about an hour after you try to open the app. Enter your login password, then click **OK**. On macOS 14 Sonoma, Apple's guide for that version says instead: in the Finder, Control-click the app icon, choose **Open** from the shortcut menu, then click **Open**.
+3. A small window says the Knowsis App is running, and Knowsis Studio opens in your browser. Close the window, or choose Quit (Command-Q), to stop the Knowsis App.
+
+macOS asks only this once: it saves the Knowsis App as an exception to your security settings, and from then on it opens with a double-click.
+
+There is no download for Intel Macs or for Linux. On Linux, run the Companion from source; `companion/README.md` says how, and why Intel Macs have no download yet.
