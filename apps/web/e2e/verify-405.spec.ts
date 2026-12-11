@@ -61,7 +61,8 @@ for (const [name, { serve, setup, done }] of Object.entries(CASES)) {
     const inDialog = timeless(await dialog(page).locator('.local-report').textContent());
     const cardNow = timeless(await card.locator('.local-report').textContent());
     console.log(`verify-405 [${name}] dialog: ${inDialog}`);
-    console.log(`verify-405 [${name}] done line: ${(await dialog(page).locator('.done').textContent().catch(() => null)) ?? '(none)'}`);
+    const doneLine = (await dialog(page).locator('.done').count()) ? await dialog(page).locator('.done').textContent() : '(none)';
+    console.log(`verify-405 [${name}] done line: ${doneLine}`);
     expect(inDialog).toBe(cardFirst);
     expect(cardNow).toBe(cardFirst);
     await expect(dialog(page).locator('.setup')).toHaveCount(setup ? 1 : 0);
@@ -182,7 +183,8 @@ test('verify-405 history and storage: Home’s link adds one entry, Back returns
   await noCompanion(page);
   await page.goto('#/');
   await expect(page.locator('.hero .status').getByRole('link', { name: 'Connect an AI' })).toBeVisible();
-  const kept = () => page.evaluate(() => JSON.stringify([localStorage, sessionStorage].map((store) => Object.fromEntries(Object.keys(store).sort().map((k) => [k, store.getItem(k)])))));
+  // The router keeps its scroll places in sessionStorage; that key is the router's, not the dialog's.
+  const kept = () => page.evaluate(() => JSON.stringify([localStorage, sessionStorage].map((store) => Object.fromEntries(Object.keys(store).filter((k) => k !== 'vue-router:scroll').sort().map((k) => [k, store.getItem(k)])))));
   const before = await kept();
   const length = await page.evaluate(() => history.length);
   await page.locator('.hero .status').getByRole('link', { name: 'Connect an AI' }).click();
