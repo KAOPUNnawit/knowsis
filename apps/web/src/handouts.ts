@@ -69,6 +69,8 @@ export async function makeHandout(lecture: File | Sample, options: HandoutOption
   try {
     const file = lecture instanceof File ? lecture : await loadSample(lecture);
     run.job = await startHandout(id, file, options, (text, fraction) => Object.assign(run, { step: text, fraction }));
+    // The pages read are not the Job's first Stage.
+    run.fraction = undefined;
     show(run.job);
     return await runJob(id, { show });
   } catch (e) {
@@ -185,7 +187,10 @@ export async function runJob(
           progress: (text, fraction) => Object.assign(entry, { step: text, fraction }),
           // A saved state ends the step in flight; a screen then names what comes next from the Job.
           show: (j) => {
-            Object.assign(entry, { job: j, step: '', fraction: undefined });
+            // A save that ends a Stage ends its step; a screen then names what comes next from the Job. A save inside a
+            // Stage, such as a fact-check's after each part, keeps the step and how far it is.
+            const ended = j.done.length > (entry.job?.done.length ?? 0);
+            Object.assign(entry, { job: j, ...(ended ? { step: '', fraction: undefined } : {}) });
             options.show?.(j);
           },
           signal: halt.signal,

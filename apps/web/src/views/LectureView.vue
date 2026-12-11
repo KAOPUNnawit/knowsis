@@ -25,6 +25,7 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
+import RunProgress from '../components/RunProgress.vue';
 import HowItWorks from '../components/HowItWorks.vue';
 import RunControls from '../components/RunControls.vue';
 import { gateway, roles } from '../ai.ts';
@@ -123,9 +124,10 @@ async function startFile() {
   error.value = undefined;
   try {
     busy.value = 'Sending the file to the Companion…';
+    // The Companion's transcription is the lecture's first Stage, done before its Job is saved.
     const segments = await transcribeFile(file, (fraction, message) => {
       busy.value = `Transcribing on this computer: ${message}`;
-      progress.value = fraction * 0.8;
+      progress.value = fraction / LECTURE_STAGES.length;
     });
     const durationSec = player?.duration() || Math.max(1, ...segments.map((s) => s.end));
     localFile.value = undefined;
@@ -145,7 +147,7 @@ async function startLink() {
     busy.value = 'Asking the Companion to fetch the link…';
     const got = await transcribeLink(link.value.trim(), signIn.value || undefined, (fraction, message) => {
       busy.value = message;
-      progress.value = fraction * 0.8;
+      progress.value = fraction / LECTURE_STAGES.length;
     });
     const title = got.title ?? 'Lecture';
     await analyseHere({ name: title, title }, got.durationSec ?? Math.max(1, ...got.segments.map((s) => s.end)), got.segments);
@@ -399,10 +401,7 @@ const turn = computed(() => (job.value ? halting(job.value.id) : { running: fals
   </p>
 
   <p v-if="error" class="inset err" role="alert">{{ error }}</p>
-  <section v-if="busy" class="sheet pad stack" aria-live="polite">
-    <h2>{{ busy }}</h2>
-    <div class="bar"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
-  </section>
+  <RunProgress v-if="busy" :step="busy" :fraction="progress" />
   <div v-if="job && (resumable || turn.running || turn.why)" class="actions">
     <RunControls :name="lecture?.source.title ?? job.title" :turn="turn" :next="resumable ? '' : undefined" :stopped="stoppedByYou(job)" :says="lecture ? SAYS.check : SAYS.screen" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
   </div>

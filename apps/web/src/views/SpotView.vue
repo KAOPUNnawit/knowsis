@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import RunControls from '../components/RunControls.vue';
 import { gateway } from '../ai.ts';
+import RunProgress from '../components/RunProgress.vue';
 import { errorText } from '../errors.ts';
 import { printSpotTest } from '../files.ts';
 import { SAYS } from '../halt-words.ts';
@@ -14,6 +15,10 @@ import { followRun, haltRun, halting, runOnce } from '../runs.ts';
 import { readSpotPdf, spotHtml, spotPrintLock, spotTitle } from '../spots.ts';
 import { stoppedByYou } from '../status.ts';
 
+const stageName = (j: SpotJob) => {
+  const stage = nextSpotStage(j);
+  return stage && `${STAGE_TEXT[stage][0]}…`;
+};
 const STAGE_TEXT: Record<SpotStage, [string, string]> = {
   write: ['Answer pages', 'Explain each key answer, and draw its map or table'],
   factcheck: ['Fact-check', 'Check every line blind against the picture and handout pages'],
@@ -123,6 +128,7 @@ async function run() {
         image: (source, page) => fileBytes(`view:${id}:${source}:${page}`),
         ...report,
       }),
+      stageName,
     );
   } catch (e) {
     error.value = errorText(e, 'Running the spot test');
@@ -195,10 +201,7 @@ async function print() {
     </section>
 
     <div class="col-wide">
-      <section v-if="busy" class="sheet pad now" aria-live="polite">
-        <h2>{{ busy }}</h2>
-        <div class="bar" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
-      </section>
+      <RunProgress v-if="busy" :step="busy" :fraction="progress" />
 
       <section v-if="job.issues.length" class="section" aria-labelledby="spot-issues-h">
         <div class="section-h"><h2 id="spot-issues-h">Left out, or still breaking a rule</h2><span class="muted">Each is also a flag to decide</span></div>

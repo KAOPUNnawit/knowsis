@@ -52,7 +52,9 @@ watch(
 const rows = computed(() =>
   jobs.value.map((saved) => {
     const job = saved.kind === 'handout' ? current(saved) : saved;
-    const state = jobStatus(job, saved.kind === 'handout' ? live[saved.id] : tabRuns[saved.id]);
+    const run = saved.kind === 'handout' ? live[saved.id] : tabRuns[saved.id];
+    // Mid-run the runner's Job is ahead of the one saved, whose Stages are read again only after its save.
+    const state = jobStatus(run?.step !== undefined && run.job ? (run.job as AnyJob) : job, run);
     const status = statusWords(state);
     const title = jobTitle(job);
     return { id: saved.id, open: shown.value === saved.id, to: jobTo(saved), title, running: state.state === 'running', ...status, name: `${title}, ${JOB_KIND[saved.kind]}, ${status.words}` };

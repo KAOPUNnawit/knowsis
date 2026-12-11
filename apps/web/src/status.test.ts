@@ -1,6 +1,6 @@
 import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, newCaseJob, newDeckJob, newHandoutJob, newLectureJob } from '@knowsis/pipelines';
 import { describe, expect, it } from 'vitest';
-import { jobStatus, statusWords, stoppedByYou } from './status.ts';
+import { jobStatus, runShare, statusWords, stoppedByYou } from './status.ts';
 
 const source = { id: 's1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
 const at = '2026-12-08T10:00:00.000Z';
@@ -20,12 +20,51 @@ const spot = (extra: object = {}) =>
   });
 
 describe('a running Job', () => {
-  it('shows its step and the fraction when the run knows it, before anything else', () => {
-    expect(jobStatus(handout(), { step: 'Rendering page 2 of 9', fraction: 0.22 })).toEqual({ state: 'running', step: 'Rendering page 2 of 9', fraction: 0.22 });
-    expect(jobStatus(deck(), { step: 'Starting…' })).toEqual({ state: 'running', step: 'Starting…' });
+  it('shows its step and how far it is through the whole Job, before anything else', () => {
+    expect(jobStatus(handout({ done: ['inventory', 'plan', 'papers', 'pages', 'build'] }), { step: 'Checking claims: part 1 of 2', fraction: 0.5 })).toEqual({
+      state: 'running',
+      step: 'Checking claims: part 1 of 2',
+      fraction: 5.5 / 6,
+    });
+    expect(jobStatus(deck(), { step: 'Starting…' })).toEqual({ state: 'running', step: 'Starting…', fraction: 0 });
   });
   it('is running when the step is an empty string, and over an earlier error', () => {
     expect(jobStatus(handout(), { step: '', error: 'old' }).state).toBe('running');
+  });
+});
+
+describe('how far a run is through its whole Job', () => {
+  it('counts each Stage the runner runs as an equal share, and of the Stage in flight what its step reported', () => {
+    expect(runShare(deck({ done: ['plan', 'cards'] }), 0.5)).toBe(2.5 / 6);
+    expect(runShare(kase({ done: ['web'] }))).toBe(1 / 5);
+    expect(runShare(spot(), 0)).toBe(0);
+  });
+
+  // A fact-check's parts used to fill the bar from empty again, after the Stages before it had filled most of it.
+  it('never goes back when a Stage ends and the next one starts', () => {
+    const shares = [
+      runShare(deck({ done: ['plan', 'cards', 'papers', 'answers'] }), 0.9),
+      runShare(deck({ done: ['plan', 'cards', 'papers', 'answers', 'layers'] }), 0),
+      runShare(deck({ done: ['plan', 'cards', 'papers', 'answers', 'layers'] }), 0.2),
+    ];
+    expect(shares).toEqual([...shares].sort((a, b) => a - b));
+  });
+
+  it('leaves out the handout Stages a person does, Review and Export, and counts the topic pages written', () => {
+    // Only the plan's topics and the pages written count here, so the plan and pages are bare.
+    const writing = { ...handout({ done: ['inventory', 'plan', 'papers'] }), plan: { topics: [{}, {}, {}, {}] }, pages: [{}, null, null, null] } as unknown as HandoutJob;
+    expect(runShare(writing)).toBe((3 + 1 / 4) / 6);
+    expect(runShare(handout({ done: ['inventory', 'plan', 'papers', 'pages', 'build'] }), 1)).toBe(1);
+  });
+
+  it('counts a run on a Job whose Stages are all done, such as a tutor check, by its own steps, and the Job whole once its last Stage ends', () => {
+    expect(runShare(lecture({ done: ['transcribe', 'analyze'] }), 0.4)).toBe(0.4);
+    expect(runShare(deck({ done: ['plan', 'cards', 'papers', 'answers', 'layers', 'factcheck'] }))).toBe(1);
+    expect(runShare(lecture({ done: ['transcribe'] }), 0)).toBe(0.5);
+  });
+
+  it('keeps a step that reports more than its Stage inside the Stage', () => {
+    expect(runShare(spot(), 3)).toBe(0.5);
   });
 });
 
