@@ -972,17 +972,32 @@ describe('the ChatGPT plan', () => {
     expect(explain(new TypeError("Cannot read properties of undefined (reading 'output')"), luna)).toMatchObject(unread);
   });
 
-  it('ends a cancelled plan request as it ends one for a key', async () => {
-    const stopped = async (writer: ModelChoice) => {
-      const controller = new AbortController();
-      const fetch = (async () => {
-        controller.abort();
-        throw new DOMException('The operation was aborted.', 'AbortError');
-      }) as typeof globalThis.fetch;
-      const error = await createGateway({ connections: planned, roles: { writer }, fetch }).generate({ ...request, signal: controller.signal }).catch((e: unknown) => e);
-      return { name: (error as Error).name, problem: (error as GatewayError).problem };
-    };
-    expect(await stopped(luna)).toEqual(await stopped({ provider: 'openai', model: 'gpt-6-luna' }));
+  it('says a cancelled plan request was cancelled, not that the internet is down', async () => {
+    const controller = new AbortController();
+    const fetch = (async () => {
+      controller.abort();
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }) as typeof globalThis.fetch;
+    const error = await createGateway({ connections: planned, roles: { writer: luna }, fetch }).generate({ ...request, signal: controller.signal }).catch((e: unknown) => e);
+    const cancelled = { name: 'GatewayError', provider: 'chatgpt', message: 'The request to the ChatGPT plan was cancelled before it finished.' };
+    expect(error).toMatchObject(cancelled);
+    expect(explain(new DOMException('The operation was aborted.', 'AbortError'), luna)).toMatchObject(cancelled);
+  });
+
+  // OpenAI's answer to a plan request that hit its output limit: the Companion sends no max_output_tokens, so it is the plan's own.
+  const cut = { ...openaiResponse('{"title":"Heme synth'), status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } };
+
+  it('asks once when the plan cuts an answer for length, since a second ask is cut at the same place', async () => {
+    const { outcome, seen } = await ask(() => ({ json: cut }));
+    expect(seen).toHaveLength(1);
+    expect(outcome).toMatchObject({ problem: 'bad-output', provider: 'chatgpt', message: expect.stringContaining('ran out of room') });
+    expect((outcome as GatewayError).message).not.toContain('twice');
+  });
+
+  it('still asks a key’s model once more after a length cut, since its thinking may fit the next time', async () => {
+    const { outcome, seen } = await ask(() => ({ json: cut }), connections, { provider: 'openai', model: 'gpt-6-luna' });
+    expect(seen).toHaveLength(2);
+    expect(outcome).toMatchObject({ problem: 'bad-output', provider: 'openai', message: expect.stringContaining('wrong shape twice. It ran out of room') });
   });
 });
 
