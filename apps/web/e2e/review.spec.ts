@@ -259,3 +259,23 @@ test('the sidebar opens the newest handout that still has a flag to review', asy
   await page.reload();
   await expect(heading).toHaveText('Heme metabolism');
 });
+
+test('a handout with no topic plan yet, opened at its own Review address, says there is no handout to review (#369)', async ({ page }) => {
+  await connect(page);
+  await page.goto('#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  // As the Studio saves a handout before its plan Stage has run.
+  await page.evaluate(async () => {
+    const store = await import(/* @vite-ignore */ '/knowsis/src/jobs.ts');
+    const source = { id: 'h-noplan1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
+    for (const key of ['pdf:h-noplan1', 'view:h-noplan1:1', 'full:h-noplan1:1']) await store.putFile(key, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+    await store.saveJob({ id: 'h-noplan1', kind: 'handout', title: 'Heme', createdAt: '2026-12-08T10:00:00.000Z', done: [], source });
+  });
+
+  await page.goto('#/review?job=h-noplan1');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Review');
+  await expect(page.getByText('“Heme” has no topic plan yet, so there is no handout to draw or review. Its Flags appear here after its fact-check.')).toBeVisible();
+  await expect(page.getByText('This handout has no flags.')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Go to Handout ProMax™' }).click();
+  await expect(page).toHaveURL(/#\/handout\?job=h-noplan1$/);
+});
