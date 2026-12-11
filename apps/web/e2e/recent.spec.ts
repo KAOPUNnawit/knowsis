@@ -212,7 +212,7 @@ test('a Job this tab is running carries a dot that pulses on any screen, until t
   await seed(page, [{ save: 'saveDeck', job: deck('x-1') }]);
   const link = recent(page).getByRole('link', { name: /^CVS I, Deck/ });
   await expect(link).toHaveText('CVS I0 of 6');
-  await expect(link).toHaveAccessibleName('CVS I, Deck, 0 of 6 Stages done');
+  await expect(link).toHaveAccessibleName('CVS I, Deck, Paused, 0 of 6 Stages done');
   await expect(link.locator('.live')).toHaveCount(0);
 
   await page.goto('#/tutoring');
