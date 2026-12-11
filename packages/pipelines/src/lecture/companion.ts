@@ -46,14 +46,14 @@ export async function runCompanionJob(
         if (signal?.aborted) return Response.error();
         throw error;
       });
+      const status = polled.ok ? ((await polled.json()) as CompanionJob) : undefined;
       if (signal?.aborted) {
         // Stopped: the job has ended once the Companion says so, or no longer answers.
-        if (polled.ok && ((await polled.json()) as CompanionJob).status === 'running') continue;
+        if (status?.status === 'running') continue;
         throw signal.reason;
       }
       // A Companion that restarted no longer knows the job; without this the poll would wait forever.
-      if (!polled.ok) throw new Error(`${said.fail}${await refusal(polled)}`);
-      const status = (await polled.json()) as CompanionJob;
+      if (!status) throw new Error(`${said.fail}${await refusal(polled)}`);
       onProgress(status.progress, status.message);
       if (status.status === 'done') return status;
       if (status.status === 'error' || status.status === 'stopped') throw new Error(`${said.fail}${status.message}`);
