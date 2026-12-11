@@ -1,9 +1,9 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const { readPlan } = vi.hoisted(() => ({ readPlan: vi.fn(async () => true) }));
 vi.mock('./chatgpt.ts', () => ({ readPlan }));
 
-import { detectCompanion } from './companion.ts';
+import { detectCompanion, splitBrowsers } from './companion.ts';
 
 afterEach(() => void vi.unstubAllGlobals());
 
@@ -30,4 +30,19 @@ it('reads the ChatGPT plan once a Companion answers, again once it is gone, and 
   await detectCompanion();
   await vi.dynamicImportSettled();
   expect(readPlan).toHaveBeenCalledTimes(2);
+});
+
+describe('splitBrowsers', () => {
+  it('puts Chrome, Firefox and Safari first, in that order, and the Companion’s other browsers after them', () => {
+    expect(splitBrowsers(['brave', 'chrome', 'chromium', 'edge', 'firefox', 'opera', 'safari', 'vivaldi', 'whale'])).toEqual({
+      common: ['chrome', 'firefox', 'safari'],
+      others: ['brave', 'chromium', 'edge', 'opera', 'vivaldi', 'whale'],
+    });
+  });
+
+  it('offers only what the Companion can read', () => {
+    expect(splitBrowsers(['safari', 'edge'])).toEqual({ common: ['safari'], others: ['edge'] });
+    expect(splitBrowsers(['chrome'])).toEqual({ common: ['chrome'], others: [] });
+    expect(splitBrowsers(undefined)).toEqual({ common: [], others: [] });
+  });
 });
