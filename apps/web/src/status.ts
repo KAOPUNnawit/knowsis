@@ -35,12 +35,17 @@ const KINDS: { [K in AnyJob['kind']]: { remains: (job: Of<K>) => boolean; open: 
   spot: { remains: stagesLeft, open: flagsOpen },
 };
 
+/** Whether the Job has a Stage left for the Studio to run. */
+export const hasStageLeft = (job: AnyJob): boolean => (KINDS[job.kind] as { remains: (job: AnyJob) => boolean }).remains(job);
+/** The one rule for a Job the person stopped, for every screen that reads it: the mark holds only while a Stage is left. */
+export const stoppedByYou = (job: AnyJob): boolean => Boolean(job.stopped) && hasStageLeft(job);
+
 /** The one status of a Job, from the Job as saved (or as its runner has it) and this tab's run of it. */
 export function jobStatus(job: AnyJob, run: Run = {}): JobStatus {
   if (run.step !== undefined) return { state: 'running', step: run.step, ...(run.fraction === undefined ? {} : { fraction: run.fraction }) };
   if (run.error) return { state: 'stopped', reason: run.error };
   const kind = KINDS[job.kind] as { remains: (job: AnyJob) => boolean; open: (job: AnyJob) => number };
-  if (job.stopped && kind.remains(job)) return { state: 'stopped', reason: 'Stopped by you', by: 'person' };
+  if (stoppedByYou(job)) return { state: 'stopped', reason: 'Stopped by you', by: 'person' };
   if (job.kind === 'handout' && waitingFor(job) === PLAN_WAIT) return { state: 'waiting', for: PLAN_WAIT };
   if (kind.remains(job)) return { state: 'paused', done: job.done.length, of: STAGE_COUNT[job.kind] };
   const open = kind.open(job);

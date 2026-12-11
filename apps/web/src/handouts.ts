@@ -14,6 +14,7 @@ import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
 import { type Halt, haltRun, tryLock, unstopped } from './runs.ts';
 import { type Sample, loadSample } from './samples.ts';
+import { stoppedByYou } from './status.ts';
 
 /** The Fact-check Stage's line, by what Knowsis knows of the verifier's family, as Connections shows it. */
 export const FACTCHECK_TEXT: Record<VerifierFamily, string> = {
@@ -166,7 +167,7 @@ export async function runJob(
   const attempt = await tryLock(`knowsis-job-${id}`, async (): Promise<JobRunResult> => {
     let fresh = await loadJob(id);
     // A batch runs no Job the person stopped; the person's own run starts it again.
-    if (!fresh || (options.stopAtWait && (waitingFor(fresh) || fresh.stopped))) return { status: 'skipped', job: fresh };
+    if (!fresh || (options.stopAtWait && (waitingFor(fresh) || stoppedByYou(fresh)))) return { status: 'skipped', job: fresh };
     if (!nextStage(fresh)) {
       options.show?.(fresh);
       return { status: 'skipped', job: fresh };
@@ -247,7 +248,7 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
     try {
       for (;;) {
         const jobs = (await listJobs())
-          .filter((j) => j.batch === batch && !waitingFor(j) && !j.stopped && !live[j.id]?.error)
+          .filter((j) => j.batch === batch && !waitingFor(j) && !stoppedByYou(j) && !live[j.id]?.error)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         let ran = false;
         for (const candidate of jobs) {
@@ -292,7 +293,7 @@ export function stateLine(saved: HandoutJob): string {
   const stage = STAGE_TEXT[next ?? 'review'][0];
   if (entry?.error) return `Stopped at ${stage}: ${entry.error}`;
   if (entry?.step !== undefined) return `Running: ${stage}${entry.step ? `, ${entry.step}` : ''}`;
-  if (job.stopped) return `Stopped by you: ${stage} is next`;
+  if (stoppedByYou(job)) return `Stopped by you: ${stage} is next`;
   const waits = waitingFor(job);
   return waits ? `Waiting for you to ${waits}` : `Queued: ${stage} is next`;
 }

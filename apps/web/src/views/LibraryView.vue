@@ -8,7 +8,7 @@ import { approveJobPlan, current, haltBatch, lockedNotice, runBatch, running, st
 import { JOB_KIND as KIND, JOB_SCREEN as SCREEN, type Undo, deleteJob, exportJob, importJob, jobTitle as title, listAllJobs } from '../jobs.ts';
 import { type AnyJob, fileKeys, zipName } from '../job-zip.ts';
 import { haltRun, halts } from '../runs.ts';
-import { STAGE_COUNT } from '../status.ts';
+import { STAGE_COUNT, stoppedByYou } from '../status.ts';
 
 const jobs = ref<AnyJob[]>([]);
 /** What the Library last said. `own` marks what a delete or its Undo said, which the next one that works takes away. */
@@ -23,7 +23,7 @@ const queued = (job: AnyJob): job is HandoutJob & { batch: string } => job.kind 
 const batches = computed(() => {
   const all = new Map<string, HandoutJob[]>();
   for (const job of jobs.value.filter(queued)) all.set(job.batch, [...(all.get(job.batch) ?? []), current(job)]);
-  return [...all].map(([id, list]) => ({ id, total: list.length, toRun: list.filter((j) => !waitingFor(j) && !j.stopped).length }));
+  return [...all].map(([id, list]) => ({ id, total: list.length, toRun: list.filter((j) => !waitingFor(j) && !stoppedByYou(j)).length }));
 });
 
 /** Starts the batch's runner here, unless another tab has it. */
@@ -42,7 +42,7 @@ const progress = (job: AnyJob) => {
   if (job.kind === 'handout') job = current(job);
   const flags = (job.kind === 'handout' || job.kind === 'case' || job.kind === 'spot') && job.flags.length ? ` · ${job.reviews.length} of ${job.flags.length} flags reviewed` : '';
   // A Job of a batch says it was stopped in its own line.
-  const stopped = job.stopped && !queued(job) ? ' · Stopped by you' : '';
+  const stopped = stoppedByYou(job) && !queued(job) ? ' · Stopped by you' : '';
   return `${KIND[job.kind]} · ${job.done.length} of ${STAGE_COUNT[job.kind]} Stages done${flags}${stopped}`;
 };
 

@@ -34,6 +34,7 @@ import { detectCompanion, local, splitBrowsers, transcribeFile, transcribeLink }
 import { numbersLine } from '../numbers.ts';
 import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, unlessDeleted, updateJob } from '../jobs.ts';
 import { followRun, haltRun, halts, runOnce } from '../runs.ts';
+import { stoppedByYou } from '../status.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
 const route = useRoute();
@@ -401,7 +402,7 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
     <div class="bar"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
   </section>
   <div v-if="job && (resumable || halts(job.id))" class="actions">
-    <RunControls :name="lecture?.source.title ?? job.title" :running="halts(job.id)" :next="resumable ? '' : undefined" :stopped="Boolean(job.stopped)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+    <RunControls :name="lecture?.source.title ?? job.title" :running="halts(job.id)" :next="resumable ? '' : undefined" :stopped="stoppedByYou(job)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
   </div>
 
   <div class="cols">

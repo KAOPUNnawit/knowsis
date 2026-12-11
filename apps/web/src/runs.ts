@@ -3,6 +3,7 @@ import { errorText } from './errors.ts';
 import { live } from './handout-live.ts';
 import type { AnyJob } from './job-zip.ts';
 import { notifyRunEnded } from './notify.ts';
+import { hasStageLeft } from './status.ts';
 
 const held = new Set<string>();
 
@@ -106,7 +107,8 @@ export async function runOnce<J extends { id: string; kind: string; stopped?: st
       runs[id].job = await run(job, { save, progress: (step, fraction) => Object.assign(runs[id]!, { step, fraction }), signal: halt.signal });
     } catch (e) {
       if (!halt.signal.aborted) runs[id]!.error = errorText(e, 'The run');
-      else if (runs[id]!.why === 'stop') await save({ ...(runs[id]!.job as J), stopped: new Date().toISOString() });
+      // Stop marks a Job with a Stage left; one that ends a run of a finished Job, such as a lecture's handout check, marks nothing.
+      else if (runs[id]!.why === 'stop' && hasStageLeft(runs[id]!.job as AnyJob)) await save({ ...(runs[id]!.job as J), stopped: new Date().toISOString() });
     } finally {
       runs[id]!.step = undefined;
       notifyRunEnded(runs[id]!.job as AnyJob, runs[id]!);

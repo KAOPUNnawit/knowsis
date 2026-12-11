@@ -20,6 +20,7 @@ import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
 import { haltRun, halts } from '../runs.ts';
 import { SAMPLES, type Sample } from '../samples.ts';
+import { stoppedByYou } from '../status.ts';
 
 const route = useRoute();
 const router = useRouter();
@@ -243,7 +244,7 @@ const numberingLine = computed(() => {
         <p v-if="numbers" class="lede">{{ numbers }}</p>
       </div>
       <div class="actions">
-        <RunControls v-if="job" :name="job.title" :running="halts(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="Boolean(job.stopped)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+        <RunControls v-if="job" :name="job.title" :running="halts(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
         <RouterLink v-if="report && report.flags" class="btn" :to="{ path: '/review', query: { job: job!.id } }">Review {{ report.open }} {{ report.open === 1 ? 'flag' : 'flags' }}</RouterLink>
         <button v-if="built && !preview" class="btn" type="button" @click="showPreview">Preview pages</button>
         <button v-if="preview" class="btn" type="button" :disabled="Boolean(printLock)" :title="printLock" @click="printHandout">Print to PDF</button>
