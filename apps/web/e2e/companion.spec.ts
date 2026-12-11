@@ -137,6 +137,31 @@ test('fetches a Google Drive link through the Companion, shows its progress, the
   expect(posted[0]).not.toContain('name="browser"');
 });
 
+test('Stop ends a fetch and transcription at the Knowsis App too, and says so', async ({ page }) => {
+  await connect(page);
+  await fakeCompanion(page, () => ({ id: 'job1' }), async () => ({ status: 'running', progress: 0.5, message: 'Downloading from Google Drive: 50%', segments: [], title: null, durationSec: null }));
+  // Registered last, so it answers before the fake's own route.
+  const stops: string[] = [];
+  await page.route('http://127.0.0.1:8780/transcribe/*/stop', (route) => {
+    stops.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+    return route.fulfill({ json: { status: 'running' }, headers: CORS });
+  });
+
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible({ timeout: 10_000 });
+  // The Companion keeps no part of a transcription, so it offers Stop alone.
+  await expect(page.getByRole('button', { name: 'Pause the transcription on this computer' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Stop the transcription on this computer' }).click();
+
+  await expect(page.getByRole('status').filter({ hasText: 'Stopped. The Knowsis App ended the transcription on this computer.' })).toBeVisible();
+  await expect.poll(() => stops).toEqual(['POST /transcribe/job1/stop']);
+  await expect(page.getByRole('heading', { name: /^Downloading/ })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' })).toBeEnabled();
+});
+
 test('shows the Companion’s plain message as it is when a link cannot be read', async ({ page }) => {
   await connect(page);
   const PRIVATE = 'That video is private. If your own account can watch it, choose the browser you are signed in with and try again.';
