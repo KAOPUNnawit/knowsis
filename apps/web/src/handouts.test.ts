@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const store = new Map<string, HandoutJob>();
 const heldLocks = new Set<string>();
+/** Lock requests by name, and requests held until their promise settles, as a slow Web Lock request is. */
+const asked: string[] = [];
+const gates = new Map<string, Promise<void>>();
 const runCalls: Array<{ id: string; done: HandoutJob['done']; until?: string | undefined }> = [];
 let runImpl: (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, until?: string, signal?: AbortSignal) => Promise<HandoutJob>;
 
@@ -40,7 +43,7 @@ vi.mock('@knowsis/pipelines', async (actual) => {
   };
 });
 
-const { approveJobPlan, haltBatch, live, runBatch, runJob } = await import('./handouts.ts');
+const { approveJobPlan, batchHalting, haltBatch, live, runBatch, runJob } = await import('./handouts.ts');
 const { haltRun } = await import('./runs.ts');
 
 const makeJob = (id: string, overrides: Partial<HandoutJob> = {}): HandoutJob => ({
@@ -54,6 +57,8 @@ function stubWebLocks() {
   vi.stubGlobal('navigator', {
     locks: {
       request: async <T>(name: string, opts: { ifAvailable?: boolean }, cb: (lock: { name: string } | null) => Promise<T>) => {
+        asked.push(name);
+        await gates.get(name);
         if (opts.ifAvailable && heldLocks.has(name)) return cb(null);
         heldLocks.add(name);
         try {
@@ -163,10 +168,24 @@ describe('Pause and Stop on a handout and its batch', () => {
     store.set('h-2', makeJob('h-2', { createdAt: '2026-12-06T02:00:00.000Z' }));
   };
   const started = (n: number) => vi.waitFor(() => expect(runCalls).toHaveLength(n));
+  /** A turn that, for the Jobs in `hold`, waits for its signal and then for `end()` before it rejects, as a turn in a rate-limit wait does. */
+  const slow = (hold: string[]) => {
+    let end = () => {};
+    const ended = new Promise<void>((go) => (end = go));
+    const turn = async (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, _until?: string, signal?: AbortSignal) => {
+      if (hold.includes(job.id)) await new Promise((_, halted) => signal!.addEventListener('abort', () => void ended.then(() => halted(signal!.reason))));
+      const next = { ...job, done: ['inventory', 'plan'] as HandoutJob['done'] };
+      await save(next);
+      return next;
+    };
+    return { turn, end: () => end() };
+  };
   beforeEach(() => {
     store.clear();
     heldLocks.clear();
     runCalls.length = 0;
+    asked.length = 0;
+    gates.clear();
     for (const k of Object.keys(live)) delete live[k];
     stubWebLocks();
   });
@@ -212,6 +231,53 @@ describe('Pause and Stop on a handout and its batch', () => {
     expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
     expect(store.get('h-1')!.stopped).toBeDefined();
     expect(store.get('h-2')!.stopped).toBeUndefined();
+  });
+
+  it('a Stop pressed while the Pause of a Job of a batch is ending wins: the Job is marked, and the batch goes on to the next', async () => {
+    queue();
+    const { turn, end } = slow(['h-1']);
+    runImpl = turn;
+    const batch = runBatch('b-1');
+    await started(1);
+    haltRun('h-1', 'pause');
+    haltRun('h-1', 'stop');
+    end();
+    await batch;
+    expect(store.get('h-1')!.stopped).toMatch(/^\d{4}-/);
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1', 'h-2']);
+  });
+
+  it("the batch's Stop pressed while its Pause is ending wins, and says so while it ends and once it has ended", async () => {
+    queue();
+    const { turn, end } = slow(['h-1']);
+    runImpl = turn;
+    const batch = runBatch('b-1');
+    await started(1);
+    haltBatch('b-1', 'pause');
+    expect(batchHalting('b-1')).toEqual({ running: true, why: 'pause' });
+    haltBatch('b-1', 'stop');
+    haltBatch('b-1', 'pause');
+    expect(batchHalting('b-1')).toEqual({ running: true, why: 'stop' });
+    end();
+    await batch;
+    expect(store.get('h-1')!.stopped).toBeDefined();
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
+    expect(batchHalting('b-1')).toEqual({ running: false, why: 'stop' });
+  });
+
+  it.each(['pause', 'stop'] as const)('a batch %s pressed while its runner takes up its next Job halts it before that Job runs a Stage', async (why) => {
+    queue();
+    runImpl = holding([]);
+    let grant = () => {};
+    gates.set('knowsis-job-h-1', new Promise<void>((go) => (grant = go)));
+    const batch = runBatch('b-1');
+    await vi.waitFor(() => expect(asked).toContain('knowsis-job-h-1'));
+    haltBatch('b-1', why);
+    grant();
+    await batch;
+    expect(runCalls).toEqual([]);
+    expect(store.get('h-1')!.done).toEqual([]);
+    expect(batchHalting('b-1')).toEqual({ running: false, why });
   });
 
   it("the person's own run from the screen clears the mark and runs the Job", async () => {
