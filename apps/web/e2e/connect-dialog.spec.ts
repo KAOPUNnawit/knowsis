@@ -134,7 +134,8 @@ test('the local way says what it needs before the person commits, and says when 
   // The same steps as the card (#402): Ollama, the Fully local Preset's models and Ollama's settings.
   await expect(dialog(page).getByRole('link', { name: 'Download Ollama' })).toHaveAttribute('href', 'https://ollama.com/download');
   await expect(dialog(page).getByText('ollama pull gpt-oss:20b')).toBeVisible();
-  await expect(dialog(page).getByText(/OLLAMA_CONTEXT_LENGTH/)).toBeVisible();
+  // Ollama's slider on Windows and macOS, the setting itself elsewhere.
+  await expect(dialog(page).getByText(/Context length to 32k|OLLAMA_CONTEXT_LENGTH=32768/)).toBeVisible();
   await expect(dialog(page)).toContainText('Then press Save and test again.');
   await expect(dialog(page).locator('.done')).toHaveCount(0);
   await dialog(page).getByRole('button', { name: 'Back' }).click();

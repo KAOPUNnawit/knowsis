@@ -17,6 +17,7 @@ import type { Role } from '@knowsis/core';
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import LocalReport from '../components/LocalReport.vue';
+import { pulls } from '../pulls.ts';
 import { AUTOMATIC, ai, anyConnection, choosePreset, missing, preset, roles, stuck } from '../ai.ts';
 import { APP_DOWNLOAD } from '../brand.ts';
 import { plan, readPlan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
@@ -113,6 +114,7 @@ async function saveLocal() {
 
 async function test(provider: TestableProvider) {
   tests[provider] = 'testing';
+  if (provider === 'local') delete pulls.error;
   const prefer = Object.values(roles.value).find((c) => c?.provider === 'local')?.model;
   const plain = JSON.parse(JSON.stringify(ai.connections));
   const result = await testConnection(provider, plain, prefer ? { prefer } : {});
@@ -133,6 +135,8 @@ function report(provider: TestableProvider): string | undefined {
 // What this computer still needs for local models, with the commands for its own system and this page's own address.
 const UA = navigator.userAgent;
 // A phone's own user agent names Mac or Linux too, and Ollama does not run on it.
+// A download from the card or the dialog ends: the Connection is tested again, while it is still there.
+watch(() => pulls.ended, () => void (ai.connections.local && test('local')));
 const SYSTEM = /Android|iPhone|iPad/.test(UA) ? 'other' : /Windows/.test(UA) ? 'windows' : /Mac/.test(UA) ? 'mac' : 'linux';
 const setup = computed(() => {
   const t = tests.local;
@@ -301,7 +305,7 @@ watch([() => route.query.connect, () => judge.state], async ([asked, state]) => 
           <p>Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow. The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.</p>
           <label class="field">Model server address<input v-model="drafts.local" class="select mono" type="url" spellcheck="false" /></label>
           <div class="actions"><button class="btn" type="submit" :disabled="busy">Save and test</button></div>
-          <LocalReport :report="report('local')" :setup="setup" @downloaded="test('local')" />
+          <LocalReport :report="report('local')" :setup="setup" />
         </form>
         <form v-else @submit.prevent="save(keyFor)">
           <p>A Claude Pro or Google AI Pro plan does not include an API key: a key is made in the provider’s developer console and billed apart from the plan.</p>
@@ -497,7 +501,7 @@ watch([() => route.query.connect, () => judge.state], async ([asked, state]) => 
               <input id="local-url" v-model="drafts.local" class="select mono" type="url" spellcheck="false" />
               <button class="btn" type="submit">Save and test</button>
             </form>
-            <LocalReport :report="report('local')" :setup="setup" @downloaded="test('local')" />
+            <LocalReport :report="report('local')" :setup="setup" />
           </div>
           <span :class="status('local').cls">{{ status('local').text }}</span>
           <button v-if="ai.connections.local" class="btn" type="button" @click="remove('local')">Forget</button>

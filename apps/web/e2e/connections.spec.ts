@@ -61,7 +61,8 @@ test('says a local server is not running in plain language', async ({ page }) =>
   // The card then says what this computer still needs: Ollama, the Fully local Preset's models and Ollama's settings.
   await expect(page.getByRole('link', { name: 'Download Ollama' })).toHaveAttribute('href', 'https://ollama.com/download');
   await expect(page.getByText('ollama pull gpt-oss:20b')).toBeVisible();
-  await expect(page.getByText(/OLLAMA_CONTEXT_LENGTH/)).toBeVisible();
+  // Ollama's slider on Windows and macOS, the setting itself elsewhere.
+  await expect(page.getByText(/Context length to 32k|OLLAMA_CONTEXT_LENGTH=32768/)).toBeVisible();
 });
 
 test('says a local server that refuses this page is running, and how to let the page in', async ({ page }) => {

@@ -9,14 +9,24 @@ export async function pullModel(
   progress: (done: number, total: number) => void,
   fetch: typeof globalThis.fetch = globalThis.fetch,
 ): Promise<void> {
-  const response = await fetch(new URL('/api/pull', baseURL), { method: 'POST', body: JSON.stringify({ model }) });
-  if (!response.body) throw new Error(`Ollama did not download ${model} (HTTP ${response.status}).`);
+  const response = await fetch(new URL('/api/pull', baseURL), { method: 'POST', body: JSON.stringify({ model }) }).catch(() => {
+    throw new Error(`Knowsis could not reach Ollama to download ${model}. Check that Ollama is still running, then try again.`);
+  });
+  // Another server at the address answers with its own page, or with JSON of its own shape.
+  const notOllama = new Error(`The server at that address did not answer as Ollama does (HTTP ${response.status}), so Knowsis cannot download ${model} through it. Use Ollama, or download the model in your server's own app.`);
+  if (!response.body) throw notOllama;
   const layers = new Map<string, { done: number; total: number }>();
   let ready = false;
   const read = (line: string) => {
     if (!line.trim()) return;
-    const event = JSON.parse(line) as { status?: string; error?: string; digest?: string; total?: number; completed?: number };
-    if (event.error) throw new Error(`Ollama did not download ${model}: ${event.error}`);
+    let event: { status?: string; error?: unknown; digest?: string; total?: number; completed?: number };
+    try {
+      event = JSON.parse(line);
+    } catch {
+      throw notOllama;
+    }
+    if (typeof event.error === 'string') throw new Error(`Ollama did not download ${model}: ${event.error}`);
+    if (event.error !== undefined || (!response.ok && !event.status)) throw notOllama;
     if (event.digest && event.total) {
       layers.set(event.digest, { done: event.completed ?? 0, total: event.total });
       const all = [...layers.values()];

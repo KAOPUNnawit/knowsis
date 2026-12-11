@@ -154,7 +154,8 @@ export function localSetup(test: ConnectionTest, page: { origin: string; system:
   const origins = refused || (nothing && !loopback);
   const context = widerContext(test.ok ? 0 : test.context);
   // Ollama's own window sets its context length; only the address of a page it allows is set outside it.
-  if ((page.system === 'windows' || page.system === 'mac') && (origins || nothing || small)) {
+  const slider = sliderLabel(context);
+  if ((page.system === 'windows' || page.system === 'mac') && slider && (origins || nothing || small)) {
     if (origins && page.system === 'windows') {
       steps.push({
         text: 'Let this page talk to Ollama: open Start, search for “environment variables” and choose “Edit environment variables for your account”. Choose New, enter the name and the value below, and choose OK twice. Then quit Ollama from its icon by the clock and open it again. A value already there is replaced; to keep it, write both with a comma between.',
@@ -166,7 +167,7 @@ export function localSetup(test: ConnectionTest, page: { origin: string; system:
         commands: [SETTERS.mac.set('OLLAMA_ORIGINS', page.origin)],
       });
     }
-    steps.push({ text: `Give Ollama room for a whole lecture: in Ollama, open Settings and set Context length to ${sliderLabel(context)}.`, commands: [] });
+    steps.push({ text: `Give Ollama room for a whole lecture: in Ollama, open Settings and set Context length to ${slider}.`, commands: [] });
     return steps;
   }
   if (origins || nothing || small) {

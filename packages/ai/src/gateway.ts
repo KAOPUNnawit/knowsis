@@ -207,12 +207,15 @@ async function patiently<T>(send: () => Promise<T>): Promise<T> {
 /** What to set Ollama's context to: 32,768 tokens holds the text of a long lecture, and a server already there needs more. */
 /** The context lengths Ollama's Settings slider offers. */
 const SLIDER = [4096, 8192, 16_384, 32_768, 65_536, 131_072, 262_144];
-/** The context to ask Ollama for: room for a long lecture, at least twice what was too small, and a step of Ollama's slider. */
+/** The context to ask Ollama for: room for a long lecture, at least twice what was too small, and a step of Ollama's slider while it has one. */
 export const widerContext = (context = 0) => SLIDER.find((n) => n >= Math.max(32_768, context * 2)) ?? Math.max(32_768, context * 2);
-/** The slider's own label for a context length, such as 32k. */
-export const sliderLabel = (context: number) => `${Math.round(context / 1024)}k`;
-export const widenContext = (context = 0) =>
-  `For Ollama, open its Settings and set Context length to ${sliderLabel(widerContext(context))}, or set OLLAMA_CONTEXT_LENGTH=${widerContext(context)} and start it again; then try again.`;
+/** The slider's own label for a context length, such as 32k; none past the slider's last step. */
+export const sliderLabel = (context: number) => (SLIDER.includes(context) ? `${context / 1024}k` : undefined);
+export const widenContext = (context = 0) => {
+  const wider = widerContext(context);
+  const slider = sliderLabel(wider);
+  return `For Ollama, ${slider ? `open its Settings and set Context length to ${slider}, or ` : ''}set OLLAMA_CONTEXT_LENGTH=${wider} and start it again; then try again.`;
+};
 
 /** How many tokens Ollama reads at a time with a model it has loaded. Other servers do not say. */
 export async function ollamaContext(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch): Promise<number | undefined> {

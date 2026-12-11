@@ -5,7 +5,6 @@ import { pullAll, pullLine, pulls } from '../pulls.ts';
 // What the local test said, and what this computer still needs (#402). The AI connections card and the connect
 // dialog's local step show the same. A model Ollama lacks downloads from here, so no terminal is needed.
 defineProps<{ report: string | undefined; setup: { title: string; steps: SetupStep[] } | undefined }>();
-const emit = defineEmits<{ downloaded: [] }>();
 </script>
 
 <template>
@@ -18,16 +17,19 @@ const emit = defineEmits<{ downloaded: [] }>();
           {{ step.text }}
           <a v-if="step.link" :href="step.link.href" target="_blank" rel="noopener">{{ step.link.text }}</a>
           <code v-for="line in step.commands" :key="line" class="mono">{{ line }}</code>
-          <button v-if="step.pull" class="btn pull" type="button" :disabled="Boolean(pulls.model)" @click="pullAll(step.pull, () => emit('downloaded'))">
-            Download {{ step.pull.length === 1 ? 'it' : `all ${step.pull.length}` }} in Knowsis
+          <button v-if="step.pull" class="btn pull" type="button" :disabled="Boolean(pulls.model)" @click="pullAll(step.pull)">
+            Download {{ step.pull.length === 1 ? step.pull[0] : `all ${step.pull.length}` }} in Knowsis
           </button>
         </li>
       </ol>
       <span>Then press Save and test again.</span>
     </div>
-    <div v-if="pulls.model" class="pulling" role="status">
+    <!-- Not a live region: its line changes with every tenth of a gigabyte. The test that follows the download says how it went. -->
+    <div v-if="pulls.model" class="pulling">
       <span><span class="pulse" aria-hidden="true"></span>{{ pullLine() }}{{ pulls.left.length ? `, then ${pulls.left.length} more` : '' }}</span>
-      <div class="bar"><i :style="{ width: `${pulls.total ? Math.round((pulls.done / pulls.total) * 100) : 0}%` }"></i></div>
+      <div class="bar" role="progressbar" :aria-label="pullLine()" :aria-valuenow="pulls.total ? Math.round((pulls.done / pulls.total) * 100) : 0" aria-valuemin="0" aria-valuemax="100">
+        <i :style="{ width: `${pulls.total ? Math.round((pulls.done / pulls.total) * 100) : 0}%` }"></i>
+      </div>
     </div>
     <span v-if="pulls.error" class="meta" role="alert">{{ pulls.error }}</span>
   </div>

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { type Connections, type ModelChoice, PRESETS, type Roles, familyOf, listCost, verifierFamily } from './catalog.ts';
-import { GatewayError, OpenedPage, createGateway, explain, openedPages } from './gateway.ts';
+import { GatewayError, OpenedPage, createGateway, explain, openedPages, widenContext } from './gateway.ts';
 import { type ConnectionTest, localSetup, testConnection } from './probe.ts';
 import { pullModel } from './pull.ts';
 import { recordedGateway } from './recorded.ts';
@@ -902,6 +902,34 @@ describe('downloading a model through Ollama', () => {
     await expect(pullModel('http://localhost:11434/v1', 'gpt-oss:20b', () => undefined, stream([line({ status: 'pulling a', digest: 'sha256:a', total: 9, completed: 1 })]))).rejects.toThrow(
       'stopped before Ollama said it was ready',
     );
+  });
+});
+
+describe('downloading from a server that is not Ollama', () => {
+  const answer = (body: string, status: number) => (async () => new Response(body, { status })) as unknown as typeof fetch;
+  it.each([
+    ['Ollama without /api/pull', '404 page not found', 404],
+    ['an HTML error page', '<html><body>Bad gateway</body></html>', 502],
+    ['llama.cpp', JSON.stringify({ error: { code: 404, message: 'File Not Found' } }), 404],
+    ['a server of its own shape', JSON.stringify({ detail: 'Not Found' }), 404],
+  ])('says the server did not answer as Ollama does: %s', async (_, body, status) => {
+    await expect(pullModel('http://localhost:1234/v1', 'gpt-oss:20b', () => undefined, answer(body, status))).rejects.toThrow(`did not answer as Ollama does (HTTP ${status})`);
+  });
+
+  it('says Ollama could not be reached when nothing answers', async () => {
+    const { fetch } = fakeFetch(() => 'network-error');
+    await expect(pullModel('http://localhost:11434/v1', 'gpt-oss:20b', () => undefined, fetch)).rejects.toThrow('could not reach Ollama to download gpt-oss:20b');
+  });
+});
+
+describe('a context wider than Ollama\'s slider goes', () => {
+  it('names the slider\'s own step while it has one, and the setting alone past its last', () => {
+    expect(widenContext(4096)).toContain('set Context length to 32k, or set OLLAMA_CONTEXT_LENGTH=32768');
+    expect(widenContext(131_072)).toContain('set Context length to 256k, or set OLLAMA_CONTEXT_LENGTH=262144');
+    expect(widenContext(131_073)).toBe('For Ollama, set OLLAMA_CONTEXT_LENGTH=262146 and start it again; then try again.');
+    // On Windows the steps then fall back to the setting itself.
+    const huge = { ok: false, problem: 'small-context', message: '', context: 200_000, models: ['gpt-oss:20b', 'gemma4:12b', 'qwen3.6:27b'] } as ConnectionTest;
+    expect(localSetup(huge, { origin: 'https://knowsis.vercel.app', system: 'windows' }).map((s) => s.commands)).toEqual([['setx OLLAMA_CONTEXT_LENGTH "400000"']]);
   });
 });
 
