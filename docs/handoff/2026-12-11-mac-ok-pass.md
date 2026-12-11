@@ -1,4 +1,4 @@
-# Handoff: the `mac-ok` pass on the RTX 3070 Ti PC, 11 Dec 2026
+# Handoff: the `mac-ok` pass, 11 Dec 2026
 
 This session took every open `mac-ok` issue as far as it could go, then every `needs-triage` issue, which the owner asked to have decided with the recommended choice. This note follows [2026-12-10-to-3070ti.md](2026-12-10-to-3070ti.md); where they differ, this one is newer. That note's lists of plan work ("Next, in order") and of the owner's earlier decisions still stand, apart from what is below.
 
@@ -8,11 +8,12 @@ The pitch is on 15 to 18 Dec 2026.
 
 - **The repository is public** (the owner, 10 Dec). The Skill Pack and Lecture Kit links open signed out, so #207 is closed.
 - **CI runs on GitHub's machines.** The `CI_RUNNER` variable is deleted, so the workflow falls back to `ubuntu-latest`. A run takes 15 to 20 minutes. The last note's section on a self-hosted runner in WSL is not needed; [../ci.md](../ci.md) "Where it runs" still says how to go back.
-- **The screen suite is not run on this PC.** The owner declined a local Playwright run and said to use CI. For a test that must fail first, push the test-only commit alone, read the red run, then push the fix. Unit tests, builds and the Companion's pytest run locally as before.
+- **This session ran on a Lenovo laptop** (Core Ultra 7 165H, Intel Arc graphics, 32 GB), not on the RTX 3070 Ti PC the 10 Dec note expected and not on the RX 9070 XT PC. "This machine" below means the laptop. Plan P2.2, speech-to-text on CUDA, is still to do on the RTX 3070 Ti PC.
+- **The screen suite is not run on this machine.** The owner declined a local Playwright run and said to use CI. For a test that must fail first, push the test-only commit alone, read the red run, then push the fix. Unit tests, builds and the Companion's pytest run locally as before.
 - **"Knowsis Local" is now "the Knowsis App"** (#368): written Knowsis™ App where the name stands as a name (`APP` in `apps/web/src/brand.ts`), "the Knowsis App" in sentences. The glossary lists the old name under _Avoid_.
 - **`main`'s own CI runs again.** A run from 10 Dec, 09:02 UTC, waited for the old runner and held `main`'s place in the workflow's `concurrency` group, so no merge's own run finished for a day. The owner had it cancelled on 11 Dec. Several merges in a row still cancel each other's `main` runs, all but the last; each PR's own run, on the PR merged with `main`, is the one `scripts/land.sh` reads.
 - **The repository is MIT again** (#380, the owner, 11 Dec). `LICENSE` holds the MIT text alone so that GitHub names it; `NOTICE.md` lists the parts under other licences (#388). `KAOPUNnawit/knowsis-skills` is public (the owner, 11 Dec), and its own `LICENSE` still says "not open source for now".
-- **When the PC is busy, `scripts/land.sh` can fail on a test's time limit** (the Skill Pack build test at 30 s, a handout Engine test at 5 s). It happened twice while three reviews ran mutants. Run it again when the machine is quiet; nothing was wrong with the merge.
+- **When the laptop is busy, `scripts/land.sh` can fail on a test's time limit** (the Skill Pack build test at 30 s, a handout Engine test at 5 s). It happened twice while three reviews ran mutants. Run it again when the machine is quiet; nothing was wrong with the merge.
 
 ## What landed
 
@@ -39,8 +40,8 @@ Each PR had a test that failed first, an independent review that ran code, and g
 1. **#61, the first real sign-in.** The steps and what to look at if it fails are in #61's comments. The owner decided on 11 Dec that the licence is MIT and that the row may show on knowsis.vercel.app (ADR 0002 is amended, #381). Whether OpenAI counts Knowsis as eligible is OpenAI's call. If the row reads "Connected" with a note that Knowsis does not know the plan's models, post the ids on #61 so the catalog can learn them.
 2. **#361, the timed measurement.** Its second box asks for #357's measurement (Chromium as a Pixel 7, Slow 4G, a 4x slower CPU), before and after. Only built sizes were taken. It needs a machine where Chromium may be run; the column to watch is the sidebar history, 5.1 s in #357.
 3. **#248, Thai text in a printed handout's PDF.** Triaged `ready-for-human`: ship a Thai font with the handout whose text PDFium reads clean. First a person reproduces it in the Edge or Chrome viewer; the font starts in the owner's `handout-promax-prompt` repository, and its licence must allow shipping it.
-4. **#62, npm.** Publishing the Lecture Kit needs the owner's npm account. PR #387, opened from this PC's main checkout by another session on 11 Dec, makes the package publishable; this session did not touch it, nor #390.
-5. **#12, evals.** The harness exists (`evals/README.md`). It needs API keys on this PC (there is no `.env`), paid live runs, and a person to write the 20 seeded errors.
+4. **#62, npm.** Publishing the Lecture Kit needs the owner's npm account. PR #387, opened from this machine's main checkout by another session on 11 Dec, makes the package publishable; this session did not touch it, nor #390.
+5. **#12, evals.** The harness exists (`evals/README.md`). It needs API keys on this machine (there is no `.env`), paid live runs, and a person to write the 20 seeded errors.
 6. **The cover note's wording** (#386) is Thai written by this session and checked clause by clause against the code, not the owner's own words. Edit `COVER_ABOUT_TH` in `packages/engines/src/handout/render.ts` and its test. It is 1,266 characters, up from 798: CI holds that a 21-page handout's cover does not overflow, and nothing measures a longer lecture.
 7. **The licence of `knowsis-skills`**, if it should be MIT too.
 
