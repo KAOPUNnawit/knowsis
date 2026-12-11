@@ -237,9 +237,6 @@ test('the Guide’s and the Playground’s links to AI connections ask the quest
   await page.goto('#/guide');
   await page.getByRole('region', { name: 'Start here' }).getByRole('link', { name: 'Open AI connections', exact: true }).click();
   await expect(dialog(page)).toBeVisible();
-  // The question belongs to the whole Studio, so it stays over the next screen until it is closed.
-  await page.keyboard.press('Escape');
-  await expect(dialog(page)).toBeHidden();
   await page.goto('#/playground');
   await page.locator('.inset').getByRole('link', { name: 'AI connections' }).click();
   await expect(dialog(page)).toBeVisible();
@@ -342,6 +339,18 @@ test.describe('a tab that has not chosen to look around', () => {
     await expect(dialog(page).getByRole('button', { name: /^Sign in with ChatGPT/ })).toBeFocused();
     await page.reload();
     await expect(heading(page)).toHaveText('Library');
+    await expect(dialog(page)).toBeVisible();
+  });
+
+  test('leaving the screen closes the question with no warning, and coming back to it asks again', async ({ page }) => {
+    await noCompanion(page);
+    await page.goto('#/lecture');
+    await expect(dialog(page)).toBeVisible();
+    await page.goto('#/');
+    await expect(heading(page)).toHaveText('What do you want to make today?');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/lecture$/);
     await expect(dialog(page)).toBeVisible();
   });
 
