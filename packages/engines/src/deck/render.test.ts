@@ -172,10 +172,13 @@ describe('sub-points, run with the bundled engine', () => {
     expect(html).toContain('<div class="lt-trap"><b>Not the same:</b><ul class="sub"><li><b>carotid sinus = baroreceptor</b></li><li>carotid body = chemoreceptor</li></ul></div>');
     expect(balanced(html)).toBe(true);
     expect(CVS.li('<b>Baroreflex:\n- BP ↑ → vagus ↑</b>\n- HR ↓')).toBe('<li><b>Baroreflex:</b><ul class="sub"><li><b>BP ↑ → vagus ↑</b></li><li>HR ↓</li></ul></li>');
+    // One element inside another closes inner first and opens outer first; a line break is never an open element.
+    expect(CVS.li('<b><i>Baroreflex:\n- BP ↑ → vagus ↑</i></b>')).toBe('<li><b><i>Baroreflex:</i></b><ul class="sub"><li><b><i>BP ↑ → vagus ↑</i></b></li></ul></li>');
+    expect(CVS.li('Baroreflex:<br>BP ↑\n- vagus ↑')).toBe('<li>Baroreflex:<br>BP ↑<ul class="sub"><li>vagus ↑</li></ul></li>');
   });
 
   it('renders a table row that ends in a line break with the columns it has, and trims a tab or no-break space at a cell edge', () => {
-    const html = cardWith(['| Site | Senses |\n', '| Carotid sinus\t| {{stretch}} of the wall |\r\n']);
+    const html = cardWith(['| Site | Senses |\n', '|\tCarotid sinus\t| {{stretch}} of the wall |\r\n']);
     expect(html).toContain('<thead><tr><th>Site</th><th>Senses</th></tr></thead><tbody><tr><td>Carotid sinus</td><td><span class="cz">stretch</span> of the wall</td></tr></tbody>');
   });
 });
