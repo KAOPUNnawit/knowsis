@@ -52,6 +52,9 @@ const quizAt = ref(0);
 const picked = ref<Record<string, string>>({});
 const playerEl = ref<HTMLElement>();
 const localFile = ref<File>();
+/** The Companion's fetch or transcription in progress; Stop ends it there too, and the screen then says so. */
+const fetching = ref<AbortController>();
+const halted = ref(false);
 const browser = ref('');
 const handouts = ref<Array<{ id: string; title: string; terms: string[] }>>([]);
 const handoutId = ref('');
@@ -111,18 +114,22 @@ async function startFile() {
   const file = localFile.value;
   if (!file) return;
   error.value = undefined;
+  const halt = (fetching.value = new AbortController());
+  halted.value = false;
   try {
     busy.value = 'Sending the file to the Companion…';
     const segments = await transcribeFile(file, (fraction, message) => {
       busy.value = `Transcribing on this computer: ${message}`;
       progress.value = fraction * 0.8;
-    });
+    }, halt.signal);
+    fetching.value = undefined;
     const durationSec = player?.duration() || Math.max(1, ...segments.map((s) => s.end));
     localFile.value = undefined;
     await analyseHere({ name: file.name }, durationSec, segments);
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-    busy.value = undefined;
+    if (halt.signal.aborted) halted.value = true;
+    else error.value = e instanceof Error ? e.message : String(e);
+    busy.value = fetching.value = undefined;
   }
 }
 
@@ -131,17 +138,21 @@ async function startLink() {
   acted = true;
   error.value = undefined;
   checked.value = undefined;
+  const halt = (fetching.value = new AbortController());
+  halted.value = false;
   try {
     busy.value = 'Asking the Companion to fetch the link…';
     const got = await transcribeLink(link.value.trim(), browser.value || undefined, (fraction, message) => {
       busy.value = message;
       progress.value = fraction * 0.8;
-    });
+    }, halt.signal);
+    fetching.value = undefined;
     const title = got.title ?? 'Lecture';
     await analyseHere({ name: title, title }, got.durationSec ?? Math.max(1, ...got.segments.map((s) => s.end)), got.segments);
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-    busy.value = undefined;
+    if (halt.signal.aborted) halted.value = true;
+    else error.value = e instanceof Error ? e.message : String(e);
+    busy.value = fetching.value = undefined;
   }
 }
 
@@ -379,9 +390,11 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
   </p>
 
   <p v-if="error" class="inset err" role="alert">{{ error }}</p>
+  <p :class="halted ? 'inset' : 'sr'" role="status">{{ halted ? 'Stopped. The Knowsis App ended the transcription on this computer.' : '' }}</p>
   <section v-if="busy" class="sheet pad stack" aria-live="polite">
     <h2>{{ busy }}</h2>
     <div class="bar"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
+    <div v-if="fetching" class="actions"><RunControls name="the transcription on this computer" :running="true" stop-only @stop="fetching.abort()" /></div>
   </section>
   <div v-if="job && (resumable || halts(job.id))" class="actions">
     <RunControls :name="lecture?.source.title ?? job.title" :running="halts(job.id)" :next="resumable ? '' : undefined" :stopped="Boolean(job.stopped)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />

@@ -33,10 +33,10 @@ export async function detectCompanion(): Promise<void> {
 }
 
 /** Sends a lecture file to the Companion's local speech-to-text and waits for its segments. */
-export async function transcribeFile(file: File, onProgress: (fraction: number, message: string) => void): Promise<Segment[]> {
+export async function transcribeFile(file: File, onProgress: (fraction: number, message: string) => void, signal?: AbortSignal): Promise<Segment[]> {
   const form = new FormData();
   form.append('file', file);
-  return (await runCompanionJob(form, onProgress, { start: 'The Companion could not start: ', fail: 'Local transcription failed: ' })).segments;
+  return (await runCompanionJob(form, onProgress, { start: 'The Companion could not start: ', fail: 'Local transcription failed: ' }, signal)).segments;
 }
 
 /**
@@ -44,10 +44,10 @@ export async function transcribeFile(file: File, onProgress: (fraction: number, 
  * `browser` names the browser whose sign-in the Companion may use; the cookies never leave it. A failure carries the
  * Companion's own plain sentence, which the screen shows as it is.
  */
-export async function transcribeLink(link: string, browser: string | undefined, onProgress: (fraction: number, message: string) => void) {
+export async function transcribeLink(link: string, browser: string | undefined, onProgress: (fraction: number, message: string) => void, signal?: AbortSignal) {
   const form = new FormData();
   form.append('link', link);
   if (browser) form.append('browser', browser);
-  const { segments, title, durationSec } = await runCompanionJob(form, onProgress);
+  const { segments, title, durationSec } = await runCompanionJob(form, onProgress, undefined, signal);
   return { segments, title: title ?? undefined, durationSec: durationSec ?? undefined };
 }

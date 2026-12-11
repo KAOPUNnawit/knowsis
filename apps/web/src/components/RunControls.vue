@@ -10,6 +10,8 @@ const props = defineProps<{
   /** Shown when the Job can be continued here: the Stage it takes up, or '' to name none. */
   next?: string | undefined;
   stopped?: boolean | undefined;
+  /** Offers Stop alone, for work that cannot be taken up again where it halted. */
+  stopOnly?: boolean;
 }>();
 const emit = defineEmits<{ pause: []; stop: []; continue: [] }>();
 
@@ -43,7 +45,7 @@ watch(
 <template>
   <span ref="root" class="run">
     <template v-if="running">
-      <button class="btn" type="button" :aria-label="`Pause ${name}`" @click="halt('pause')">Pause</button>
+      <button v-if="!stopOnly" class="btn" type="button" :aria-label="`Pause ${name}`" @click="halt('pause')">Pause</button>
       <button class="btn btn-quiet" type="button" :aria-label="`Stop ${name}`" @click="halt('stop')">Stop</button>
     </template>
     <template v-else-if="next !== undefined">
