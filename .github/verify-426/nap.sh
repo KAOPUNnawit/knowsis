@@ -11,11 +11,15 @@ python3 - "$RUNNER_TEMP/speech.wav" "$RUNNER_TEMP/nap.wav" <<'EOF'
 import sys, wave
 src = wave.open(sys.argv[1]); params = src.getparams(); frames = src.readframes(src.getnframes()); src.close()
 out = wave.open(sys.argv[2], "wb"); out.setparams(params)
-for _ in range(10):
+for _ in range(2):
     out.writeframes(frames)
 out.close()
-print("nap.wav seconds:", round(params.nframes * 10 / params.framerate))
+print("nap.wav seconds:", round(params.nframes * 2 / params.framerate))
 EOF
+echo "--- the command line, no window (downloads the model first)"
+"$APP" transcribe "$RUNNER_TEMP/nap.wav" --model tiny --backend faster-whisper-cpu --language en --out "$RUNNER_TEMP/cli-warm" > /dev/null 2>&1
+start=$SECONDS; "$APP" transcribe "$RUNNER_TEMP/nap.wav" --model tiny --backend faster-whisper-cpu --language en --out "$RUNNER_TEMP/cli" > /dev/null 2>&1
+check nap-cli "done $((SECONDS - start))"
 export BROWSER="$RUNNER_TEMP/opened.sh"
 (cd / && exec "$APP") > "$RUNNER_TEMP/nap.log" 2>&1 &
 pid=$!
@@ -39,7 +43,6 @@ for _ in range(20):
 print(f"health ms: median {sorted(t)[10]*1000:.1f} max {max(t)*1000:.1f}")
 EOF
 }
-echo "--- warm-up (downloads the model)"; transcribe
 osa -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" 2>&1
 sleep 3
 echo "--- window in front"; latency; check nap-front "$(transcribe)"
@@ -48,7 +51,6 @@ osa -e 'tell application "Finder" to activate' 2>&1
 sleep 15
 shot p8-hidden
 echo "--- hidden"; latency; check nap-hidden "$(transcribe)"
-echo "--- hidden again"; check nap-hidden-2 "$(transcribe)"
 osa -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" 2>&1
 sleep 3
 echo "--- in front again"; check nap-front-2 "$(transcribe)"

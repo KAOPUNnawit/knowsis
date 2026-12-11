@@ -163,26 +163,20 @@ jobs:
         with:
           name: KnowsisApp-mac
           path: ${{ runner.temp }}/dl
-      - name: P1 a downloaded .dmg, Gatekeeper, signature, contents
-        timeout-minutes: 8
-        run: bash .github/verify-426/gatekeeper.sh
-      - name: P2 opened by LaunchServices, a real browser, second launches
+      - name: install from the .dmg
+        timeout-minutes: 3
+        run: bash .github/verify-426/install.sh
+      - name: P9 Safari, the Studio and the App
         timeout-minutes: 6
-        run: bash .github/verify-426/launch.sh
-      - name: P6 the frozen sign-in pieces and webbrowser
+        run: bash .github/verify-426/safari.sh
+      - name: P10 the button with the mouse, and the menus Tk adds
         timeout-minutes: 6
-        run: bash .github/verify-426/frozen.sh
-      - name: P4 path with spaces, -psn_, the Open Knowsis Studio button, About
-        timeout-minutes: 4
-        run: bash .github/verify-426/button.sh
-      - name: P5 port held by another program
-        timeout-minutes: 4
-        run: bash .github/verify-426/port.sh
+        run: bash .github/verify-426/menu.sh
       - name: P3 Quit and close while transcribing
-        timeout-minutes: 12
+        timeout-minutes: 10
         run: bash .github/verify-426/busy.sh
       - name: P8 hidden behind the browser (App Nap), and doctor
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: bash .github/verify-426/nap.sh
       - name: P7 no screen
         timeout-minutes: 4
@@ -193,11 +187,11 @@ jobs:
           name: verify-426-shots
           path: ${{ runner.temp }}/shots
 
-  probe-14:
-    name: (verify) the Mac App on macOS 14
+  probe-15:
+    name: (verify) the Mac App on macOS 15
     needs: macos
-    runs-on: macos-14
-    timeout-minutes: 40
+    runs-on: macos-15
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash {0}
@@ -209,22 +203,22 @@ jobs:
         with:
           name: KnowsisApp-mac
           path: ${{ runner.temp }}/dl
-      - name: P1 a downloaded .dmg on macOS 14
+      - name: P1 a downloaded .dmg on macOS 15
         timeout-minutes: 8
         run: bash .github/verify-426/gatekeeper.sh
-      - name: P4 the window, the button, About, close on macOS 14
+      - name: P4 the window, -psn_, About, close on macOS 15
         timeout-minutes: 4
         run: bash .github/verify-426/button.sh
-      - name: P5 port held on macOS 14
+      - name: P5 port held on macOS 15
         timeout-minutes: 4
         run: bash .github/verify-426/port.sh
-      - name: P8 transcription and App Nap on macOS 14, and doctor
-        timeout-minutes: 12
-        run: bash .github/verify-426/nap.sh
+      - name: P10 the button with the mouse, and the menus Tk adds, on macOS 15
+        timeout-minutes: 6
+        run: bash .github/verify-426/menu.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: verify-426-shots-14
+          name: verify-426-shots-15
           path: ${{ runner.temp }}/shots
 
   release:

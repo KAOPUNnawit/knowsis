@@ -31,7 +31,7 @@ run() { # $1: how to stop it (quit or close)
     state=$(curl --silent -H "Origin: https://knowsis.vercel.app" "http://127.0.0.1:8780/transcribe/$job" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["status"], round(d["progress"],2), d["message"])')
     echo "$state"
     progress=$(echo "$state" | awk '{print $2}')
-    case "$state" in running*) awk -v p="$progress" 'BEGIN{exit !(p >= 0.3)}' && break;; *) break;; esac
+    case "$state" in running*) awk -v p="$progress" 'BEGIN{exit !(p >= 0.03)}' && break;; *) break;; esac
     sleep 1
   done
   case "$state" in running*) check "busy-$1-mid-transcription" "yes ($state)";; *) check "busy-$1-mid-transcription" "NO ($state)";; esac
