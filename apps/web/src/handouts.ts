@@ -129,8 +129,8 @@ function newRun(step: string): [string, Run] {
 export const turns = ref(0);
 /** The batches this tab is running. */
 export const running = reactive(new Set<string>());
-/** The batches a person paused or stopped: their runner starts no other Job. */
-const held = new Set<string>();
+/** The batches a person paused or stopped, and how: their runner starts no other Job, and the Library says which. */
+const held = reactive(new Map<string, Halt>());
 /** PDFs of the last queue that could not be read, with why; the rest were queued. */
 export const unread = ref<string[]>([]);
 
@@ -193,6 +193,7 @@ export async function runJob(
         until,
       );
       entry.job = done;
+      delete entry.why;
       return { status: 'done', job: done };
     } catch (e) {
       if (!halt.signal.aborted) {
@@ -256,7 +257,7 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
           try {
             const { status } = await runJob(candidate.id, { stopAtWait: true });
             // A paused Job holds its batch, which would otherwise take it up again at once; a stopped one is passed over.
-            if (status === 'pause') held.add(batch);
+            if (status === 'pause' && !held.has(batch)) held.set(batch, status);
             if (status !== 'done') continue;
           } catch {
             // Marked on `live[id].error` by `runJob`; move on to the next Job.
@@ -279,11 +280,14 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
   return !attempt.locked;
 }
 
-/** Halts a batch: the Job it runs is paused or stopped, and its runner starts no other until the person resumes it. */
+/** Halts a batch: the Job it runs is paused or stopped, and its runner starts no other until the person resumes it. As for one Job, a Stop wins over a Pause. */
 export function haltBatch(batch: string, why: Halt): void {
-  held.add(batch);
+  if (held.get(batch) === 'stop' || held.get(batch) === why) return;
+  held.set(batch, why);
   for (const [id, entry] of Object.entries(live)) if (entry.job?.batch === batch) haltRun(id, why);
 }
+/** Where a batch stands for Pause and Stop, as `halting` says of one Job's turn. */
+export const batchHalting = (batch: string): { running: boolean; why?: Halt } => ({ running: running.has(batch), ...(held.has(batch) ? { why: held.get(batch)! } : {}) });
 
 /** One line for the Library: what a Job of a batch is doing, why it stopped, or what it waits for. */
 export function stateLine(saved: HandoutJob): string {

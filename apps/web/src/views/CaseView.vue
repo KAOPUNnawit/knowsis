@@ -14,7 +14,7 @@ import { fileBytes, listCases, opened, putFile, saveCase, showing, updateJob } f
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
-import { followRun, haltRun, halts, runOnce } from '../runs.ts';
+import { followRun, haltRun, halting, runOnce } from '../runs.ts';
 import { stoppedByYou } from '../status.ts';
 
 const STAGE_TEXT: Record<CaseStage, [string, string]> = {
@@ -254,7 +254,7 @@ function downloadZip() {
       <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/case/review', query: { job: job.id } }">
         {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
       </RouterLink>
-      <RunControls v-if="job" :name="job.plan?.title ?? job.course" :running="halts(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+      <RunControls v-if="job" :name="job.plan?.title ?? job.course" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
       <button v-if="job && !starting" class="btn" type="button" :disabled="running || Boolean(publishBusy)" @click="starting = true">New case</button>
       <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
