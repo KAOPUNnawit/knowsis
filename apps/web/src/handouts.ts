@@ -229,13 +229,15 @@ export async function approveJobPlan(id: string): Promise<ApproveResult> {
 
 /**
  * Runs the batch one Job at a time: a new Job to its topic plan, an approved one on to the Review. A Job that fails is
- * marked and the next one runs; `retry` tries the marked ones again. Each Job takes its own Web Lock (`knowsis-job-<id>`),
- * and only one tab runs a batch (`knowsis-batch-<id>`).
+ * marked and the next one runs. `resume` is the person's Resume the batch: it tries the marked ones again, and only it
+ * runs a batch the person paused or stopped, an approved plan's included. Each Job takes its own Web Lock
+ * (`knowsis-job-<id>`), and only one tab runs a batch (`knowsis-batch-<id>`).
  */
-export async function runBatch(batch: string, retry = false): Promise<boolean> {
+export async function runBatch(batch: string, resume = false): Promise<boolean> {
   const clearErrors = () => {
-    if (retry) for (const entry of Object.values(live)) if (entry.job?.batch === batch) entry.error = undefined;
+    if (resume) for (const entry of Object.values(live)) if (entry.job?.batch === batch) entry.error = undefined;
   };
+  if (held.has(batch) && !resume) return true;
   if (running.has(batch)) {
     clearErrors();
     rerun.add(batch);

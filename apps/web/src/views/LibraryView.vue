@@ -35,7 +35,13 @@ async function resume(batch: string, retry = false) {
 async function approve(job: HandoutJob & { batch: string }) {
   const res = await approveJobPlan(job.id);
   jobs.value = await listAllJobs();
-  if (res === 'approved') await resume(job.batch);
+  // A batch the person paused or stopped runs again only from Resume the batch.
+  const why = batchHalting(job.batch).why;
+  if (res === 'approved' && why) {
+    await say(`The topic plan of “${title(job)}” is approved. The batch is ${why === 'stop' ? 'stopped' : 'paused'}, so Resume the batch runs it.`);
+    // Approve plan is gone from the row, so the keyboard lands on what it did.
+    noticeEl.value?.focus({ preventScroll: true });
+  } else if (res === 'approved') await resume(job.batch);
   else if (res === 'locked') notice.value = { text: lockedNotice(job.id), failed: false };
 }
 
