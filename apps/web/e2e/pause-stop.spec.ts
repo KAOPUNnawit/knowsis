@@ -330,6 +330,8 @@ test('after the batch is stopped, Approve plan approves that plan and runs nothi
     pages: [null],
   };
   await seed(page, [queued('h-1', 'lecture-01', 1), queued('h-2', 'lecture-02', 2, planned)]);
+  // The Library read its Jobs before the seed stored them.
+  await page.reload();
   const batch = page.locator('.row').filter({ hasText: 'Batch of 2 handouts' });
   const row = (title: string) => page.locator('.row').filter({ has: page.getByText(title, { exact: true }) });
 
