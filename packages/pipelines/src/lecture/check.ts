@@ -3,6 +3,7 @@ import type { Claim, Flag } from '@knowsis/core';
 import { CheckedVerdict, type ClaimGroup, verdictFlag, verifyClaims } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { logAnswers } from '../handout/job.ts';
+import { type Halt, halting } from '../halt.ts';
 import type { LectureSource } from '../handout/source.ts';
 import { transcriptText } from './analyze.ts';
 import type { LectureJob } from './job.ts';
@@ -100,7 +101,7 @@ function flagsOf(job: LectureJob, source: LectureSource, check: LectureCheck): F
   });
 }
 
-export interface CheckDeps {
+export interface CheckDeps extends Halt {
   gateway: Gateway;
   save: (job: LectureJob) => Promise<void>;
   /** A handout page as JPEG for the verifier; without it the verifier reads the page's text layer alone. */
@@ -115,7 +116,8 @@ export interface CheckDeps {
  * the pages it cites, statements sharing the same pages in one request. The Flags join the Lecture's own, where a Review and
  * a pinned correction find them. Each request is saved as it finishes, so a retry asks only for the Verdicts still missing.
  */
-export async function checkAgainstHandout(job: LectureJob, source: LectureSource, deps: CheckDeps): Promise<LectureJob> {
+export async function checkAgainstHandout(job: LectureJob, source: LectureSource, given: CheckDeps): Promise<LectureJob> {
+  const deps = halting(given);
   const lecture = job.lecture;
   if (!lecture) throw new Error('Run the lecture analysis before checking it against a handout.');
   const clock = () => deps.now?.() ?? new Date();

@@ -124,6 +124,33 @@ describe('tutor check against the linked handout', () => {
     expect(done.lecture!.flags.map((f) => f.id)).toEqual(['issue-1', 'flag-s1', 'flag-s5']);
   });
 
+  it('paused while the verifier is asked, keeps the Verdicts saved before, saves none from a late answer and sends nothing more', async () => {
+    const pause = new AbortController();
+    const saved: LectureJob[] = [];
+    let requests = 0;
+    let after = 0;
+    let before = -1;
+    const gateway = recordedGateway({
+      'lecture.check': [listing],
+      'factcheck.evidence': (req) => {
+        if (pause.signal.aborted) after++;
+        if (++requests === 2) {
+          before = saved.at(-1)!.check!.verdicts.length;
+          pause.abort();
+        }
+        return verify(req);
+      },
+    });
+    await expect(checkAgainstHandout(session(), handout, { gateway, save: async (j) => void saved.push(j), signal: pause.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(after).toBe(0);
+    expect(saved.at(-1)!.check!.verdicts).toHaveLength(before);
+
+    // Continue lists nothing again: no listing is left in this gateway.
+    const retry = recordedGateway({ 'factcheck.evidence': verify });
+    const done = await checkAgainstHandout(saved.at(-1)!, handout, { gateway: retry, save: async () => {} });
+    expect(done.lecture!.flags.map((f) => f.id)).toEqual(['issue-1', 'flag-s1', 'flag-s5']);
+  });
+
   it('asks again at once for a statement the verifier left out, flags it high when left out again, and asks no third time on a retry (#245)', async () => {
     const leaving = (req: GenerateRequest<unknown>) => ({ verdicts: verify(req).verdicts.filter((v) => v.claim !== 's2') });
     const gateway = recordedGateway({ 'lecture.check': [listing], 'factcheck.evidence': leaving });
