@@ -69,7 +69,7 @@ def window() -> int:
             opened = True
         if serving.is_alive():
             root.after(200, watch, opened)
-        elif not companion.should_exit:  # it could not start: the port is taken
+        elif not companion.should_exit:  # it stopped on its own, as when another program holds the port
             said.set(STOPPED)
 
     watch(False)
