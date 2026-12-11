@@ -273,8 +273,9 @@ test('a handout with no topic plan yet, opened at its own Review address, says t
   });
 
   await page.goto('#/review?job=h-noplan1');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Review');
+  // The screen shows its empty state, headed Review, until the Job is read, so the sentence is waited for first.
   await expect(page.getByText('“Heme” has no topic plan yet, so there is no handout to draw or review. Its Flags appear here after its fact-check.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Review');
   await expect(page.getByText('This handout has no flags.')).toHaveCount(0);
   await page.getByRole('link', { name: 'Go to Handout ProMax™' }).click();
   await expect(page).toHaveURL(/#\/handout\?job=h-noplan1$/);
