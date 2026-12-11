@@ -10,11 +10,9 @@ import {
   verifierFamily,
 } from '@knowsis/ai';
 import type { Role } from '@knowsis/core';
-import { computed, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import ConnectDialog from '../components/ConnectDialog.vue';
+import { computed, reactive, watch } from 'vue';
 import LocalReport from '../components/LocalReport.vue';
-import { AUTOMATIC, ai, anyConnection, choosePreset, preset, roles } from '../ai.ts';
+import { AUTOMATIC, ai, asking, choosePreset, preset, roles } from '../ai.ts';
 import { APP_DOWNLOAD } from '../brand.ts';
 import { plan, readPlan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
 import { local } from '../companion.ts';
@@ -118,24 +116,8 @@ const planStatus = computed(() =>
 
 const NO_APP = `The Knowsis App is not running on this computer. Download it for Windows and open it, then reload this page. ${FIRST_RUN}`;
 
-// The question of how to connect an AI (#399). A link asks for it with ?connect, which is answered only when no AI is
-// connected.
-const connect = ref<InstanceType<typeof ConnectDialog>>();
-const opener = ref<HTMLButtonElement>();
-const openConnect = () => connect.value?.open();
-// The keyboard goes back to this screen's button, which opened the dialog, or which opens it again when a link on
-// another screen did.
-const connectClosed = () => opener.value?.focus();
-
-const route = useRoute();
-const router = useRouter();
-// Answered once the site has said whether this is a judge's session: a judge's AI is Knowsis's. The address loses the
-// question, so a reload asks nothing.
-watch([() => route.query.connect, () => judge.state], async ([asked, state]) => {
-  if (asked === undefined || state === 'checking') return;
-  await router.replace({ query: {} });
-  if (!anyConnection.value) await openConnect();
-}, { immediate: true });
+// The question of how to connect an AI (#399) is App.vue's, which also asks it on arrival and for ?connect (#411).
+const ask = () => (asking.value = true);
 </script>
 
 <template>
@@ -148,10 +130,8 @@ watch([() => route.query.connect, () => judge.state], async ([asked, state]) => 
         go only to the provider.
       </p>
     </div>
-    <button v-if="!judging" ref="opener" class="btn" type="button" @click="openConnect">Choose how to connect</button>
+    <button v-if="!judging" class="btn" type="button" @click="ask">Choose how to connect</button>
   </header>
-
-  <ConnectDialog ref="connect" @close="connectClosed" />
 
   <section v-if="judge.state === 'signed-out' || judging" class="section" aria-labelledby="judge-h">
     <div class="section-h">

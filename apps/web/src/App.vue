@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
-import { CONNECT, anyConnection, doing, preset } from './ai.ts';
+import { CONNECT, anyConnection, asking, doing, preset } from './ai.ts';
 import { APP, DIGESTED, KNOWSIS, PROMAX } from './brand.ts';
 import { detectCompanion, local } from './companion.ts';
-import { checkJudge, judging } from './judge.ts';
+import { checkJudge, judge, judging } from './judge.ts';
 import { MARK } from './mark.ts';
 const router = useRouter();
 // The first screen's code comes first: the history and the Job store load once the router has that screen, so they
@@ -18,6 +18,18 @@ void detectCompanion();
 void checkJudge();
 
 const route = useRoute();
+// The question of how to connect an AI (#399) loads only when it is asked: it brings the gateway's connection test.
+const ConnectDialog = defineAsyncComponent(() => import('./components/ConnectDialog.vue'));
+// The question belongs to the screen it is over, so leaving that screen closes it.
+watch(() => route.path, () => (asking.value = false));
+// A link asks with ?connect on any screen. The address loses it, so a reload asks nothing more, and a person with a
+// Connection is not asked.
+watch([() => route.query.connect, () => judge.state], async ([asked, state]) => {
+  if (asked === undefined || state === 'checking') return;
+  const { connect: _, ...query } = route.query;
+  await router.replace({ query });
+  if (!anyConnection.value) asking.value = true;
+});
 // On a phone the sidebar is a bar with a Menu button. The menu closes when a link is chosen, on Escape, on a tap on the
 // screen below, when focus moves on to that screen, and when the browser goes back or forward. The first screen
 // finishing its load does not close it, so a menu opened meanwhile stays open.
@@ -176,6 +188,8 @@ watch(() => route.path, (path) => inGroup(path) && (groupOpen.value = true));
         </div>
       </div>
     </main>
+    <!-- One question, whatever asked it: ?connect, or the AI connections screen's button. -->
+    <ConnectDialog v-if="asking" @close="asking = false" />
   </div>
 </template>
 

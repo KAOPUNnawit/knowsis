@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PROVIDERS } from '@knowsis/ai';
-import { computed, nextTick, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import LocalReport from './LocalReport.vue';
 import { missing, roles, stuck } from '../ai.ts';
 import { APP_DOWNLOAD } from '../brand.ts';
@@ -24,12 +24,23 @@ const keyFor = ref<KeyProvider>('anthropic');
 const tested = computed(() => (way.value?.id === 'local' ? 'local' : keyFor.value));
 const busy = computed(() => tests[tested.value] === 'testing');
 
+// The keyboard goes back where it was before the question or, when that is gone (as a link that asked from another
+// screen is), to the screen's heading.
+const before = document.activeElement;
 async function open() {
   way.value = undefined;
   await nextTick();
   connectEl.value?.showModal();
 }
-defineExpose({ open });
+onMounted(open);
+function finish() {
+  emit('close');
+  if (before instanceof HTMLElement) before.focus();
+  if (document.activeElement && document.activeElement !== document.body) return;
+  const heading = document.querySelector<HTMLElement>('main h1');
+  heading?.setAttribute('tabindex', '-1');
+  heading?.focus();
+}
 async function step(to: Way | undefined) {
   const left = way.value;
   way.value = to;
@@ -60,7 +71,7 @@ const doneLine = computed(() =>
 </script>
 
 <template>
-  <dialog ref="connectEl" class="sheet pad ask connect" aria-labelledby="connect-h" @close="emit('close')">
+  <dialog ref="connectEl" class="sheet pad ask connect" aria-labelledby="connect-h" @close="finish">
     <div class="stack">
       <h2 id="connect-h">How do you want to connect an AI?</h2>
       <template v-if="!way">
