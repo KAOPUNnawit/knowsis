@@ -78,6 +78,32 @@ export async function holdDatabase(page: Page, name: string, store: string, seed
 }
 
 /**
+ * Holds one store of an IndexedDB database the page already has open, the way another tab's long write does: from a
+ * connection of its own, a readwrite transaction on the store keeps asking for a key until it is let go. Every read or
+ * write the app starts on that store meanwhile waits behind it. The function returned lets the store go.
+ */
+export async function holdStore(page: Page, name: string, store: string): Promise<() => Promise<void>> {
+  await page.evaluate(async (db) => {
+    const open = indexedDB.open(db.name);
+    const connection = await new Promise<IDBDatabase>((done) => (open.onsuccess = () => done(open.result)));
+    const hold = connection.transaction(db.store, 'readwrite');
+    const objects = hold.objectStore(db.store);
+    const flags = window as unknown as Record<string, unknown>;
+    const ask = () => {
+      if (!flags[`let go ${db.name}`]) objects.get('held').onsuccess = ask;
+    };
+    ask();
+    flags[`held ${db.name}`] = new Promise((done) => (hold.oncomplete = hold.onabort = () => (connection.close(), done(undefined))));
+  }, { name, store });
+  return () =>
+    page.evaluate(async (name) => {
+      const flags = window as unknown as Record<string, unknown>;
+      flags[`let go ${name}`] = true;
+      await flags[`held ${name}`];
+    }, name);
+}
+
+/**
  * Watches the page's main region from the first paint on, so a test can show that a screen never showed `text`, not even
  * for a moment that a later check would miss. The function returned says whether it ever showed.
  */
