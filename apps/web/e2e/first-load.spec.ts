@@ -27,7 +27,7 @@ test('Home draws before the Job code and the model gateway arrive; the history a
   await page.goto('#/');
   await page.reload({ waitUntil: 'commit' });
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to make today?');
-  await expect(page.getByRole('region', { name: 'Start from a lecture' }).getByRole('heading', { level: 3 })).toHaveText(['Lecture', 'Peer Tutoring Studio', 'Handout ProMax™']);
+  await expect(page.getByRole('region', { name: 'Start from a lecture' }).getByRole('heading', { level: 3 })).toHaveText(['Lecture Digested™', 'Peer Tutoring Studio', 'Handout ProMax™']);
   await expect(page.getByRole('region', { name: 'More tools' }).getByRole('link')).toHaveCount(3);
   await expect(page.getByRole('region', { name: 'Finished examples' }).locator('.shot')).toHaveCount(4);
   // The status line needs the settings and the catalog, not the gateway.

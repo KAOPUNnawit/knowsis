@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router';
-import { PROMAX } from '../brand.ts';
+import { DIGESTED, PROMAX } from '../brand.ts';
 import { HOW, START } from '../how.ts';
 
 const PILLARS = [
-  { id: 'lecture', name: 'Lecture', to: '/lecture', link: 'Open Lecture' },
+  { id: 'lecture', name: DIGESTED, to: '/lecture', link: `Open ${DIGESTED}` },
   { id: 'deck', name: 'Peer Tutoring Studio', to: '/tutoring', link: 'Open Peer Tutoring Studio' },
   { id: 'handout', name: PROMAX, to: '/handout', link: `Open ${PROMAX}` },
 ] as const;
@@ -14,7 +14,7 @@ const PILLARS = [
   <header class="head">
     <div>
       <h1>Guide</h1>
-      <p class="lede">Five steps from nothing to a finished handout, then how Lecture, Peer Tutoring Studio and {{ PROMAX }} work.</p>
+      <p class="lede">Five steps from nothing to a finished handout, then how {{ DIGESTED }}, Peer Tutoring Studio and {{ PROMAX }} work.</p>
     </div>
   </header>
 
