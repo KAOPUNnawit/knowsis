@@ -14,8 +14,9 @@ import {
   verifierFamily,
 } from '@knowsis/ai';
 import type { Role } from '@knowsis/core';
-import { type VNode, computed, h, nextTick, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import LocalReport from '../components/LocalReport.vue';
 import { AUTOMATIC, ai, anyConnection, choosePreset, missing, preset, roles, stuck } from '../ai.ts';
 import { APP_DOWNLOAD } from '../brand.ts';
 import { plan, readPlan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
@@ -198,8 +199,6 @@ function status(provider: TestableProvider) {
 
 const FIRST_RUN = 'The first time, Windows asks before it runs: choose More info, then Run anyway.';
 const NO_APP = `The Knowsis App is not running on this computer. Download it for Windows and open it, then reload this page. ${FIRST_RUN}`;
-// What the local test said, in the card and in the dialog alike: what the computer still needs belongs here too.
-const LocalReport = (): VNode | null => (report('local') ? h('span', { class: 'meta', role: 'status' }, report('local')) : null);
 
 // The question of how to connect an AI (#399). Each way drives this screen's own sign-in, local model and key parts, and
 // the dialog keeps nothing of its own. A link asks for it with ?connect, which is answered only when no AI is connected.
@@ -299,10 +298,10 @@ watch([() => route.query.connect, () => judge.state], async ([asked, state]) => 
           </div>
         </template>
         <form v-else-if="way.id === 'local'" @submit.prevent="saveLocal">
-          <p>Start Ollama, LM Studio or another OpenAI-compatible server on this computer, then save its address and test it. The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.</p>
+          <p>Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow. The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.</p>
           <label class="field">Model server address<input v-model="drafts.local" class="select mono" type="url" spellcheck="false" /></label>
           <div class="actions"><button class="btn" type="submit" :disabled="busy">Save and test</button></div>
-          <LocalReport />
+          <LocalReport :report="report('local')" :setup="setup" />
         </form>
         <form v-else @submit.prevent="save(keyFor)">
           <p>A Claude Pro or Google AI Pro plan does not include an API key: a key is made in the provider’s developer console and billed apart from the plan.</p>
@@ -498,18 +497,7 @@ watch([() => route.query.connect, () => judge.state], async ([asked, state]) => 
               <input id="local-url" v-model="drafts.local" class="select mono" type="url" spellcheck="false" />
               <button class="btn" type="submit">Save and test</button>
             </form>
-            <span v-if="report('local')" class="meta" role="status">{{ report('local') }}</span>
-            <div v-if="setup" class="setup small">
-              <span>{{ setup.title }}</span>
-              <ol>
-                <li v-for="step in setup.steps" :key="step.text">
-                  {{ step.text }}
-                  <a v-if="step.link" :href="step.link.href" target="_blank" rel="noopener">{{ step.link.text }}</a>
-                  <code v-for="line in step.commands" :key="line" class="mono">{{ line }}</code>
-                </li>
-              </ol>
-              <span>Then press Save and test again.</span>
-            </div>
+            <LocalReport :report="report('local')" :setup="setup" />
           </div>
           <span :class="status('local').cls">{{ status('local').text }}</span>
           <button v-if="ai.connections.local" class="btn" type="button" @click="remove('local')">Forget</button>
@@ -585,7 +573,4 @@ watch([() => route.query.connect, () => judge.state], async ([asked, state]) => 
 .way { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border: 1px solid var(--rule-2); border-radius: 8px; background: var(--sheet); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .way:hover { border-color: var(--ink-2); }
 .field { display: flex; flex-direction: column; gap: 6px; }
-.setup { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.setup ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
-.setup code { display: block; margin-top: 4px; padding: 6px 10px; background: var(--inset); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
 </style>
