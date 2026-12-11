@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { PaperFile, PaperReport, PoolItem } from '../handout/papers.ts';
 import { WebUrl } from '../handout/schema.ts';
 import { LectureSource } from '../handout/source.ts';
+import { stoppedField } from '../halt.ts';
 import { spentField } from '../spent.ts';
 import { ConceptCards } from './cards.ts';
 import { DeckFlow } from './flow.ts';
@@ -32,6 +33,7 @@ export const DeckJob = z.object({
   done: z.array(z.enum(DECK_STAGES)),
   /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
   spent: spentField(DECK_STAGES),
+  stopped: stoppedField,
   plan: SectionPlan.optional(),
   /** One entry per planned section; null until its cards are written, so a reload resumes mid-Stage. */
   cards: z.array(z.array(Card).nullable()).default([]),

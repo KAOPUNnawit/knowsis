@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const store = new Map<string, HandoutJob>();
 const heldLocks = new Set<string>();
 const runCalls: Array<{ id: string; done: HandoutJob['done']; until?: string | undefined }> = [];
-let runImpl: (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, until?: string) => Promise<HandoutJob>;
+let runImpl: (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, until?: string, signal?: AbortSignal) => Promise<HandoutJob>;
 
 const put = async (j: HandoutJob) => {
   store.set(j.id, JSON.parse(JSON.stringify(j)));
@@ -33,14 +33,15 @@ vi.mock('@knowsis/pipelines', async (actual) => {
   const real = await actual<typeof import('@knowsis/pipelines')>();
   return {
     ...real,
-    runHandout: async (job: HandoutJob, deps: { save: (j: HandoutJob) => Promise<void> }, until?: string) => {
+    runHandout: async (job: HandoutJob, deps: { save: (j: HandoutJob) => Promise<void>; signal?: AbortSignal }, until?: string) => {
       runCalls.push({ id: job.id, done: [...job.done], until });
-      return runImpl(job, deps.save, until);
+      return runImpl(job, deps.save, until, deps.signal);
     },
   };
 });
 
-const { approveJobPlan, live, runBatch, runJob } = await import('./handouts.ts');
+const { approveJobPlan, haltBatch, live, runBatch, runJob } = await import('./handouts.ts');
+const { haltRun } = await import('./runs.ts');
 
 const makeJob = (id: string, overrides: Partial<HandoutJob> = {}): HandoutJob => ({
   ...newHandoutJob(id, { id, name: `${id}.pdf`, pageCount: 1, pages: [{ page: 1, text: 'Slide 1', landscape: true }] }, { batch: 'b-1' }),
@@ -146,5 +147,78 @@ describe('per-Job lock and fresh IndexedDB reads in handouts.ts', () => {
     heldLocks.add('knowsis-job-h-lock');
     expect(await approveJobPlan('h-lock')).toBe('locked');
     expect(store.get('h-lock')?.log).toHaveLength(0);
+  });
+});
+
+describe('Pause and Stop on a handout and its batch', () => {
+  /** A turn that, for the Jobs in `hold`, waits for its signal and rejects as the Pipeline does on a halt; the rest reach their plan. */
+  const holding = (hold: string[]) => async (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, _until?: string, signal?: AbortSignal) => {
+    if (hold.includes(job.id)) await new Promise((_, halted) => signal!.addEventListener('abort', () => halted(signal!.reason)));
+    const next = { ...job, done: ['inventory', 'plan'] as HandoutJob['done'] };
+    await save(next);
+    return next;
+  };
+  const queue = () => {
+    store.set('h-1', makeJob('h-1', { createdAt: '2026-12-06T01:00:00.000Z' }));
+    store.set('h-2', makeJob('h-2', { createdAt: '2026-12-06T02:00:00.000Z' }));
+  };
+  const started = (n: number) => vi.waitFor(() => expect(runCalls).toHaveLength(n));
+  beforeEach(() => {
+    store.clear();
+    heldLocks.clear();
+    runCalls.length = 0;
+    for (const k of Object.keys(live)) delete live[k];
+    stubWebLocks();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('Pause on a Job of a batch halts it with no error and no mark, and the batch starts no other Job', async () => {
+    queue();
+    runImpl = holding(['h-1']);
+    const batch = runBatch('b-1');
+    await started(1);
+    haltRun('h-1', 'pause');
+    await batch;
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
+    expect(live['h-1']!.error).toBeUndefined();
+    expect(store.get('h-1')!.stopped).toBeUndefined();
+  });
+
+  it('Stop on a Job of a batch marks it stopped, the batch goes on to the next, and no batch runs it again', async () => {
+    queue();
+    runImpl = holding(['h-1']);
+    const batch = runBatch('b-1');
+    await started(1);
+    haltRun('h-1', 'stop');
+    await batch;
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1', 'h-2']);
+    expect(store.get('h-1')!.stopped).toMatch(/^\d{4}-/);
+    expect(live['h-1']!.error).toBeUndefined();
+
+    store.set('h-2', makeJob('h-2', { done: [] }));
+    runImpl = holding([]);
+    await runBatch('b-1', true);
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1', 'h-2', 'h-2']);
+    expect((await runJob('h-1', { stopAtWait: true })).status).toBe('skipped');
+  });
+
+  it("the batch's own Stop halts the Job it runs, marks it, and starts no other", async () => {
+    queue();
+    runImpl = holding(['h-1']);
+    const batch = runBatch('b-1');
+    await started(1);
+    haltBatch('b-1', 'stop');
+    await batch;
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
+    expect(store.get('h-1')!.stopped).toBeDefined();
+    expect(store.get('h-2')!.stopped).toBeUndefined();
+  });
+
+  it("the person's own run from the screen clears the mark and runs the Job", async () => {
+    store.set('h-1', makeJob('h-1', { stopped: '2026-12-06T03:00:00.000Z' }));
+    runImpl = holding([]);
+    expect((await runJob('h-1')).status).toBe('done');
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
+    expect(store.get('h-1')!.stopped).toBeUndefined();
   });
 });

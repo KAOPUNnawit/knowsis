@@ -7,6 +7,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import HowItWorks from '../components/HowItWorks.vue';
 import MadeWith from '../components/MadeWith.vue';
+import RunControls from '../components/RunControls.vue';
 import SampleDecks from '../components/SampleDecks.vue';
 import { preset, roles } from '../ai.ts';
 import { PROMAX } from '../brand.ts';
@@ -17,6 +18,7 @@ import { listJobs, loadJob, opened, showing } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers } from '../papers.ts';
 import { profile } from '../profiles.ts';
+import { haltRun, halts } from '../runs.ts';
 import { SAMPLES, type Sample } from '../samples.ts';
 
 const route = useRoute();
@@ -241,9 +243,7 @@ const numberingLine = computed(() => {
         <p v-if="numbers" class="lede">{{ numbers }}</p>
       </div>
       <div class="actions">
-        <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">
-          Continue: {{ STAGE_TEXT[next][0] }}
-        </button>
+        <RunControls v-if="job" :name="job.title" :running="halts(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="Boolean(job.stopped)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
         <RouterLink v-if="report && report.flags" class="btn" :to="{ path: '/review', query: { job: job!.id } }">Review {{ report.open }} {{ report.open === 1 ? 'flag' : 'flags' }}</RouterLink>
         <button v-if="built && !preview" class="btn" type="button" @click="showPreview">Preview pages</button>
         <button v-if="preview" class="btn" type="button" :disabled="Boolean(printLock)" :title="printLock" @click="printHandout">Print to PDF</button>

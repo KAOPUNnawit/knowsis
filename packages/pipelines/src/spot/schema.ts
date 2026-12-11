@@ -2,6 +2,7 @@ import { Flag, JobEvent, Review } from '@knowsis/core';
 import { CheckedVerdict, standInFlagsHigh } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { LectureSource } from '../handout/source.ts';
+import { stoppedField } from '../halt.ts';
 import { spentField } from '../spent.ts';
 import { SpotStation } from './station.ts';
 import { WrittenStation } from './write.ts';
@@ -32,6 +33,7 @@ export const SpotJob = z.object({
   done: z.array(z.enum(SPOT_STAGES)),
   /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
   spent: spentField(SPOT_STAGES),
+  stopped: stoppedField,
   /** One entry per station; null until written, so a reload resumes mid-Stage. */
   written: z.array(WrittenStation.nullable()),
   verdicts: z.array(CheckedVerdict).default([]),

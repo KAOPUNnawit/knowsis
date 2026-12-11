@@ -12,7 +12,7 @@ import { measureHandout } from './measure.ts';
 import { notifyBlockEnded, notifyRunEnded } from './notify.ts';
 import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
-import { tryLock } from './runs.ts';
+import { type Halt, haltRun, tryLock, unstopped } from './runs.ts';
 import { type Sample, loadSample } from './samples.ts';
 
 /** The Fact-check Stage's line, by what Knowsis knows of the verifier's family, as Connections shows it. */
@@ -80,7 +80,7 @@ export async function makeHandout(lecture: File | Sample, options: HandoutOption
 }
 
 /** Runs the Job's remaining Stages with this browser's models and files. `show` gets each state of the Job just before it is saved. */
-async function runStages(job: HandoutJob, ui: { progress: Progress; show: (job: HandoutJob) => void }, until?: Stage): Promise<HandoutJob> {
+async function runStages(job: HandoutJob, ui: { progress: Progress; show: (job: HandoutJob) => void; signal: AbortSignal }, until?: Stage): Promise<HandoutJob> {
   const id = job.id;
   const urls = await pageUrls(job);
   return runHandout(job, {
@@ -92,6 +92,7 @@ async function runStages(job: HandoutJob, ui: { progress: Progress; show: (job: 
     measure: (html) => measureHandout(html),
     imageUrl: (name) => urls.get(name),
     progress: ui.progress,
+    signal: ui.signal,
     save: async (j) => {
       ui.show(j);
       await updateJob(j);
@@ -127,6 +128,8 @@ function newRun(step: string): [string, Run] {
 export const turns = ref(0);
 /** The batches this tab is running. */
 export const running = reactive(new Set<string>());
+/** The batches a person paused or stopped: their runner starts no other Job. */
+const held = new Set<string>();
 /** PDFs of the last queue that could not be read, with why; the rest were queued. */
 export const unread = ref<string[]>([]);
 
@@ -153,7 +156,7 @@ const rerun = new Set<string>();
 export const lockedNotice = (id: string): string =>
   live[id]?.step !== undefined ? 'This handout is already running in this tab.' : 'This handout is already running in another tab of Knowsis.';
 
-export type JobRunResult = { status: 'done'; job: HandoutJob } | { status: 'locked' | 'skipped'; job: HandoutJob | undefined };
+export type JobRunResult = { status: 'done' | Halt; job: HandoutJob } | { status: 'locked' | 'skipped'; job: HandoutJob | undefined };
 
 /** Runs a Job under its per-Job Web Lock, reading the fresh Job from IndexedDB inside the lock so no Stage runs twice. */
 export async function runJob(
@@ -161,17 +164,20 @@ export async function runJob(
   options: { show?: (job: HandoutJob) => void; stopAtWait?: boolean } = {},
 ): Promise<JobRunResult> {
   const attempt = await tryLock(`knowsis-job-${id}`, async (): Promise<JobRunResult> => {
-    const fresh = await loadJob(id);
-    if (!fresh || (options.stopAtWait && waitingFor(fresh))) return { status: 'skipped', job: fresh };
+    let fresh = await loadJob(id);
+    // A batch runs no Job the person stopped; the person's own run starts it again.
+    if (!fresh || (options.stopAtWait && (waitingFor(fresh) || fresh.stopped))) return { status: 'skipped', job: fresh };
     if (!nextStage(fresh)) {
       options.show?.(fresh);
       return { status: 'skipped', job: fresh };
     }
     const until: Stage | undefined = options.stopAtWait && !fresh.done.includes('plan') ? 'plan' : undefined;
-    live[id] = { job: fresh, step: '' };
+    const halt = new AbortController();
+    live[id] = { job: fresh, step: '', halt };
     const entry = live[id]!;
     options.show?.(fresh);
     try {
+      if (fresh.stopped) await updateJob((entry.job = fresh = unstopped(fresh)));
       const done = await runStages(
         fresh,
         {
@@ -181,14 +187,21 @@ export async function runJob(
             Object.assign(entry, { job: j, step: '', fraction: undefined });
             options.show?.(j);
           },
+          signal: halt.signal,
         },
         until,
       );
       entry.job = done;
       return { status: 'done', job: done };
     } catch (e) {
-      entry.error = errorText(e, 'Running the handout');
-      throw e;
+      if (!halt.signal.aborted) {
+        entry.error = errorText(e, 'Running the handout');
+        throw e;
+      }
+      const why = entry.why ?? 'pause';
+      if (why === 'stop') await updateJob((entry.job = { ...(entry.job ?? fresh), stopped: new Date().toISOString() }));
+      options.show?.(entry.job ?? fresh);
+      return { status: why, job: entry.job ?? fresh };
     } finally {
       Object.assign(entry, { step: undefined, fraction: undefined });
       turns.value++;
@@ -228,17 +241,22 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
   }
   const attempt = await tryLock(`knowsis-batch-${batch}`, async () => {
     running.add(batch);
+    held.delete(batch);
     clearErrors();
     let worked = false;
     try {
       for (;;) {
         const jobs = (await listJobs())
-          .filter((j) => j.batch === batch && !waitingFor(j) && !live[j.id]?.error)
+          .filter((j) => j.batch === batch && !waitingFor(j) && !j.stopped && !live[j.id]?.error)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         let ran = false;
         for (const candidate of jobs) {
+          if (held.has(batch)) break;
           try {
-            if ((await runJob(candidate.id, { stopAtWait: true })).status !== 'done') continue;
+            const { status } = await runJob(candidate.id, { stopAtWait: true });
+            // A paused Job holds its batch, which would otherwise take it up again at once; a stopped one is passed over.
+            if (status === 'pause') held.add(batch);
+            if (status !== 'done') continue;
           } catch {
             // Marked on `live[id].error` by `runJob`; move on to the next Job.
           }
@@ -246,7 +264,7 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
           worked = true;
           break;
         }
-        if (!ran && !rerun.delete(batch)) break;
+        if (held.has(batch) || (!ran && !rerun.delete(batch))) break;
       }
     } finally {
       running.delete(batch);
@@ -260,6 +278,12 @@ export async function runBatch(batch: string, retry = false): Promise<boolean> {
   return !attempt.locked;
 }
 
+/** Halts a batch: the Job it runs is paused or stopped, and its runner starts no other until the person resumes it. */
+export function haltBatch(batch: string, why: Halt): void {
+  held.add(batch);
+  for (const [id, entry] of Object.entries(live)) if (entry.job?.batch === batch) haltRun(id, why);
+}
+
 /** One line for the Library: what a Job of a batch is doing, why it stopped, or what it waits for. */
 export function stateLine(saved: HandoutJob): string {
   const entry = live[saved.id];
@@ -268,6 +292,7 @@ export function stateLine(saved: HandoutJob): string {
   const stage = STAGE_TEXT[next ?? 'review'][0];
   if (entry?.error) return `Stopped at ${stage}: ${entry.error}`;
   if (entry?.step !== undefined) return `Running: ${stage}${entry.step ? `, ${entry.step}` : ''}`;
+  if (job.stopped) return `Stopped by you: ${stage} is next`;
   const waits = waitingFor(job);
   return waits ? `Waiting for you to ${waits}` : `Queued: ${stage} is next`;
 }

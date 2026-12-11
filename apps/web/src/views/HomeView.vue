@@ -54,7 +54,8 @@ watch(
   async () => {
     if (!jobs.value) return;
     const [all, { madeJobs, madeLine }] = await Promise.all([jobs.value.listAllJobs(), numbers]);
-    recent.value = all.slice(0, 3);
+    // A Job the person stopped waits for them on its own screen; Home does not offer to continue it.
+    recent.value = all.filter((job) => !job.stopped).slice(0, 3);
     made.value = madeLine(madeJobs(all));
   },
 );

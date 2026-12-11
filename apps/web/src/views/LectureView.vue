@@ -26,13 +26,14 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
 import HowItWorks from '../components/HowItWorks.vue';
+import RunControls from '../components/RunControls.vue';
 import { gateway, roles } from '../ai.ts';
 import { APP, APP_DOWNLOAD } from '../brand.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
 import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, unlessDeleted, updateJob } from '../jobs.ts';
-import { followRun, runOnce } from '../runs.ts';
+import { followRun, haltRun, halts, runOnce } from '../runs.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
 const route = useRoute();
@@ -382,7 +383,9 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
     <h2>{{ busy }}</h2>
     <div class="bar"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
   </section>
-  <div v-if="resumable" class="actions"><button class="btn btn-primary" type="button" @click="run">Continue</button></div>
+  <div v-if="job && (resumable || halts(job.id))" class="actions">
+    <RunControls :name="lecture?.source.title ?? job.title" :running="halts(job.id)" :next="resumable ? '' : undefined" :stopped="Boolean(job.stopped)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+  </div>
 
   <div class="cols">
     <div class="col-wide">

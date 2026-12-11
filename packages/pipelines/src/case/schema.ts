@@ -4,6 +4,7 @@ import { CheckedVerdict, standInFlagsHigh } from '@knowsis/factcheck';
 import { z } from 'zod';
 import { WebUrl } from '../handout/schema.ts';
 import { LectureSource } from '../handout/source.ts';
+import { stoppedField } from '../halt.ts';
 import { spentField } from '../spent.ts';
 import { CasePlan, WrittenFlow, WrittenSlide } from './write.ts';
 
@@ -32,6 +33,7 @@ export const CaseJob = z.object({
   done: z.array(z.enum(CASE_STAGES)),
   /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
   spent: spentField(CASE_STAGES),
+  stopped: stoppedField,
   /** The web pages a provider's fetch tool returned text for. A slide may cite a web page only if it is here. */
   opened: z.array(OpenedPage).default([]),
   plan: CasePlan.optional(),

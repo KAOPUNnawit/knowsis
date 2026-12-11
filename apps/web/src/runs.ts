@@ -1,5 +1,6 @@
 import { type Ref, computed, reactive, watch } from 'vue';
 import { errorText } from './errors.ts';
+import { live } from './handout-live.ts';
 import type { AnyJob } from './job-zip.ts';
 import { notifyRunEnded } from './notify.ts';
 
@@ -19,12 +20,34 @@ export async function tryLock<T>(name: string, run: () => Promise<T>): Promise<{
   }
 }
 
+/** Pause keeps a halted Job as it is; Stop marks it stopped by the person. */
+export type Halt = 'pause' | 'stop';
+/** What a turn that can be halted carries: its controller, and once halted, which button did it. */
+export type Halting = { halt?: AbortController; why?: Halt };
+
 /**
  * A deck, lecture, case or spot test this tab is making or has made, by Job id: its kind, its Job (unset while a new Job's files
  * are read), what it is doing and how far (`step` is unset once the turn ends), and why its last turn stopped (a new turn starts
  * without it). Gone after a restart.
  */
-const runs = reactive<Record<string, { kind: string; job?: unknown; step?: string | undefined; fraction: number; error?: string }>>({});
+const runs = reactive<Record<string, { kind: string; job?: unknown; step?: string | undefined; fraction: number; error?: string } & Halting>>({});
+
+/** This tab's turn of a Job of any kind, the handouts' included. */
+const turnOf = (id: string): (Halting & { step?: string | undefined }) | undefined => runs[id] ?? live[id];
+/** Whether this tab is running a turn of the Job that Pause and Stop can halt. */
+export const halts = (id: string): boolean => Boolean(turnOf(id)?.halt && turnOf(id)!.step !== undefined);
+/** Halts this tab's turn of a Job: the model call in flight is given up, and the turn ends without an error. */
+export function haltRun(id: string, why: Halt): void {
+  const turn = turnOf(id);
+  if (!turn?.halt || turn.step === undefined || turn.halt.signal.aborted) return;
+  turn.why = why;
+  turn.halt.abort();
+}
+/** The Job as a person's own turn starts it: a stop mark is theirs to clear. */
+export function unstopped<J extends { stopped?: string | undefined }>(job: J): J {
+  const { stopped: _, ...rest } = job;
+  return rest as J;
+}
 
 /** A new Job's run from its first step, while its files are read, so a screen opened meanwhile finds it with `inHand`. */
 export function newRun(id: string, kind: string, step: string) {
@@ -64,25 +87,26 @@ export function followRun<J extends { id: string }>(
 }
 
 /** Runs a Job under its Web Lock from its last saved state, so neither a second click nor another tab repeats a Stage. Why a turn stopped stays on its run. */
-export async function runOnce<J extends { id: string; kind: string }>(
+export async function runOnce<J extends { id: string; kind: string; stopped?: string | undefined }>(
   id: string,
   store: { list: () => Promise<J[]>; save: (job: J) => Promise<void> },
-  run: (job: J, report: { save: (job: J) => Promise<void>; progress: (step: string, fraction: number) => void }) => Promise<J>,
+  run: (job: J, report: { save: (job: J) => Promise<void>; progress: (step: string, fraction: number) => void; signal: AbortSignal }) => Promise<J>,
 ): Promise<void> {
   const attempt = await tryLock(`knowsis-job-${id}`, async () => {
-    const job = (await store.list()).find((j) => j.id === id);
+    let job = (await store.list()).find((j) => j.id === id);
     if (!job) throw new Error('This is no longer saved in this browser.');
-    runs[id] = { kind: job.kind, job, step: 'Starting…', fraction: 0 };
+    const halt = new AbortController();
+    runs[id] = { kind: job.kind, job, step: 'Starting…', fraction: 0, halt };
+    const save = async (j: J) => {
+      runs[id]!.job = j;
+      await store.save(j);
+    };
     try {
-      runs[id].job = await run(job, {
-        save: async (j) => {
-          runs[id]!.job = j;
-          await store.save(j);
-        },
-        progress: (step, fraction) => Object.assign(runs[id]!, { step, fraction }),
-      });
+      if (job.stopped) await save((job = unstopped(job)));
+      runs[id].job = await run(job, { save, progress: (step, fraction) => Object.assign(runs[id]!, { step, fraction }), signal: halt.signal });
     } catch (e) {
-      runs[id]!.error = errorText(e, 'The run');
+      if (!halt.signal.aborted) runs[id]!.error = errorText(e, 'The run');
+      else if (runs[id]!.why === 'stop') await save({ ...(runs[id]!.job as J), stopped: new Date().toISOString() });
     } finally {
       runs[id]!.step = undefined;
       notifyRunEnded(runs[id]!.job as AnyJob, runs[id]!);

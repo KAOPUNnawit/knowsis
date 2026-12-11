@@ -6,6 +6,7 @@ import { SummaryPages, TopicPage } from './pages.ts';
 import { PaperFile, PaperReport, PoolItem } from './papers.ts';
 import { TopicPlan } from './plan.ts';
 import { LectureSource, Numbering } from './source.ts';
+import { stoppedField } from '../halt.ts';
 import { spentField } from '../spent.ts';
 import { PlacedStation } from './spots.ts';
 
@@ -46,6 +47,7 @@ export const HandoutJob = z.object({
   done: z.array(z.enum(STAGES)),
   /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
   spent: spentField(STAGES),
+  stopped: stoppedField,
   numbering: Numbering.optional(),
   plan: TopicPlan.optional(),
   /** Past papers and answer keys the person uploaded, with their text layers. */
