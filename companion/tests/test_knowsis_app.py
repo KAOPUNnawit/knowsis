@@ -57,6 +57,15 @@ def test_the_number_the_finder_may_add_on_a_first_open_is_not_an_argument(app, m
     assert app.ran == ["window"]
 
 
+def test_a_helper_that_multiprocessing_starts_runs_before_anything_reads_the_arguments(app, monkeypatch):
+    # Frozen, the App is also the program multiprocessing starts for its helpers, such as the resource tracker that
+    # a lock starts on macOS; without this, the App took the helper's "-c ..." for a command and refused it.
+    on(monkeypatch, app, "darwin")
+    monkeypatch.setattr(app.multiprocessing, "freeze_support", lambda: app.ran.append("helper"))
+    app.run([])
+    assert app.ran == ["helper", "window"]
+
+
 def test_the_console_says_it_is_running_opens_the_studio_and_serves(monkeypatch, capsys):
     spec = importlib.util.spec_from_file_location("knowsis_app", SCRIPT)
     module = importlib.util.module_from_spec(spec)

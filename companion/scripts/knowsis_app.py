@@ -5,6 +5,7 @@ console, so on macOS a small window says the same, and closing it, or Quit, stop
 arguments it is `knowsis-companion` (for example `transcribe`), with no window.
 """
 
+import multiprocessing
 import sys
 import threading
 import webbrowser
@@ -79,6 +80,9 @@ def window() -> int:
 
 
 def run(arguments: list[str]) -> int:
+    # The App is also the program multiprocessing starts for its helpers (on macOS a lock starts a resource tracker):
+    # such a helper runs here and ends, before its "-c ..." could be read as a command.
+    multiprocessing.freeze_support()
     # macOS may give an app opened from the Finder its process number (-psn_...), which is not an argument.
     arguments = [a for a in arguments if not a.startswith("-psn_")]
     if arguments:
