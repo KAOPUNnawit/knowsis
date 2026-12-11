@@ -31,6 +31,7 @@ WAIT = httpx.Timeout(30, read=600)  # a model may think for minutes between two 
 DEADLINE = 1800  # seconds one model call may take in all: the wait above is per read, and a trickle never trips it
 BODY_LIMIT = 64 * 2**20  # bytes of one request from the Studio
 EVENT_LIMIT = 32 * 2**20  # bytes of one of OpenAI's events, for a caller that asked for no stream
+KEEP_MODELS = 600  # seconds the list of models OpenAI gave last answers for the same sign-in
 # Threads for the sign-in's file and its renewals, apart from the pool that the Companion's other routes run in.
 SIGN_IN_THREADS = ThreadPoolExecutor(4, thread_name_prefix="chatgpt-sign-in")
 
@@ -245,7 +246,15 @@ async def responses(signin: ChatGPT, request: Request) -> dict | AsyncIterator[b
 
 
 async def models(signin: ChatGPT, request: Request) -> dict:
-    """The models OpenAI lists for the signed-in account."""
+    """The models OpenAI lists for the signed-in account. Each page load of Knowsis asks for them, so the list OpenAI
+    gave last answers for KEEP_MODELS seconds, while the account and its sign-in are the ones it came with."""
+    try:
+        whose = await asyncio.get_running_loop().run_in_executor(SIGN_IN_THREADS, signin.list_owner)
+    except Unavailable:
+        whose = None  # the call below says why
+    kept = signin.listed
+    if whose and kept and kept[0] == whose and signin.now() < kept[1]:
+        return kept[2]
 
     async def call() -> object:
         return await _json((await _open(signin, request, "GET", f"{API}/models"))[0])
@@ -256,4 +265,7 @@ async def models(signin: ChatGPT, request: Request) -> dict:
         listed = None
     if not isinstance(listed, dict) or not isinstance(listed.get("models"), list):
         raise Refused(502, "OpenAI's list of models could not be read. Try again in a moment.")
-    return {"models": [model for model in listed["models"] if isinstance(model, dict) and model.get("visibility") == "list"]}
+    answer = {"models": [model for model in listed["models"] if isinstance(model, dict) and model.get("visibility") == "list"]}
+    if whose:
+        signin.listed = (whose, signin.now() + KEEP_MODELS, answer)
+    return answer
