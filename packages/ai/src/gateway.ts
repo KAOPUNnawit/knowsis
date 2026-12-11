@@ -54,6 +54,9 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     return asked;
   }
 
+  const ranOut = (choice: ModelChoice) =>
+    new GatewayError('bad-output', `${describeChoice(choice)} ran out of room before it finished its answer. Try a smaller request, or pick another model for this Role.`, choice.provider);
+
   async function call<T>(choice: ModelChoice, request: GenerateRequest<T>): Promise<Answer<T>> {
     const content = toContent(request.content, choice, await sees(choice, request.content, request.signal));
     // Asked at most once per request, however often the answer is read back.
@@ -87,7 +90,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
         // A plan's answer cut for length is not asked for again: the Companion sends the plan no output limit, so a second
         // ask is cut at the same place and spends the plan twice. A key's cut is at the limit set above, and thinking may fit next time.
         if (choice.provider === 'chatgpt' && error.finishReason === 'length') {
-          throw new GatewayError('bad-output', `${describeChoice(choice)} ran out of room before it finished its answer. Try a smaller request, or pick another model for this Role.`, choice.provider);
+          throw ranOut(choice);
         }
         // An answer that does not fit the schema is usually a one-off; ask once more before giving up.
         if (attempt < 2) continue;
@@ -100,8 +103,15 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     }
     await refuseCut(choice, request.system, content, result.usage.inputTokens, whole);
     const served = servedByProviderFallback(result.providerMetadata);
+    // An answer cut for length before any text, while the model was still thinking, has no output: the library throws a bare error on reading it.
+    let data: T;
+    try {
+      data = result.output;
+    } catch (error) {
+      throw result.finishReason === 'length' ? ranOut(choice) : error;
+    }
     return {
-      data: result.output,
+      data,
       model: served ? { provider: choice.provider, model: served } : choice,
       ...(served ? { fellBack: { from: choice, by: 'provider' as const } } : {}),
       usage: { input: result.usage.inputTokens ?? 0, output: result.usage.outputTokens ?? 0 },
