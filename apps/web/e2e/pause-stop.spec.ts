@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { CORS, connect, holdStore, openMenu } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { CORS, connect, holdStore, openMenu, test } from './fixtures.ts';
 
 // Pause, Continue and Stop for a running Job (#400). Every model request is held until the test lets it go, so the
 // Job is mid-call when a button is pressed; a request answered after a Pause or Stop is the late answer.
