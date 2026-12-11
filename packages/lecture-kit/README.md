@@ -11,19 +11,19 @@ Web components that show a Knowsis Lecture Format file beside any video player. 
 
 ## Use it
 
-1. Build the file with `pnpm --filter @knowsis/lecture-kit build`. It is written to `dist/lecture-kit.js`.
+1. Install it with `npm install @knowsis/lecture-kit`. On a page with no build step, use the one file `dist/lecture-kit.js` from the package; in this repository, `pnpm --filter @knowsis/lecture-kit build` writes it.
 2. Make a Lecture Format file with `pnpm lecture <link or file>`, or download one from the Lecture screen.
 3. Put the components on your page, then give each one the lecture and the player:
 
 ```js
-import { mediaPlayer } from './lecture-kit.js';
+import { mediaPlayer } from '@knowsis/lecture-kit'; // with no build step: './lecture-kit.js'
 
 const lecture = await (await fetch('lecture.json')).json();
 const player = mediaPlayer(document.querySelector('video'));
 for (const part of document.querySelectorAll('knowsis-transcript, knowsis-quiz')) Object.assign(part, { lecture, player });
 ```
 
-Three starters, each of which needs your own `lecture.mp4`:
+Three starters are in `packages/lecture-kit/examples` of [the repository](https://github.com/kaopunnawit/knowsis/tree/main/packages/lecture-kit/examples). Each needs your own `lecture.mp4`. To use the Vue or Angular starter outside the repository, set `@knowsis/lecture-kit` in its `package.json` to the published version in place of `workspace:*`.
 
 - `examples/html`: one page with no build step. Put the video beside `index.html`, run `pnpm --filter @knowsis/lecture-kit exec vite` and open `/examples/html/`.
 - `examples/vue`: Vue 3 with video.js 8, as in el-player. Put the video in `examples/vue/public` and run `pnpm --filter @knowsis/example-vue dev`.
