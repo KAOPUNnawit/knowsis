@@ -65,6 +65,11 @@ class Job:
     backend: str = ""
     title: str | None = None  # a lecture fetched from a link: its name and length
     duration: float | None = None
+    stop: threading.Event = field(default_factory=threading.Event)  # set when the Studio stops it
+
+
+class Stopped(Exception):
+    """Raised at the next progress step of a job the Studio stopped, which ends its fetch or transcription."""
 
 
 def origins() -> list[str]:
@@ -133,6 +138,8 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
 
     def run(job: Job, source: Path | Source, opts: AsrOptions, cleanup: Path | None, browser: str | None = None) -> None:
         def progress(fraction: float, message: str, start: float = 0.0, share: float = 1.0) -> None:
+            if job.stop.is_set():
+                raise Stopped
             job.progress, job.message = max(0.0, min(1.0, start + fraction * share)), message
 
         try:
@@ -142,12 +149,18 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
                 try:
                     got = fetcher(source, browser, cleanup, lambda f, m: progress(f, m, 0.0, FETCH_SHARE))
                 except Exception as error:  # yt-dlp's words and the person's sign-in stay inside; the screen gets ours
+                    if job.stop.is_set():
+                        raise Stopped from None
                     raise SourceError(sources.explain(error, browser)) from None
                 job.title, job.duration = source.title or got.title, got.duration
                 source, start, share = got.path, FETCH_SHARE, 1 - FETCH_SHARE
             segments, backend = transcriber(source, opts, lambda f, m: progress(f, m, start, share))
+            if job.stop.is_set():
+                raise Stopped
             job.segments = [{"start": s.start, "end": s.end, "text": s.text} for s in segments]
             job.backend, job.progress, job.message, job.status = backend, 1.0, "Done", "done"
+        except Stopped:
+            job.status, job.message = "stopped", "Stopped by you."
         except Exception as error:  # reported to the screen, never raised into the server
             job.status, job.message = "error", str(error) or error.__class__.__name__
         finally:
@@ -202,6 +215,15 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
         if not job:
             raise HTTPException(404, "No such transcription.")
         return {"status": job.status, "progress": job.progress, "message": job.message, "backend": job.backend, "segments": job.segments, "title": job.title, "durationSec": job.duration}
+
+    @app.post("/transcribe/{job_id}/stop")
+    def stop(job_id: str) -> dict:
+        """Stops a fetch or transcription at its next step. One that already ended stays as it ended."""
+        job = jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "No such transcription.")
+        job.stop.set()
+        return {"status": job.status}
 
     @app.get("/chatgpt")
     def chatgpt_status() -> dict:

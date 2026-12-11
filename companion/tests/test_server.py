@@ -188,3 +188,67 @@ def test_a_fetched_file_with_no_readable_audio_gets_a_plain_message(tmp_path):
     with pytest.raises(SourceError) as error:
         default_transcriber(page, AsrOptions(backend="auto", model="large-v3", language="th", prompt=""), lambda f, m: None)
     assert str(error.value) == NO_AUDIO
+
+
+def stop(c, job_id):
+    return c.post(f"/transcribe/{job_id}/stop", headers={"Origin": KNOWSIS})
+
+
+def test_a_transcription_the_studio_stops_ends_at_its_next_step_and_says_so():
+    steps, started = [], threading.Event()
+
+    def slow(source, opts, progress):
+        for second in range(250):
+            progress(second / 250, f"Transcribed {second} s")
+            steps.append(second)
+            started.set()
+            time.sleep(0.02)
+        return [Segment(0.0, 1.0, "never")], "fake"
+
+    c = TestClient(create_app(slow), base_url="http://127.0.0.1:8780")
+    job = c.post("/transcribe", files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS}).json()
+    assert started.wait(5)
+    assert stop(c, job["id"]).status_code == 200
+    done = finished(c, job["id"])
+    assert (done["status"], done["message"], done["segments"]) == ("stopped", "Stopped by you.", [])
+    ran = len(steps)
+    time.sleep(0.1)
+    assert len(steps) == ran < 250
+
+
+def test_a_fetch_the_studio_stops_ends_before_any_transcription_and_leaves_no_file():
+    folders, transcribed, started = [], [], threading.Event()
+
+    def fetcher(source, browser, folder, progress):
+        folders.append(folder)
+        (folder / "part.m4a").write_bytes(b"audio")
+        for n in range(250):
+            progress(n / 250, f"Downloading: {n}%")
+            started.set()
+            time.sleep(0.02)
+        return Fetched(folder / "part.m4a", "NS I", 90.5)
+
+    def transcriber(source, opts, progress):
+        transcribed.append(source)
+        return [], "fake"
+
+    c = TestClient(create_app(transcriber, fetcher), base_url="http://127.0.0.1:8780")
+    job = c.post("/transcribe", data={"link": "https://cdn.example.org/lecture.mp4"}, headers={"Origin": KNOWSIS}).json()
+    assert started.wait(5)
+    assert stop(c, job["id"]).status_code == 200
+    assert finished(c, job["id"])["status"] == "stopped"
+    assert transcribed == []
+    for _ in range(50):
+        if not folders[0].exists():
+            break
+        time.sleep(0.02)
+    assert not folders[0].exists()
+
+
+def test_stopping_a_transcription_it_does_not_know_is_refused_and_one_that_ended_stays_as_it_ended():
+    c = client()
+    assert stop(c, "nope").status_code == 404
+    job = c.post("/transcribe", files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS}).json()
+    assert finished(c, job["id"])["status"] == "done"
+    assert stop(c, job["id"]).status_code == 200
+    assert c.get(f"/transcribe/{job['id']}").json()["status"] == "done"

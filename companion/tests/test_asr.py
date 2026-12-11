@@ -93,3 +93,33 @@ def test_on_amd_auto_runs_the_rocm_build_when_there_is_one(monkeypatch, tmp_path
     radeon_with_builds(monkeypatch, tmp_path, *builds)
     monkeypatch.setattr(asr.importlib.util, "find_spec", lambda name: object() if name == "huggingface_hub" else None)
     assert asr.resolve_backend("auto") == picked
+
+
+def test_whisper_cpp_is_ended_when_the_transcription_is_stopped(monkeypatch, tmp_path):
+    model = tmp_path / "ggml.bin"
+    model.write_bytes(b"model")
+    monkeypatch.setattr(asr, "_whisper_cpp_cli", lambda kind: tmp_path / "whisper-cli")
+    ended = []
+
+    class Running:
+        stdout = iter(["progress = 10%\n", "progress = 20%\n"])
+
+        def kill(self):
+            ended.append("kill")
+
+        def wait(self):
+            ended.append("wait")
+            return -9
+
+    monkeypatch.setattr(asr.subprocess, "Popen", lambda *a, **k: Running())
+
+    class Stopped(Exception):
+        pass
+
+    def progress(fraction, message):
+        if fraction:
+            raise Stopped
+
+    with pytest.raises(Stopped):
+        asr._whisper_cpp(tmp_path / "a.wav", asr.AsrOptions(backend="whisper.cpp-cpu", model=str(model), vad=False), "cpu", progress)
+    assert ended == ["kill", "wait"]

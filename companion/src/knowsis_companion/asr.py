@@ -297,10 +297,15 @@ def _whisper_cpp(wav_path, opts: AsrOptions, kind: str, progress: ProgressFn) ->
         proc = subprocess.Popen(cmd, cwd=cli.parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, encoding="utf-8", errors="replace")
         assert proc.stdout is not None
-        for line in proc.stdout:
-            tail = (tail + [line.rstrip()])[-30:]
-            if m := _PROGRESS_RE.search(line):
-                progress(int(m.group(1)) / 100, f"whisper.cpp {m.group(1)}%")
+        try:
+            for line in proc.stdout:
+                tail = (tail + [line.rstrip()])[-30:]
+                if m := _PROGRESS_RE.search(line):
+                    progress(int(m.group(1)) / 100, f"whisper.cpp {m.group(1)}%")
+        except BaseException:  # a stopped transcription ends the program too, not only the reading of it
+            proc.kill()
+            proc.wait()
+            raise
         if proc.wait() != 0:
             raise RuntimeError("whisper.cpp failed:\n" + "\n".join(tail))
 
