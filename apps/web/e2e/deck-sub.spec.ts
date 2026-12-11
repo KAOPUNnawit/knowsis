@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { test } from './fixtures.ts';
 
 // A deck written with sub-points ('Head:\n- a\n- b'): each renders as its head and a nested list, in both decks and both PDFs.
 const subs = (page: Page, list: string) => page.locator(`${list} > li > ul.sub > li`);

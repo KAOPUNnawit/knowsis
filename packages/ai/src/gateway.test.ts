@@ -622,6 +622,24 @@ describe('PDF input', () => {
     await expect(done).rejects.toMatchObject({ name: 'AbortError' });
   });
 
+  it('stops waiting for Ollama to say its context when the request is cancelled (#416)', async () => {
+    const controller = new AbortController();
+    const asked: string[] = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      asked.push(url.pathname);
+      init?.signal?.throwIfAborted();
+      if (url.pathname !== '/api/ps') return new Response(json(chatCompletion(json(topic), 'gpt-oss:20b', 9000)), { headers: { 'content-type': 'application/json' } });
+      // A busy Ollama that does not answer; the person cancels the request while the gateway waits for it.
+      queueMicrotask(() => controller.abort());
+      return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+    }) as typeof globalThis.fetch;
+    const done = createGateway({ connections, roles: localRoles('gpt-oss:20b'), fetch }).generate({ ...ask, signal: controller.signal }).catch((e: unknown) => e);
+    const outcome = await Promise.race([done, new Promise((resolve) => setTimeout(() => resolve('still waiting a second after the cancel'), 1000))]);
+    expect(outcome).toMatchObject({ name: 'AbortError' });
+    expect(asked).toEqual(['/v1/chat/completions', '/api/ps']);
+  });
+
   // Ollama loads a model's weights once and lists them in /api/ps under the name they were first loaded by. Another tag
   // of the same weights shares that entry's manifest digest in /api/tags. Shapes from Ollama's API docs.
   it.each(['gemma3:latest', 'my-gemma'])('finds the context of a model Ollama loaded under another name: %s', async (model) => {
@@ -709,6 +727,32 @@ describe('a rate limit', () => {
     const { outcome, seconds } = await run(() => ({ status: 429, json: geminiLimit('Day') }));
     expect(outcome).toMatchObject({ problem: 'no-credit' });
     expect(seconds).toBeLessThan(30);
+  });
+
+  it('per minute ends its wait when the request is cancelled, and sends nothing more (#416)', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const { fetch: answer, seen } = fakeFetch(() => ({ status: 429, json: geminiLimit('Minute') }));
+    // As a browser's fetch: a cancelled request is never sent.
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      init?.signal?.throwIfAborted();
+      return answer(input, init);
+    }) as typeof globalThis.fetch;
+    let settled = Number.NaN;
+    const outcome = createGateway({ connections, roles, fetch })
+      .generate({ ...request, role: 'writer', signal: controller.signal })
+      .then(() => undefined, (e: unknown) => e)
+      .finally(() => void (settled = Date.now()));
+    // The AI SDK's own three tries, 2 s and 4 s apart; then the gateway waits out Gemini's 31 s.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(seen).toHaveLength(3);
+    const cancelled = Date.now();
+    controller.abort();
+    await vi.runAllTimersAsync();
+    // The same error as before, when it came at the end of the wait: a Job's halting reads its signal, not this error.
+    expect(await outcome).toMatchObject({ name: 'GatewayError', problem: 'offline' });
+    expect(settled - cancelled).toBe(0);
+    expect(seen).toHaveLength(3);
   });
 });
 

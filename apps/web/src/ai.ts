@@ -2,7 +2,7 @@ import type { Gateway } from '@knowsis/ai';
 import { automaticRoles } from '@knowsis/ai/automatic';
 import { Connections, ModelChoice, PRESETS, PROVIDERS, type ProviderId, type Roles, describeChoice, findModel } from '@knowsis/ai/catalog';
 import { Role } from '@knowsis/core';
-import { computed, reactive, toRaw, watch } from 'vue';
+import { computed, reactive, ref, toRaw, watch } from 'vue';
 import { z } from 'zod';
 import { judging } from './judge.ts';
 
@@ -81,6 +81,8 @@ export const missing = computed(() => {
 });
 /** Where a link to connect an AI goes: AI connections, which asks how to connect one when none is (#399). */
 export const CONNECT = '/connections?connect';
+/** Whether the question of how to connect an AI is open (#411). App.vue holds the one question; a screen asks here. */
+export const asking = ref(false);
 
 const DOING = { writer: ['writes', 'write'], verifier: ['checks', 'check'] } as const;
 /** "Claude Sonnet 5.5 writes", or a plain sentence when nothing connected can fill the Role. */

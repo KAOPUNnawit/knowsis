@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { connect, openMenu } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { connect, openMenu, test } from './fixtures.ts';
 
 const top = (page: import('@playwright/test').Page) => page.evaluate(() => Math.round(scrollY));
 

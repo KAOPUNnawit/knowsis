@@ -1,5 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { printed, squash } from './deck/pdf.ts';
+import { test } from './fixtures.ts';
 
 test.setTimeout(120_000);
 

@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { openMenu } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { openMenu, test } from './fixtures.ts';
 
 test('the menu has no Library and no Review; All Jobs under the history opens the Library, also with no Jobs', async ({ page }) => {
   await page.goto('#/');

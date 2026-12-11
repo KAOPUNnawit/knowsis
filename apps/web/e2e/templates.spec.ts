@@ -1,5 +1,5 @@
-import { type FrameLocator, type Page, expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect } from './fixtures.ts';
+import { type FrameLocator, type Page, expect } from '@playwright/test';
+import { CORS, claudeJson, connect, test } from './fixtures.ts';
 
 // The maze draws with software WebGL in headless Chrome, so a phone-sized run on a busy machine is slow.
 test.setTimeout(120_000);

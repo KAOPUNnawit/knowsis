@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { spotKeyPdf } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { spotKeyPdf, test } from './fixtures.ts';
 
 test('reads a spot-test key’s questions and answers, and keeps each picture whole', async ({ page, browser }) => {
   const pdf = (await spotKeyPdf(browser)).toString('base64');

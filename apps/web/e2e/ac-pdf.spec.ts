@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { letters, printed as printedPdf, squash } from './deck/pdf.ts';
-import { realFonts } from './fixtures.ts';
+import { realFonts, test } from './fixtures.ts';
 
 test.setTimeout(120_000);
 // The page counts below hold for the deck's own faces: with the machine's fonts the long deck prints one page fewer on Linux.

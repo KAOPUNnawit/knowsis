@@ -2,6 +2,7 @@ import { anthropic, createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { delay } from '@ai-sdk/provider-utils';
 import type { Role } from '@knowsis/core';
 import { APICallError, NoObjectGeneratedError, Output, generateText, type LanguageModel, type UserContent } from 'ai';
 import { z } from 'zod';
@@ -79,11 +80,12 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
             maxRetries: choice.provider === 'chatgpt' ? 0 : 2,
             ...(request.signal ? { abortSignal: request.signal } : {}),
           }),
+          request.signal,
         );
         break;
       } catch (error) {
         if (!NoObjectGeneratedError.isInstance(error)) throw explain(error, choice);
-        await refuseCut(choice, request.system, content, error.usage?.inputTokens, whole);
+        await refuseCut(choice, request.system, content, error.usage?.inputTokens, whole, request.signal);
         if (error.finishReason === 'content-filter') {
           throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
         }
@@ -101,7 +103,7 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
     if (result.finishReason === 'content-filter') {
       throw new GatewayError('refused', `${describeChoice(choice)} declined this request.`, choice.provider);
     }
-    await refuseCut(choice, request.system, content, result.usage.inputTokens, whole);
+    await refuseCut(choice, request.system, content, result.usage.inputTokens, whole, request.signal);
     const served = servedByProviderFallback(result.providerMetadata);
     // An answer cut for length before any text, while the model was still thinking, has no output: the library throws a bare error on reading it.
     let data: T;
@@ -126,9 +128,9 @@ export function createGateway({ connections, roles, fallbacks = {}, fetch }: Gat
    * Ollama is asked how long the whole prompt is; one too old to say is stopped at half, as before. Any server that
    * counted clearly fewer tokens than the prompt has words did not read it all either.
    */
-  async function refuseCut(choice: ModelChoice, system: string, content: Exclude<UserContent, string>, tokens: number | undefined, whole: () => Promise<number | undefined>) {
+  async function refuseCut(choice: ModelChoice, system: string, content: Exclude<UserContent, string>, tokens: number | undefined, whole: () => Promise<number | undefined>, signal?: AbortSignal) {
     if (choice.provider !== 'local' || !tokens) return;
-    const context = await ollamaContext(connections.local!.baseURL, choice.model, fetch);
+    const context = await ollamaContext(connections.local!.baseURL, choice.model, fetch, signal);
     const text = [system, ...content.flatMap((p) => (p.type === 'text' ? [p.text] : []))].join('\n');
     // The Thai rules split English too.
     const words = [...new Intl.Segmenter('th', { granularity: 'word' }).segment(text)].filter((s) => s.isWordLike).length;
@@ -189,8 +191,11 @@ const otherFamilies = (avoid: readonly string[], choices: Array<ModelChoice | un
 const SPENT = /per[-_ ]?day|limit: 0\b|insufficient_quota|billing_not_active|spending cap|credit balance|credits are depleted/;
 const MAX_WAITS = 5;
 
-/** Waits out a per-minute limit, such as a free Gemini key's. Gemini says how long in its reply, where the AI SDK does not look. */
-async function patiently<T>(send: () => Promise<T>): Promise<T> {
+/**
+ * Waits out a per-minute limit, such as a free Gemini key's. Gemini says how long in its reply, where the AI SDK does not
+ * look. A cancelled request ends the wait at once, as the AI SDK's own retries do.
+ */
+async function patiently<T>(send: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   for (let waits = 0; ; waits++) {
     try {
       return await send();
@@ -199,7 +204,7 @@ async function patiently<T>(send: () => Promise<T>): Promise<T> {
       const body = api?.responseBody ?? '';
       const seconds = api?.statusCode === 429 && !SPENT.test(body.toLowerCase()) ? /"retryDelay":\s*"(\d+)(?:\.\d+)?s"/.exec(body)?.[1] : undefined;
       if (!seconds || waits === MAX_WAITS) throw error;
-      await new Promise((resolve) => setTimeout(resolve, (Math.min(Number(seconds), 90) + 1) * 1000));
+      await delay((Math.min(Number(seconds), 90) + 1) * 1000, signal ? { abortSignal: signal } : undefined);
     }
   }
 }
@@ -217,10 +222,10 @@ export const widenContext = (context = 0) => {
   return `For Ollama, ${slider ? `open its Settings and set Context length to ${slider}, or ` : ''}set OLLAMA_CONTEXT_LENGTH=${wider} and start it again; then try again.`;
 };
 
-/** How many tokens Ollama reads at a time with a model it has loaded. Other servers do not say. */
-export async function ollamaContext(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch): Promise<number | undefined> {
+/** How many tokens Ollama reads at a time with a model it has loaded. Other servers do not say. Rejects when the request is cancelled. */
+export async function ollamaContext(baseURL: string, model: string, fetch: typeof globalThis.fetch = globalThis.fetch, signal?: AbortSignal): Promise<number | undefined> {
   type Listed = { name: string; digest?: string; context_length?: number };
-  const list = async (path: string) => ((await (await fetch(new URL(path, baseURL))).json()) as { models: Listed[] }).models;
+  const list = async (path: string) => ((await (await fetch(new URL(path, baseURL), signal ? { signal } : {})).json()) as { models: Listed[] }).models;
   const named = (m: Listed) => m.name === model || m.name === `${model}:latest`;
   try {
     const running = await list('/api/ps');
@@ -229,7 +234,8 @@ export async function ollamaContext(baseURL: string, model: string, fetch: typeo
     // Ollama loads a model's weights once, under the name first asked for; another tag of them has the same digest.
     const digest = (await list('/api/tags')).find(named)?.digest;
     return digest ? running.find((m) => m.digest === digest)?.context_length : undefined;
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error;
     return undefined;
   }
 }
