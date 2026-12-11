@@ -9,7 +9,7 @@ const IN: Plan = { signedIn: true, email: 'student@example.com', planUsage: true
  * A Companion whose ChatGPT sign-in the test steers by changing `plan`. It answers what the real one does
  * (companion/README.md, "Sign in with ChatGPT"): the Studio never gets an address, a code or a token.
  */
-async function companion(page: Page, plan: Plan, answers: { revoked?: boolean; notStarted?: string } = {}) {
+async function companion(page: Page, plan: Plan, answers: { revoked?: boolean; notStarted?: string; models?: unknown[] } = {}) {
   const calls: string[] = [];
   await page.route('http://127.0.0.1:8780/**', (route) => {
     const { pathname } = new URL(route.request().url());
@@ -25,7 +25,7 @@ async function companion(page: Page, plan: Plan, answers: { revoked?: boolean; n
       return json({ signedIn: false, revoked: answers.revoked ?? true });
     }
     // OpenAI's entries, which the Companion passes on, name a model by `slug`.
-    if (call === 'GET /chatgpt/v1/models') return json({ models: [{ slug: 'gpt-6-luna', display_name: 'GPT-6 Luna', visibility: 'list' }, { id: 'a-model-of-tomorrow' }] });
+    if (call === 'GET /chatgpt/v1/models') return json({ models: answers.models ?? [{ slug: 'gpt-6-luna', display_name: 'GPT-6 Luna', visibility: 'list' }, { id: 'a-model-of-tomorrow' }] });
     return json({ detail: 'Not Found' }, 404);
   });
   return calls;
@@ -75,6 +75,16 @@ test('a sign-in that does not allow plan usage is shown as one no Role can use',
   await expect(row(page).getByRole('status')).toContainText('does not allow plan usage, so no Role can use it');
   await expect(row(page).getByRole('button', { name: 'Sign out of ChatGPT' })).toBeVisible();
   expect(await saved(page)).not.toHaveProperty('chatgpt');
+});
+
+test('a plan whose models Knowsis does not know says to pick one for each Role, until a Role names one', async ({ page }) => {
+  await companion(page, { ...IN }, { models: [{ slug: 'a-model-of-tomorrow', display_name: 'A model of tomorrow', visibility: 'list' }] });
+  await page.goto('#/connections');
+  await expect(row(page).getByText('Connected', { exact: true })).toBeVisible();
+  await expect(row(page).getByRole('status')).toHaveText('Knowsis does not know this plan’s models yet, so Automatic gives them no Role. To use the plan, pick one of its models for each Role above.');
+  await expect(page.getByLabel('Writer model')).toHaveValue('');
+  await page.getByLabel('Writer model').selectOption('chatgpt|a-model-of-tomorrow');
+  await expect(row(page).getByRole('status')).toHaveCount(0);
 });
 
 test('Sign out says when OpenAI did not confirm, and offers the sign-in again', async ({ page }) => {
