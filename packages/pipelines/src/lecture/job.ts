@@ -88,7 +88,7 @@ export async function runLecture(job: LectureJob, deps: LectureDeps): Promise<Le
   }
   if (!current.done.includes('analyze')) {
     current = await timeStage(current, 'analyze', deps, async () => {
-      deps.progress?.('Writing chapters, summary, quiz and flags…', 0.9);
+      deps.progress?.('Writing chapters, summary, quiz and flags…', 0);
       const { analysis, answer } = await analyzeLecture(deps.gateway, { title: current.title, segments: current.segments });
       const transcriber = current.log.find((e) => e.kind === 'call' && e.stage === 'transcribe')?.model;
       const lecture = toLectureFormat(

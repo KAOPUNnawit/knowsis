@@ -6,6 +6,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import HowItWorks from '../components/HowItWorks.vue';
 import PublishDialog from '../components/PublishDialog.vue';
+import RunProgress from '../components/RunProgress.vue';
 import MadeWith from '../components/MadeWith.vue';
 import SampleDecks from '../components/SampleDecks.vue';
 import { gateway } from '../ai.ts';
@@ -20,6 +21,10 @@ import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../p
 import { followRun, inHand, newRun, runOnce } from '../runs.ts';
 import { type Sample, loadSample } from '../samples.ts';
 
+const stageName = (j: DeckJob) => {
+  const stage = nextDeckStage(j);
+  return stage && `${STAGE_TEXT[stage][0]}…`;
+};
 const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   plan: ['Section plan', 'One section per lecture and per lab'],
   cards: ['Concept cards', 'Short cards with whole slides and 3–8 blanks'],
@@ -178,6 +183,7 @@ async function run() {
         paperImage: (fileId, page) => fileBytes(`paper:${id}:${fileId}:${page}`),
         ...report,
       }),
+      stageName,
     );
   } catch (e) {
     error.value = errorText(e, 'Running the deck');
@@ -360,12 +366,7 @@ async function downloadZip() {
     </section>
 
     <div class="col-wide">
-      <section v-if="busy" class="sheet pad now" aria-live="polite">
-        <h2>{{ busy }}</h2>
-        <div class="bar" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100">
-          <i :style="{ width: `${Math.round(progress * 100)}%` }"></i>
-        </div>
-      </section>
+      <RunProgress v-if="busy" :step="busy" :fraction="progress" />
 
       <section class="section" aria-labelledby="deck-files-h">
         <div class="section-h"><h2 id="deck-files-h">Files</h2><span class="muted">{{ job.course }}</span></div>
