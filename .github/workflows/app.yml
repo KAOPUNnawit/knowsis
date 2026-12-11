@@ -26,10 +26,34 @@ jobs:
       # The Studio shows the version the Companion answers, so a release is named by it.
       - if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "app-v$(uv run --locked python -c 'import knowsis_companion; print(knowsis_companion.__version__)')"
+      - name: (verify) the version check passes for its own tag and refuses another
+        run: |
+          GITHUB_REF_NAME=app-v0.1.1; test "$GITHUB_REF_NAME" = "app-v$(uv run --locked python -c 'import knowsis_companion; print(knowsis_companion.__version__)')" && echo "CHECK version-own-tag: PASS" || echo "CHECK version-own-tag: FAIL"
+          GITHUB_REF_NAME=app-v9.9.9; test "$GITHUB_REF_NAME" = "app-v$(uv run --locked python -c 'import knowsis_companion; print(knowsis_companion.__version__)')" && echo "CHECK version-other-tag: FAIL (passed)" || echo "CHECK version-other-tag: PASS (refused)"
       # faster-whisper loads its voice detector from a data file that PyInstaller does not find on its own.
       # The icon is the Knowsis mark as the Studio's home-screen picture draws it (pnpm build:brand).
       # Tk draws only the Mac App's window; the console says it all on Windows.
       - run: uv run --locked --extra asr --extra app pyinstaller --onefile --console --name KnowsisApp --paths src --collect-data faster_whisper --exclude-module tkinter --icon ../apps/web/public/apple-touch-icon.png scripts/knowsis_app.py
+      - name: (verify) the .exe holds no Tk; opened with no arguments it prints the same two lines and opens the Studio
+        continue-on-error: true
+        run: |
+          set +e +o pipefail
+          uv run --locked --extra app pyi-archive_viewer -l -r -b dist/KnowsisApp.exe > archive.txt 2>&1
+          echo "archive entries: $(wc -l < archive.txt)"; head -3 archive.txt
+          echo "CHECK exe-tk-entries: $(grep -ciE 'tkinter|tcl|_tk' archive.txt)"
+          grep -iE 'tkinter|tcl|_tk' archive.txt | head -5
+          printf '@echo %%1>> "%s"\r\n' "$(cygpath -w "$PWD/opened.txt")" > opened.cmd
+          BROWSER="$(cygpath -w "$PWD/opened.cmd")" ./dist/KnowsisApp.exe > exe.out 2> exe.err &
+          curl --silent --fail --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:8780/health
+          sleep 6
+          printf 'The Knowsis App is running on this computer. Use it in Knowsis Studio: https://knowsis.vercel.app\nClose this window to stop it.\n\n' > want.txt
+          head -3 exe.out | tr -d '\r' > got.txt
+          diff got.txt want.txt && echo "CHECK exe-two-lines: PASS" || echo "CHECK exe-two-lines: FAIL"
+          cat exe.out exe.err
+          echo "opened: $(cat opened.txt)"
+          grep -q 'https://knowsis.vercel.app' opened.txt && echo "CHECK exe-opened-studio: PASS" || echo "CHECK exe-opened-studio: FAIL"
+          taskkill //F //IM KnowsisApp.exe
+          sleep 3
       - name: Opened with no arguments, it serves as the Knowsis App
         run: |
           ./dist/KnowsisApp.exe &
@@ -39,8 +63,7 @@ jobs:
           uv run --locked python -c "import wave; w = wave.open('quiet.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(64000)); w.close()"
           ./dist/KnowsisApp.exe transcribe quiet.wav --model tiny --backend faster-whisper-cpu --out out
           test -f out/quiet/transcript.json
-      - if: github.ref_type == 'tag'
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4 # (verify) always, so the dry release job below has it
         with:
           name: KnowsisApp-windows
           path: companion/dist/KnowsisApp.exe
@@ -123,9 +146,44 @@ jobs:
           path: window.png
           if-no-files-found: ignore
 
+  probe:
+    name: (verify) the Mac App from the .dmg
+    needs: macos
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - uses: actions/download-artifact@v4
+        with:
+          name: KnowsisApp-mac
+          path: ${{ runner.temp }}/dl
+      - name: P1 a downloaded .dmg, Gatekeeper, signature, contents
+        run: bash .github/verify-426/gatekeeper.sh
+      - name: P2 opened by LaunchServices, a real browser, second launches
+        run: bash .github/verify-426/launch.sh
+      - name: P6 the frozen sign-in pieces and webbrowser
+        run: bash .github/verify-426/frozen.sh
+      - name: P4 path with spaces, -psn_, the Open Knowsis Studio button
+        run: bash .github/verify-426/button.sh
+      - name: P5 port held by another program
+        run: bash .github/verify-426/port.sh
+      - name: P3 Quit and close while transcribing
+        run: bash .github/verify-426/busy.sh
+      - name: P7 no screen
+        run: bash .github/verify-426/noscreen.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-426-shots
+          path: ${{ runner.temp }}/shots
+
   release:
-    name: Release (a tag)
-    if: github.ref_type == 'tag'
+    name: Release (a tag) (verify, dry)
     needs: [windows, macos]
     runs-on: ubuntu-latest
     permissions:
@@ -138,4 +196,9 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" downloads/KnowsisApp.exe downloads/KnowsisApp-mac.dmg --title "Knowsis App ${GITHUB_REF_NAME#app-v}" --notes-file companion/release-notes.md
+          TAG: app-v0.1.1
+        run: |
+          ls -la downloads
+          test -f downloads/KnowsisApp.exe && test -f downloads/KnowsisApp-mac.dmg && test -f companion/release-notes.md && echo "CHECK release-files: PASS"
+          echo DRY gh release create "$TAG" downloads/KnowsisApp.exe downloads/KnowsisApp-mac.dmg --title "Knowsis App ${TAG#app-v}" --notes-file companion/release-notes.md
+          gh release view "$TAG" --json tagName,assets --jq '{tag: .tagName, assets: [.assets[].name]}' || true
