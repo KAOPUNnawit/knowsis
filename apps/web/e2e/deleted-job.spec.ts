@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { CORS, connect } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { CORS, connect, test } from './fixtures.ts';
 
 // Two tabs of one browser share its IndexedDB: one deletes a Job through the Library while the other still shows it.
 const SOURCE = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };

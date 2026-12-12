@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { openMenu } from './fixtures.ts';
+import { expect } from '@playwright/test';
+import { openMenu, test } from './fixtures.ts';
 
 test('the names Knowsis and Handout ProMax carry the ™ mark where they stand as names', async ({ page }) => {
   await page.goto('#/');

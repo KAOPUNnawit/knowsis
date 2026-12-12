@@ -69,6 +69,8 @@ export async function makeHandout(lecture: File | Sample, options: HandoutOption
   try {
     const file = lecture instanceof File ? lecture : await loadSample(lecture);
     run.job = await startHandout(id, file, options, (text, fraction) => Object.assign(run, { step: text, fraction }));
+    // The pages read are not the Job's first Stage.
+    run.fraction = undefined;
     show(run.job);
     return await runJob(id, { show });
   } catch (e) {
@@ -185,7 +187,10 @@ export async function runJob(
           progress: (text, fraction) => Object.assign(entry, { step: text, fraction }),
           // A saved state ends the step in flight; a screen then names what comes next from the Job.
           show: (j) => {
-            Object.assign(entry, { job: j, step: '', fraction: undefined });
+            // A save that ends a Stage ends its step; a screen then names what comes next from the Job. A save inside a
+            // Stage, such as a fact-check's after each part, keeps the step and how far it is.
+            const ended = j.done.length > (entry.job?.done.length ?? 0);
+            Object.assign(entry, { job: j, ...(ended ? { step: '', fraction: undefined } : {}) });
             options.show?.(j);
           },
           signal: halt.signal,
@@ -229,13 +234,15 @@ export async function approveJobPlan(id: string): Promise<ApproveResult> {
 
 /**
  * Runs the batch one Job at a time: a new Job to its topic plan, an approved one on to the Review. A Job that fails is
- * marked and the next one runs; `retry` tries the marked ones again. Each Job takes its own Web Lock (`knowsis-job-<id>`),
- * and only one tab runs a batch (`knowsis-batch-<id>`).
+ * marked and the next one runs. `resume` is the person's Resume the batch: it tries the marked ones again, and only it
+ * runs a batch the person paused or stopped, an approved plan's included. Each Job takes its own Web Lock
+ * (`knowsis-job-<id>`), and only one tab runs a batch (`knowsis-batch-<id>`).
  */
-export async function runBatch(batch: string, retry = false): Promise<boolean> {
+export async function runBatch(batch: string, resume = false): Promise<boolean> {
   const clearErrors = () => {
-    if (retry) for (const entry of Object.values(live)) if (entry.job?.batch === batch) entry.error = undefined;
+    if (resume) for (const entry of Object.values(live)) if (entry.job?.batch === batch) entry.error = undefined;
   };
+  if (held.has(batch) && !resume) return true;
   if (running.has(batch)) {
     clearErrors();
     rerun.add(batch);

@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { connect } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { connect, test } from './fixtures.ts';
 
 // A Job as stored once the Studio has run its last Stage, the fact-check: one logged call at a catalog price, one Flag.
 const BUILT = ['inventory', 'plan', 'papers', 'pages', 'build', 'factcheck'];

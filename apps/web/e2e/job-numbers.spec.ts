@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { connect } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { connect, test } from './fixtures.ts';
 
 // A Job as stored once its last Stage, the fact-check, is done: one logged call at a catalog price, one Flag.
 const common = (id: string, done: string[]) => ({

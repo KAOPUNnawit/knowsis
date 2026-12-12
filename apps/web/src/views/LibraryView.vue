@@ -4,6 +4,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } fr
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import RunControls from '../components/RunControls.vue';
 import { download } from '../files.ts';
+import { SAYS, rowSays } from '../halt-words.ts';
 import { approveJobPlan, batchHalting, current, haltBatch, lockedNotice, runBatch, running, stateLine, turns, unread } from '../handouts.ts';
 import { JOB_KIND as KIND, JOB_SCREEN as SCREEN, type Undo, deleteJob, exportJob, importJob, jobTitle as title, listAllJobs } from '../jobs.ts';
 import { type AnyJob, fileKeys, zipName } from '../job-zip.ts';
@@ -26,9 +27,6 @@ const batches = computed(() => {
   return [...all].map(([id, list]) => ({ id, total: list.length, toRun: list.filter((j) => !waitingFor(j) && !stoppedByYou(j)).length }));
 });
 
-/** What a batch's line says once a Pause or Stop has halted it, in the words of its own button. */
-const BATCH_SAYS = { pause: 'Paused. Resume the batch takes it up where it was.', stop: 'Stopped. The batch starts no other Job until you resume it, and not the one you stopped.' };
-
 /** Starts the batch's runner here, unless another tab has it. */
 async function resume(batch: string, retry = false) {
   notice.value = (await runBatch(batch, retry)) ? undefined : { text: 'This batch is running in another tab of Knowsis.', failed: false };
@@ -37,7 +35,13 @@ async function resume(batch: string, retry = false) {
 async function approve(job: HandoutJob & { batch: string }) {
   const res = await approveJobPlan(job.id);
   jobs.value = await listAllJobs();
-  if (res === 'approved') await resume(job.batch);
+  // A batch the person paused or stopped runs again only from Resume the batch.
+  const why = batchHalting(job.batch).why;
+  if (res === 'approved' && why) {
+    await say(`The topic plan of “${title(job)}” is approved. The batch is ${why === 'stop' ? 'stopped' : 'paused'}, so Resume the batch runs it.`);
+    // Approve plan is gone from the row, so the keyboard lands on what it did.
+    noticeEl.value?.focus({ preventScroll: true });
+  } else if (res === 'approved') await resume(job.batch);
   else if (res === 'locked') notice.value = { text: lockedNotice(job.id), failed: false };
 }
 
@@ -213,7 +217,7 @@ async function importZip(event: Event) {
           <span class="meta">{{ batch.toRun }} still to run here, {{ batch.total - batch.toRun }} waiting for you</span>
         </div>
         <span v-if="running.has(batch.id)" class="tag">Running</span>
-        <RunControls name="the batch" :turn="batchHalting(batch.id)" :says="BATCH_SAYS" @pause="haltBatch(batch.id, 'pause')" @stop="haltBatch(batch.id, 'stop')" />
+        <RunControls name="the batch" :turn="batchHalting(batch.id)" :says="SAYS.batch" @pause="haltBatch(batch.id, 'pause')" @stop="haltBatch(batch.id, 'stop')" />
         <button v-if="!running.has(batch.id) && batch.toRun" class="btn btn-primary" type="button" @click="resume(batch.id, true)">Resume the batch</button>
       </div>
       <div v-for="job in jobs" :id="`job-${job.id}`" :key="job.id" class="row" tabindex="-1">
@@ -223,7 +227,7 @@ async function importZip(event: Event) {
           <span v-if="queued(job)" class="meta">{{ stateLine(job) }}</span>
         </div>
         <button v-if="queued(job) && waitingFor(current(job)) === PLAN_WAIT" class="btn btn-primary" type="button" :aria-label="`Approve the topic plan of ${title(job)}`" @click="approve(job)">Approve plan</button>
-        <RunControls :name="title(job)" :turn="halting(job.id)" @pause="haltRun(job.id, 'pause')" @stop="haltRun(job.id, 'stop')" />
+        <RunControls :name="title(job)" :turn="halting(job.id)" :says="rowSays(job)" @pause="haltRun(job.id, 'pause')" @stop="haltRun(job.id, 'stop')" />
         <RouterLink class="btn btn-quiet" :to="{ path: SCREEN[job.kind], query: { job: job.id } }">Open</RouterLink>
         <button class="btn" type="button" :aria-label="`Export ZIP of ${title(job)}`" @click="exportZip(job)">Export ZIP</button>
         <button class="btn btn-quiet" type="button" :aria-label="`Delete ${title(job)}`" @click="ask(job)">Delete</button>

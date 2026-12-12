@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { test } from './fixtures.ts';
 
 const url = (view: 'student' | 'tutor', extra = '') => `e2e/case/fixture.html?view=${view}${extra}`;
 

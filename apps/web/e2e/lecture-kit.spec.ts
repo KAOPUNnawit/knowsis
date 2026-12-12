@@ -2,8 +2,9 @@ import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
 import { build } from 'vite';
+import { test } from './fixtures.ts';
 
 // The Lecture Kit as a player developer gets it: the built file, on a page with no bundler.
 const KIT = fileURLToPath(new URL('../../../packages/lecture-kit/', import.meta.url));

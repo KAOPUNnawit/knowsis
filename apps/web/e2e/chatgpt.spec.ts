@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { CORS } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { CORS, test } from './fixtures.ts';
 
 interface Plan { signedIn: boolean; email: string | null; planUsage: boolean }
 const OUT: Plan = { signedIn: false, email: null, planUsage: false };

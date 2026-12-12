@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { openMenu } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { openMenu, test } from './fixtures.ts';
 
 /** The Lecture screen's code cannot be fetched until `back()` is called, as on a connection that has dropped. */
 async function dropped(page: Page) {

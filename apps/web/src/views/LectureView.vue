@@ -25,6 +25,7 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
+import RunProgress from '../components/RunProgress.vue';
 import HowItWorks from '../components/HowItWorks.vue';
 import RunControls from '../components/RunControls.vue';
 import { gateway, roles } from '../ai.ts';
@@ -32,6 +33,7 @@ import { APP, APP_DOWNLOAD, DIGESTED } from '../brand.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, splitBrowsers, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
+import { SAYS } from '../halt-words.ts';
 import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, unlessDeleted, updateJob } from '../jobs.ts';
 import { followRun, haltRun, halting, runOnce } from '../runs.ts';
 import { stoppedByYou } from '../status.ts';
@@ -131,9 +133,10 @@ async function startFile() {
   halted.value = false;
   try {
     busy.value = 'Sending the file to the Companion…';
+    // The Companion's transcription is the lecture's first Stage, done before its Job is saved.
     const segments = await transcribeFile(file, (fraction, message) => {
       busy.value = `Transcribing on this computer: ${message}`;
-      progress.value = fraction * 0.8;
+      progress.value = fraction / LECTURE_STAGES.length;
     }, halt.signal);
     fetching.value = undefined;
     const durationSec = player?.duration() || Math.max(1, ...segments.map((s) => s.end));
@@ -156,7 +159,7 @@ async function startLink() {
     busy.value = 'Asking the Companion to fetch the link…';
     const got = await transcribeLink(link.value.trim(), signIn.value || undefined, (fraction, message) => {
       busy.value = message;
-      progress.value = fraction * 0.8;
+      progress.value = fraction / LECTURE_STAGES.length;
     }, halt.signal);
     fetching.value = undefined;
     const title = got.title ?? 'Lecture';
@@ -332,8 +335,6 @@ const numbers = computed(() => {
 });
 const resumable = computed(() => job.value && !job.value.done.includes('analyze') && !busy.value);
 const turn = computed(() => (job.value ? halting(job.value.id) : { running: false }));
-// The handout check runs on a finished lecture: a halt marks nothing, and the check's own button takes it up again.
-const CHECK_SAYS = { pause: 'The check is paused. Check against this handout takes it up where it left off.', stop: 'The check is stopped. Check against this handout takes it up where it left off.' };
 </script>
 
 <template>
@@ -427,14 +428,12 @@ const CHECK_SAYS = { pause: 'The check is paused. Check against this handout tak
 
   <p v-if="error" class="inset err" role="alert">{{ error }}</p>
   <p v-if="halted" class="inset" role="status">Stopped. The Knowsis App ended the transcription on this computer.</p>
-  <section v-if="busy" class="sheet pad stack" aria-live="polite">
-    <h2>{{ busy }}</h2>
-    <p v-if="stopping" class="muted small">The Knowsis App ends the transcription at the end of its current step, which can take a few minutes on this computer.</p>
-    <div class="bar"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
-    <div v-if="fetching && !stopping" class="actions"><RunControls name="the transcription on this computer" :turn="{ running: true }" stop-only @stop="stopFetching" /></div>
-  </section>
+  <RunProgress v-if="busy" :step="busy" :fraction="progress" />
+  <p v-if="busy && stopping" class="muted small">The Knowsis App ends the transcription at the end of its current step, which can take a few minutes on this computer.</p>
+  <!-- The screen's own lines say how a transcription here ended, so this Stop says nothing itself. -->
+  <div v-if="busy && fetching && !stopping" class="actions"><RunControls name="the transcription on this computer" :turn="{ running: true }" stop-only :says="{ pause: '', stop: '' }" @stop="stopFetching" /></div>
   <div v-if="job && (resumable || turn.running || turn.why)" class="actions">
-    <RunControls :name="lecture?.source.title ?? job.title" :turn="turn" :next="resumable ? '' : undefined" :stopped="stoppedByYou(job)" :says="lecture ? CHECK_SAYS : undefined" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+    <RunControls :name="lecture?.source.title ?? job.title" :turn="turn" :next="resumable ? '' : undefined" :stopped="stoppedByYou(job)" :says="lecture ? SAYS.check : SAYS.screen" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
   </div>
 
   <div class="cols">

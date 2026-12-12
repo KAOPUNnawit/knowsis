@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './fixtures.ts';
 
 // A screen test that waits on a server outside this machine fails when that server is slow (#315).
 test('a request no test answers never leaves this machine', async ({ page }) => {

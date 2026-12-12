@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { type Browser, type BrowserContextOptions, type Page, expect, test } from '@playwright/test';
+import { type Browser, type BrowserContextOptions, type Page, expect } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, geminiRouter, paperPdf } from './fixtures.ts';
+import { CORS, DECK, anthropicRouter, claudeJson, connect, deckPdf, geminiRouter, lookAround, paperPdf, test } from './fixtures.ts';
 
 test.setTimeout(120_000);
 
@@ -10,7 +10,10 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 /** A second browser profile with the same screen as the test's project, so nothing it stores comes from the first. */
 async function freshPage(browser: Browser, options: BrowserContextOptions): Promise<Page> {
-  return (await browser.newContext(options)).newPage();
+  const context = await browser.newContext(options);
+  // Its tab, too, has chosen to look around without an AI, so the Library opens with no question over it (#411).
+  await lookAround(context);
+  return context.newPage();
 }
 
 /** Clicks a Job's Export ZIP on the Library, and returns the ZIP's file and its entries. */

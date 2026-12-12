@@ -6,10 +6,12 @@ import { useRoute } from 'vue-router';
 import MadeWith from '../components/MadeWith.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import RunControls from '../components/RunControls.vue';
+import RunProgress from '../components/RunProgress.vue';
 import { gateway } from '../ai.ts';
 import { casePdfHtml, caseRepoName, caseSiteFiles, caseUrl, checkCasePdfSize } from '../cases.ts';
 import { errorText } from '../errors.ts';
 import { download, printCasePdf } from '../files.ts';
+import { SAYS } from '../halt-words.ts';
 import { fileBytes, listCases, opened, putFile, saveCase, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
@@ -17,6 +19,10 @@ import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../p
 import { followRun, haltRun, halting, runOnce } from '../runs.ts';
 import { stoppedByYou } from '../status.ts';
 
+const stageName = (j: CaseJob) => {
+  const stage = nextCaseStage(j);
+  return stage && `${STAGE_TEXT[stage][0]}…`;
+};
 const STAGE_TEXT: Record<CaseStage, [string, string]> = {
   web: ['Web sources', 'Open credible guidelines and review pages'],
   plan: ['Slide plan', 'Structure the talk, sections and timing'],
@@ -137,6 +143,7 @@ async function run() {
         image: (s, p, size = 'view') => fileBytes(`${size}:${id}:${s}:${p}`),
         ...report,
       }),
+      stageName,
     );
   } catch (e) {
     error.value = errorText(e, 'Running the case');
@@ -254,7 +261,7 @@ function downloadZip() {
       <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/case/review', query: { job: job.id } }">
         {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
       </RouterLink>
-      <RunControls v-if="job" :name="job.plan?.title ?? job.course" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+      <RunControls v-if="job" :name="job.plan?.title ?? job.course" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" :says="SAYS.screen" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
       <button v-if="job && !starting" class="btn" type="button" :disabled="running || Boolean(publishBusy)" @click="starting = true">New case</button>
       <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
@@ -289,10 +296,7 @@ function downloadZip() {
     </section>
 
     <div class="col-wide">
-      <section v-if="busy" class="sheet pad now" aria-live="polite">
-        <h2>{{ busy }}</h2>
-        <div class="bar" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
-      </section>
+      <RunProgress v-if="busy" :step="busy" :fraction="progress" />
 
       <section class="section" aria-labelledby="case-files-h">
         <div class="section-h"><h2 id="case-files-h">Sources</h2><span class="muted">{{ job.course }}</span></div>

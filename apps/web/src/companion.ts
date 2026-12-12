@@ -29,7 +29,8 @@ export async function detectCompanion(): Promise<void> {
     local.checked = true;
   }
   // The ChatGPT plan is the Companion's: read when one answers, and read again, which forgets it, when that one is gone.
-  if (local.version || was) void import('./chatgpt.ts').then(({ readPlan }) => readPlan()).catch(() => undefined);
+  // The check ends once it is read, so a person signed in with ChatGPT is not asked to connect an AI meanwhile (#411).
+  if (local.version || was) await import('./chatgpt.ts').then(({ readPlan }) => readPlan()).catch(() => undefined);
 }
 
 /** Sends a lecture file to the Companion's local speech-to-text and waits for its segments. */

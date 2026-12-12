@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './fixtures.ts';
 
 test('renders the student and tutor decks from deck data, and the tutor deck follows the student', async ({ page, context }) => {
   await page.goto('e2e/deck/fixture.html?view=student');

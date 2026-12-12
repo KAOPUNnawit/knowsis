@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './fixtures.ts';
 
 // The repository is private, so a visitor with no GitHub account reads the Lecture Kit's README on the Studio's own site.
 const README = readFileSync(new URL('../../../packages/lecture-kit/README.md', import.meta.url), 'utf8');

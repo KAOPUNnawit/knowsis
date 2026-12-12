@@ -7,12 +7,14 @@ import { useRoute } from 'vue-router';
 import HowItWorks from '../components/HowItWorks.vue';
 import PublishDialog from '../components/PublishDialog.vue';
 import RunControls from '../components/RunControls.vue';
+import RunProgress from '../components/RunProgress.vue';
 import MadeWith from '../components/MadeWith.vue';
 import SampleDecks from '../components/SampleDecks.vue';
 import { gateway } from '../ai.ts';
 import { checkDeckPdfName, deckPdfHtml, deckRepoName, deckSiteFiles, deckUrl } from '../decks.ts';
 import { errorText } from '../errors.ts';
 import { download, printDeckPdf } from '../files.ts';
+import { SAYS } from '../halt-words.ts';
 import { fileBytes, listDecks, opened, putFile, saveDeck, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
@@ -22,6 +24,10 @@ import { followRun, haltRun, halting, inHand, newRun, runOnce } from '../runs.ts
 import { type Sample, loadSample } from '../samples.ts';
 import { stoppedByYou } from '../status.ts';
 
+const stageName = (j: DeckJob) => {
+  const stage = nextDeckStage(j);
+  return stage && `${STAGE_TEXT[stage][0]}…`;
+};
 const STAGE_TEXT: Record<DeckStage, [string, string]> = {
   plan: ['Section plan', 'One section per lecture and per lab'],
   cards: ['Concept cards', 'Short cards with whole slides and 3–8 blanks'],
@@ -180,6 +186,7 @@ async function run() {
         paperImage: (fileId, page) => fileBytes(`paper:${id}:${fileId}:${page}`),
         ...report,
       }),
+      stageName,
     );
   } catch (e) {
     error.value = errorText(e, 'Running the deck');
@@ -307,7 +314,7 @@ async function downloadZip() {
       <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/tutoring/review', query: { deck: job.id } }">
         {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
       </RouterLink>
-      <RunControls v-if="job" :name="job.course" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+      <RunControls v-if="job" :name="job.course" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" :says="SAYS.screen" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
       <button v-if="job && !starting" class="btn" type="button" :disabled="running || Boolean(publishBusy)" @click="starting = true">New deck</button>
       <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>
@@ -362,12 +369,7 @@ async function downloadZip() {
     </section>
 
     <div class="col-wide">
-      <section v-if="busy" class="sheet pad now" aria-live="polite">
-        <h2>{{ busy }}</h2>
-        <div class="bar" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100">
-          <i :style="{ width: `${Math.round(progress * 100)}%` }"></i>
-        </div>
-      </section>
+      <RunProgress v-if="busy" :step="busy" :fraction="progress" />
 
       <section class="section" aria-labelledby="deck-files-h">
         <div class="section-h"><h2 id="deck-files-h">Files</h2><span class="muted">{{ job.course }}</span></div>

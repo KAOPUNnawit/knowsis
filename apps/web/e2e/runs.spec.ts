@@ -1,5 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
-import { CORS, claudeJson, connect } from './fixtures.ts';
+import { type Page, expect } from '@playwright/test';
+import { CORS, claudeJson, connect, test } from './fixtures.ts';
 
 const at = '2026-12-07T10:00:00.000Z';
 const source = { id: 'f1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };

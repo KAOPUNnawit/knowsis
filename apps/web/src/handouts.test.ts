@@ -168,7 +168,7 @@ describe('Pause and Stop on a handout and its batch', () => {
     store.set('h-2', makeJob('h-2', { createdAt: '2026-12-06T02:00:00.000Z' }));
   };
   const started = (n: number) => vi.waitFor(() => expect(runCalls).toHaveLength(n));
-  /** A turn that, for the Jobs in `hold`, waits for its signal and then for `end()` before it rejects, as a turn in a rate-limit wait does. */
+  /** A turn that, for the Jobs in `hold`, waits for its signal and then for `end()` before it rejects, as a turn in the Build Stage or a stalled save does. */
   const slow = (hold: string[]) => {
     let end = () => {};
     const ended = new Promise<void>((go) => (end = go));
@@ -180,7 +180,7 @@ describe('Pause and Stop on a handout and its batch', () => {
     };
     return { turn, end: () => end() };
   };
-  beforeEach(() => {
+  beforeEach(async () => {
     store.clear();
     heldLocks.clear();
     runCalls.length = 0;
@@ -188,6 +188,8 @@ describe('Pause and Stop on a handout and its batch', () => {
     gates.clear();
     for (const k of Object.keys(live)) delete live[k];
     stubWebLocks();
+    // The person's Resume the batch lifts a Pause or Stop an earlier test left on it; with no Job stored it runs nothing.
+    await runBatch('b-1', true);
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -278,6 +280,48 @@ describe('Pause and Stop on a handout and its batch', () => {
     expect(runCalls).toEqual([]);
     expect(store.get('h-1')!.done).toEqual([]);
     expect(batchHalting('b-1')).toEqual({ running: false, why });
+  });
+
+  /** A turn that takes a new Job to its topic plan and an approved one to the Review, as the batch's turns do. */
+  const finishing = async (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, until?: string) => {
+    const next = { ...job, done: until === 'plan' ? (['inventory', 'plan'] as HandoutJob['done']) : CHECKED };
+    await save(next);
+    return next;
+  };
+
+  it.each(['pause', 'stop'] as const)('after a batch %s, approving a plan runs nothing, and only Resume the batch runs the batch again', async (why) => {
+    queue();
+    store.set('h-2', makeJob('h-2', { createdAt: '2026-12-06T02:00:00.000Z', done: ['inventory', 'plan'] }));
+    runImpl = holding(['h-1']);
+    const batch = runBatch('b-1');
+    await started(1);
+    haltBatch('b-1', why);
+    await batch;
+    runImpl = finishing;
+
+    expect(await approveJobPlan('h-2')).toBe('approved');
+    // What the Library's Approve plan does next.
+    await runBatch('b-1');
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
+    expect(store.get('h-2')!.done).toEqual(['inventory', 'plan']);
+    expect(batchHalting('b-1')).toEqual({ running: false, why });
+
+    // Resume the batch: a paused Job is taken up again, a stopped one passed over, and the approved one runs.
+    await runBatch('b-1', true);
+    expect(runCalls.map((c) => c.id)).toEqual(why === 'pause' ? ['h-1', 'h-1', 'h-2'] : ['h-1', 'h-2']);
+    expect(store.get('h-2')!.done).toEqual(CHECKED);
+    expect(batchHalting('b-1')).toEqual({ running: false });
+  });
+
+  it('with no Pause or Stop, approving a plan runs the batch on, as before', async () => {
+    store.set('h-2', makeJob('h-2', { done: ['inventory', 'plan'] }));
+    runImpl = finishing;
+    await runBatch('b-1');
+    expect(runCalls).toEqual([]);
+    expect(await approveJobPlan('h-2')).toBe('approved');
+    await runBatch('b-1');
+    expect(runCalls.map((c) => c.id)).toEqual(['h-2']);
+    expect(store.get('h-2')!.done).toEqual(CHECKED);
   });
 
   it("the person's own run from the screen clears the mark and runs the Job", async () => {

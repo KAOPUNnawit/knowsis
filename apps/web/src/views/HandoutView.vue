@@ -8,12 +8,15 @@ import { useRoute, useRouter } from 'vue-router';
 import HowItWorks from '../components/HowItWorks.vue';
 import MadeWith from '../components/MadeWith.vue';
 import RunControls from '../components/RunControls.vue';
+import RunProgress from '../components/RunProgress.vue';
 import SampleDecks from '../components/SampleDecks.vue';
 import { preset, roles } from '../ai.ts';
 import { PROMAX } from '../brand.ts';
 import { errorText } from '../errors.ts';
 import { fitPreview, printDocument } from '../files.ts';
+import { SAYS } from '../halt-words.ts';
 import { FACTCHECK_TEXT, STAGE_TEXT, current, inHand, live, lockedNotice, makeHandout, pageUrls, queueHandouts, runBatch, runJob, turns, unread } from '../handouts.ts';
+import { runShare } from '../status.ts';
 import { listJobs, loadJob, opened, showing } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers } from '../papers.ts';
@@ -53,7 +56,8 @@ const nowText = computed(() => {
   if (w) return w.done < w.topics.length ? `Writing topic ${w.done + 1} of ${w.topics.length}: ${w.topics[w.done]!.title}` : 'Writing the summary pages and hooks…';
   return next.value && `${STAGE_TEXT[next.value][0]}…`;
 });
-const nowProgress = computed(() => now.value?.fraction ?? (writing.value ? writing.value.done / writing.value.topics.length : job.value ? job.value.done.length / STAGES.length : 0));
+// A lecture being read counts its pages; a Job counts its Stages, as the Recent row does.
+const nowProgress = computed(() => (reading.value ? (reading.value.fraction ?? 0) : job.value ? runShare(job.value, now.value?.fraction) : 0));
 
 // Set once the person starts a handout here or picks anything in its form, so the saved handouts read as the screen
 // opens never replace what they began.
@@ -244,7 +248,7 @@ const numberingLine = computed(() => {
         <p v-if="numbers" class="lede">{{ numbers }}</p>
       </div>
       <div class="actions">
-        <RunControls v-if="job" :name="job.title" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+        <RunControls v-if="job" :name="job.title" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" :says="SAYS.screen" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
         <RouterLink v-if="report && report.flags" class="btn" :to="{ path: '/review', query: { job: job!.id } }">Review {{ report.open }} {{ report.open === 1 ? 'flag' : 'flags' }}</RouterLink>
         <button v-if="built && !preview" class="btn" type="button" @click="showPreview">Preview pages</button>
         <button v-if="preview" class="btn" type="button" :disabled="Boolean(printLock)" :title="printLock" @click="printHandout">Print to PDF</button>
@@ -303,12 +307,7 @@ const numberingLine = computed(() => {
       </section>
 
       <div class="col-wide">
-        <section v-if="nowText" class="sheet pad now" aria-live="polite">
-          <h2>{{ nowText }}</h2>
-          <div class="bar" role="progressbar" :aria-valuenow="Math.round(nowProgress * 100)" aria-valuemin="0" aria-valuemax="100">
-            <i :style="{ width: `${Math.round(nowProgress * 100)}%` }"></i>
-          </div>
-        </section>
+        <RunProgress v-if="nowText" :step="nowText" :fraction="nowProgress" />
 
         <section class="section" aria-labelledby="source-h">
           <div class="section-h"><h2 id="source-h">Source</h2><span class="muted">Stage 1</span></div>
@@ -447,7 +446,6 @@ const numberingLine = computed(() => {
 .field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
 .field .select { max-width: 360px; font-weight: 400; }
 .stages-h { padding-bottom: 4px; }
-.now { display: flex; flex-direction: column; gap: 12px; }
 .err { color: var(--bad); }
 .small { font-size: 13.5px; }
 .dropped { overflow-wrap: anywhere; }
