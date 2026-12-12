@@ -19,11 +19,12 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import BinaryIO, Callable
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__, chatgpt_api, hardware, sources
@@ -69,6 +70,7 @@ class Job:
     title: str | None = None  # a lecture fetched from a link: its name and length
     duration: float | None = None
     stop: threading.Event = field(default_factory=threading.Event)  # set when the Studio stops it
+    early: bool = False  # a Stop for an id not started yet: the one upload that comes with that id never runs
 
 
 class Stopped(Exception):
@@ -96,6 +98,11 @@ def remove(folder: Path, waits: tuple[float, ...] = (0.2, 1, 3, 10)) -> None:
                 log.warning("The Companion could not remove %s: %s", folder, error)
                 return
             time.sleep(wait)
+
+
+def save(upload: BinaryIO, to: Path) -> None:
+    with to.open("wb") as out:
+        shutil.copyfileobj(upload, out)
 
 
 def origins() -> list[str]:
@@ -169,6 +176,8 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
             job.progress, job.message = max(0.0, min(1.0, start + fraction * share)), message
 
         try:
+            if job.stop.is_set():  # stopped while its upload was copied: it never runs
+                raise Stopped
             start, share = 0.0, 1.0
             if isinstance(source, Source):
                 progress(0.0, f"Opening {LABELS[source.kind]}")
@@ -213,8 +222,6 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
         if file is not None:
             cleanup = Path(tempfile.mkdtemp(prefix="knowsis-upload-"))
             source = cleanup / Path(file.filename or "lecture").name
-            with source.open("wb") as out:
-                shutil.copyfileobj(file.file, out)
         elif path:
             if request.headers.get("origin"):
                 raise HTTPException(403, "A web page may not name a file on this computer. Send the file itself.")
@@ -230,12 +237,20 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
         else:
             raise HTTPException(400, "Send a file, a path or a link.")
         job_id, job = id or uuid.uuid4().hex[:12], Job()
-        if jobs.setdefault(job_id, job) is not job:
+        if (known := jobs.setdefault(job_id, job)) is not job:
             if cleanup:
                 remove(cleanup)
-            if jobs[job_id].stop.is_set():  # the Studio stopped it before it started, so it never runs
+            if known.early:  # the Studio stopped it before it came, so it never runs, and its id is now taken
+                known.early = False
                 return {"id": job_id}
             raise HTTPException(409, "That transcription id is already in use.")
+        if file is not None:
+            try:  # in a thread, so a Stop that comes while the upload is copied is answered, and the job then never runs
+                await run_in_threadpool(save, file.file, source)
+            except BaseException:
+                del jobs[job_id]
+                remove(cleanup)
+                raise
         opts = AsrOptions(backend=backend, model=model, language=language, prompt=prompt, stop=job.stop)
         threading.Thread(target=run, args=(job, source, opts, cleanup, browser), daemon=True).start()
         return {"id": job_id}
@@ -253,7 +268,7 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
         not started yet is kept, so a transcription stopped while its upload was on the way never runs."""
         if not JOB_ID.fullmatch(job_id):
             raise HTTPException(404, "No such transcription.")
-        job = jobs.setdefault(job_id, Job(status="stopped", message="Stopped by you."))
+        job = jobs.setdefault(job_id, Job(status="stopped", message="Stopped by you.", early=True))
         job.stop.set()
         return {"status": job.status}
 
