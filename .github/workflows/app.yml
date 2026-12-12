@@ -51,8 +51,6 @@ jobs:
     runs-on: macos-latest
     env:
       UV_PYTHON_PREFERENCE: only-managed # uv's own Python, which has Tk (tkinter) for the App's window
-      # Stands in for the browser: it writes down the address the App opens.
-      BROWSER: ${{ github.workspace }}/companion/opened.sh
     defaults:
       run:
         working-directory: companion
@@ -63,24 +61,49 @@ jobs:
         run: uv run --locked python -c "import tkinter; print('Tk', tkinter.Tcl().eval('info patchlevel'))"
       # As on Windows, but a Mac app (--windowed) with no console; PyInstaller signs it ad hoc, as Apple silicon needs.
       - run: uv run --locked --extra asr --extra app pyinstaller --windowed --name "Knowsis App" --osx-bundle-identifier io.github.kaopunnawit.knowsis --paths src --collect-data faster_whisper --icon ../apps/web/public/apple-touch-icon.png scripts/knowsis_app.py
+      # About Knowsis App shows the Companion's version, not PyInstaller's 0.0.0; the App is then signed again.
+      - run: |
+          v=$(uv run --locked python -c 'import knowsis_companion; print(knowsis_companion.__version__)')
+          plutil -replace CFBundleShortVersionString -string "$v" "dist/Knowsis App.app/Contents/Info.plist"
+          plutil -replace CFBundleVersion -string "$v" "dist/Knowsis App.app/Contents/Info.plist"
+          codesign --force --sign - "dist/Knowsis App.app"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
       - run: codesign --verify --deep --strict --verbose=2 "dist/Knowsis App.app"
+      # Safari blocks the Studio's https page from reaching the App on http://127.0.0.1 (#435), so the App passes it by.
+      - name: The runner has Safari, Chrome, Edge and Firefox, and the App can tell which one opens web links
+        run: |
+          ls -d /Applications/Safari.app "/Applications/Google Chrome.app" "/Applications/Microsoft Edge.app" /Applications/Firefox.app
+          default=$(uv run --locked python -c "import subprocess, sys; sys.path.insert(0, 'scripts'); import knowsis_app as a; print(subprocess.run(['osascript', '-l', 'JavaScript', '-e', a.DEFAULT_BROWSER], capture_output=True, text=True).stdout.strip())")
+          echo "Web links open in: $default" && test -n "$default"
+          # A stand-in for open, first on the App's PATH, writes down what the App asks for, then asks the real open.
+          # With MISSING set, it asks for a browser that is not on this Mac instead, as on a Mac without that browser.
+          mkdir bin && printf '#!/bin/sh\necho "$*" >> "%s/opened.txt"\n[ "$1" = -b ] && set -- -b "$MISSING$2" "$3"\nexec /usr/bin/open "$@"\n' "$PWD" > bin/open && chmod +x bin/open
+          # Chrome as on a Mac where it has run before, with no first-run screens over the Studio.
+          mkdir -p "$HOME/Library/Application Support/Google/Chrome" && touch "$HOME/Library/Application Support/Google/Chrome/First Run"
       # Started from / as the Finder starts it. Each check ends when the App has ended and nothing listens on its port.
-      - name: Opened with no arguments, it serves beside its window and opens the Studio, and its close button stops it
+      - name: Opened with no arguments, it serves beside its window, opens the Studio in Chrome and not in Safari, and its close button stops it
         timeout-minutes: 5
         run: |
           trap 'cat app.log' EXIT
-          printf '#!/bin/sh\necho "$1" >> "%s/opened.txt"\n' "$PWD" > opened.sh && chmod +x opened.sh
-          app="$PWD/dist/Knowsis App.app/Contents/MacOS/Knowsis App"
-          (cd / && exec "$app") > app.log 2>&1 &
+          app="$PWD/dist/Knowsis App.app/Contents/MacOS/Knowsis App" bin="$PWD/bin"
+          (cd / && export PATH="$bin:$PATH" && exec "$app") > app.log 2>&1 &
           pid=$!
           curl --silent --fail --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:8780/health | grep '"runMode":"Knowsis App"'
           for i in $(seq 10); do test -s opened.txt && break; sleep 1; done
-          grep -x https://knowsis.vercel.app opened.txt
+          cat opened.txt
+          test "$(cat opened.txt)" = "-b com.google.Chrome https://knowsis.vercel.app"
+          for i in $(seq 30); do osascript -e 'tell application "System Events" to get name of every window of process "Google Chrome"' | tee titles.txt | grep -q 'Knowsis Studio' && break; sleep 2; done
+          cat titles.txt
+          grep -q 'Knowsis Studio' titles.txt
+          test -z "$(pgrep -x Safari)"
+          osascript -e 'tell application "System Events" to set frontmost of process "Knowsis App" to true'
           osascript -e 'tell application "System Events" to get name of window 1 of process "Knowsis App"' | grep -x 'Knowsis App'
+          test "$(osascript -e 'tell application "System Events" to get name of every menu bar item of menu bar 1 of process "Knowsis App"')" = "Apple, Knowsis App"
           screencapture -x ../window.png || true
           osascript -e 'tell application "System Events" to click (first button of window 1 of process "Knowsis App" whose subrole is "AXCloseButton")'
           wait "$pid"
           test -z "$(lsof -nP -iTCP:8780 -sTCP:LISTEN)"
+          pkill -x "Google Chrome" && for i in $(seq 10); do pgrep -x "Google Chrome" || break; sleep 1; done
       # multiprocessing's helpers (a resource tracker) run as helpers, not as commands the App refuses.
       - name: It transcribes a file with what is inside it
         run: |
@@ -88,17 +111,28 @@ jobs:
           "dist/Knowsis App.app/Contents/MacOS/Knowsis App" transcribe quiet.wav --model tiny --backend faster-whisper-cpu --out out 2>&1 | tee transcribe.log
           test -f out/quiet/transcript.json
           test -z "$(grep -E 'invalid choice|resource_tracker' transcribe.log)"
-      - name: Beside its window it transcribes a file the way the Studio asks, and Quit in its menu (Command-Q) stops it
+      - name: With no browser that reaches it, it opens none and its window says why; it transcribes the way the Studio asks; About shows its version; Quit (Command-Q) stops it
         timeout-minutes: 5
         run: |
           trap 'cat app.log' EXIT
-          app="$PWD/dist/Knowsis App.app/Contents/MacOS/Knowsis App"
-          (cd / && exec "$app") > app.log 2>&1 &
+          app="$PWD/dist/Knowsis App.app/Contents/MacOS/Knowsis App" bin="$PWD/bin"
+          rm opened.txt
+          (cd / && export PATH="$bin:$PATH" MISSING=io.example.missing. && exec "$app") > app.log 2>&1 &
           pid=$!
           curl --silent --fail --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:8780/health | grep '"runMode":"Knowsis App"'
+          for i in $(seq 10); do grep -q 'none of them is on this Mac' app.log && break; sleep 1; done
+          cat opened.txt
+          test "$(cat opened.txt)" = "$(printf -- '-b %s https://knowsis.vercel.app\n' com.google.Chrome com.microsoft.edgemac org.mozilla.firefox)"
+          grep -Fx 'Knowsis Studio reaches the Knowsis App from Chrome, Edge or Firefox, not from Safari yet, and none of them is on this Mac. Install one, then click Open Knowsis Studio.' app.log
+          sleep 3 && test -z "$(pgrep -x 'Safari|Google Chrome|Microsoft Edge|firefox')"
+          screencapture -x ../no-browser.png || true
           job=$(curl --silent --fail -F path="$PWD/quiet.wav" -F model=tiny -F backend=faster-whisper-cpu http://127.0.0.1:8780/transcribe | jq -r .id)
           for i in $(seq 60); do status=$(curl --silent http://127.0.0.1:8780/transcribe/$job | jq -r .status); test "$status" = running || break; sleep 2; done
           test "$status" = done
+          osascript -e 'tell application "System Events" to tell process "Knowsis App" to click (first menu item of menu 1 of menu bar item 2 of menu bar 1 whose name starts with "About")'
+          sleep 2 && osascript -e 'tell application "System Events" to get value of every static text of every window of process "Knowsis App"' | tee about.txt
+          screencapture -x ../about.png || true
+          grep -F "Version $VERSION" about.txt
           osascript -e 'tell application "System Events" to tell process "Knowsis App" to click (first menu item of menu 1 of menu bar item 2 of menu bar 1 whose name starts with "Quit")'
           wait "$pid"
           test -z "$(lsof -nP -iTCP:8780 -sTCP:LISTEN)"
@@ -120,7 +154,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: window-screenshot
-          path: window.png
+          path: |
+            window.png
+            no-browser.png
+            about.png
           if-no-files-found: ignore
 
   release:
