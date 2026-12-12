@@ -317,6 +317,70 @@ window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady();`,
   await expect(page.getByText(STOPPED_HERE)).toHaveCount(0);
 });
 
+/** Leaves the Lecture screen for the Library, or comes back, in the same tab: no reload. */
+const go = (page: import('@playwright/test').Page, hash: string) => page.evaluate((to) => void (location.hash = to), hash);
+
+test('a link being fetched keeps its progress and Stop after the person leaves the Lecture screen and comes back, and no second one starts (#434)', async ({ page }) => {
+  await connect(page);
+  let ended = false;
+  const posted = await fakeCompanion(page, () => ({ id: 'job1' }), async () => (ended ? STOPPED_THERE : RUNNING));
+  const stops = await stopsAt(page);
+
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible({ timeout: 10_000 });
+  await go(page, '#/library');
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible();
+  await go(page, '#/lecture');
+
+  await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible();
+  await expect(page.locator('.bar i')).toHaveAttribute('style', /width: 25%/);
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await expect(page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Stop the transcription on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Stopping…' })).toBeVisible();
+  await expect.poll(() => stops).toEqual(['job1']);
+  ended = true;
+  await expect(page.getByRole('status').filter({ hasText: STOPPED_HERE })).toBeVisible();
+  expect(posted).toHaveLength(1);
+});
+
+test('a transcript that comes back while the person is away from the Lecture screen is analysed only once they are back on it (#434)', async ({ page }) => {
+  await connect(page);
+  let done = false;
+  let told = false;
+  await fakeCompanion(page, () => ({ id: 'job1' }), async () => {
+    if (!done) return RUNNING;
+    told = true;
+    return {
+      status: 'done', progress: 1, message: 'Done', title: 'NS EP.10', durationSec: 180,
+      segments: [{ start: 0, end: 4, text: 'สวัสดีครับ' }, { start: 60, end: 64, text: 'reflex arc มีห้าส่วน' }, { start: 120, end: 125, text: 'spinothalamic tract ส่ง pain' }],
+    };
+  });
+  const asked: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS });
+  });
+
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible({ timeout: 10_000 });
+  await go(page, '#/library');
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible();
+  done = true;
+  await expect.poll(() => told).toBe(true);
+  await page.waitForTimeout(2_000);
+  expect(asked).toEqual([]);
+
+  await go(page, '#/lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('NS I tutoring', { timeout: 20_000 });
+  await expect(page.getByText('NS EP.10 · 3:00 · transcribed on this computer by the Companion')).toBeVisible();
+  expect(asked.length).toBeGreaterThan(0);
+});
+
 test('shows the Companion’s plain message as it is when a link cannot be read', async ({ page }) => {
   await connect(page);
   const PRIVATE = 'That video is private. If your own account can watch it, choose the browser you are signed in with and try again.';
