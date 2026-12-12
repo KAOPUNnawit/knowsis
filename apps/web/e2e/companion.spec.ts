@@ -450,3 +450,43 @@ test('offers Chrome, Firefox and Safari first, and the Companion’s other brows
   await expect(page.getByRole('alert')).toHaveText(STOPPED, { timeout: 10_000 });
   expect(posted[0]).toMatch(/name="browser"\r\n\r\nvivaldi\r\n/);
 });
+
+test('the line that says how a Stop ended is still there when the person comes back to a screen that opens a saved lecture (#434)', async ({ page }) => {
+  await connect(page);
+  const DONE = {
+    status: 'done', progress: 1, message: 'Done', title: 'NS EP.10', durationSec: 180,
+    segments: [{ start: 0, end: 4, text: 'สวัสดีครับ' }, { start: 60, end: 64, text: 'reflex arc มีห้าส่วน' }, { start: 120, end: 125, text: 'spinothalamic tract ส่ง pain' }],
+  };
+  let answer: object = DONE;
+  let told = false;
+  let jobs = 0;
+  await fakeCompanion(page, () => ({ id: `job${++jobs}` }), async () => {
+    told ||= answer === STOPPED_THERE;
+    return answer;
+  });
+  await stopsAt(page);
+
+  // A lecture the person made earlier, which the Lecture screen opens whenever it is shown.
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('NS I tutoring', { timeout: 20_000 });
+  await expect(page.locator('.chapters li')).toHaveCount(3);
+
+  answer = RUNNING;
+  await page.getByRole('button', { name: 'New lecture' }).click();
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Stop the transcription on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Stopping…' })).toBeVisible();
+  await go(page, '#/library');
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible();
+  answer = STOPPED_THERE;
+  await expect.poll(() => told).toBe(true);
+
+  await go(page, '#/lecture');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('NS I tutoring');
+  await expect(page.locator('.chapters li')).toHaveCount(3);
+  await expect(page.getByRole('status').filter({ hasText: STOPPED_HERE })).toBeVisible();
+});
