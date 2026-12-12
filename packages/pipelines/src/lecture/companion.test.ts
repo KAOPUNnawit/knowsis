@@ -98,6 +98,30 @@ describe('a transcription the Studio stops', () => {
     await ended;
   });
 
+  it('ends at once, saying so, when the Knowsis App has no way to stop it, and asks it nothing more', async () => {
+    vi.useFakeTimers();
+    // Knowsis App 0.1.1 has no stop route: FastAPI answers 404 in its own words, and the App transcribes on to the end.
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const path = url.replace('http://127.0.0.1:8780', '');
+      asked.push(`${init?.method ?? 'GET'} ${path}`);
+      if (path === '/transcribe') return Response.json({ id: 'j1' });
+      if (path.endsWith('/stop')) return Response.json({ detail: 'Not Found' }, { status: 404 });
+      return Response.json({ status: 'running', progress: 0.2, message: 'Transcribing 20%' });
+    });
+    const stop = new AbortController();
+    let settled = false;
+    const job = runCompanionJob(new FormData(), () => undefined, undefined, stop.signal).finally(() => (settled = true));
+    job.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(1000);
+    stop.abort();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).toBe(true);
+    await expect(job).rejects.toMatchObject({ name: 'CompanionCannotStop' });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(asked).toEqual(['POST /transcribe', 'GET /transcribe/j1', 'POST /transcribe/j1/stop']);
+  });
+
   it('ends at once when the Companion is gone after a Stop', async () => {
     vi.useFakeTimers();
     companion();
