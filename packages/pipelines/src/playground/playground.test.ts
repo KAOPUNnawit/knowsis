@@ -1,4 +1,4 @@
-import { recordedGateway } from '@knowsis/ai';
+import { type Gateway, type GenerateRequest, recordedGateway } from '@knowsis/ai';
 import { describe, expect, it } from 'vitest';
 import { codeTurn } from './coder.ts';
 import { previewDoc, previewError } from './preview.ts';
@@ -84,6 +84,45 @@ describe('a coder turn', () => {
     expect(first.workspace.files['vendor/three.js']).toBe('export const REVISION = "187";');
     await codeTurn(gateway, first.workspace, 'Add a cube', fetchLibrary);
     expect(copies).toEqual(['three']);
+  });
+});
+
+// Stop (#421): a turn the person stops ends without a result, so what the coder would have written is never applied.
+describe('a coder turn the person stops', () => {
+  const ws = withFiles({ 'index.html': '<p>mine</p>' });
+  const copied: string[] = [];
+  const fetchLibrary = async (name: string) => (copied.push(name), 'export const REVISION = "187";');
+  const three = reply({ libraries: ['three'] });
+
+  it('gives up the model call in flight', async () => {
+    const halt = new AbortController();
+    // A provider that would answer in a moment, and ends its call when its request is cancelled.
+    const gateway = {
+      generate: (request: GenerateRequest<unknown>) =>
+        new Promise((done, fail) => {
+          const timer = setTimeout(() => done({ data: reply(), model: { provider: 'anthropic', model: 'x' }, usage: { input: 0, output: 0 } }), 30);
+          request.signal?.addEventListener('abort', () => (clearTimeout(timer), fail(request.signal!.reason)));
+        }),
+    } as Gateway;
+    const turn = codeTurn(gateway, ws, 'Add a score', library, halt.signal);
+    halt.abort();
+    await expect(turn).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('drops a reply that arrives after the Stop: no file is written and no library is copied', async () => {
+    const halt = new AbortController();
+    const gateway = recordedGateway({ 'playground.code': () => (halt.abort(), three) });
+    await expect(codeTurn(gateway, ws, 'Add a cube', fetchLibrary, halt.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(copied).toEqual([]);
+    expect(ws).toEqual(withFiles({ 'index.html': '<p>mine</p>' }));
+  });
+
+  it('asks for no repair once stopped', async () => {
+    const halt = new AbortController();
+    const cdn = reply({ write: [{ path: 'index.html', content: '<script src="https://cdn.example/three.js"></script>' }] });
+    const gateway = recordedGateway({ 'playground.code': () => (halt.abort(), cdn) });
+    await expect(codeTurn(gateway, ws, 'Add a cube', fetchLibrary, halt.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(gateway.calls).toHaveLength(1);
   });
 });
 
