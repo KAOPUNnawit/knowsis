@@ -18,7 +18,7 @@ const { ai, roles } = (await import('./ai.ts')) as unknown as {
   ai: { connections: Record<string, unknown>; choices: { localModels: string[] } };
   roles: { value: Record<string, { provider: string; model: string }> };
 };
-const { drafts, editing, remove, report, save, saveLocal, setup, status, tests } = await import('./connections.ts');
+const { connected, drafts, editing, remove, report, save, saveLocal, setup, status, tests } = await import('./connections.ts');
 const { pullAll, pulls } = await import('./pulls.ts');
 
 beforeEach(() => {
@@ -66,6 +66,38 @@ describe('a key', () => {
     expect(ai.connections).toEqual({});
     expect(status('anthropic')).toEqual({ cls: 'tag', text: 'Not connected' });
   });
+
+  it('removed while its test runs stays not connected when that test answers', async () => {
+    let answer = (_: ConnectionTest) => {};
+    testConnection.mockReturnValueOnce(new Promise((go) => (answer = go)));
+    drafts.anthropic = 'sk-ant-gone';
+    const saving = save('anthropic');
+    remove('anthropic');
+    answer({ ok: true, model: 'claude-haiku-5-5', ms: 900 });
+    await saving;
+    expect(connected('anthropic')).toBe(false);
+    expect(status('anthropic')).toEqual({ cls: 'tag', text: 'Not connected' });
+    expect(report('anthropic')).toBeUndefined();
+  });
+
+  it('replaced by another key while its test runs is described only by the new key’s test', async () => {
+    let first = (_: ConnectionTest) => {};
+    let second = (_: ConnectionTest) => {};
+    testConnection.mockReturnValueOnce(new Promise((go) => (first = go))).mockReturnValueOnce(new Promise((go) => (second = go)));
+    drafts.anthropic = 'sk-ant-old';
+    const old = save('anthropic');
+    remove('anthropic');
+    drafts.anthropic = 'sk-ant-new';
+    const replacing = save('anthropic');
+    first({ ok: true, model: 'claude-haiku-5-5', ms: 900 });
+    await old;
+    expect(status('anthropic')).toEqual({ cls: 'tag', text: 'Testing…' });
+    expect(report('anthropic')).toBeUndefined();
+    second({ ok: false, problem: 'bad-key', message: 'Anthropic did not accept this key.' });
+    await replacing;
+    expect(status('anthropic')).toEqual({ cls: 'v v-bad', text: 'Not working' });
+    expect(report('anthropic')).toBe('Anthropic did not accept this key.');
+  });
 });
 
 describe('a local model server', () => {
@@ -95,6 +127,27 @@ describe('a local model server', () => {
     await saveLocal();
     expect(setup.value?.title).toBe('What this computer still needs, with Ollama:');
     expect(setup.value?.steps[0]?.link?.href).toBe('https://ollama.com/download');
+  });
+
+  it('given a new address, or forgotten, while its test runs is not described by that test', async () => {
+    let first = (_: ConnectionTest) => {};
+    let second = (_: ConnectionTest) => {};
+    testConnection.mockReturnValueOnce(new Promise((go) => (first = go))).mockReturnValueOnce(new Promise((go) => (second = go)));
+    drafts.local = 'http://localhost:11434/v1';
+    const old = saveLocal();
+    drafts.local = 'http://localhost:1234/v1';
+    const moved = saveLocal();
+    first({ ok: true, model: 'gemma3:12b', ms: 500, models: ['gemma3:12b'] });
+    await old;
+    expect(status('local')).toEqual({ cls: 'tag', text: 'Testing…' });
+    expect(ai.choices.localModels).toEqual([]);
+    remove('local');
+    second({ ok: true, model: 'qwen3.6:27b', ms: 700, models: ['qwen3.6:27b'] });
+    await moved;
+    expect(status('local')).toEqual({ cls: 'tag', text: 'Not connected' });
+    expect(report('local')).toBeUndefined();
+    expect(setup.value).toBeUndefined();
+    expect(ai.choices.localModels).toEqual([]);
   });
 
   it('keeps why a download failed through the test that follows it, until the person saves or forgets the server', async () => {
