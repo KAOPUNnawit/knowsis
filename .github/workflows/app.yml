@@ -94,7 +94,8 @@ jobs:
           for i in $(seq 10); do test -s opened.txt && break; sleep 1; done
           cat opened.txt
           test "$(cat opened.txt)" = "-b com.google.Chrome https://knowsis.vercel.app"
-          for i in $(seq 30); do osascript -e 'tell application "System Events" to get name of every window of process "Google Chrome"' | tee titles.txt | grep -q 'Knowsis Studio' && break; sleep 2; done
+          # The Studio is Chrome's last tab (Command-9), whatever page Chrome shows first.
+          for i in $(seq 30); do osascript -e 'tell application "System Events" to set frontmost of process "Google Chrome" to true' -e 'tell application "System Events" to keystroke "9" using command down' -e 'tell application "System Events" to get name of every window of process "Google Chrome"' | tee titles.txt | grep -q 'Knowsis Studio' && break; sleep 2; done
           screencapture -x ../chrome.png || true
           ps -axo pid,ppid,etime,command | grep -E '[/]usr/bin/open|[G]oogle Chrome.app/Contents/MacOS/Google Chrome( |$)' || true
           cat titles.txt
