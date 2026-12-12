@@ -1,6 +1,6 @@
 // The Knowsis App's download for the visitor's system, and the steps for its first run: every screen that offers it
 // reads APP_DOWNLOAD, so none names a system or a step of its own. The files are the ones the release step of
-// .github/workflows/app.yml uploads; the steps are those of companion/release-notes.md.
+// .github/workflows/app.yml uploads; the steps are from companion/release-notes.md, which holds every one of them.
 interface Seen {
   userAgent: string;
   platform?: string;
@@ -50,14 +50,10 @@ const BY_SYSTEM: Record<System, AppDownload> = {
     words: 'Download it for Mac and open it',
     button: DOWNLOAD,
     firstRun:
-      'It is for Macs with Apple silicon (M1 or newer, with macOS 14 Sonoma or newer); an Intel Mac runs the Companion from source, and companion/README.md says how. ' +
+      'It needs a Mac with Apple silicon (M1 or newer) and macOS 14 Sonoma or newer; an Intel Mac has no download yet. ' +
       'On a Mac, Knowsis Studio reaches the Knowsis App from Chrome, Edge or Firefox, not from Safari yet. ' +
-      'Drag Knowsis App onto the Applications folder beside it, then open Knowsis App from Applications. ' +
-      'The first time, macOS says it cannot open Knowsis App, because the download is not notarized by Apple. Close that message. ' +
-      "Then, as Apple's guide says: choose Apple menu > System Settings, then click Privacy & Security in the sidebar (you may need to scroll down). " +
-      'Go to Security, then click Open. Click Open Anyway; this button is available for about an hour after you try to open the app. ' +
-      'Enter your login password, then click OK. ' +
-      "On macOS 14 Sonoma, Apple's guide for that version says instead: in the Finder, Control-click the app icon, choose Open from the shortcut menu, then click Open.",
+      'The first time, macOS says it cannot open Knowsis App, because the download is not notarized by Apple. Close that message, ' +
+      'then choose Apple menu > System Settings, click Privacy & Security, go to Security and click Open Anyway.',
   },
   linux: SOURCE,
   other: SOURCE,
