@@ -55,10 +55,18 @@ export function unstopped<J extends { stopped?: string | undefined }>(job: J): J
   return rest as J;
 }
 
-/** A new Job's run from its first step, while its files are read, so a screen opened meanwhile finds it with `inHand`. */
+/** A new Job's run from its first step, while its files are read, so a screen opened meanwhile finds it with `inHand`. Stop halts the read. */
 export function newRun(id: string, kind: string, step: string) {
-  runs[id] = { kind, step, fraction: 0 };
+  runs[id] = { kind, step, fraction: 0, halt: new AbortController() };
   return runs[id]!;
+}
+/**
+ * The end of a new Job's read, just before the Job is saved: a Stop pressed until now ends the read, and none after it
+ * reaches a run that has a Job. That Job is saved whole, or not at all.
+ */
+export function readDone(run: Halting): void {
+  run.halt?.signal.throwIfAborted();
+  delete run.halt;
 }
 /** The id of a new Job of this kind whose files this tab is still reading. */
 export const inHand = (kind: string) => Object.keys(runs).find((id) => runs[id]!.kind === kind && runs[id]!.step !== undefined && !runs[id]!.job);
