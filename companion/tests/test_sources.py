@@ -183,6 +183,29 @@ class KnownSizeYoutubeDL(FakeYoutubeDL):
         return {**info, "requested_downloads": [{"filepath": "never.m4a"}]}
 
 
+MB = 1024**2
+
+
+class Halt(Exception):
+    """What the server's progress raises once the Studio has stopped the job."""
+
+
+def test_a_download_of_unknown_size_reports_each_chunk_so_a_stop_ends_it_there(monkeypatch, tmp_path):
+    # A chunked answer with no Content-Length: yt-dlp knows no size, and a Stop must not wait for the download's end.
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    monkeypatch.setattr(FakeYoutubeDL, "sizes", [5 * MB, 10 * MB, 15 * MB, 20 * MB])
+    seen: list[tuple[float, str]] = []
+
+    def progress(fraction, message):
+        seen.append((fraction, message))
+        if len(seen) == 2:
+            raise Halt
+
+    with pytest.raises(Halt):
+        sources.fetch(classify("https://example.org/a.mp4"), None, tmp_path, progress)
+    assert seen == [(0.0, "Downloading from the link: 5 MB"), (0.0, "Downloading from the link: 10 MB")]
+
+
 def test_a_file_known_to_be_over_4_gb_stops_at_its_first_byte_rather_than_after_4_gb(monkeypatch, tmp_path):
     monkeypatch.setattr(yt_dlp, "YoutubeDL", KnownSizeYoutubeDL)
     monkeypatch.setattr(FakeYoutubeDL, "info", {"title": "NS I"})

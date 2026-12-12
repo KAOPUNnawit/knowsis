@@ -290,6 +290,63 @@ def test_a_transcription_the_studio_stops_before_it_has_started_never_runs_and_l
     assert ran == [] and list(tmp_path.iterdir()) == []
 
 
+def test_an_id_the_companion_has_is_refused_unless_only_its_stop_came_before_it():
+    started = threading.Event()
+
+    def slow(source, opts, progress):
+        for second in range(250):
+            progress(second / 250, f"Transcribed {second} s")
+            started.set()
+            time.sleep(0.02)
+        return [], "fake"
+
+    c = TestClient(create_app(slow), base_url="http://127.0.0.1:8780")
+    upload = {"files": {"file": ("lecture.mp4", b"x", "video/mp4")}, "headers": {"Origin": KNOWSIS}}
+    assert c.post("/transcribe", data={"id": CHOSEN}, **upload).json() == {"id": CHOSEN}
+    assert started.wait(5)
+    stop(c, CHOSEN)
+    assert finished(c, CHOSEN)["status"] == "stopped"
+    # A transcription that ran and was stopped keeps its id: the same id again is refused, not taken as one never run.
+    assert c.post("/transcribe", data={"id": CHOSEN}, **upload).status_code == 409
+
+    # A Stop that came before its upload takes that one upload, which never runs; any upload after it is refused.
+    early = "early-0f8e2c4a-6b1d-4e7f"
+    stop(c, early)
+    assert c.post("/transcribe", data={"id": early}, **upload).json() == {"id": early}
+    assert c.post("/transcribe", data={"id": early}, **upload).status_code == 409
+
+
+def test_a_stop_that_comes_while_the_companion_copies_the_upload_is_answered_and_the_transcription_never_runs(monkeypatch, tmp_path):
+    # The end of an upload: the Companion has the whole file and copies it out of the request when the Stop comes.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    ran, answered, in_time = [], [], []
+
+    def transcriber(source, opts, progress):
+        ran.append(source)
+        return [Segment(0.0, 1.0, "never")], "fake"
+
+    with TestClient(create_app(transcriber), base_url="http://127.0.0.1:8780") as c:
+        copy = server.shutil.copyfileobj
+        # The Stop is sent from another thread mid-copy, to the same server: it must be answered before the copy ends.
+        sent = threading.Thread(target=lambda: answered.append(stop(c, CHOSEN).status_code), daemon=True)
+
+        def copying(source, out, *args):
+            sent.start()
+            sent.join(2)
+            in_time.append(not sent.is_alive())
+            copy(source, out, *args)
+
+        monkeypatch.setattr(server.shutil, "copyfileobj", copying)
+        upload = c.post("/transcribe", data={"id": CHOSEN}, files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS})
+        sent.join(5)
+        assert upload.json() == {"id": CHOSEN}
+        assert (in_time, answered) == ([True], [200])
+        done = finished(c, CHOSEN)
+        assert (done["status"], done["message"], done["segments"]) == ("stopped", "Stopped by you.", [])
+        time.sleep(0.1)
+        assert ran == [] and list(tmp_path.iterdir()) == []
+
+
 def test_a_transcriber_whose_program_the_stop_ended_says_stopped_not_failed():
     seen = []
 
