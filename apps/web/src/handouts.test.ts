@@ -9,6 +9,8 @@ const asked: string[] = [];
 const gates = new Map<string, Promise<void>>();
 const runCalls: Array<{ id: string; done: HandoutJob['done']; until?: string | undefined }> = [];
 const discarded: string[] = [];
+/** Runs as a new Job is saved, before it is stored: the moment a late Stop lands. */
+let onSave: (() => void) | undefined;
 let renderImpl: (bytes: Uint8Array, onPage: (done: number, total: number) => void, signal?: AbortSignal) => Promise<unknown[]> = async () => [];
 let runImpl: (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, until?: string, signal?: AbortSignal) => Promise<HandoutJob>;
 
@@ -17,7 +19,7 @@ const put = async (j: HandoutJob) => {
 };
 
 vi.mock('./jobs.ts', () => ({
-  saveJob: put,
+  saveJob: async (j: HandoutJob) => (onSave?.(), put(j)),
   updateJob: put,
   loadJob: async (id: string) => {
     const j = store.get(id);
@@ -368,7 +370,10 @@ describe('reading lectures into new handouts the person stops', () => {
     runImpl = async (job) => job;
     pageByPage();
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    onSave = undefined;
+  });
 
   it('Stop ends the read before its next page, saves no Job and drops the files it stored', async () => {
     const turn = makeHandout(lecture('Heme.pdf'), options, () => undefined);
@@ -390,6 +395,27 @@ describe('reading lectures into new handouts the person stops', () => {
     go();
     const result = await turn;
     expect(result.status).toBe('done');
+    expect(store.size).toBe(1);
+    expect(discarded).toEqual([]);
+  });
+
+  it('Stop pressed after the last page is read, before the Job is saved, still saves no Job', async () => {
+    renderImpl = async () => {
+      haltRun(reading()![0], 'stop');
+      return [{ info: { page: 1, text: 'Heme', landscape: true }, full: new Blob(['f']), view: new Blob(['v']) }];
+    };
+    expect(await makeHandout(lecture('Heme.pdf'), options, () => undefined)).toEqual({ status: 'unread', job: undefined });
+    expect(store.size).toBe(0);
+    expect(discarded).toHaveLength(1);
+  });
+
+  it('Stop pressed while the Job is being saved comes too late: the Job keeps its files, even when its first turn then fails', async () => {
+    renderImpl = async () => [{ info: { page: 1, text: 'Heme', landscape: true }, full: new Blob(['f']), view: new Blob(['v']) }];
+    onSave = () => haltRun(reading()![0], 'stop');
+    runImpl = async () => {
+      throw new Error('model down');
+    };
+    await expect(makeHandout(lecture('Heme.pdf'), options, () => undefined)).rejects.toThrow('model down');
     expect(store.size).toBe(1);
     expect(discarded).toEqual([]);
   });

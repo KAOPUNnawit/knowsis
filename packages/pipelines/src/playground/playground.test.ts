@@ -96,13 +96,9 @@ describe('a coder turn the person stops', () => {
 
   it('gives up the model call in flight', async () => {
     const halt = new AbortController();
-    // A provider that would answer in a moment, and ends its call when its request is cancelled.
+    // A provider that never answers: its call ends only when its request is cancelled.
     const gateway = {
-      generate: (request: GenerateRequest<unknown>) =>
-        new Promise<never>((done, fail) => {
-          const timer = setTimeout(() => done({ data: reply(), model: { provider: 'anthropic', model: 'x' }, usage: { input: 0, output: 0 } } as never), 30);
-          request.signal?.addEventListener('abort', () => (clearTimeout(timer), fail(request.signal!.reason)));
-        }),
+      generate: (request: GenerateRequest<unknown>) => new Promise<never>((_, fail) => request.signal?.addEventListener('abort', () => fail(request.signal!.reason))),
     } as Gateway;
     const turn = codeTurn(gateway, ws, 'Add a score', library, halt.signal);
     halt.abort();
@@ -114,6 +110,14 @@ describe('a coder turn the person stops', () => {
     const gateway = recordedGateway({ 'playground.code': () => (halt.abort(), three) });
     await expect(codeTurn(gateway, ws, 'Add a cube', fetchLibrary, halt.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(copied).toEqual([]);
+    expect(ws).toEqual(withFiles({ 'index.html': '<p>mine</p>' }));
+  });
+
+  it('drops a turn stopped while a library is copied in', async () => {
+    const halt = new AbortController();
+    const gateway = recordedGateway({ 'playground.code': () => three });
+    const copying = async () => (halt.abort(), 'export const REVISION = "187";');
+    await expect(codeTurn(gateway, ws, 'Add a cube', copying, halt.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(ws).toEqual(withFiles({ 'index.html': '<p>mine</p>' }));
   });
 
