@@ -13,7 +13,11 @@ export interface Capabilities {
 
 export const local = reactive<{ checked: boolean; version?: string; capabilities?: Capabilities }>({ checked: false });
 
-/** Asks the Companion whether it is running; quietly answers Knowsis Web when nothing listens. */
+/**
+ * Asks the Companion whether it is running; quietly answers Knowsis Web when nothing listens. It ends once the health
+ * check and the ChatGPT plan are read. What the Companion can transcribe with follows into `local.capabilities`: the
+ * Knowsis App's first answer to that can take seconds, and nothing that asks how to connect an AI waits for it (#431).
+ */
 export async function detectCompanion(): Promise<void> {
   const was = local.version;
   try {
@@ -21,16 +25,24 @@ export async function detectCompanion(): Promise<void> {
     if (!health.ok) throw new Error(String(health.status));
     const body = (await health.json()) as { version: string };
     local.version = body.version;
-    local.capabilities = (await (await fetch(`${COMPANION}/capabilities`)).json()) as Capabilities;
   } catch {
     delete local.version;
     delete local.capabilities;
   } finally {
     local.checked = true;
   }
+  if (local.version) void readCapabilities();
   // The ChatGPT plan is the Companion's: read when one answers, and read again, which forgets it, when that one is gone.
   // The check ends once it is read, so a person signed in with ChatGPT is not asked to connect an AI meanwhile (#411).
   if (local.version || was) await import('./chatgpt.ts').then(({ readPlan }) => readPlan()).catch(() => undefined);
+}
+
+/** Kept only while a Companion still answers, so a late answer does not outlive it. */
+async function readCapabilities() {
+  try {
+    const capabilities = (await (await fetch(`${COMPANION}/capabilities`)).json()) as Capabilities;
+    if (local.version) local.capabilities = capabilities;
+  } catch {}
 }
 
 /** Sends a lecture file to the Companion's local speech-to-text and waits for its segments. */
