@@ -1,4 +1,4 @@
-import type { Flag, Review } from '@knowsis/core';
+import { type Flag, MDCU_MEDICINE, type Review } from '@knowsis/core';
 import { type HandoutJob, newHandoutJob } from '@knowsis/pipelines';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +8,8 @@ const heldLocks = new Set<string>();
 const asked: string[] = [];
 const gates = new Map<string, Promise<void>>();
 const runCalls: Array<{ id: string; done: HandoutJob['done']; until?: string | undefined }> = [];
+const discarded: string[] = [];
+let renderImpl: (bytes: Uint8Array, onPage: (done: number, total: number) => void, signal?: AbortSignal) => Promise<unknown[]> = async () => [];
 let runImpl: (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, until?: string, signal?: AbortSignal) => Promise<HandoutJob>;
 
 const put = async (j: HandoutJob) => {
@@ -25,11 +27,12 @@ vi.mock('./jobs.ts', () => ({
   fileBytes: async () => new Uint8Array(),
   fileUrl: async () => undefined,
   putFile: async () => undefined,
+  discardFiles: async (id: string) => void discarded.push(id),
 }));
 
 vi.mock('./ai.ts', () => ({ gateway: async () => ({}) }));
 vi.mock('./measure.ts', () => ({ measureHandout: async () => ({ overflow: [], diagramErrors: [] }) }));
-vi.mock('./pdf.ts', () => ({ renderPdf: async () => [] }));
+vi.mock('./pdf.ts', () => ({ renderPdf: (...args: Parameters<typeof renderImpl>) => renderImpl(...args) }));
 vi.mock('./papers.ts', () => ({ readPaperFiles: async () => [] }));
 
 vi.mock('@knowsis/pipelines', async (actual) => {
@@ -43,7 +46,7 @@ vi.mock('@knowsis/pipelines', async (actual) => {
   };
 });
 
-const { approveJobPlan, batchHalting, haltBatch, live, runBatch, runJob } = await import('./handouts.ts');
+const { approveJobPlan, batchHalting, haltBatch, live, makeHandout, queueHandouts, runBatch, runJob, unread } = await import('./handouts.ts');
 const { haltRun } = await import('./runs.ts');
 
 const makeJob = (id: string, overrides: Partial<HandoutJob> = {}): HandoutJob => ({
@@ -330,5 +333,83 @@ describe('Pause and Stop on a handout and its batch', () => {
     expect((await runJob('h-1')).status).toBe('done');
     expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
     expect(store.get('h-1')!.stopped).toBeUndefined();
+  });
+});
+
+// Stop (#421): reading PDFs into a new handout ends at the next page. The Job is saved only after every PDF is read, so a
+// read that is stopped leaves no Job; the pages it stored are dropped, and no further PDF is read.
+describe('reading lectures into new handouts the person stops', () => {
+  const lecture = (name: string) => new File(['%PDF'], name, { type: 'application/pdf' });
+  const options = { profile: MDCU_MEDICINE, papers: [] };
+  const reading = () => Object.entries(live).find(([, run]) => run.step !== undefined && !run.job);
+  /** Each PDF's read gives up its first page at once and waits for the test before its second: `go()` lets the oldest one on. */
+  let read: string[];
+  const gates: Array<() => void> = [];
+  const go = () => gates.shift()?.();
+  const pageByPage = () => {
+    renderImpl = async (_bytes, onPage, signal) => {
+      read.push('page');
+      onPage(1, 2);
+      await new Promise<void>((on) => gates.push(on));
+      signal?.throwIfAborted();
+      read.push('page');
+      return [{ info: { page: 1, text: 'Heme', landscape: true }, full: new Blob(['f']), view: new Blob(['v']) }];
+    };
+  };
+
+  beforeEach(() => {
+    store.clear();
+    discarded.length = 0;
+    unread.value = [];
+    for (const k of Object.keys(live)) delete live[k];
+    stubWebLocks();
+    read = [];
+    gates.length = 0;
+    runImpl = async (job) => job;
+    pageByPage();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('Stop ends the read before its next page, saves no Job and drops the files it stored', async () => {
+    const turn = makeHandout(lecture('Heme.pdf'), options, () => undefined);
+    await vi.waitFor(() => expect(read).toEqual(['page']));
+    const [id] = reading()!;
+    haltRun(id, 'stop');
+    go();
+    expect(await turn).toEqual({ status: 'unread', job: undefined });
+    expect(read).toEqual(['page']);
+    expect(store.size).toBe(0);
+    expect(discarded).toEqual([id]);
+    expect(live[id]).toMatchObject({ step: undefined, why: 'stop' });
+    expect(live[id]!.error).toBeUndefined();
+  });
+
+  it('a read that is not stopped saves its Job after the last page', async () => {
+    const turn = makeHandout(lecture('Heme.pdf'), options, () => undefined);
+    await vi.waitFor(() => expect(read).toEqual(['page']));
+    go();
+    const result = await turn;
+    expect(result.status).toBe('done');
+    expect(store.size).toBe(1);
+    expect(discarded).toEqual([]);
+  });
+
+  it('Stop on a block being queued reads no further PDF, and the Jobs already read stay whole', async () => {
+    const files = [lecture('a.pdf'), lecture('b.pdf'), lecture('c.pdf')];
+    const queue = queueHandouts(files, options);
+    await vi.waitFor(() => expect(read).toEqual(['page']));
+    go();
+    await vi.waitFor(() => expect(read).toHaveLength(3));
+    const [id] = reading()!;
+    haltRun(id, 'stop');
+    go();
+    // Given a moment, a queue that is still reading would have started the third PDF.
+    await Promise.race([queue, new Promise((later) => setTimeout(later, 50))]);
+    expect(read).toHaveLength(3);
+    const { batch, stopped } = await queue;
+    expect(stopped).toBe(true);
+    expect([...store.values()].map((j) => [j.source.name, j.batch])).toEqual([['a.pdf', batch]]);
+    expect(discarded).toEqual([id]);
+    expect(unread.value).toEqual([]);
   });
 });
