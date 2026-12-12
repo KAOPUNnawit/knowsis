@@ -1,6 +1,7 @@
 import { type ConnectionTest, type TestableProvider, localSetup, testConnection } from '@knowsis/ai';
 import { computed, reactive, ref, watch } from 'vue';
 import { ai, roles } from './ai.ts';
+import { systemOf } from './app-download.ts';
 import { pulls } from './pulls.ts';
 
 // What the AI connections screen and the question of how to connect an AI (#399) both work on: the keys and address
@@ -75,13 +76,10 @@ export function report(provider: TestableProvider): string | undefined {
 watch(() => pulls.ended, () => void (ai.connections.local && test('local')));
 
 // What this computer still needs for local models, with the commands for its own system and this page's own address.
-const UA = navigator.userAgent;
-// A phone's own user agent names Mac or Linux too, and Ollama does not run on it.
-const SYSTEM = /Android|iPhone|iPad/.test(UA) ? 'other' : /Windows/.test(UA) ? 'windows' : /Mac/.test(UA) ? 'mac' : 'linux';
 export const setup = computed(() => {
   const t = tests.local;
   if (!t || t === 'testing') return undefined;
-  const steps = localSetup(t, { origin: location.origin, system: SYSTEM });
+  const steps = localSetup(t, { origin: location.origin, system: systemOf() });
   // A server that works may be meant for another Preset, so its missing models are an offer, not a fault.
   return steps.length ? { steps, title: t.ok ? 'The Fully local Preset uses models this server does not have. With Ollama:' : 'What this computer still needs, with Ollama:' } : undefined;
 });
