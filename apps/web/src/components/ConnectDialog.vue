@@ -6,7 +6,7 @@ import { canWrite, missing, roles, stuck, unlisted } from '../ai.ts';
 import { APP_DOWNLOAD } from '../brand.ts';
 import { plan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
 import { detectCompanion, local } from '../companion.ts';
-import { FIRST_RUN, KEY_ROWS, type KeyProvider, drafts, report, save, saveLocal, setup, tests } from '../connections.ts';
+import { FIRST_RUN, KEY_ROWS, type KeyProvider, OLLAMA_ADDRESS, drafts, report, save, saveLocal, setup, tests } from '../connections.ts';
 
 // `warn`: closing the question with nothing connected warns first, as it does until the tab chooses to look around.
 const props = defineProps<{ warn: boolean }>();
@@ -115,7 +115,7 @@ const doneLine = computed(() =>
           </div>
         </template>
         <form v-else-if="way.id === 'local'" @submit.prevent="saveLocal">
-          <p>Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow. The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.</p>
+          <p>Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow. Ollama’s address is {{ OLLAMA_ADDRESS }}. For LM Studio, paste LM Studio’s own address.</p>
           <label class="field">Model server address<input v-model="drafts.local" class="select mono" type="url" spellcheck="false" /></label>
           <div class="actions"><button class="btn" type="submit" :disabled="busy">Save and test</button></div>
           <LocalReport :report="report('local')" :setup="setup" />

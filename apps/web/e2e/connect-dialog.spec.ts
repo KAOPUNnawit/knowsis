@@ -158,7 +158,7 @@ test('the local way says what it needs before the person commits, and says when 
 
   // Nothing is assumed installed: the steps follow a failed test.
   await expect(dialog(page)).toContainText('Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow.');
-  await expect(dialog(page)).toContainText('The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.');
+  await expect(dialog(page)).toContainText('Ollama’s address is http://localhost:11434/v1. For LM Studio, paste LM Studio’s own address.');
   await expect(dialog(page).getByLabel('Model server address')).toHaveValue('http://localhost:11434/v1');
   await dialog(page).getByRole('button', { name: 'Save and test' }).click();
   await expect(dialog(page).getByRole('status')).toContainText('No model server answered at that address');
@@ -186,6 +186,20 @@ test('the local way shows how to let this page in when the model server refuses 
   await expect(dialog(page).getByText(/is running at that address, but it does not let this page talk to it/)).toBeVisible();
   await expect(dialog(page).getByText(new RegExp(`OLLAMA_ORIGINS.*${new URL(page.url()).origin}`))).toBeVisible();
   await expect(dialog(page).getByRole('link', { name: 'Download Ollama' })).toHaveCount(0);
+});
+
+test('the local way never calls the address in the field Ollama’s, even one Forget left there (#420)', async ({ page }) => {
+  await noCompanion(page);
+  // LM Studio's address, saved as the local Connection.
+  await page.addInitScript(() => localStorage.getItem('synapse.connections') ?? localStorage.setItem('synapse.connections', JSON.stringify({ local: { baseURL: 'http://localhost:1234/v1' } })));
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Forget' }).click();
+  await page.getByRole('button', { name: 'Choose how to connect' }).click();
+  await dialog(page).getByRole('button', { name: /^Models on your computer/ }).click();
+  // Forget drops the Connection, not what the field holds.
+  await expect(dialog(page).getByLabel('Model server address')).toHaveValue('http://localhost:1234/v1');
+  await expect(dialog(page)).toContainText('Ollama’s address is http://localhost:11434/v1. For LM Studio, paste LM Studio’s own address.');
+  await expect(dialog(page)).not.toContainText('filled in is Ollama’s');
 });
 
 test('the ChatGPT way offers the Knowsis App when no Companion answers', async ({ page }) => {
