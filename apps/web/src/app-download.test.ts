@@ -37,7 +37,11 @@ describe('a Mac visitor', () => {
     expect(app.firstRun).toContain('Open Anyway');
     expect(app.firstRun).toContain('Chrome, Edge or Firefox, not from Safari yet');
     expect(app.firstRun).toContain('Apple silicon');
-    expect(app.firstRun).toContain('Intel Mac runs the Companion from source');
+    // companion/README.md: the speech-to-text extra does not install on an Intel Mac, so the Studio does not send one to the source.
+    expect(app.firstRun).toContain('an Intel Mac has no download yet');
+    expect(app.firstRun).not.toContain('from source');
+    // It is read in a dialog, beside a button: the release notes hold every step, the Studio the ones a person cannot guess.
+    expect(app.firstRun.split(/\s+/).length).toBeLessThan(90);
     expect(app.firstRun).not.toMatch(/Windows|More info/);
   });
 });

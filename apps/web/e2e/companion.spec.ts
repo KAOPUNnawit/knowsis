@@ -216,7 +216,7 @@ test('with a Knowsis App that cannot stop, Stop says so at once, frees Start and
   // At once, while the App still says it is running: not "Stopping…" until the App's transcription ends minutes later.
   const told = page.getByRole('status').filter({ hasText: 'cannot stop a transcription' });
   await expect(told).toContainText(CANNOT_STOP, { timeout: 3_000 });
-  await expect(told.getByRole('link')).toHaveAttribute('href', /^https:\/\/github\.com\/kaopunnawit\/knowsis\//);
+  await expect(told.getByRole('link')).toHaveAttribute('href', /KnowsisApp\.exe$|companion\/README\.md$/);
   expect(stops).toEqual(['job1']);
   await expect(page.getByText(STOPPED_HERE)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: /^(Downloading|Stopping)/ })).toHaveCount(0);

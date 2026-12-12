@@ -167,7 +167,7 @@ test('the ChatGPT way offers the Knowsis App when no Companion answers', async (
   await page.getByRole('button', { name: 'Choose how to connect' }).click();
   await dialog(page).getByRole('button', { name: /^Sign in with ChatGPT/ }).click();
   await expect(dialog(page)).toContainText('The Knowsis App is not running on this computer.');
-  await expect(dialog(page).locator('a.btn')).toHaveAttribute('href', /^https:\/\/github\.com\/kaopunnawit\/knowsis\//);
+  await expect(dialog(page).locator('a.btn')).toHaveAttribute('href', /KnowsisApp\.exe$|companion\/README\.md$/);
   await expect(dialog(page).getByRole('button', { name: 'Continue with ChatGPT' })).toBeDisabled();
   await expect(dialog(page)).not.toContainText('reload');
 

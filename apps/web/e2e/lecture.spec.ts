@@ -120,7 +120,7 @@ test('explains that a private video needs the file or the Companion', async ({ p
   await page.route('http://127.0.0.1:8780/**', (route) => route.abort('connectionrefused'));
   await page.goto('#/lecture');
   // No Companion answers, so the screen says where to get the Knowsis App, for whatever system the browser is on.
-  await expect(page.locator('p', { hasText: 'a link that needs your sign-in' }).getByRole('link')).toHaveAttribute('href', /^https:\/\/github\.com\/kaopunnawit\/knowsis\//);
+  await expect(page.locator('p', { hasText: 'a link that needs your sign-in' }).getByRole('link')).toHaveAttribute('href', /KnowsisApp\.exe$|companion\/README\.md$/);
   await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=QYNaUkXtS-E');
   await page.getByRole('button', { name: 'Check link' }).click();
   await expect(page.getByRole('alert')).toContainText('This video is private');
