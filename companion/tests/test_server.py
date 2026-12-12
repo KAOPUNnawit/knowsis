@@ -2,7 +2,10 @@
 
 import gc
 import logging
+import os
 import socket
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -442,3 +445,63 @@ def test_a_folder_still_held_is_tried_again_and_one_that_stays_is_logged_not_swa
     monkeypatch.setattr(server.shutil, "rmtree", lambda path: tries.append(path) if len(tries) else held(path))
     server.remove(tmp_path / "knowsis-link-y", waits=(0, 0))
     assert len(tries) == 2 and caplog.text == ""
+
+
+# A Companion in another process with two transcriptions under way: an upload whose audio it has taken out and is
+# transcribing, and a link it is downloading. It prints the kinds of folder they use, then ends as its argument says.
+MID_TRANSCRIPTION = """
+import io, os, sys, tempfile, threading, time, wave
+from pathlib import Path
+from fastapi.testclient import TestClient
+from knowsis_companion import asr, server
+
+def transcribing(wav, opts, progress):
+    while True:
+        progress(0.5, "Transcribing")
+        time.sleep(0.02)
+
+def downloading(source, browser, folder, progress):
+    (folder / "lecture.mp4.part").write_bytes(b"part")
+    while True:
+        progress(0.5, "Downloading")
+        time.sleep(0.02)
+
+asr.transcribe = transcribing
+lecture = io.BytesIO()
+with wave.open(lecture, "wb") as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(32000))
+end = sys.argv[1]
+c = TestClient(server.create_app(fetcher=downloading), base_url="http://127.0.0.1:8780")
+if end == "shutdown":
+    c.__enter__()
+ids = [c.post("/transcribe", files={"file": ("lecture.wav", lecture.getvalue(), "audio/wav")}).json()["id"],
+       c.post("/transcribe", data={"link": "https://cdn.example.org/lecture.mp4"}).json()["id"]]
+while {c.get(f"/transcribe/{i}").json()["message"] for i in ids} != {"Transcribing", "Downloading"}:
+    time.sleep(0.02)
+print(*sorted(p.name.rsplit("-", 1)[0] for p in Path(tempfile.gettempdir()).iterdir() if p.name.startswith("knowsis-")), flush=True)
+if end == "shutdown":  # uvicorn shuts the server down, then raises the signal again, which ends the process at once
+    c.__exit__(None, None, None)
+    os._exit(0)
+if end == "console":  # Windows calls the handler on a thread of its own and ends the process once it returns
+    closed = threading.Thread(target=server.console_closed, args=(2,))
+    closed.start()
+    closed.join()
+    os._exit(0)
+"""
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        "exit",  # Quit, the Mac App's close button or Ctrl+C: the process exits while the transcriptions' threads run
+        "shutdown",  # kill (SIGTERM), or Ctrl+Break on Windows: the server shuts down, with no exit after it
+        "console",  # the Windows console closed: the Knowsis App's Quit there
+    ],
+)
+def test_a_companion_that_ends_mid_transcription_leaves_none_of_its_folders(tmp_path, end):
+    ran = subprocess.run(
+        [sys.executable, "-c", MID_TRANSCRIPTION, end],
+        env={**os.environ, "TMPDIR": str(tmp_path)}, capture_output=True, text=True, timeout=60,
+    )
+    assert ran.stdout.split() == ["knowsis-companion", "knowsis-link", "knowsis-upload"], ran.stderr
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith("knowsis-")] == []
