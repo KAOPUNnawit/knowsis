@@ -36,13 +36,15 @@ function request(ws: Workspace, message: string): Part[] {
 
 /**
  * One chat turn. The coder's reply is checked in code, and broken rules go back once. A reply that still breaks them is not applied,
- * so every stored workspace keeps the rules. `library` copies a vendored library in from the app's own origin.
+ * so every stored workspace keeps the rules. `library` copies a vendored library in from the app's own origin. When `signal`
+ * aborts, the call in flight is given up and the turn rejects: a reply that arrives after it is never applied or repaired.
  */
 export async function codeTurn(
   gateway: Gateway,
   ws: Workspace,
   message: string,
   library: (name: Library) => Promise<string>,
+  signal?: AbortSignal,
 ): Promise<{ workspace: Workspace; problems: string[]; replies: Answer<CoderReply>[] }> {
   const base = request(ws, message);
   const replies: Answer<CoderReply>[] = [];
@@ -52,7 +54,8 @@ export async function codeTurn(
     const repair: Part[] = reply
       ? [{ type: 'text', text: `Your last reply broke these rules:\n- ${problems.join('\n- ')}\n\nYour last reply:\n${JSON.stringify(reply)}\n\nReturn the whole reply again, corrected.` }]
       : [];
-    const answer = await gateway.generate({ role: 'coder', task: 'playground.code', schema: CoderReply, system: SYSTEM, content: [...base, ...repair] });
+    const answer = await gateway.generate({ role: 'coder', task: 'playground.code', schema: CoderReply, system: SYSTEM, content: [...base, ...repair], ...(signal ? { signal } : {}) });
+    signal?.throwIfAborted();
     replies.push(answer);
     reply = answer.data;
     problems = checkReply(ws, reply);
@@ -63,6 +66,7 @@ export async function codeTurn(
   const added = await Promise.all(
     reply.libraries.filter((name) => !(libraryPath(name) in applied.files)).map(async (name) => [libraryPath(name), await library(name)] as const),
   );
+  signal?.throwIfAborted();
   const turns = [...ws.turns, { from: 'person' as const, text: message }, { from: 'coder' as const, text: reply.summary }];
   return { workspace: { ...applied, files: { ...applied.files, ...Object.fromEntries(added) }, turns, errors: [] }, problems: [], replies };
 }

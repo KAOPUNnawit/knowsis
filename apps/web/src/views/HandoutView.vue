@@ -35,7 +35,18 @@ const active = computed(() => (saved.value ? live[saved.value.id] : undefined));
 const subject = ref('');
 const starting = ref(false);
 /** A lecture this tab is reading into a new Job. Having no Job yet, it shows with the form, on a screen that shows no Job or whose form is open. */
-const reading = computed(() => (!job.value || starting.value ? Object.values(live).find((run) => run.step !== undefined && !run.job) : undefined));
+const read = computed(() => (!job.value || starting.value ? Object.entries(live).find(([, run]) => run.step !== undefined && !run.job) : undefined));
+const reading = computed(() => read.value?.[1]);
+/** Whether the lecture just read was stopped, which made no Job; until the next start. */
+const stopped = ref(false);
+/** Stop is all the read offers: a lecture that is stopped is read again from its first page. A Stop pressed shows as the read ends. */
+const readTurn = computed(() => ({ running: Boolean(reading.value), why: reading.value ? reading.value.why : stopped.value ? ('stop' as const) : undefined }));
+/** Stop on the read. The line that says it stopped is there as the read ends, not a turn later, so the keyboard can go to it. */
+function stopRead() {
+  if (!read.value) return;
+  haltRun(read.value[0], 'stop');
+  stopped.value = read.value[1].why === 'stop';
+}
 const lectures = ref<File[]>([]);
 const paperFiles = ref<File[]>([]);
 /** This screen's own failure; a run that stops keeps why on the run. */
@@ -168,18 +179,24 @@ async function start(sample?: Sample) {
   acted = true;
   error.value = undefined;
   notice.value = undefined;
+  stopped.value = false;
   // The profile as Start was pressed: switching it in AI connections meanwhile must not mix two profiles in one Job.
   const options = { ...(subject.value ? { subject: subject.value } : {}), profile: profile.value, papers: paperFiles.value };
   const before = active.value;
   try {
     if (more.length) {
-      const batch = await queueHandouts(lectures.value, options);
+      const { batch, stopped: halted } = await queueHandouts(lectures.value, options);
+      // The PDFs read before the Stop are queued in the Library, and nothing runs them until the person resumes the batch.
+      if (halted) {
+        stopped.value = true;
+        return;
+      }
       if (unread.value.length === lectures.value.length) throw new Error(`No PDF could be read: ${unread.value.join('; ')}`);
       void runBatch(batch);
       await router.push('/library');
       return;
     }
-    await makeHandout(lecture, options, show);
+    stopped.value = (await makeHandout(lecture, options, show)).status === 'unread';
   } catch (e) {
     fail(e, 'Starting the handout', before);
   }
@@ -290,6 +307,7 @@ const numberingLine = computed(() => {
       <div class="actions">
         <button class="btn btn-primary" type="button" :disabled="!lectures.length || running" @click="start()">{{ lectures.length > 1 ? `Queue ${lectures.length} handouts` : 'Start the handout' }}</button>
         <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
+        <RunControls name="reading the lecture" :turn="readTurn" stop-only :says="SAYS.read" @stop="stopRead" />
       </div>
     </section>
 

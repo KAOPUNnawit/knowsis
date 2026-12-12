@@ -12,11 +12,11 @@ import { casePdfHtml, caseRepoName, caseSiteFiles, caseUrl, checkCasePdfSize } f
 import { errorText } from '../errors.ts';
 import { download, printCasePdf } from '../files.ts';
 import { SAYS } from '../halt-words.ts';
-import { fileBytes, listCases, opened, putFile, saveCase, showing, updateJob } from '../jobs.ts';
+import { discardFiles, fileBytes, listCases, opened, putFile, saveCase, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
-import { followRun, haltRun, halting, runOnce } from '../runs.ts';
+import { followRun, haltRun, halting, newRun, readDone, runOnce } from '../runs.ts';
 import { stoppedByYou } from '../status.ts';
 
 const stageName = (j: CaseJob) => {
@@ -36,6 +36,8 @@ const job = ref<CaseJob>();
 showing(job);
 const starting = ref(false);
 const files = ref<File[]>([]);
+/** The new case this screen is reading, or last read; Stop ends the read. */
+const reading = ref<string>();
 const course = ref('');
 const caseText = ref('');
 const minutes = ref<string | number>('');
@@ -94,6 +96,8 @@ async function start() {
   acted = true;
   error.value = undefined;
   const id = `c-${Date.now().toString(36)}`;
+  const read = newRun(id, 'case', 'Reading the files…');
+  reading.value = id;
   try {
     const sources: LectureSource[] = [];
     for (const [n, file] of files.value.entries()) {
@@ -103,7 +107,7 @@ async function start() {
       const pages = await renderPdf(bytes, (done, total) => {
         busy.value = `Rendering ${file.name}: page ${done} of ${total}`;
         progress.value = done / total;
-      });
+      }, read.halt?.signal);
       await putFile(`pdf:${id}:${sourceId}`, bytes);
       for (const p of pages) {
         await putFile(`full:${id}:${sourceId}:${p.info.page}`, p.full);
@@ -113,6 +117,7 @@ async function start() {
     }
     const mins = Number(minutes.value);
     const parsedMinutes = String(minutes.value).trim() && Number.isFinite(mins) && mins > 0 ? mins : undefined;
+    readDone(read);
     job.value = newCaseJob(id, sources, { course: course.value.trim(), text: caseText.value.trim(), ...(parsedMinutes ? { minutes: parsedMinutes } : {}) });
     starting.value = false;
     files.value = [];
@@ -125,8 +130,11 @@ async function start() {
     await saveCase(job.value);
     await run();
   } catch (e) {
-    error.value = errorText(e, 'Building the case');
+    // A read the person stopped made no Job, and its files go.
+    if (read.halt?.signal.aborted) await discardFiles(id);
+    else error.value = errorText(e, 'Building the case');
     busy.value = undefined;
+    read.step = undefined;
   }
 }
 
@@ -280,6 +288,7 @@ function downloadZip() {
     <div class="actions">
       <button class="btn btn-primary" type="button" :disabled="!files.length || !course.trim() || !caseText.trim() || running" @click="start">Build the case</button>
       <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
+      <RunControls v-if="reading && reading !== job?.id" name="reading the files" :turn="halting(reading)" stop-only :says="SAYS.read" @stop="haltRun(reading!, 'stop')" />
     </div>
   </section>
 

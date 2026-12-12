@@ -39,6 +39,11 @@ export async function listJobs(): Promise<HandoutJob[]> {
 /** Stores a file as bytes: Safari Private Browsing refuses to store a Blob in IndexedDB. */
 export const putFile = async (key: string, file: Blob | Uint8Array<ArrayBuffer>) => set(key, file instanceof Blob ? new Uint8Array(await file.arrayBuffer()) : file, files);
 
+/** Removes every file stored under a Job's id, for a Job that was never saved: its read was stopped. A file's key is its kind, then the Job's id. */
+export async function discardFiles(id: string): Promise<void> {
+  await delMany((await keys(files)).filter((key) => String(key).split(':')[1] === id), files);
+}
+
 /** A stored file's bytes, also from the Blobs that earlier versions stored. */
 async function storedBytes(key: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const file = (await get(key, files)) as Blob | Uint8Array<ArrayBuffer> | undefined;

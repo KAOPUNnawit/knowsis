@@ -59,15 +59,16 @@ function drawnBox({ data, width, height }: ImageData) {
 /**
  * Reads every station of a typed spot-test key, in the key's order. `unread` gives the pages that hold a question but
  * cannot be read for certain, or have no picture. A key whose pages mostly cannot be read is not laid out one station a
- * page, so none of it is trusted.
+ * page, so none of it is trusted. When `signal` aborts, no further page is read.
  */
-export async function readSpotPdf(bytes: Uint8Array): Promise<{ stations: ReadStation[]; unread: number[] }> {
+export async function readSpotPdf(bytes: Uint8Array, signal?: AbortSignal): Promise<{ stations: ReadStation[]; unread: number[] }> {
   const { task } = await openPdf(bytes);
   const doc = await task.promise;
   const stations: ReadStation[] = [];
   const unread: number[] = [];
   try {
     for (let n = 1; n <= doc.numPages; n++) {
+      signal?.throwIfAborted();
       const page = await doc.getPage(n);
       const viewport = page.getViewport({ scale: WIDTH / page.getViewport({ scale: 1 }).width });
       const canvas = document.createElement('canvas');
