@@ -134,13 +134,13 @@ test('a model server that lacks the Fully local Preset’s models connects, but 
   await dialog(page).getByRole('button', { name: /^Models on your computer/ }).click();
   await dialog(page).getByRole('button', { name: 'Save and test' }).click();
   await expect(dialog(page).getByText(/llama3\.2:1b answered in/)).toBeVisible();
-  // The download steps are listed once, and the done line names the same models.
+  // The download steps are listed once, and the done line names the ones a handout calls: the coder's is the Playground's.
   await expect(dialog(page).locator('code')).toHaveText(['ollama pull gpt-oss:20b', 'ollama pull gemma4:12b', 'ollama pull qwen3.6:27b']);
-  await expect(dialog(page).locator('.done')).toHaveText('Connected, but your Roles use gpt-oss:20b, gemma4:12b and qwen3.6:27b, which your local model server did not list. Download them, or close this and pick another Preset.');
+  await expect(dialog(page).locator('.done')).toHaveText('Connected, but your Roles use gpt-oss:20b and gemma4:12b, which your local model server did not list. Download them, or close this and pick another Preset.');
 
   await page.goto('#/');
   const status = page.locator('.hero .status');
-  await expect(status).toContainText(/One more step\s*Your Roles use gpt-oss:20b, gemma4:12b and qwen3\.6:27b, which your local model server did not list\. Download them or pick another Preset\./);
+  await expect(status).toContainText(/One more step\s*Your Roles use gpt-oss:20b and gemma4:12b, which your local model server did not list at its last test\. Test it again, download them or pick another Preset\./);
   await expect(status).not.toContainText('Ready');
   await expect(page.locator('.hero .try')).toHaveCount(0);
 });
