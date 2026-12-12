@@ -4,8 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const store = new Map<string, HandoutJob>();
 const heldLocks = new Set<string>();
+/** Lock requests by name, and requests held until their promise settles, as a slow Web Lock request is. */
+const asked: string[] = [];
+const gates = new Map<string, Promise<void>>();
 const runCalls: Array<{ id: string; done: HandoutJob['done']; until?: string | undefined }> = [];
-let runImpl: (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, until?: string) => Promise<HandoutJob>;
+let runImpl: (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, until?: string, signal?: AbortSignal) => Promise<HandoutJob>;
 
 const put = async (j: HandoutJob) => {
   store.set(j.id, JSON.parse(JSON.stringify(j)));
@@ -33,14 +36,15 @@ vi.mock('@knowsis/pipelines', async (actual) => {
   const real = await actual<typeof import('@knowsis/pipelines')>();
   return {
     ...real,
-    runHandout: async (job: HandoutJob, deps: { save: (j: HandoutJob) => Promise<void> }, until?: string) => {
+    runHandout: async (job: HandoutJob, deps: { save: (j: HandoutJob) => Promise<void>; signal?: AbortSignal }, until?: string) => {
       runCalls.push({ id: job.id, done: [...job.done], until });
-      return runImpl(job, deps.save, until);
+      return runImpl(job, deps.save, until, deps.signal);
     },
   };
 });
 
-const { approveJobPlan, live, runBatch, runJob } = await import('./handouts.ts');
+const { approveJobPlan, batchHalting, haltBatch, live, runBatch, runJob } = await import('./handouts.ts');
+const { haltRun } = await import('./runs.ts');
 
 const makeJob = (id: string, overrides: Partial<HandoutJob> = {}): HandoutJob => ({
   ...newHandoutJob(id, { id, name: `${id}.pdf`, pageCount: 1, pages: [{ page: 1, text: 'Slide 1', landscape: true }] }, { batch: 'b-1' }),
@@ -53,6 +57,8 @@ function stubWebLocks() {
   vi.stubGlobal('navigator', {
     locks: {
       request: async <T>(name: string, opts: { ifAvailable?: boolean }, cb: (lock: { name: string } | null) => Promise<T>) => {
+        asked.push(name);
+        await gates.get(name);
         if (opts.ifAvailable && heldLocks.has(name)) return cb(null);
         heldLocks.add(name);
         try {
@@ -146,5 +152,183 @@ describe('per-Job lock and fresh IndexedDB reads in handouts.ts', () => {
     heldLocks.add('knowsis-job-h-lock');
     expect(await approveJobPlan('h-lock')).toBe('locked');
     expect(store.get('h-lock')?.log).toHaveLength(0);
+  });
+});
+
+describe('Pause and Stop on a handout and its batch', () => {
+  /** A turn that, for the Jobs in `hold`, waits for its signal and rejects as the Pipeline does on a halt; the rest reach their plan. */
+  const holding = (hold: string[]) => async (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, _until?: string, signal?: AbortSignal) => {
+    if (hold.includes(job.id)) await new Promise((_, halted) => signal!.addEventListener('abort', () => halted(signal!.reason)));
+    const next = { ...job, done: ['inventory', 'plan'] as HandoutJob['done'] };
+    await save(next);
+    return next;
+  };
+  const queue = () => {
+    store.set('h-1', makeJob('h-1', { createdAt: '2026-12-06T01:00:00.000Z' }));
+    store.set('h-2', makeJob('h-2', { createdAt: '2026-12-06T02:00:00.000Z' }));
+  };
+  const started = (n: number) => vi.waitFor(() => expect(runCalls).toHaveLength(n));
+  /** A turn that, for the Jobs in `hold`, waits for its signal and then for `end()` before it rejects, as a turn in the Build Stage or a stalled save does. */
+  const slow = (hold: string[]) => {
+    let end = () => {};
+    const ended = new Promise<void>((go) => (end = go));
+    const turn = async (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, _until?: string, signal?: AbortSignal) => {
+      if (hold.includes(job.id)) await new Promise((_, halted) => signal!.addEventListener('abort', () => void ended.then(() => halted(signal!.reason))));
+      const next = { ...job, done: ['inventory', 'plan'] as HandoutJob['done'] };
+      await save(next);
+      return next;
+    };
+    return { turn, end: () => end() };
+  };
+  beforeEach(async () => {
+    store.clear();
+    heldLocks.clear();
+    runCalls.length = 0;
+    asked.length = 0;
+    gates.clear();
+    for (const k of Object.keys(live)) delete live[k];
+    stubWebLocks();
+    // The person's Resume the batch lifts a Pause or Stop an earlier test left on it; with no Job stored it runs nothing.
+    await runBatch('b-1', true);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('Pause on a Job of a batch halts it with no error and no mark, and the batch starts no other Job', async () => {
+    queue();
+    runImpl = holding(['h-1']);
+    const batch = runBatch('b-1');
+    await started(1);
+    haltRun('h-1', 'pause');
+    await batch;
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
+    expect(live['h-1']!.error).toBeUndefined();
+    expect(store.get('h-1')!.stopped).toBeUndefined();
+  });
+
+  it('Stop on a Job of a batch marks it stopped, the batch goes on to the next, and no batch runs it again', async () => {
+    queue();
+    runImpl = holding(['h-1']);
+    const batch = runBatch('b-1');
+    await started(1);
+    haltRun('h-1', 'stop');
+    await batch;
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1', 'h-2']);
+    expect(store.get('h-1')!.stopped).toMatch(/^\d{4}-/);
+    expect(live['h-1']!.error).toBeUndefined();
+
+    store.set('h-2', makeJob('h-2', { done: [] }));
+    runImpl = holding([]);
+    await runBatch('b-1', true);
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1', 'h-2', 'h-2']);
+    expect((await runJob('h-1', { stopAtWait: true })).status).toBe('skipped');
+  });
+
+  it("the batch's own Stop halts the Job it runs, marks it, and starts no other", async () => {
+    queue();
+    runImpl = holding(['h-1']);
+    const batch = runBatch('b-1');
+    await started(1);
+    haltBatch('b-1', 'stop');
+    await batch;
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
+    expect(store.get('h-1')!.stopped).toBeDefined();
+    expect(store.get('h-2')!.stopped).toBeUndefined();
+  });
+
+  it('a Stop pressed while the Pause of a Job of a batch is ending wins: the Job is marked, and the batch goes on to the next', async () => {
+    queue();
+    const { turn, end } = slow(['h-1']);
+    runImpl = turn;
+    const batch = runBatch('b-1');
+    await started(1);
+    haltRun('h-1', 'pause');
+    haltRun('h-1', 'stop');
+    end();
+    await batch;
+    expect(store.get('h-1')!.stopped).toMatch(/^\d{4}-/);
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1', 'h-2']);
+  });
+
+  it("the batch's Stop pressed while its Pause is ending wins, and says so while it ends and once it has ended", async () => {
+    queue();
+    const { turn, end } = slow(['h-1']);
+    runImpl = turn;
+    const batch = runBatch('b-1');
+    await started(1);
+    haltBatch('b-1', 'pause');
+    expect(batchHalting('b-1')).toEqual({ running: true, why: 'pause' });
+    haltBatch('b-1', 'stop');
+    haltBatch('b-1', 'pause');
+    expect(batchHalting('b-1')).toEqual({ running: true, why: 'stop' });
+    end();
+    await batch;
+    expect(store.get('h-1')!.stopped).toBeDefined();
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
+    expect(batchHalting('b-1')).toEqual({ running: false, why: 'stop' });
+  });
+
+  it.each(['pause', 'stop'] as const)('a batch %s pressed while its runner takes up its next Job halts it before that Job runs a Stage', async (why) => {
+    queue();
+    runImpl = holding([]);
+    let grant = () => {};
+    gates.set('knowsis-job-h-1', new Promise<void>((go) => (grant = go)));
+    const batch = runBatch('b-1');
+    await vi.waitFor(() => expect(asked).toContain('knowsis-job-h-1'));
+    haltBatch('b-1', why);
+    grant();
+    await batch;
+    expect(runCalls).toEqual([]);
+    expect(store.get('h-1')!.done).toEqual([]);
+    expect(batchHalting('b-1')).toEqual({ running: false, why });
+  });
+
+  /** A turn that takes a new Job to its topic plan and an approved one to the Review, as the batch's turns do. */
+  const finishing = async (job: HandoutJob, save: (j: HandoutJob) => Promise<void>, until?: string) => {
+    const next = { ...job, done: until === 'plan' ? (['inventory', 'plan'] as HandoutJob['done']) : CHECKED };
+    await save(next);
+    return next;
+  };
+
+  it.each(['pause', 'stop'] as const)('after a batch %s, approving a plan runs nothing, and only Resume the batch runs the batch again', async (why) => {
+    queue();
+    store.set('h-2', makeJob('h-2', { createdAt: '2026-12-06T02:00:00.000Z', done: ['inventory', 'plan'] }));
+    runImpl = holding(['h-1']);
+    const batch = runBatch('b-1');
+    await started(1);
+    haltBatch('b-1', why);
+    await batch;
+    runImpl = finishing;
+
+    expect(await approveJobPlan('h-2')).toBe('approved');
+    // What the Library's Approve plan does next.
+    await runBatch('b-1');
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
+    expect(store.get('h-2')!.done).toEqual(['inventory', 'plan']);
+    expect(batchHalting('b-1')).toEqual({ running: false, why });
+
+    // Resume the batch: a paused Job is taken up again, a stopped one passed over, and the approved one runs.
+    await runBatch('b-1', true);
+    expect(runCalls.map((c) => c.id)).toEqual(why === 'pause' ? ['h-1', 'h-1', 'h-2'] : ['h-1', 'h-2']);
+    expect(store.get('h-2')!.done).toEqual(CHECKED);
+    expect(batchHalting('b-1')).toEqual({ running: false });
+  });
+
+  it('with no Pause or Stop, approving a plan runs the batch on, as before', async () => {
+    store.set('h-2', makeJob('h-2', { done: ['inventory', 'plan'] }));
+    runImpl = finishing;
+    await runBatch('b-1');
+    expect(runCalls).toEqual([]);
+    expect(await approveJobPlan('h-2')).toBe('approved');
+    await runBatch('b-1');
+    expect(runCalls.map((c) => c.id)).toEqual(['h-2']);
+    expect(store.get('h-2')!.done).toEqual(CHECKED);
+  });
+
+  it("the person's own run from the screen clears the mark and runs the Job", async () => {
+    store.set('h-1', makeJob('h-1', { stopped: '2026-12-06T03:00:00.000Z' }));
+    runImpl = holding([]);
+    expect((await runJob('h-1')).status).toBe('done');
+    expect(runCalls.map((c) => c.id)).toEqual(['h-1']);
+    expect(store.get('h-1')!.stopped).toBeUndefined();
   });
 });

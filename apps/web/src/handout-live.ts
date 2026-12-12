@@ -8,7 +8,9 @@ import { reactive } from 'vue';
  * A handout this tab is making or has made, by Job id: its Job (unset while the lecture is read), what it is doing and how far
  * (`step` is unset once the turn ends), and why its last turn stopped (a new turn starts without it). Gone after a restart.
  */
-export const live = reactive<Record<string, { job?: HandoutJob; step?: string | undefined; fraction?: number | undefined; error?: string | undefined }>>({});
+export const live = reactive<
+  Record<string, { job?: HandoutJob; step?: string | undefined; fraction?: number | undefined; error?: string | undefined; halt?: AbortController; why?: 'pause' | 'stop' }>
+>({});
 
 /** The Job as the runner has it while it runs this Job, else as saved. */
 export const current = (saved: HandoutJob): HandoutJob => (live[saved.id]?.step !== undefined && live[saved.id]!.job) || saved;

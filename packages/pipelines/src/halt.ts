@@ -1,9 +1,16 @@
 import type { Gateway } from '@knowsis/ai/contract';
+import { z } from 'zod';
 
 /** What a Job's run takes to be halted: Pause and Stop abort it. */
 export interface Halt {
   signal?: AbortSignal;
 }
+
+/**
+ * When the person stopped the Job. A stopped Job runs only when the person starts it again from its screen, which clears
+ * this. None for a Job that runs or was paused, or that was saved before Stop; a value that is no time reads as none.
+ */
+export const stoppedField = z.iso.datetime().optional().catch(undefined);
 
 /**
  * A Job's dependencies, halted when `signal` aborts: no model request is sent, the one in flight is given up through

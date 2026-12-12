@@ -5,7 +5,8 @@ import type { AnyJob } from './job-zip.ts';
 /** What a Job is doing now: the first of these that holds, in this order. */
 export type JobStatus =
   | { state: 'running'; step: string; fraction?: number }
-  | { state: 'stopped'; reason: string }
+  /** A turn that failed, with why; or a Job the person stopped (`by`), which stays stopped after a reload. */
+  | { state: 'stopped'; reason: string; by?: 'person' }
   | { state: 'waiting'; for: string }
   | { state: 'review'; open: number }
   | { state: 'paused'; done: number; of: number }
@@ -34,6 +35,11 @@ const KINDS: { [K in AnyJob['kind']]: { remains: (job: Of<K>) => boolean; open: 
   spot: { remains: stagesLeft, open: flagsOpen },
 };
 
+/** Whether the Job has a Stage left for the Studio to run. */
+export const hasStageLeft = (job: AnyJob): boolean => (KINDS[job.kind] as { remains: (job: AnyJob) => boolean }).remains(job);
+/** The one rule for a Job the person stopped, for every screen that reads it: the mark holds only while a Stage is left. */
+export const stoppedByYou = (job: AnyJob): boolean => Boolean(job.stopped) && hasStageLeft(job);
+
 /** The Stages a runner runs, by kind: a handout's Review and Export are the person's. */
 const RUNS: { [K in AnyJob['kind']]: readonly string[] } = { handout: RUN_STAGES, deck: DECK_STAGES, lecture: LECTURE_STAGES, case: CASE_STAGES, spot: SPOT_STAGES };
 
@@ -56,6 +62,7 @@ export function jobStatus(job: AnyJob, run: Run = {}): JobStatus {
   if (run.step !== undefined) return { state: 'running', step: run.step, fraction: runShare(job, run.fraction) };
   if (run.error) return { state: 'stopped', reason: run.error };
   const kind = KINDS[job.kind] as { remains: (job: AnyJob) => boolean; open: (job: AnyJob) => number };
+  if (stoppedByYou(job)) return { state: 'stopped', reason: 'Stopped by you', by: 'person' };
   if (job.kind === 'handout' && waitingFor(job) === PLAN_WAIT) return { state: 'waiting', for: PLAN_WAIT };
   if (kind.remains(job)) return { state: 'paused', done: job.done.length, of: STAGE_COUNT[job.kind] };
   const open = kind.open(job);
@@ -68,7 +75,7 @@ export function statusWords(status: JobStatus): { note?: string; tone?: string; 
     case 'running':
       return { words: status.fraction === undefined ? 'running' : `running, ${Math.round(status.fraction * 100)} percent` };
     case 'stopped':
-      return { note: 'Stopped', tone: 'bad', words: `Stopped: ${status.reason}` };
+      return status.by ? { note: 'Stopped', words: status.reason } : { note: 'Stopped', tone: 'bad', words: `Stopped: ${status.reason}` };
     case 'waiting':
       return { note: 'Approve plan', tone: 'warn', words: 'Approve plan' };
     case 'review':

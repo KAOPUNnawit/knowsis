@@ -2,15 +2,18 @@
 import { type LectureSource, SPOT_STAGES, type SpotJob, type SpotStage, jobNumbers, newSpotJob, nextSpotStage, runSpot } from '@knowsis/pipelines';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import RunControls from '../components/RunControls.vue';
 import { gateway } from '../ai.ts';
 import RunProgress from '../components/RunProgress.vue';
 import { errorText } from '../errors.ts';
 import { printSpotTest } from '../files.ts';
+import { SAYS } from '../halt-words.ts';
 import { fileBytes, listSpots, opened, putFile, saveSpot, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
-import { followRun, runOnce } from '../runs.ts';
+import { followRun, haltRun, halting, runOnce } from '../runs.ts';
 import { readSpotPdf, spotHtml, spotPrintLock, spotTitle } from '../spots.ts';
+import { stoppedByYou } from '../status.ts';
 
 const stageName = (j: SpotJob) => {
   const stage = nextSpotStage(j);
@@ -162,7 +165,7 @@ async function print() {
       <RouterLink v-if="job?.done.includes('factcheck') && job.flags.length" class="btn" :to="{ path: '/spot/review', query: { job: job.id } }">
         {{ openFlags ? `Review ${openFlags} flag${openFlags === 1 ? '' : 's'}` : 'See the Review' }}
       </RouterLink>
-      <button v-if="job && next && !running" class="btn btn-primary" type="button" @click="run">Continue: {{ STAGE_TEXT[next][0] }}</button>
+      <RunControls v-if="job" :name="job.title" :turn="halting(job.id)" :next="next && !running ? STAGE_TEXT[next][0] : undefined" :stopped="stoppedByYou(job)" :says="SAYS.screen" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
       <button v-if="job && !starting" class="btn" type="button" :disabled="running" @click="starting = true">New test</button>
       <RouterLink v-if="job && !starting" class="btn btn-quiet" :to="{ path: '/library', query: { delete: job.id } }">Delete</RouterLink>
     </div>

@@ -1,6 +1,6 @@
 import { CaseJob, DeckJob, HandoutJob, LectureJob, SpotJob, newCaseJob, newDeckJob, newHandoutJob, newLectureJob } from '@knowsis/pipelines';
 import { describe, expect, it } from 'vitest';
-import { jobStatus, runShare } from './status.ts';
+import { jobStatus, runShare, statusWords, stoppedByYou } from './status.ts';
 
 const source = { id: 's1', name: 'Heme.pdf', pageCount: 1, pages: [{ page: 1, text: 'Heme', landscape: true }] };
 const at = '2026-12-08T10:00:00.000Z';
@@ -145,5 +145,39 @@ describe('a spot test', () => {
     const all = ['write', 'factcheck'];
     expect(jobStatus(spot({ done: all, flags: [flag('f1')] }))).toEqual({ state: 'review', open: 1 });
     expect(jobStatus(spot({ done: all, flags: [flag('f1')], reviews: [approve('f1')] }))).toEqual({ state: 'done' });
+  });
+});
+
+describe('a Job the person stopped', () => {
+  const stopped = '2026-12-11T10:00:00.000Z';
+  it('says it was stopped by the person, over a waiting plan, after a run in flight or a failure', () => {
+    expect(jobStatus(deck({ done: ['plan'], stopped }))).toEqual({ state: 'stopped', reason: 'Stopped by you', by: 'person' });
+    expect(jobStatus(handout({ done: ['inventory', 'plan'], stopped }))).toEqual({ state: 'stopped', reason: 'Stopped by you', by: 'person' });
+    expect(jobStatus(spot({ stopped }), { step: 'Starting…' }).state).toBe('running');
+    expect(jobStatus(kase({ stopped }), { error: 'The key was refused.' })).toEqual({ state: 'stopped', reason: 'The key was refused.' });
+  });
+  it('is in review or done once no Stage is left, as a mark from a finished run does not hold it back', () => {
+    expect(jobStatus(lecture({ done: ['transcribe', 'analyze'], stopped }))).toEqual({ state: 'done' });
+  });
+  it('is one rule for every reader: stopped while a Stage is left, and not once none is', () => {
+    expect(stoppedByYou(deck({ done: ['plan'], stopped }))).toBe(true);
+    expect(stoppedByYou(handout({ done: ['inventory', 'plan'], stopped }))).toBe(true);
+    expect(stoppedByYou(deck({ done: ['plan'] }))).toBe(false);
+    expect(stoppedByYou(lecture({ done: ['transcribe', 'analyze'], stopped }))).toBe(false);
+    expect(stoppedByYou(handout({ done: RUNNABLE, stopped }))).toBe(false);
+  });
+  it('reads as none in a Job saved before Stop, and when the mark is not a time', () => {
+    expect(deck().stopped).toBeUndefined();
+    expect(lecture({ stopped: 'yes' }).stopped).toBeUndefined();
+    expect(handout({ stopped }).stopped).toBe(stopped);
+  });
+});
+
+describe('what a status says', () => {
+  it('names a part-way Job by its Stages done, as nobody may have paused it, and a stopped one as stopped by the person', () => {
+    expect(statusWords({ state: 'paused', done: 2, of: 6 })).toEqual({ note: '2 of 6', words: '2 of 6 Stages done' });
+    expect(statusWords(jobStatus(deck())).words).toBe('0 of 6 Stages done');
+    expect(statusWords({ state: 'stopped', reason: 'Stopped by you', by: 'person' })).toEqual({ note: 'Stopped', words: 'Stopped by you' });
+    expect(statusWords({ state: 'stopped', reason: 'No credit.' })).toEqual({ note: 'Stopped', tone: 'bad', words: 'Stopped: No credit.' });
   });
 });

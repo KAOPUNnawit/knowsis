@@ -1,6 +1,7 @@
 import { JobEvent, LectureFormat, Review } from '@knowsis/core';
 import { CheckedVerdict } from '@knowsis/factcheck';
 import { z } from 'zod';
+import { stoppedField } from '../halt.ts';
 import { spentField } from '../spent.ts';
 import { LectureAnalysis } from './analyze.ts';
 import { Segment } from './transcribe.ts';
@@ -47,6 +48,7 @@ export const LectureJob = z.object({
   done: z.array(z.enum(LECTURE_STAGES)),
   /** Milliseconds of work per Stage, added up across turns; waiting for a person is not in it. A Job saved before this has none. */
   spent: spentField(LECTURE_STAGES),
+  stopped: stoppedField,
   /** Transcribed windows so far, so a reload resumes mid-transcript. */
   windowsDone: z.number().int().nonnegative().default(0),
   segments: z.array(Segment).default([]),

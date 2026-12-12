@@ -27,13 +27,16 @@ import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
 import RunProgress from '../components/RunProgress.vue';
 import HowItWorks from '../components/HowItWorks.vue';
+import RunControls from '../components/RunControls.vue';
 import { gateway, roles } from '../ai.ts';
 import { APP, APP_DOWNLOAD, DIGESTED } from '../brand.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, splitBrowsers, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
+import { SAYS } from '../halt-words.ts';
 import { fileBytes, listJobs, listLectures, loadJob, opened, saveLecture, showing, unlessDeleted, updateJob } from '../jobs.ts';
-import { followRun, runOnce } from '../runs.ts';
+import { followRun, haltRun, halting, runOnce } from '../runs.ts';
+import { stoppedByYou } from '../status.ts';
 import { type VideoPlayer, filePlayer, youtubePlayer } from '../youtube-player.ts';
 
 const route = useRoute();
@@ -305,6 +308,7 @@ const numbers = computed(() => {
   return numbersLine(jobNumbers({ ...j, flags: flags.value, spent: j.spent.transcribe === undefined ? {} : j.spent }));
 });
 const resumable = computed(() => job.value && !job.value.done.includes('analyze') && !busy.value);
+const turn = computed(() => (job.value ? halting(job.value.id) : { running: false }));
 </script>
 
 <template>
@@ -398,7 +402,9 @@ const resumable = computed(() => job.value && !job.value.done.includes('analyze'
 
   <p v-if="error" class="inset err" role="alert">{{ error }}</p>
   <RunProgress v-if="busy" :step="busy" :fraction="progress" />
-  <div v-if="resumable" class="actions"><button class="btn btn-primary" type="button" @click="run">Continue</button></div>
+  <div v-if="job && (resumable || turn.running || turn.why)" class="actions">
+    <RunControls :name="lecture?.source.title ?? job.title" :turn="turn" :next="resumable ? '' : undefined" :stopped="stoppedByYou(job)" :says="lecture ? SAYS.check : SAYS.screen" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
+  </div>
 
   <div class="cols">
     <div class="col-wide">
