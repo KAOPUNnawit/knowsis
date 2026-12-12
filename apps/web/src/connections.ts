@@ -56,8 +56,11 @@ export async function saveLocal() {
 export async function test(provider: TestableProvider) {
   tests[provider] = 'testing';
   const prefer = Object.values(roles.value).find((c) => c?.provider === 'local')?.model;
+  const tested = ai.connections[provider];
   const plain = JSON.parse(JSON.stringify(ai.connections));
   const result = await testConnection(provider, plain, prefer ? { prefer } : {});
+  // A Connection removed or saved again while this test ran is not described by its answer.
+  if (ai.connections[provider] !== tested) return;
   tests[provider] = result;
   // A server whose context is too small still lists its models, so they can be picked once it is widened.
   if (provider === 'local' && result.models) ai.choices.localModels = result.models;
