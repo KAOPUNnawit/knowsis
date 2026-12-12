@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./automatic": "./src/automatic.ts",
     "./catalog": "./src/catalog.ts",
-    "./contract": "./src/contract.ts"
+    "./contract": "./src/contract.ts",
+    "./pull": "./src/pull.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
