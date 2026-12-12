@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { type Page, expect } from '@playwright/test';
 import { CORS, SIGNED_OUT, connect, openMenu, test } from './fixtures.ts';
 
@@ -587,7 +588,8 @@ test.describe('a tab that has not chosen to look around', () => {
     const at = await times();
     // In ms from the screen's heading, the health check's answer and the capabilities' answer to the question opening.
     const waits = { afterHeading: at.question - at.heading, afterHealth: at.question - answered['/health']!, afterCapabilities: at.question - answered['/capabilities']! };
-    await test.info().attach('waits', { body: JSON.stringify(waits), contentType: 'application/json' });
+    // Kept in the test's output folder, which CI uploads as the screen-test-traces artifact.
+    writeFileSync(test.info().outputPath('waits.json'), JSON.stringify(waits));
     expect(waits.afterCapabilities, JSON.stringify(waits)).toBeLessThan(0);
   });
 
