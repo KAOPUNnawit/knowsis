@@ -80,12 +80,12 @@ export const missing = computed(() => {
   return [...new Set(unmet.map((c) => PROVIDERS[c.provider]))];
 });
 /**
- * The local models the Roles name that the local model server did not list at its last test, each once. A named Preset
- * names its models without asking the server, and the Fully local Preset has no fallbacks, so a handout would stop at
- * the first Stage whose model is not there (#420).
+ * The local models a handout's Roles name that the local model server did not list at its last test, each once. A named
+ * Preset names its models without asking the server, and the Fully local Preset has no fallbacks, so a handout would
+ * stop at the first Stage whose model is not there (#420).
  */
 export const unlisted = computed(() => {
-  const named = Object.values(roles.value).flatMap((c) => (c?.provider === 'local' ? [c.model] : []));
+  const named = HANDOUT.flatMap((role) => (roles.value[role]?.provider === 'local' ? [roles.value[role].model] : []));
   return [...new Set(named.filter((model) => !ai.choices.localModels.includes(model)))];
 });
 /** Where a link to connect an AI goes: AI connections, which asks how to connect one when none is (#399). */
