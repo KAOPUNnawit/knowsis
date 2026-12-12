@@ -41,6 +41,12 @@ const reading = computed(() => read.value?.[1]);
 const stopped = ref(false);
 /** Stop is all the read offers: a lecture that is stopped is read again from its first page. A Stop pressed shows as the read ends. */
 const readTurn = computed(() => ({ running: Boolean(reading.value), why: reading.value ? reading.value.why : stopped.value ? ('stop' as const) : undefined }));
+/** Stop on the read. The line that says it stopped is there as the read ends, not a turn later, so the keyboard can go to it. */
+function stopRead() {
+  if (!read.value) return;
+  haltRun(read.value[0], 'stop');
+  stopped.value = read.value[1].why === 'stop';
+}
 const lectures = ref<File[]>([]);
 const paperFiles = ref<File[]>([]);
 /** This screen's own failure; a run that stops keeps why on the run. */
@@ -301,7 +307,7 @@ const numberingLine = computed(() => {
       <div class="actions">
         <button class="btn btn-primary" type="button" :disabled="!lectures.length || running" @click="start()">{{ lectures.length > 1 ? `Queue ${lectures.length} handouts` : 'Start the handout' }}</button>
         <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
-        <RunControls name="reading the lecture" :turn="readTurn" stop-only :says="SAYS.read" @stop="read && haltRun(read[0], 'stop')" />
+        <RunControls name="reading the lecture" :turn="readTurn" stop-only :says="SAYS.read" @stop="stopRead" />
       </div>
     </section>
 
