@@ -99,8 +99,8 @@ describe('a coder turn the person stops', () => {
     // A provider that would answer in a moment, and ends its call when its request is cancelled.
     const gateway = {
       generate: (request: GenerateRequest<unknown>) =>
-        new Promise((done, fail) => {
-          const timer = setTimeout(() => done({ data: reply(), model: { provider: 'anthropic', model: 'x' }, usage: { input: 0, output: 0 } }), 30);
+        new Promise<never>((done, fail) => {
+          const timer = setTimeout(() => done({ data: reply(), model: { provider: 'anthropic', model: 'x' }, usage: { input: 0, output: 0 } } as never), 30);
           request.signal?.addEventListener('abort', () => (clearTimeout(timer), fail(request.signal!.reason)));
         }),
     } as Gateway;
