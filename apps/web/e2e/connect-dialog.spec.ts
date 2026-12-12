@@ -118,6 +118,33 @@ test('a key that works while the chosen Preset still names another provider says
   await expect(dialog(page).locator('.done')).toHaveText('Connected, but your Roles also run on Google Gemini, which is not connected. Close this and connect it, or pick another Preset.');
 });
 
+test('a model server that lacks the Fully local Preset’s models connects, but neither the dialog nor Home says a handout can be made (#420)', async ({ page }) => {
+  await noCompanion(page);
+  await page.addInitScript(() => localStorage.getItem('synapse.ai') ?? localStorage.setItem('synapse.ai', JSON.stringify({ preset: 'local' })));
+  // The server lists one model, which the Preset does not use, and that model answers the connection test.
+  await page.route('http://localhost:11434/**', (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/v1/models') return route.fulfill({ json: { data: [{ id: 'llama3.2:1b' }] }, headers: CORS });
+    if (pathname === '/api/ps') return route.fulfill({ json: { models: [{ name: 'llama3.2:1b', context_length: 32_768 }] }, headers: CORS });
+    const reply = { id: 'c1', object: 'chat.completion', created: 1, model: 'llama3.2:1b', choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
+    return route.fulfill({ json: reply, headers: CORS });
+  });
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Choose how to connect' }).click();
+  await dialog(page).getByRole('button', { name: /^Models on your computer/ }).click();
+  await dialog(page).getByRole('button', { name: 'Save and test' }).click();
+  await expect(dialog(page).getByText(/llama3\.2:1b answered in/)).toBeVisible();
+  // The download steps are listed once, and the done line names the ones a handout calls: the coder's is the Playground's.
+  await expect(dialog(page).locator('code')).toHaveText(['ollama pull gpt-oss:20b', 'ollama pull gemma4:12b', 'ollama pull qwen3.6:27b']);
+  await expect(dialog(page).locator('.done')).toHaveText('Connected, but your Roles use gpt-oss:20b and gemma4:12b, which your local model server did not list. Download them, or close this and pick another Preset.');
+
+  await page.goto('#/');
+  const status = page.locator('.hero .status');
+  await expect(status).toContainText(/One more step\s*Your Roles use gpt-oss:20b and gemma4:12b, which your local model server did not list at its last test\. Test it again, download them or pick another Preset\./);
+  await expect(status).not.toContainText('Ready');
+  await expect(page.locator('.hero .try')).toHaveCount(0);
+});
+
 test('the local way says what it needs before the person commits, and says when no model server answers', async ({ page }) => {
   await noCompanion(page);
   await page.route('http://localhost:11434/**', (route) => route.abort('connectionrefused'));
@@ -131,7 +158,7 @@ test('the local way says what it needs before the person commits, and says when 
 
   // Nothing is assumed installed: the steps follow a failed test.
   await expect(dialog(page)).toContainText('Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow.');
-  await expect(dialog(page)).toContainText('The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.');
+  await expect(dialog(page)).toContainText('Ollama’s address is http://localhost:11434/v1. For LM Studio, paste LM Studio’s own address.');
   await expect(dialog(page).getByLabel('Model server address')).toHaveValue('http://localhost:11434/v1');
   await dialog(page).getByRole('button', { name: 'Save and test' }).click();
   await expect(dialog(page).getByRole('status')).toContainText('No model server answered at that address');
@@ -159,6 +186,20 @@ test('the local way shows how to let this page in when the model server refuses 
   await expect(dialog(page).getByText(/is running at that address, but it does not let this page talk to it/)).toBeVisible();
   await expect(dialog(page).getByText(new RegExp(`OLLAMA_ORIGINS.*${new URL(page.url()).origin}`))).toBeVisible();
   await expect(dialog(page).getByRole('link', { name: 'Download Ollama' })).toHaveCount(0);
+});
+
+test('the local way never calls the address in the field Ollama’s, even one Forget left there (#420)', async ({ page }) => {
+  await noCompanion(page);
+  // LM Studio's address, saved as the local Connection.
+  await page.addInitScript(() => localStorage.getItem('synapse.connections') ?? localStorage.setItem('synapse.connections', JSON.stringify({ local: { baseURL: 'http://localhost:1234/v1' } })));
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Forget' }).click();
+  await page.getByRole('button', { name: 'Choose how to connect' }).click();
+  await dialog(page).getByRole('button', { name: /^Models on your computer/ }).click();
+  // Forget drops the Connection, not what the field holds.
+  await expect(dialog(page).getByLabel('Model server address')).toHaveValue('http://localhost:1234/v1');
+  await expect(dialog(page)).toContainText('Ollama’s address is http://localhost:11434/v1. For LM Studio, paste LM Studio’s own address.');
+  await expect(dialog(page)).not.toContainText('filled in is Ollama’s');
 });
 
 test('the ChatGPT way offers the Knowsis App when no Companion answers', async ({ page }) => {

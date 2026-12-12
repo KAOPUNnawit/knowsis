@@ -79,6 +79,15 @@ export const missing = computed(() => {
   const unmet = Object.values(roles.value).filter((c): c is ModelChoice => !!c && !judging.value && c.provider !== 'companion' && !ai.connections[c.provider as keyof Connections]);
   return [...new Set(unmet.map((c) => PROVIDERS[c.provider]))];
 });
+/**
+ * The local models a handout's Roles name that the local model server did not list at its last test, each once. A named
+ * Preset names its models without asking the server, and the Fully local Preset has no fallbacks, so a handout would
+ * stop at the first Stage whose model is not there (#420).
+ */
+export const unlisted = computed(() => {
+  const named = HANDOUT.flatMap((role) => (roles.value[role]?.provider === 'local' ? [roles.value[role].model] : []));
+  return [...new Set(named.filter((model) => !ai.choices.localModels.includes(model)))];
+});
 /** Where a link to connect an AI goes: AI connections, which asks how to connect one when none is (#399). */
 export const CONNECT = '/connections?connect';
 /** Whether the question of how to connect an AI is open (#411). App.vue holds the one question; a screen asks here. */

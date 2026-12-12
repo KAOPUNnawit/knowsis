@@ -38,3 +38,23 @@ it('can write once a connected model fills the writer Role, which a model server
   // A key is a Connection whatever its last test said, as Home's Ready and the sidebar read it.
   expect(only({ anthropic: { apiKey: 'sk-ant-test' } })).toBe(true);
 });
+
+it('names the local models the Roles use that the model server did not list, so neither Home nor the question says ready (#420)', async () => {
+  const { missing, stuck, unlisted } = await import('./ai.ts');
+  for (const provider of Object.keys(ai.connections)) delete ai.connections[provider as keyof typeof ai.connections];
+  ai.connections.local = { baseURL: 'http://localhost:11434/v1' };
+  // The Fully local Preset, and a server that lists only a model the Preset does not use.
+  Object.assign(ai.choices, { preset: 'local', overrides: {}, localModels: ['llama3.2:1b'], planModels: [] });
+  // The server is connected and every Role a handout calls names a model, so these two alone would say Ready.
+  expect(missing.value).toEqual([]);
+  expect(stuck.value).toEqual([]);
+  // The Preset has no fallbacks, so a handout would stop at its first Stage.
+  expect(unlisted.value).toEqual(['gpt-oss:20b', 'gemma4:12b']);
+
+  // Only the coder's model is still to download. A handout calls no coder, so nothing stops one.
+  ai.choices.localModels = ['llama3.2:1b', 'gpt-oss:20b', 'gemma4:12b'];
+  expect(unlisted.value).toEqual([]);
+  // A Role a handout calls, moved to a model the server does not list, stops one again.
+  ai.choices.overrides = { verifier: { provider: 'local', model: 'not-on-the-server:1b' } };
+  expect(unlisted.value).toEqual(['not-on-the-server:1b']);
+});
