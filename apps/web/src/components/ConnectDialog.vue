@@ -3,10 +3,10 @@ import { PROVIDERS } from '@knowsis/ai';
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import LocalReport from './LocalReport.vue';
 import { canWrite, missing, roles, stuck, unlisted } from '../ai.ts';
-import { APP_DOWNLOAD } from '../brand.ts';
+import { APP_DOWNLOAD } from '../app-download.ts';
 import { plan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
 import { detectCompanion, local } from '../companion.ts';
-import { FIRST_RUN, KEY_ROWS, type KeyProvider, OLLAMA_ADDRESS, drafts, report, save, saveLocal, setup, tests } from '../connections.ts';
+import { KEY_ROWS, type KeyProvider, OLLAMA_ADDRESS, drafts, report, save, saveLocal, setup, tests } from '../connections.ts';
 
 // `warn`: closing the question with nothing connected warns first, as it does until the tab chooses to look around.
 const props = defineProps<{ warn: boolean }>();
@@ -105,8 +105,8 @@ const doneLine = computed(() =>
         <h3 tabindex="-1">{{ way.name }}</h3>
         <template v-if="way.id === 'chatgpt'">
           <template v-if="local.checked && !local.version">
-            <p>The Knowsis App is not running on this computer. Download it for Windows and open it, then come back to this page. {{ FIRST_RUN }}</p>
-            <a class="btn" :href="APP_DOWNLOAD">Download the Knowsis App</a>
+            <p>The Knowsis App is not running on this computer. {{ APP_DOWNLOAD.words }}, then come back to this page. {{ APP_DOWNLOAD.firstRun }}</p>
+            <a class="btn" :href="APP_DOWNLOAD.href">{{ APP_DOWNLOAD.button }}</a>
           </template>
           <p v-if="planLine" class="meta" role="status">{{ planLine }}</p>
           <div class="actions">

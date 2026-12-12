@@ -28,7 +28,8 @@ import RunProgress from '../components/RunProgress.vue';
 import HowItWorks from '../components/HowItWorks.vue';
 import RunControls from '../components/RunControls.vue';
 import { gateway, roles } from '../ai.ts';
-import { APP, APP_DOWNLOAD, DIGESTED } from '../brand.ts';
+import { APP_DOWNLOAD } from '../app-download.ts';
+import { APP, DIGESTED } from '../brand.ts';
 import { download, printDocument } from '../files.ts';
 import { detectCompanion, local, splitBrowsers, transcribeFile, transcribeLink } from '../companion.ts';
 import { numbersLine } from '../numbers.ts';
@@ -409,7 +410,7 @@ const turn = computed(() => (job.value ? halting(job.value.id) : { running: fals
     </div>
     <p v-if="local.checked && !local.version" class="muted small">
       A lecture file, or a link that needs your sign-in, is transcribed on this computer by the {{ APP }}.
-      <a :href="APP_DOWNLOAD">Download it for Windows</a>, open it, then reload this page.
+      <a :href="APP_DOWNLOAD.href">{{ APP_DOWNLOAD.words }}</a>, then reload this page. {{ APP_DOWNLOAD.firstRun }}
     </p>
   </form>
   <p v-if="job?.source === 'file' && !busy" class="muted small">
@@ -421,7 +422,7 @@ const turn = computed(() => (job.value ? halting(job.value.id) : { running: fals
   <p v-if="halted === 'stopped'" class="inset" role="status">Stopped. The Knowsis App ended the transcription on this computer.</p>
   <p v-else-if="halted" class="inset" role="status">
     Stopped on this screen only: this Knowsis App cannot stop a transcription it has started. It goes on transcribing on this computer to the end,
-    unless you close the Knowsis App; nothing from it is analysed. Knowsis App 0.1.2 and later can stop one: <a :href="APP_DOWNLOAD">download the newest for Windows</a>.
+    unless you close the Knowsis App; nothing from it is analysed. Knowsis App 0.1.2 and later can stop one. <a :href="APP_DOWNLOAD.href">{{ APP_DOWNLOAD.words }}</a>.
   </p>
   <RunProgress v-if="busy" :step="busy" :fraction="fetching?.fraction ?? progress" />
   <p v-if="busy && stopping" class="muted small">The Knowsis App ends the transcription at the end of its current step, which can take a few minutes on this computer.</p>

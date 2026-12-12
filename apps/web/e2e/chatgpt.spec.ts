@@ -40,8 +40,8 @@ test('the ChatGPT row waits for the Knowsis App when no Companion answers', asyn
   await expect(row(page).getByText('comes with the Knowsis App')).toBeVisible();
   await expect(row(page).getByText('Local only')).toBeVisible();
   await expect(row(page).getByRole('button', { name: 'Continue with ChatGPT' })).toBeDisabled();
-  // The way to get it is on the row: the newest release's program for Windows.
-  await expect(row(page).getByRole('link', { name: 'Download the Knowsis App' })).toHaveAttribute('href', 'https://github.com/kaopunnawit/knowsis/releases/latest/download/KnowsisApp.exe');
+  // The way to get it is on the row, for whatever system the browser is on (app-download.spec.ts checks each).
+  await expect(row(page).locator('a.btn')).toHaveAttribute('href', /KnowsisApp\.exe$|companion\/README\.md$/);
 });
 
 test('Continue with ChatGPT has the Companion open the sign-in, and the row turns signed in when the Companion says so', async ({ page }) => {
