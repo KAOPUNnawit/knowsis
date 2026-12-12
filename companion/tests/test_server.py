@@ -1,17 +1,21 @@
 """The Companion's local API, with a stand-in transcriber so no model runs."""
 
+import gc
 import logging
 import socket
+import tempfile
 import threading
 import time
+import weakref
 from pathlib import Path
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from knowsis_companion import server
 from knowsis_companion.asr import AsrOptions, Segment
-from knowsis_companion.server import create_app, default_transcriber, server
+from knowsis_companion.server import create_app, default_transcriber
 from knowsis_companion.sources import BROWSERS, NO_AUDIO, Fetched, SourceError
 
 KNOWSIS = "https://kaopunnawit.github.io"
@@ -40,7 +44,7 @@ def test_runs_on_another_thread_and_stops_when_asked_which_frees_its_port(monkey
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    companion = server(port=port)
+    companion = server.server(port=port)
     serving = threading.Thread(target=companion.run, daemon=True)
     serving.start()
     for _ in range(200):
@@ -211,3 +215,230 @@ def test_a_fetched_file_with_no_readable_audio_gets_a_plain_message(tmp_path):
     with pytest.raises(SourceError) as error:
         default_transcriber(page, AsrOptions(backend="auto", model="large-v3", language="th", prompt=""), lambda f, m: None)
     assert str(error.value) == NO_AUDIO
+
+
+def stop(c, job_id):
+    return c.post(f"/transcribe/{job_id}/stop", headers={"Origin": KNOWSIS})
+
+
+def test_a_transcription_the_studio_stops_ends_at_its_next_step_and_says_so():
+    steps, started = [], threading.Event()
+
+    def slow(source, opts, progress):
+        for second in range(250):
+            progress(second / 250, f"Transcribed {second} s")
+            steps.append(second)
+            started.set()
+            time.sleep(0.02)
+        return [Segment(0.0, 1.0, "never")], "fake"
+
+    c = TestClient(create_app(slow), base_url="http://127.0.0.1:8780")
+    job = c.post("/transcribe", files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS}).json()
+    assert started.wait(5)
+    assert stop(c, job["id"]).status_code == 200
+    done = finished(c, job["id"])
+    assert (done["status"], done["message"], done["segments"]) == ("stopped", "Stopped by you.", [])
+    ran = len(steps)
+    time.sleep(0.1)
+    assert len(steps) == ran < 250
+
+
+def test_a_fetch_the_studio_stops_ends_before_any_transcription_and_leaves_no_file():
+    folders, transcribed, started = [], [], threading.Event()
+
+    def fetcher(source, browser, folder, progress):
+        folders.append(folder)
+        (folder / "part.m4a").write_bytes(b"audio")
+        for n in range(250):
+            progress(n / 250, f"Downloading: {n}%")
+            started.set()
+            time.sleep(0.02)
+        return Fetched(folder / "part.m4a", "NS I", 90.5)
+
+    def transcriber(source, opts, progress):
+        transcribed.append(source)
+        return [], "fake"
+
+    c = TestClient(create_app(transcriber, fetcher), base_url="http://127.0.0.1:8780")
+    job = c.post("/transcribe", data={"link": "https://cdn.example.org/lecture.mp4"}, headers={"Origin": KNOWSIS}).json()
+    assert started.wait(5)
+    assert stop(c, job["id"]).status_code == 200
+    assert finished(c, job["id"])["status"] == "stopped"
+    assert transcribed == []
+    for _ in range(50):
+        if not folders[0].exists():
+            break
+        time.sleep(0.02)
+    assert not folders[0].exists()
+
+
+def test_stopping_a_malformed_id_is_refused_and_a_transcription_that_ended_stays_as_it_ended():
+    c = client()
+    assert stop(c, "nope").status_code == 404
+    job = c.post("/transcribe", files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS}).json()
+    assert finished(c, job["id"])["status"] == "done"
+    assert stop(c, job["id"]).status_code == 200
+    assert c.get(f"/transcribe/{job['id']}").json()["status"] == "done"
+
+
+CHOSEN = "0f8e2c4a-6b1d-4e7f-9a3c-5d2b1e0f4a6c"  # as the Studio's crypto.randomUUID() names one
+
+
+def test_the_studio_names_its_transcription_and_an_id_in_use_or_malformed_is_refused():
+    c = client()
+    started = c.post("/transcribe", data={"id": CHOSEN}, files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS})
+    assert started.json() == {"id": CHOSEN}
+    assert finished(c, CHOSEN)["status"] == "done"
+    again = c.post("/transcribe", data={"id": CHOSEN}, files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS})
+    assert again.status_code == 409
+    assert c.post("/transcribe", data={"id": "a b"}, files={"file": ("lecture.mp4", b"x", "video/mp4")}).status_code == 400
+
+
+def test_a_transcription_the_studio_stops_before_it_has_started_never_runs_and_leaves_no_file(monkeypatch, tmp_path):
+    # The Studio's Stop can land while its upload is still on the way, before the Companion has answered with an id.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    ran = []
+
+    def transcriber(source, opts, progress):
+        ran.append(source)
+        return [Segment(0.0, 1.0, "never")], "fake"
+
+    c = TestClient(create_app(transcriber), base_url="http://127.0.0.1:8780")
+    assert stop(c, CHOSEN).json() == {"status": "stopped"}
+    started = c.post("/transcribe", data={"id": CHOSEN}, files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS})
+    assert started.json() == {"id": CHOSEN}
+    done = finished(c, CHOSEN)
+    assert (done["status"], done["message"], done["segments"]) == ("stopped", "Stopped by you.", [])
+    time.sleep(0.1)
+    assert ran == [] and list(tmp_path.iterdir()) == []
+
+
+def test_an_id_the_companion_has_is_refused_unless_only_its_stop_came_before_it():
+    started = threading.Event()
+
+    def slow(source, opts, progress):
+        for second in range(250):
+            progress(second / 250, f"Transcribed {second} s")
+            started.set()
+            time.sleep(0.02)
+        return [], "fake"
+
+    c = TestClient(create_app(slow), base_url="http://127.0.0.1:8780")
+    upload = {"files": {"file": ("lecture.mp4", b"x", "video/mp4")}, "headers": {"Origin": KNOWSIS}}
+    assert c.post("/transcribe", data={"id": CHOSEN}, **upload).json() == {"id": CHOSEN}
+    assert started.wait(5)
+    stop(c, CHOSEN)
+    assert finished(c, CHOSEN)["status"] == "stopped"
+    # A transcription that ran and was stopped keeps its id: the same id again is refused, not taken as one never run.
+    assert c.post("/transcribe", data={"id": CHOSEN}, **upload).status_code == 409
+
+    # A Stop that came before its upload takes that one upload, which never runs; any upload after it is refused.
+    early = "early-0f8e2c4a-6b1d-4e7f"
+    stop(c, early)
+    assert c.post("/transcribe", data={"id": early}, **upload).json() == {"id": early}
+    assert c.post("/transcribe", data={"id": early}, **upload).status_code == 409
+
+
+def test_a_stop_that_comes_while_the_companion_copies_the_upload_is_answered_and_the_transcription_never_runs(monkeypatch, tmp_path):
+    # The end of an upload: the Companion has the whole file and copies it out of the request when the Stop comes.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    ran, answered, in_time = [], [], []
+
+    def transcriber(source, opts, progress):
+        ran.append(source)
+        return [Segment(0.0, 1.0, "never")], "fake"
+
+    with TestClient(create_app(transcriber), base_url="http://127.0.0.1:8780") as c:
+        copy = server.shutil.copyfileobj
+        # The Stop is sent from another thread mid-copy, to the same server: it must be answered before the copy ends.
+        sent = threading.Thread(target=lambda: answered.append(stop(c, CHOSEN).status_code), daemon=True)
+
+        def copying(source, out, *args):
+            sent.start()
+            sent.join(2)
+            in_time.append(not sent.is_alive())
+            copy(source, out, *args)
+
+        monkeypatch.setattr(server.shutil, "copyfileobj", copying)
+        upload = c.post("/transcribe", data={"id": CHOSEN}, files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS})
+        sent.join(5)
+        assert upload.json() == {"id": CHOSEN}
+        assert (in_time, answered) == ([True], [200])
+        done = finished(c, CHOSEN)
+        assert (done["status"], done["message"], done["segments"]) == ("stopped", "Stopped by you.", [])
+        time.sleep(0.1)
+        assert ran == [] and list(tmp_path.iterdir()) == []
+
+
+def test_a_transcriber_whose_program_the_stop_ended_says_stopped_not_failed():
+    seen = []
+
+    def whisper_cpp(source, opts, progress):
+        progress(0.1, "whisper.cpp 10%")
+        seen.append(opts.stop)
+        assert opts.stop.wait(5)  # the program is killed when the Stop arrives, so its run fails
+        raise RuntimeError("whisper.cpp failed:\n")
+
+    c = TestClient(create_app(whisper_cpp), base_url="http://127.0.0.1:8780")
+    job = c.post("/transcribe", files={"file": ("lecture.mp4", b"x", "video/mp4")}, headers={"Origin": KNOWSIS}).json()
+    for _ in range(100):
+        if seen:
+            break
+        time.sleep(0.02)
+    assert stop(c, job["id"]).status_code == 200
+    done = finished(c, job["id"])
+    assert (done["status"], done["message"]) == ("stopped", "Stopped by you.")
+
+
+@pytest.fixture
+def no_automatic_collection():
+    # Objects that live through a long download are collected rarely in an idle Companion: minutes, not milliseconds.
+    gc.disable()
+    yield
+    gc.enable()
+
+
+def test_a_download_stopped_part_way_leaves_no_file_on_disk_and_none_held_open(no_automatic_collection):
+    # As yt-dlp's fragment downloader (HLS) does: its context holds the open part file and a hook that holds the context,
+    # so the file stays open after the download ends part-way, until a garbage collection, and Windows deletes no open file.
+    folders, files, started = [], [], threading.Event()
+
+    def fetcher(source, browser, folder, progress):
+        folders.append(folder)
+        ctx = {"dest_stream": (folder / "lecture.mp4.part").open("wb")}
+        ctx["hooks"] = [lambda: ctx]
+        files.append(weakref.ref(ctx["dest_stream"]))
+        for n in range(250):
+            ctx["dest_stream"].write(b"\x47" * 1024)
+            progress(n / 250, f"Downloading from the stream: {n}%")
+            started.set()
+            time.sleep(0.02)
+        return Fetched(folder / "lecture.mp4", "NS I", 90.5)
+
+    c = TestClient(create_app(fake_transcriber, fetcher), base_url="http://127.0.0.1:8780")
+    job = c.post("/transcribe", data={"link": "https://cdn.example.org/live/lecture.m3u8"}, headers={"Origin": KNOWSIS}).json()
+    assert started.wait(5)
+    assert stop(c, job["id"]).status_code == 200
+    assert finished(c, job["id"])["status"] == "stopped"
+    # Once the job says it stopped, its file is closed and its folder is gone.
+    assert files[0]() is None
+    assert not folders[0].exists()
+
+
+def test_a_folder_still_held_is_tried_again_and_one_that_stays_is_logged_not_swallowed(monkeypatch, tmp_path, caplog):
+    tries = []
+
+    def held(path):
+        tries.append(path)
+        raise PermissionError(32, "The process cannot access the file because it is being used by another process")
+
+    monkeypatch.setattr(server.shutil, "rmtree", held)
+    server.remove(tmp_path / "knowsis-link-x", waits=(0, 0))
+    assert len(tries) == 3
+    assert "knowsis-link-x" in caplog.text and "being used by another process" in caplog.text
+
+    tries.clear()
+    caplog.clear()
+    monkeypatch.setattr(server.shutil, "rmtree", lambda path: tries.append(path) if len(tries) else held(path))
+    server.remove(tmp_path / "knowsis-link-y", waits=(0, 0))
+    assert len(tries) == 2 and caplog.text == ""

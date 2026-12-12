@@ -22,6 +22,7 @@ import {
   toVtt,
   youtubeId,
 } from '@knowsis/pipelines';
+import { CompanionCannotStop } from '@knowsis/pipelines/companion';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
@@ -55,6 +56,14 @@ const quizAt = ref(0);
 const picked = ref<Record<string, string>>({});
 const playerEl = ref<HTMLElement>();
 const localFile = ref<File>();
+/** The Companion's fetch or transcription in progress; Stop ends it there too, and the screen then says so. */
+const fetching = ref<AbortController>();
+/** From a Stop until the Knowsis App says the transcription has ended, which is at the end of its current step. */
+const stopping = ref(false);
+/** How a transcription here ended after a Stop: stopped at the Knowsis App, or going on there, as one that cannot stop it. */
+const halted = ref<'stopped' | 'goes on'>();
+// The line belongs to the transcription it tells of: whatever the screen moves on to takes it away.
+watch([job, checked, localFile, link, busy, error], () => (halted.value = undefined), { flush: 'sync' });
 // The first list's choice: none, one of the common browsers, or OTHER, which opens the second list.
 const browser = ref('');
 const otherBrowser = ref('');
@@ -120,41 +129,61 @@ function pickFile(event: Event) {
 /** The Knowsis App: the Companion transcribes the file on this computer, then the writer analyses it as usual. */
 async function startFile() {
   const file = localFile.value;
-  if (!file) return;
+  if (!file || fetching.value) return; // one transcription at a time from this screen
   error.value = undefined;
+  const halt = (fetching.value = new AbortController());
+  halted.value = undefined;
   try {
     busy.value = 'Sending the file to the Companion…';
     // The Companion's transcription is the lecture's first Stage, done before its Job is saved.
     const segments = await transcribeFile(file, (fraction, message) => {
       busy.value = `Transcribing on this computer: ${message}`;
       progress.value = fraction / LECTURE_STAGES.length;
-    });
+    }, halt.signal);
+    fetching.value = undefined;
     const durationSec = player?.duration() || Math.max(1, ...segments.map((s) => s.end));
     localFile.value = undefined;
     await analyseHere({ name: file.name }, durationSec, segments);
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-    busy.value = undefined;
+    ended(halt, e);
   }
 }
 
 /** The Knowsis App: the Companion fetches the link (Drive, MDCU E-Learning, HLS, a file, a YouTube video you can watch signed in) and transcribes it. */
 async function startLink() {
+  if (fetching.value) return;
   acted = true;
   error.value = undefined;
   checked.value = undefined;
+  const halt = (fetching.value = new AbortController());
+  halted.value = undefined;
   try {
     busy.value = 'Asking the Companion to fetch the link…';
     const got = await transcribeLink(link.value.trim(), signIn.value || undefined, (fraction, message) => {
       busy.value = message;
       progress.value = fraction / LECTURE_STAGES.length;
-    });
+    }, halt.signal);
+    fetching.value = undefined;
     const title = got.title ?? 'Lecture';
     await analyseHere({ name: title, title }, got.durationSec ?? Math.max(1, ...got.segments.map((s) => s.end)), got.segments);
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-    busy.value = undefined;
+    ended(halt, e);
   }
+}
+
+function stopFetching() {
+  fetching.value?.abort();
+  stopping.value = true;
+  busy.value = 'Stopping…';
+}
+
+/** A transcription here ended with no transcript: the screen says it was stopped, or why it failed. */
+function ended(halt: AbortController, e: unknown) {
+  busy.value = fetching.value = undefined;
+  stopping.value = false;
+  if (e instanceof CompanionCannotStop) halted.value = 'goes on';
+  else if (halt.signal.aborted) halted.value = 'stopped';
+  else error.value = e instanceof Error ? e.message : String(e);
 }
 
 async function analyseHere(named: { name: string; title?: string }, durationSec: number, segments: Segment[]) {
@@ -388,7 +417,7 @@ const turn = computed(() => (job.value ? halting(job.value.id) : { running: fals
       <span>Or a lecture file, transcribed on this computer ({{ APP }})</span>
       <input type="file" accept="video/*,audio/*" aria-label="Lecture file" @change="pickFile" />
       <span class="muted small">The Companion {{ local.version }} runs Whisper with {{ local.capabilities?.auto ?? 'the best backend it finds' }}; the file never leaves this computer.</span>
-      <button v-if="localFile" class="btn btn-primary" type="button" @click="startFile">Start: transcribe on this computer</button>
+      <button v-if="localFile" class="btn btn-primary" type="button" :disabled="!!busy" @click="startFile">Start: transcribe on this computer</button>
     </div>
     <p v-if="local.checked && !local.version" class="muted small">
       A lecture file, or a link that needs your sign-in, is transcribed on this computer by the {{ APP }}.
@@ -401,7 +430,15 @@ const turn = computed(() => (job.value ? halting(job.value.id) : { running: fals
   </p>
 
   <p v-if="error" class="inset err" role="alert">{{ error }}</p>
+  <p v-if="halted === 'stopped'" class="inset" role="status">Stopped. The Knowsis App ended the transcription on this computer.</p>
+  <p v-else-if="halted" class="inset" role="status">
+    Stopped on this screen only: this Knowsis App cannot stop a transcription it has started. It goes on transcribing on this computer to the end,
+    unless you close the Knowsis App; nothing from it is analysed. Knowsis App 0.1.2 and later can stop one: <a :href="APP_DOWNLOAD">download the newest for Windows</a>.
+  </p>
   <RunProgress v-if="busy" :step="busy" :fraction="progress" />
+  <p v-if="busy && stopping" class="muted small">The Knowsis App ends the transcription at the end of its current step, which can take a few minutes on this computer.</p>
+  <!-- The screen's own lines say how a transcription here ended, so this Stop says nothing itself. -->
+  <div v-if="busy && fetching && !stopping" class="actions"><RunControls name="the transcription on this computer" :turn="{ running: true }" stop-only :says="{ pause: '', stop: '' }" @stop="stopFetching" /></div>
   <div v-if="job && (resumable || turn.running || turn.why)" class="actions">
     <RunControls :name="lecture?.source.title ?? job.title" :turn="turn" :next="resumable ? '' : undefined" :stopped="stoppedByYou(job)" :says="lecture ? SAYS.check : SAYS.screen" @pause="haltRun(job!.id, 'pause')" @stop="haltRun(job!.id, 'stop')" @continue="run" />
   </div>

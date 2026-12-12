@@ -15,6 +15,7 @@ import re
 import subprocess
 import difflib
 import tempfile
+import threading
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,6 +72,7 @@ class AsrOptions:
     vad: bool = True
     threads: int = 0  # 0 = auto
     gpu_device: int = 0
+    stop: threading.Event | None = None  # set when the Studio stops the transcription
 
 
 def whisper_cpp_variants() -> list[str]:
@@ -297,12 +299,19 @@ def _whisper_cpp(wav_path, opts: AsrOptions, kind: str, progress: ProgressFn) ->
         proc = subprocess.Popen(cmd, cwd=cli.parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, encoding="utf-8", errors="replace")
         assert proc.stdout is not None
-        for line in proc.stdout:
-            tail = (tail + [line.rstrip()])[-30:]
-            if m := _PROGRESS_RE.search(line):
-                progress(int(m.group(1)) / 100, f"whisper.cpp {m.group(1)}%")
+        if opts.stop is not None:  # a Stop kills the program at once, not at its next progress line
+            threading.Thread(target=_kill_on, args=(opts.stop, proc), daemon=True).start()
+        try:
+            for line in proc.stdout:
+                tail = (tail + [line.rstrip()])[-30:]
+                if m := _PROGRESS_RE.search(line):
+                    progress(int(m.group(1)) / 100, f"whisper.cpp {m.group(1)}%")
+        except BaseException:  # a stopped transcription ends the program too, not only the reading of it
+            proc.kill()
+            proc.wait()
+            raise
         if proc.wait() != 0:
-            raise RuntimeError("whisper.cpp failed:\n" + "\n".join(tail))
+            raise RuntimeError("whisper.cpp was stopped." if opts.stop and opts.stop.is_set() else "whisper.cpp failed:\n" + "\n".join(tail))
 
         data = json.loads(out_base.with_suffix(".json").read_text(encoding="utf-8", errors="replace"))
 
@@ -313,6 +322,13 @@ def _whisper_cpp(wav_path, opts: AsrOptions, kind: str, progress: ProgressFn) ->
             off = item["offsets"]
             out.append(Segment(off["from"] / 1000, off["to"] / 1000, text))
     return out
+
+
+def _kill_on(stop: threading.Event, proc: subprocess.Popen) -> None:
+    while proc.poll() is None:
+        if stop.wait(0.2):
+            proc.kill()
+            return
 
 
 def _hms(sec: float) -> str:

@@ -128,9 +128,12 @@ def fetch(source: Source, browser: str | None, folder: Path, progress: Callable[
         if max(d.get("downloaded_bytes") or 0, d.get("total_bytes") or 0) > MAX_BYTES:
             raise SourceError(TOO_BIG)
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        # Every chunk reports, with a size or without one, so a Stop ends the download at its next chunk.
         if d["status"] == "downloading" and total:
             fraction = d["downloaded_bytes"] / total
             progress(fraction, f"Downloading from {LABELS[source.kind]}: {int(fraction * 100)}%")
+        elif d["status"] == "downloading":
+            progress(0.0, f"Downloading from {LABELS[source.kind]}: {d['downloaded_bytes'] // 1024**2} MB")
 
     options = {
         "outtmpl": str(folder / "%(id)s.%(ext)s"),

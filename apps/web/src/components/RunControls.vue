@@ -13,6 +13,8 @@ const props = defineProps<{
   /** Shown when the Job can be continued here: the Stage it takes up, or '' to name none. */
   next?: string | undefined;
   stopped?: boolean | undefined;
+  /** Offers Stop alone, for work that cannot be taken up again where it halted. */
+  stopOnly?: boolean;
   /** What the line says once a halt has ended the turn, in the words of the place that shows it (`SAYS` in halt-words.ts). */
   says: Record<Halt, string>;
 }>();
@@ -45,7 +47,7 @@ watch(
 <template>
   <span ref="root" class="run">
     <template v-if="turn.running">
-      <button class="btn" type="button" :aria-label="`${turn.why === 'pause' ? 'Pausing' : 'Pause'} ${name}`" :aria-disabled="Boolean(turn.why)" @click="halt('pause')">{{ turn.why === 'pause' ? 'Pausing…' : 'Pause' }}</button>
+      <button v-if="!stopOnly" class="btn" type="button" :aria-label="`${turn.why === 'pause' ? 'Pausing' : 'Pause'} ${name}`" :aria-disabled="Boolean(turn.why)" @click="halt('pause')">{{ turn.why === 'pause' ? 'Pausing…' : 'Pause' }}</button>
       <button class="btn btn-quiet" type="button" :aria-label="`${turn.why === 'stop' ? 'Stopping' : 'Stop'} ${name}`" :aria-disabled="turn.why === 'stop'" @click="halt('stop')">{{ turn.why === 'stop' ? 'Stopping…' : 'Stop' }}</button>
     </template>
     <template v-else-if="next !== undefined">

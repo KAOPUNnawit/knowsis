@@ -7,20 +7,24 @@ file on this computer. It answers only to this computer's own names, so a domain
 
 from __future__ import annotations
 
+import gc
 import html
 import logging
 import os
+import re
 import shutil
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import BinaryIO, Callable
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__, chatgpt_api, hardware, sources
@@ -65,6 +69,40 @@ class Job:
     backend: str = ""
     title: str | None = None  # a lecture fetched from a link: its name and length
     duration: float | None = None
+    stop: threading.Event = field(default_factory=threading.Event)  # set when the Studio stops it
+    early: bool = False  # a Stop for an id not started yet: the one upload that comes with that id never runs
+
+
+class Stopped(Exception):
+    """Raised at the next progress step of a job the Studio stopped, which ends its fetch or transcription."""
+
+
+# A job's id: the Companion's own, or one the Studio chose so that its Stop reaches a job it has no answer for yet.
+JOB_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+log = logging.getLogger("knowsis_companion")
+
+
+def remove(folder: Path, waits: tuple[float, ...] = (0.2, 1, 3, 10)) -> None:
+    """Deletes a job's folder and everything in it. yt-dlp's fragment downloader (HLS) keeps its part file open in a
+    reference cycle when a download ends part-way, and Windows deletes no open file: a garbage collection closes it.
+    A file something else still holds is tried again after each wait; one that stays is logged."""
+    for wait in (*waits, None):
+        gc.collect()
+        try:
+            shutil.rmtree(folder)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            if wait is None:
+                log.warning("The Companion could not remove %s: %s", folder, error)
+                return
+            time.sleep(wait)
+
+
+def save(upload: BinaryIO, to: Path) -> None:
+    with to.open("wb") as out:
+        shutil.copyfileobj(upload, out)
 
 
 def origins() -> list[str]:
@@ -133,9 +171,13 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
 
     def run(job: Job, source: Path | Source, opts: AsrOptions, cleanup: Path | None, browser: str | None = None) -> None:
         def progress(fraction: float, message: str, start: float = 0.0, share: float = 1.0) -> None:
+            if job.stop.is_set():
+                raise Stopped
             job.progress, job.message = max(0.0, min(1.0, start + fraction * share)), message
 
         try:
+            if job.stop.is_set():  # stopped while its upload was copied: it never runs
+                raise Stopped
             start, share = 0.0, 1.0
             if isinstance(source, Source):
                 progress(0.0, f"Opening {LABELS[source.kind]}")
@@ -146,13 +188,16 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
                 job.title, job.duration = source.title or got.title, got.duration
                 source, start, share = got.path, FETCH_SHARE, 1 - FETCH_SHARE
             segments, backend = transcriber(source, opts, lambda f, m: progress(f, m, start, share))
+            if job.stop.is_set():
+                raise Stopped
             job.segments = [{"start": s.start, "end": s.end, "text": s.text} for s in segments]
-            job.backend, job.progress, job.message, job.status = backend, 1.0, "Done", "done"
-        except Exception as error:  # reported to the screen, never raised into the server
-            job.status, job.message = "error", str(error) or error.__class__.__name__
-        finally:
-            if cleanup:
-                shutil.rmtree(cleanup, ignore_errors=True)
+            job.backend, job.progress, ended = backend, 1.0, ("done", "Done")
+        except Exception as error:  # reported to the screen, never raised into the server; after a Stop, any end is the stop's
+            ended = ("stopped", "Stopped by you.") if job.stop.is_set() else ("error", str(error) or error.__class__.__name__)
+        # Here, once no traceback holds the downloader's files, and before the job says it ended, so an end leaves nothing.
+        if cleanup:
+            remove(cleanup)
+        job.status, job.message = ended
 
     @app.post("/transcribe")
     async def start(
@@ -165,7 +210,10 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
         model: str = Form("large-v3"),
         language: str = Form("th"),
         prompt: str = Form(DEFAULT_PROMPT),
+        id: str | None = Form(None),
     ) -> dict:
+        if id is not None and not JOB_ID.fullmatch(id):
+            raise HTTPException(400, "A transcription id is 8 to 64 letters, digits, - or _.")
         if backend not in BACKENDS:
             raise HTTPException(400, f"Unknown backend {backend}.")
         if browser and browser not in BROWSERS:
@@ -174,8 +222,6 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
         if file is not None:
             cleanup = Path(tempfile.mkdtemp(prefix="knowsis-upload-"))
             source = cleanup / Path(file.filename or "lecture").name
-            with source.open("wb") as out:
-                shutil.copyfileobj(file.file, out)
         elif path:
             if request.headers.get("origin"):
                 raise HTTPException(403, "A web page may not name a file on this computer. Send the file itself.")
@@ -190,9 +236,22 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
             cleanup = Path(tempfile.mkdtemp(prefix="knowsis-link-"))
         else:
             raise HTTPException(400, "Send a file, a path or a link.")
-        job_id = uuid.uuid4().hex[:12]
-        job = jobs[job_id] = Job()
-        opts = AsrOptions(backend=backend, model=model, language=language, prompt=prompt)
+        job_id, job = id or uuid.uuid4().hex[:12], Job()
+        if (known := jobs.setdefault(job_id, job)) is not job:
+            if cleanup:
+                remove(cleanup)
+            if known.early:  # the Studio stopped it before it came, so it never runs, and its id is now taken
+                known.early = False
+                return {"id": job_id}
+            raise HTTPException(409, "That transcription id is already in use.")
+        if file is not None:
+            try:  # in a thread, so a Stop that comes while the upload is copied is answered, and the job then never runs
+                await run_in_threadpool(save, file.file, source)
+            except BaseException:
+                del jobs[job_id]
+                remove(cleanup)
+                raise
+        opts = AsrOptions(backend=backend, model=model, language=language, prompt=prompt, stop=job.stop)
         threading.Thread(target=run, args=(job, source, opts, cleanup, browser), daemon=True).start()
         return {"id": job_id}
 
@@ -202,6 +261,16 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
         if not job:
             raise HTTPException(404, "No such transcription.")
         return {"status": job.status, "progress": job.progress, "message": job.message, "backend": job.backend, "segments": job.segments, "title": job.title, "durationSec": job.duration}
+
+    @app.post("/transcribe/{job_id}/stop")
+    def stop(job_id: str) -> dict:
+        """Stops a fetch or transcription at its next step. One that already ended stays as it ended. A stop for an id
+        not started yet is kept, so a transcription stopped while its upload was on the way never runs."""
+        if not JOB_ID.fullmatch(job_id):
+            raise HTTPException(404, "No such transcription.")
+        job = jobs.setdefault(job_id, Job(status="stopped", message="Stopped by you.", early=True))
+        job.stop.set()
+        return {"status": job.status}
 
     @app.get("/chatgpt")
     def chatgpt_status() -> dict:

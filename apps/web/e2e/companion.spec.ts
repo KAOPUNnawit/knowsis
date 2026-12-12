@@ -80,8 +80,8 @@ test('switches to the Knowsis App and transcribes a lecture file on this compute
 const BROWSERS = ['brave', 'chrome', 'chromium', 'edge', 'firefox', 'opera', 'safari', 'vivaldi', 'whale'];
 const DRIVE = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing';
 
-/** A Companion that can fetch links: `start` answers the POST, `poll` answers each progress request (1-based). */
-async function fakeCompanion(page: import('@playwright/test').Page, start: (body: string) => object | { status: number; detail: string }, poll: (n: number) => Promise<object>) {
+/** A Companion that can fetch links: `start` answers the POST, `poll` answers each progress request (1-based) for a job. */
+async function fakeCompanion(page: import('@playwright/test').Page, start: (body: string) => object | { status: number; detail: string }, poll: (n: number, job: string) => Promise<object>) {
   const posted: string[] = [];
   let polls = 0;
   await page.route('http://127.0.0.1:8780/**', async (route) => {
@@ -95,11 +95,26 @@ async function fakeCompanion(page: import('@playwright/test').Page, start: (body
       const answer = start(body);
       return 'status' in answer ? route.fulfill({ status: answer.status, json: { detail: answer.detail }, headers: CORS }) : route.fulfill({ json: answer, headers: CORS });
     }
-    return route.fulfill({ json: await poll(++polls), headers: CORS });
+    return route.fulfill({ json: await poll(++polls, url.pathname.split('/')[2]!), headers: CORS });
   });
   await page.route('https://api.anthropic.com/**', (route) => route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS }));
   return posted;
 }
+
+/** Answers the Studio's Stop as the Companion does, and keeps which jobs it was sent for. Registered last, so it answers first. */
+async function stopsAt(page: import('@playwright/test').Page) {
+  const stops: string[] = [];
+  await page.route('http://127.0.0.1:8780/transcribe/*/stop', (route) => {
+    stops.push(new URL(route.request().url()).pathname.split('/')[2]!);
+    return route.fulfill({ json: { status: 'running' }, headers: CORS });
+  });
+  return stops;
+}
+
+const RUNNING = { status: 'running', progress: 0.5, message: 'Downloading from Google Drive: 50%', segments: [], title: null, durationSec: null };
+const STOPPED_THERE = { status: 'stopped', progress: 0.5, message: 'Stopped by you.', segments: [], title: null, durationSec: null };
+const STOPPED_HERE = 'Stopped. The Knowsis App ended the transcription on this computer.';
+const LECTURE_FILE = { name: 'NS tutoring.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a real video') };
 
 test('fetches a Google Drive link through the Companion, shows its progress, then analyses the transcript', async ({ page }) => {
   await connect(page);
@@ -137,6 +152,169 @@ test('fetches a Google Drive link through the Companion, shows its progress, the
   expect(posted).toHaveLength(1);
   expect(posted[0]).toContain(DRIVE);
   expect(posted[0]).not.toContain('name="browser"');
+});
+
+test('Stop ends a fetch and transcription at the Knowsis App too, says it is stopping until the App has, then says so', async ({ page }) => {
+  await connect(page);
+  let ended = false;
+  await fakeCompanion(page, () => ({ id: 'job1' }), async () => (ended ? STOPPED_THERE : RUNNING));
+  const stops = await stopsAt(page);
+
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible({ timeout: 10_000 });
+  // The Companion keeps no part of a transcription, so it offers Stop alone.
+  await expect(page.getByRole('button', { name: 'Pause the transcription on this computer' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Stop the transcription on this computer' }).click();
+
+  // The Knowsis App ends it at the end of its current step: until it says it has, the screen says it is stopping.
+  await expect(page.getByRole('heading', { name: 'Stopping…' })).toBeVisible();
+  await expect(page.getByText('The Knowsis App ends the transcription at the end of its current step, which can take a few minutes on this computer.')).toBeVisible();
+  await expect.poll(() => stops).toEqual(['job1']);
+  await expect(page.getByRole('button', { name: 'Stop the transcription on this computer' })).toHaveCount(0);
+  await page.waitForTimeout(2_500);
+  await expect(page.getByRole('heading', { name: 'Stopping…' })).toBeVisible();
+  await expect(page.getByText(STOPPED_HERE)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' })).toBeDisabled();
+
+  ended = true;
+  await expect(page.getByRole('status').filter({ hasText: STOPPED_HERE })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^(Downloading|Stopping)/ })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' })).toBeEnabled();
+});
+
+const CANNOT_STOP =
+  'Stopped on this screen only: this Knowsis App cannot stop a transcription it has started. It goes on transcribing on this computer to the end, unless you close the Knowsis App; nothing from it is analysed. Knowsis App 0.1.2 and later can stop one: download the newest for Windows.';
+
+test('with a Knowsis App that cannot stop, Stop says so at once, frees Start and analyses nothing', async ({ page }) => {
+  await connect(page);
+  const polled: string[] = [];
+  await fakeCompanion(page, () => ({ id: 'job1' }), async (_, job) => {
+    polled.push(job);
+    return RUNNING;
+  });
+  // Knowsis App 0.1.1 has no stop route: FastAPI answers 404 in its own words, and the App transcribes on to the end.
+  const stops: string[] = [];
+  await page.route('http://127.0.0.1:8780/transcribe/*/stop', (route) => {
+    stops.push(new URL(route.request().url()).pathname.split('/')[2]!);
+    return route.fulfill({ status: 404, json: { detail: 'Not Found' }, headers: CORS });
+  });
+  const asked: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS });
+  });
+
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Stop the transcription on this computer' }).click();
+
+  // At once, while the App still says it is running: not "Stopping…" until the App's transcription ends minutes later.
+  const told = page.getByRole('status').filter({ hasText: 'cannot stop a transcription' });
+  await expect(told).toHaveText(CANNOT_STOP, { timeout: 3_000 });
+  await expect(told.getByRole('link', { name: 'download the newest for Windows' })).toHaveAttribute('href', 'https://github.com/kaopunnawit/knowsis/releases/latest/download/KnowsisApp.exe');
+  expect(stops).toEqual(['job1']);
+  await expect(page.getByText(STOPPED_HERE)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /^(Downloading|Stopping)/ })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' })).toBeEnabled();
+  const polls = polled.length;
+  await page.waitForTimeout(3_000);
+  expect(polled).toHaveLength(polls);
+  expect(asked).toEqual([]);
+  await expect(page.locator('.tx-line')).toHaveCount(0);
+});
+
+test('a lecture file is transcribed once however often Start is pressed, and after Stop nothing is polled or analysed', async ({ page }) => {
+  await connect(page);
+  const polled: string[] = [];
+  let stopped: string[] = [];
+  const posted: string[] = await fakeCompanion(page, () => ({ id: `job${posted.length}` }), async (_, job) => {
+    polled.push(job);
+    if (stopped.includes(job)) return STOPPED_THERE;
+    // A transcription nobody stopped ends, and its lecture would be analysed.
+    if (polled.filter((p) => p === job).length > 5) return { status: 'done', progress: 1, message: 'Done', segments: [{ start: 0, end: 4, text: 'สวัสดีครับ' }], title: null, durationSec: null };
+    return { ...RUNNING, message: 'Transcribing 50%' };
+  });
+  stopped = await stopsAt(page);
+  const asked: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS });
+  });
+
+  await page.goto('#/lecture');
+  await page.getByLabel('Lecture file', { exact: true }).setInputFiles(LECTURE_FILE);
+  await page.getByRole('button', { name: 'Start: transcribe on this computer' }).dblclick();
+  await expect(page.getByRole('heading', { name: 'Transcribing on this computer: Transcribing 50%' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('button', { name: 'Start: transcribe on this computer' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Stop the transcription on this computer' }).click();
+  await expect.poll(() => stopped).toEqual(['job1']);
+
+  await expect(page.getByRole('status').filter({ hasText: STOPPED_HERE })).toBeVisible({ timeout: 10_000 });
+  expect(posted).toHaveLength(1);
+  const polls = polled.length;
+  await page.waitForTimeout(7_000);
+  expect(polled).toHaveLength(polls);
+  expect(asked).toEqual([]);
+  await expect(page.getByRole('heading', { name: /Transcribing/ })).toHaveCount(0);
+  await expect(page.locator('.tx-line')).toHaveCount(0);
+});
+
+test('Stop while the file is still being sent reaches the Knowsis App by the name the Studio gave the transcription', async ({ page }) => {
+  await connect(page);
+  let stopped: string[] = [];
+  await fakeCompanion(page, () => ({ id: 'never answered' }), async (_, job) => (stopped.includes(job) ? STOPPED_THERE : RUNNING));
+  let sent = '';
+  // Registered after the fake, so it answers the upload first: the upload is still on the way, so no id has come back.
+  await page.route('http://127.0.0.1:8780/transcribe', (route) => void (sent = route.request().postData() ?? ''));
+  stopped = await stopsAt(page);
+
+  await page.goto('#/lecture');
+  await page.getByLabel('Lecture file', { exact: true }).setInputFiles(LECTURE_FILE);
+  await page.getByRole('button', { name: 'Start: transcribe on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Sending the file to the Companion…' })).toBeVisible();
+  await expect.poll(() => sent).toContain('name="file"');
+  await page.getByRole('button', { name: 'Stop the transcription on this computer' }).click();
+
+  const named = /name="id"\r\n\r\n([^\r\n]+)/.exec(sent)?.[1];
+  expect(named).toMatch(/^[0-9a-f-]{36}$/);
+  await expect.poll(() => stopped).toEqual([named]);
+  await expect(page.getByRole('status').filter({ hasText: STOPPED_HERE })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('the Stopped line goes once the screen moves on to another lecture', async ({ page }) => {
+  await connect(page);
+  let stopped: string[] = [];
+  await fakeCompanion(page, () => ({ id: 'job1' }), async (_, job) => (stopped.includes(job) ? STOPPED_THERE : RUNNING));
+  stopped = await stopsAt(page);
+  await page.route('https://www.youtube.com/oembed**', (route) => route.fulfill({ json: { title: 'CVS EP.1 Physiology', author_name: 'Academic MDCU82' }, headers: CORS }));
+  await page.route('https://www.youtube.com/iframe_api', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `window.YT = { Player: function (el, opts) { this.getDuration = function () { return 1500; }; this.destroy = function () {};
+  var self = this; setTimeout(function () { opts.events.onReady({ target: self }); }, 0); } };
+window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady();`,
+    }),
+  );
+
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Stop the transcription on this computer' }).click();
+  await expect.poll(() => stopped).toEqual(['job1']);
+  await expect(page.getByRole('status').filter({ hasText: STOPPED_HERE })).toBeVisible({ timeout: 10_000 });
+
+  await page.getByLabel('YouTube link').fill('https://youtu.be/QYNaUkXtS-E');
+  await page.getByRole('button', { name: 'Check link' }).click();
+  await expect(page.getByText('CVS EP.1 Physiology · Academic MDCU82')).toBeVisible();
+  await expect(page.getByText(STOPPED_HERE)).toHaveCount(0);
 });
 
 test('shows the Companion’s plain message as it is when a link cannot be read', async ({ page }) => {
