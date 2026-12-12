@@ -186,7 +186,7 @@ test('Stop ends a fetch and transcription at the Knowsis App too, says it is sto
 });
 
 const CANNOT_STOP =
-  'Stopped on this screen only: this Knowsis App cannot stop a transcription it has started. It goes on transcribing on this computer to the end, unless you close the Knowsis App; nothing from it is analysed. Knowsis App 0.1.2 and later can stop one: download the newest for Windows.';
+  'Stopped on this screen only: this Knowsis App cannot stop a transcription it has started. It goes on transcribing on this computer to the end, unless you close the Knowsis App; nothing from it is analysed. Knowsis App 0.1.2 and later can stop one.';
 
 test('with a Knowsis App that cannot stop, Stop says so at once, frees Start and analyses nothing', async ({ page }) => {
   await connect(page);
@@ -215,8 +215,8 @@ test('with a Knowsis App that cannot stop, Stop says so at once, frees Start and
 
   // At once, while the App still says it is running: not "Stopping…" until the App's transcription ends minutes later.
   const told = page.getByRole('status').filter({ hasText: 'cannot stop a transcription' });
-  await expect(told).toHaveText(CANNOT_STOP, { timeout: 3_000 });
-  await expect(told.getByRole('link', { name: 'download the newest for Windows' })).toHaveAttribute('href', 'https://github.com/kaopunnawit/knowsis/releases/latest/download/KnowsisApp.exe');
+  await expect(told).toContainText(CANNOT_STOP, { timeout: 3_000 });
+  await expect(told.getByRole('link')).toHaveAttribute('href', /^https:\/\/github\.com\/kaopunnawit\/knowsis\//);
   expect(stops).toEqual(['job1']);
   await expect(page.getByText(STOPPED_HERE)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: /^(Downloading|Stopping)/ })).toHaveCount(0);

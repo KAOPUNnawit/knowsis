@@ -91,5 +91,3 @@ export function status(provider: TestableProvider) {
   if (t && !t.ok) return { cls: 'v v-bad', text: 'Not working' };
   return connected(provider) ? { cls: 'tag', text: 'Saved, not tested' } : { cls: 'tag', text: 'Not connected' };
 }
-
-export const FIRST_RUN = 'The first time, Windows asks before it runs: choose More info, then Run anyway.';

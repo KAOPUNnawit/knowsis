@@ -13,10 +13,10 @@ import type { Role } from '@knowsis/core';
 import { computed, reactive, watch } from 'vue';
 import LocalReport from '../components/LocalReport.vue';
 import { AUTOMATIC, ai, asking, choosePreset, preset, roles } from '../ai.ts';
-import { APP_DOWNLOAD } from '../brand.ts';
+import { APP_DOWNLOAD } from '../app-download.ts';
 import { plan, readPlan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
 import { local } from '../companion.ts';
-import { FIRST_RUN, KEY_ROWS, type KeyProvider, connected, drafts, editing, remove, report, save, saveLocal, setup, status, test, tests } from '../connections.ts';
+import { KEY_ROWS, type KeyProvider, connected, drafts, editing, remove, report, save, saveLocal, setup, status, test, tests } from '../connections.ts';
 import { judge, judging, signIn, signOut } from '../judge.ts';
 import { PROFILES, profileId } from '../profiles.ts';
 import { TOKEN_URL, githubLogin, publishing } from '../publish.ts';
@@ -114,7 +114,7 @@ const planStatus = computed(() =>
         : plan.usable ? { cls: 'v v-ok', text: 'Connected' } : { cls: 'v v-bad', text: 'No plan usage' },
 );
 
-const NO_APP = `The Knowsis App is not running on this computer. Download it for Windows and open it, then reload this page. ${FIRST_RUN}`;
+const NO_APP = `The Knowsis App is not running on this computer. ${APP_DOWNLOAD.words}, then reload this page. ${APP_DOWNLOAD.firstRun}`;
 
 // The question of how to connect an AI (#399) is App.vue's, which also asks it on arrival and for ?connect (#411).
 const ask = () => (asking.value = true);
@@ -287,7 +287,7 @@ const ask = () => (asking.value = true);
             <span v-if="local.checked && !local.version" class="meta">{{ NO_APP }}</span>
           </div>
           <span :class="planStatus.cls">{{ planStatus.text }}</span>
-          <a v-if="local.checked && !local.version" class="btn" :href="APP_DOWNLOAD">Download the Knowsis App</a>
+          <a v-if="local.checked && !local.version" class="btn" :href="APP_DOWNLOAD.href">{{ APP_DOWNLOAD.button }}</a>
           <button v-if="plan.state === 'in'" class="btn" type="button" aria-label="Sign out of ChatGPT" @click="signOutPlan">Sign out</button>
           <button v-else class="btn" type="button" :disabled="!local.version || plan.state === 'waiting'" @click="signInPlan">Continue with ChatGPT</button>
         </div>
