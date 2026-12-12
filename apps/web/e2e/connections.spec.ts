@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test } from './fixtures.ts';
+import { CORS, test } from './fixtures.ts';
 
 const KEY = 'sk-ant-e2e-test-Z9Y8';
 
@@ -35,6 +35,37 @@ test('adds an Anthropic key, tests it and keeps the key out of URLs and the cons
   expect([...keySentTo]).toEqual(['api.anthropic.com']);
   expect(printed.join('\n')).not.toContain(KEY);
   expect(page.url()).not.toContain(KEY);
+});
+
+test('a key removed while its test runs stays not connected when the test answers (#430)', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((go) => (answer = go));
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    await held;
+    await route.fulfill({
+      json: {
+        id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5',
+        content: [{ type: 'text', text: 'OK' }], stop_reason: 'end_turn', stop_details: null,
+        usage: { input_tokens: 9, output_tokens: 1 },
+      },
+      headers: CORS,
+    });
+  });
+  await page.goto('#/connections');
+  const anthropic = page.locator('.row', { hasText: 'Anthropic' });
+  await anthropic.getByRole('button', { name: 'Add key' }).click();
+  await anthropic.getByLabel('Anthropic API key').fill(KEY);
+  await anthropic.getByRole('button', { name: 'Save and test' }).click();
+  await expect(anthropic.getByText('Testing…')).toBeVisible();
+  await anthropic.getByRole('button', { name: 'Remove key' }).click();
+
+  const answered = page.waitForResponse('https://api.anthropic.com/**');
+  answer();
+  await answered;
+  await page.waitForTimeout(500);
+  await expect(anthropic.getByText('Not connected')).toBeVisible();
+  await expect(anthropic.getByText(/answered in/)).toBeHidden();
+  await expect(anthropic.getByRole('button', { name: 'Add key' })).toBeVisible();
 });
 
 test('shows the Roles of each Preset and warns when writer and verifier share a family', async ({ page }) => {
