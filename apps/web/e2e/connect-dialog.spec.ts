@@ -118,6 +118,33 @@ test('a key that works while the chosen Preset still names another provider says
   await expect(dialog(page).locator('.done')).toHaveText('Connected, but your Roles also run on Google Gemini, which is not connected. Close this and connect it, or pick another Preset.');
 });
 
+test('a model server that lacks the Fully local Preset’s models connects, but neither the dialog nor Home says a handout can be made (#420)', async ({ page }) => {
+  await noCompanion(page);
+  await page.addInitScript(() => localStorage.getItem('synapse.ai') ?? localStorage.setItem('synapse.ai', JSON.stringify({ preset: 'local' })));
+  // The server lists one model, which the Preset does not use, and that model answers the connection test.
+  await page.route('http://localhost:11434/**', (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/v1/models') return route.fulfill({ json: { data: [{ id: 'llama3.2:1b' }] }, headers: CORS });
+    if (pathname === '/api/ps') return route.fulfill({ json: { models: [{ name: 'llama3.2:1b', context_length: 32_768 }] }, headers: CORS });
+    const reply = { id: 'c1', object: 'chat.completion', created: 1, model: 'llama3.2:1b', choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
+    return route.fulfill({ json: reply, headers: CORS });
+  });
+  await page.goto('#/connections');
+  await page.getByRole('button', { name: 'Choose how to connect' }).click();
+  await dialog(page).getByRole('button', { name: /^Models on your computer/ }).click();
+  await dialog(page).getByRole('button', { name: 'Save and test' }).click();
+  await expect(dialog(page).getByText(/llama3\.2:1b answered in/)).toBeVisible();
+  // The download steps are listed once, and the done line names the same models.
+  await expect(dialog(page).locator('code')).toHaveText(['ollama pull gpt-oss:20b', 'ollama pull gemma4:12b', 'ollama pull qwen3.6:27b']);
+  await expect(dialog(page).locator('.done')).toHaveText('Connected, but your Roles use gpt-oss:20b, gemma4:12b and qwen3.6:27b, which your local model server did not list. Download them, or close this and pick another Preset.');
+
+  await page.goto('#/');
+  const status = page.locator('.hero .status');
+  await expect(status).toContainText(/One more step\s*Your Roles use gpt-oss:20b, gemma4:12b and qwen3\.6:27b, which your local model server did not list\. Download them or pick another Preset\./);
+  await expect(status).not.toContainText('Ready');
+  await expect(page.locator('.hero .try')).toHaveCount(0);
+});
+
 test('the local way says what it needs before the person commits, and says when no model server answers', async ({ page }) => {
   await noCompanion(page);
   await page.route('http://localhost:11434/**', (route) => route.abort('connectionrefused'));
