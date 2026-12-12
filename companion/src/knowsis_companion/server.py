@@ -7,12 +7,15 @@ file on this computer. It answers only to this computer's own names, so a domain
 
 from __future__ import annotations
 
+import atexit
+import contextlib
 import gc
 import html
 import logging
 import os
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -50,14 +53,17 @@ def default_transcriber(source: Path, opts: AsrOptions, progress: Callable[[floa
     from .asr import transcribe
     from .audio import extract_wav  # PyAV; imported here so health and capabilities work without it
 
-    with tempfile.TemporaryDirectory(prefix="knowsis-companion-") as tmp:
-        wav = Path(tmp) / "audio.wav"
+    folder = folder_for(opts.stop or threading.Event(), "knowsis-companion-")
+    try:
+        wav = folder / "audio.wav"
         progress(0.0, "Extracting audio")
         try:
             extract_wav(source, wav)
         except ValueError as error:  # PyAV's own read errors are ValueErrors too
             raise SourceError(NO_AUDIO) from error
         return transcribe(wav, opts, progress)
+    finally:
+        done_with(folder)
 
 
 @dataclass
@@ -100,6 +106,52 @@ def remove(folder: Path, waits: tuple[float, ...] = (0.2, 1, 3, 10)) -> None:
             time.sleep(wait)
 
 
+# The folders of running transcriptions (an upload or download, and the audio taken from it), with each one's stop.
+# Its end or the Companion's removes them (#436): whichever takes a folder out of here first, so either may come twice.
+in_use: dict[Path, threading.Event] = {}
+
+
+def folder_for(stop: threading.Event, prefix: str) -> Path:
+    folder = Path(tempfile.mkdtemp(prefix=prefix))
+    in_use[folder] = stop
+    return folder
+
+
+def done_with(folder: Path) -> None:
+    if in_use.pop(folder, None) is not None:
+        remove(folder)
+
+
+def end_transcriptions() -> None:
+    """Stops the transcriptions still running and removes their folders: their threads are daemons, which end with the
+    process before they could. Each folder is taken out before its transcription stops, so that thread never starts a
+    removal the process then cuts short."""
+    taken = []
+    for folder in list(in_use):
+        if (stop := in_use.pop(folder, None)) is not None:
+            stop.set()  # so it lets go of its files, which Windows deletes only once closed
+            taken.append(folder)
+    for folder in taken:
+        remove(folder, waits=(0.2, 1))  # a person who quits is waiting, and Windows ends a closed console's process in about 5 seconds
+
+
+atexit.register(end_transcriptions)  # Quit, the Mac App's close button, Ctrl+C
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    end_transcriptions()  # kill and Ctrl+Break end the process right after the server's shutdown, with no exit
+
+
+def console_closed(event: int) -> bool:
+    """Windows calls this on a thread of its own when the console window closes (how the Knowsis App is quit there),
+    or at sign-out or shut-down, and ends the process as soon as it returns, before Python's signal handler or exit."""
+    if event in (2, 5, 6):  # CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT
+        end_transcriptions()
+    return False  # Python's own handler, then Windows, go on as before
+
+
 def save(upload: BinaryIO, to: Path) -> None:
     with to.open("wb") as out:
         shutil.copyfileobj(upload, out)
@@ -131,7 +183,7 @@ FETCH_SHARE = 0.2
 
 
 def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher = sources.fetch, chatgpt: ChatGPT | None = None, port: int = PORT) -> FastAPI:
-    app = FastAPI(title="Knowsis Companion", version=__version__)
+    app = FastAPI(title="Knowsis Companion", version=__version__, lifespan=lifespan)
     # OpenAI sends the browser back to 127.0.0.1 by number, never to "localhost".
     signin = chatgpt or ChatGPT(f"http://127.0.0.1:{port}/auth/callback")
     logging.getLogger("uvicorn.access").addFilter(HIDE_SIGN_IN_CODE)
@@ -196,7 +248,7 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
             ended = ("stopped", "Stopped by you.") if job.stop.is_set() else ("error", str(error) or error.__class__.__name__)
         # Here, once no traceback holds the downloader's files, and before the job says it ended, so an end leaves nothing.
         if cleanup:
-            remove(cleanup)
+            done_with(cleanup)
         job.status, job.message = ended
 
     @app.post("/transcribe")
@@ -218,9 +270,9 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
             raise HTTPException(400, f"Unknown backend {backend}.")
         if browser and browser not in BROWSERS:
             raise HTTPException(400, f"Unknown browser {browser}.")
-        cleanup = None
+        job, cleanup = Job(), None
         if file is not None:
-            cleanup = Path(tempfile.mkdtemp(prefix="knowsis-upload-"))
+            cleanup = folder_for(job.stop, "knowsis-upload-")
             source = cleanup / Path(file.filename or "lecture").name
         elif path:
             if request.headers.get("origin"):
@@ -233,13 +285,13 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
                 source = sources.classify(link)
             except SourceError as error:
                 raise HTTPException(400, str(error)) from None
-            cleanup = Path(tempfile.mkdtemp(prefix="knowsis-link-"))
+            cleanup = folder_for(job.stop, "knowsis-link-")
         else:
             raise HTTPException(400, "Send a file, a path or a link.")
-        job_id, job = id or uuid.uuid4().hex[:12], Job()
+        job_id = id or uuid.uuid4().hex[:12]
         if (known := jobs.setdefault(job_id, job)) is not job:
             if cleanup:
-                remove(cleanup)
+                done_with(cleanup)
             if known.early:  # the Studio stopped it before it came, so it never runs, and its id is now taken
                 known.early = False
                 return {"id": job_id}
@@ -249,7 +301,7 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
                 await run_in_threadpool(save, file.file, source)
             except BaseException:
                 del jobs[job_id]
-                remove(cleanup)
+                done_with(cleanup)
                 raise
         opts = AsrOptions(backend=backend, model=model, language=language, prompt=prompt, stop=job.stop)
         threading.Thread(target=run, args=(job, source, opts, cleanup, browser), daemon=True).start()
@@ -343,4 +395,11 @@ def serve(host: str = "127.0.0.1", port: int = PORT) -> None:
 
     if host not in ("127.0.0.1", "localhost", "::1"):
         raise SystemExit("The Companion only listens on this computer (127.0.0.1).")
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        global CONSOLE_HANDLER  # kept for as long as the process lives, since Windows may call it until the end
+        CONSOLE_HANDLER = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)(console_closed)
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(CONSOLE_HANDLER, True)
     uvicorn.run(create_app(port=port), host=host, port=port, log_level="info")
