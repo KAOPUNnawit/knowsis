@@ -4,8 +4,10 @@ import { type Library, type Workspace, codeTurn, newWorkspace, openTemplate, pre
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import MadeWith from '../components/MadeWith.vue';
 import PublishDialog from '../components/PublishDialog.vue';
+import RunControls from '../components/RunControls.vue';
 import { CONNECT, anyConnection, gateway, roles } from '../ai.ts';
 import { download } from '../files.ts';
+import { SAYS } from '../halt-words.ts';
 import { listWorkspaces, saveWorkspace } from '../jobs.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 import { TEMPLATES, type TemplateCard, loadTemplate } from '../templates.ts';
@@ -14,6 +16,9 @@ const saved = ref<Workspace[]>([]);
 const ws = ref<Workspace>();
 const message = ref('');
 const busy = ref(false);
+// The coder turn in flight, which Stop gives up; `stopped` is set when the person presses it, until the next turn.
+const turn = ref<AbortController>();
+const stopped = ref(false);
 const error = ref<string>();
 const frame = ref<HTMLIFrameElement>();
 // A new key remounts the preview, so it reloads after every coder turn even when the document is unchanged.
@@ -71,19 +76,31 @@ async function send() {
   acted = true;
   busy.value = true;
   error.value = undefined;
+  stopped.value = false;
+  const halt = (turn.value = new AbortController());
   try {
     const current = ws.value ?? newWorkspace(newId(), text.slice(0, 60));
-    const { workspace, problems } = await codeTurn(await gateway(), current, text, library);
+    const { workspace, problems } = await codeTurn(await gateway(), current, text, library, halt.signal);
+    // Past this point the reply is being kept, so there is nothing left to stop.
+    turn.value = undefined;
     if (problems.length) {
       error.value = `The coder broke the rules for a site twice, so nothing changed. Try again or reword it.\n${problems.join('\n')}`;
       return;
     }
     await adopt(workspace, '');
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    // A provider words a cancelled call its own way; the Stop is why it ended, and it is no error.
+    if (!halt.signal.aborted) error.value = e instanceof Error ? e.message : String(e);
   } finally {
     busy.value = false;
+    turn.value = undefined;
   }
+}
+
+function stop() {
+  if (!turn.value) return;
+  stopped.value = true;
+  turn.value.abort();
 }
 
 // A template opens as a new site with its message in the chat box, for the person to edit and send.
@@ -114,12 +131,14 @@ function open(id: string) {
   running.value = false;
   loads.value++;
   error.value = undefined;
+  stopped.value = false;
 }
 
 function start() {
   ws.value = undefined;
   message.value = '';
   error.value = undefined;
+  stopped.value = false;
 }
 
 // The published files are the workspace's own, with an import map in place of the preview's bridge and policy.
@@ -234,7 +253,11 @@ const canCode = computed(() => anyConnection.value && !!roles.value.coder);
             <span>Describe the site or the change</span>
             <textarea v-model="message" class="select" rows="3" :disabled="busy" required></textarea>
           </label>
-          <div class="actions"><button class="btn btn-primary" type="submit" :disabled="busy || !canCode">{{ busy ? 'Writing the site…' : 'Send' }}</button></div>
+          <div class="actions">
+            <button class="btn btn-primary" type="submit" :disabled="busy || !canCode">{{ busy ? 'Writing the site…' : 'Send' }}</button>
+            <!-- Stop only: a turn that is given up has nothing to take up again, so there is no Pause or Continue. -->
+            <RunControls name="the coder" :turn="{ running: Boolean(turn), why: stopped ? 'stop' : undefined }" stop-only :says="SAYS.coder" @stop="stop" />
+          </div>
         </form>
       </section>
 
