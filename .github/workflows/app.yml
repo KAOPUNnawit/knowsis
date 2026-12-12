@@ -78,7 +78,9 @@ jobs:
           # A stand-in for open, first on the App's PATH, writes down what the App asks for, then asks the real open.
           # With MISSING set, it asks for a browser that is not on this Mac instead, as on a Mac without that browser.
           mkdir bin && printf '#!/bin/sh\necho "$*" >> "%s/opened.txt"\n[ "$1" = -b ] && set -- -b "$MISSING$2" "$3"\nexec /usr/bin/open "$@"\n' "$PWD" > bin/open && chmod +x bin/open
-          # Chrome as on a Mac where it has run before, with no first-run screens over the Studio.
+          # Chrome as on a Mac where it has been opened before: Homebrew's download flag makes macOS ask "Are you sure
+          # you want to open it?" on a first open, and open waits for the answer; and no first-run screens.
+          sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"
           mkdir -p "$HOME/Library/Application Support/Google/Chrome" && touch "$HOME/Library/Application Support/Google/Chrome/First Run"
       # Started from / as the Finder starts it. Each check ends when the App has ended and nothing listens on its port.
       - name: Opened with no arguments, it serves beside its window, opens the Studio in Chrome and not in Safari, and its close button stops it
