@@ -952,9 +952,33 @@ describe('downloading a model through Ollama', () => {
     await expect(pullModel('http://localhost:11434/v1', 'nope:1b', () => undefined, stream([line({ error: 'pull model manifest: file does not exist' })], 500))).rejects.toThrow(
       'Ollama did not download nope:1b: pull model manifest: file does not exist',
     );
+    await expect(pullModel('http://localhost:11434/v1', 'gpt-oss:20b', () => undefined, stream([line({ status: 'pulling manifest' }), line({ error: 'max retries exceeded' })]))).rejects.toThrow(
+      'Ollama did not download gpt-oss:20b: max retries exceeded',
+    );
     await expect(pullModel('http://localhost:11434/v1', 'gpt-oss:20b', () => undefined, stream([line({ status: 'pulling a', digest: 'sha256:a', total: 9, completed: 1 })]))).rejects.toThrow(
       'stopped before Ollama said it was ready',
     );
+  });
+
+  it('says so in plain words when the connection to Ollama breaks partway through', async () => {
+    const lines = [line({ status: 'pulling a', digest: 'sha256:a', total: 9, completed: 1 })];
+    // Ollama quits after one line, and the read fails with the browser's own words.
+    const broken = (async () =>
+      new Response(
+        new ReadableStream({
+          pull: async (c) => {
+            const next = lines.shift();
+            if (next) return c.enqueue(new TextEncoder().encode(next));
+            await new Promise((r) => setTimeout(r, 0));
+            throw new TypeError('network error');
+          },
+        }),
+      )) as unknown as typeof fetch;
+    const seen: Array<[number, number]> = [];
+    await expect(pullModel('http://localhost:11434/v1', 'gpt-oss:20b', (done, total) => seen.push([done, total]), broken)).rejects.toThrow(
+      'The download of gpt-oss:20b stopped: Knowsis lost its connection to Ollama. Check that Ollama is still running, then press Download to try again.',
+    );
+    expect(seen).toEqual([[1, 9]]);
   });
 });
 
@@ -968,6 +992,7 @@ describe('downloading from a server that is not Ollama', () => {
     ['a server of its own shape that answers 200', JSON.stringify({ detail: 'x' }), 200],
     ['a line of JSON that is null', 'null', 200],
     ['a line of JSON that is a number', '42', 200],
+    ['LM Studio, which answers 200 with an error of its own', JSON.stringify({ error: 'Unexpected endpoint or method. (POST /api/pull)' }), 200],
   ])('says the server did not answer as Ollama does: %s', async (_, body, status) => {
     await expect(pullModel('http://localhost:1234/v1', 'gpt-oss:20b', () => undefined, answer(body, status))).rejects.toThrow(`did not answer as Ollama does (HTTP ${status})`);
   });

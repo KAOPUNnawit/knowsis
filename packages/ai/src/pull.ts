@@ -30,7 +30,9 @@ export async function pullModel(
     // `null` or a number is JSON too, but never a line of Ollama's.
     if (!event || typeof event !== 'object') throw notOllama;
     if (typeof event.status === 'string') ollama = true;
-    if (typeof event.error === 'string') throw new Error(`Ollama did not download ${model}: ${event.error}`);
+    // Ollama's first error comes with a failing HTTP status, a later one after its own lines. LM Studio answers 200 with
+    // an `error` of its own, which is not Ollama's.
+    if (typeof event.error === 'string' && (!response.ok || ollama)) throw new Error(`Ollama did not download ${model}: ${event.error}`);
     if (event.error !== undefined || (!response.ok && !event.status)) throw notOllama;
     if (event.digest && event.total) {
       layers.set(event.digest, { done: event.completed ?? 0, total: event.total });
@@ -40,8 +42,13 @@ export async function pullModel(
     if (event.status === 'success') ready = true;
   };
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  // A stream that breaks partway, as when Ollama quits, fails with the browser's own words, such as "network error".
+  const next = () =>
+    reader.read().catch(() => {
+      throw new Error(`The download of ${model} stopped: Knowsis lost its connection to Ollama. Check that Ollama is still running, then press Download to try again.`);
+    });
   let rest = '';
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+  for (let chunk = await next(); !chunk.done; chunk = await next()) {
     const lines = (rest + chunk.value).split('\n');
     rest = lines.pop()!;
     lines.forEach(read);
