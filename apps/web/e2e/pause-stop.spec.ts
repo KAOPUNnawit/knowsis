@@ -189,7 +189,8 @@ test("from Home and Recent, a running Job of a batch opens its own screen with P
   await connect(page);
   const queued = (id: string, title: string, minute: number) => stored('handout', id, { title, batch: 'b-1', createdAt: `2026-12-11T10:0${minute}:00.000Z` });
   await seed(page, [queued('h-1', 'lecture-01', 1), queued('h-2', 'lecture-02', 2)]);
-  await go(page, '#/library');
+  // The Library read its Jobs before the seed stored them.
+  await page.reload();
   await page.locator('.row').filter({ hasText: 'Batch of 2 handouts' }).getByRole('button', { name: 'Resume the batch' }).click();
   await expect.poll(() => models.asked).toBe(1);
 
