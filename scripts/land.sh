@@ -12,7 +12,8 @@ for arg in "$@"; do
   head=$(gh pr view $n --repo $R --json headRefOid --jq .headRefOid)
   [ "${head:0:${#want}}" = "$want" ] || { echo "#$n head is ${head:0:7}, not the verified $want"; exit 1; }
   for i in $(seq 1 60); do
-    b=$(gh pr checks $n --repo $R --json bucket --jq '[.[].bucket] | unique | join(",")' 2>/dev/null)
+    # A check that did not apply, such as the release job on a PR that is not a tag, is "skipping": neither a wait nor a failure.
+    b=$(gh pr checks $n --repo $R --json bucket --jq '[.[].bucket | select(. != "skipping")] | unique | join(",")' 2>/dev/null)
     case "$b" in pass) break;; *fail*) echo "#$n CHECKS FAILED ($b) at ${head:0:7}"; exit 1;; esac
     sleep 20
   done
