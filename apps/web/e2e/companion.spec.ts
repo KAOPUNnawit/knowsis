@@ -185,6 +185,50 @@ test('Stop ends a fetch and transcription at the Knowsis App too, says it is sto
   await expect(page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' })).toBeEnabled();
 });
 
+const CANNOT_STOP =
+  'Stopped on this screen only: this Knowsis App cannot stop a transcription it has started. It goes on transcribing on this computer to the end, unless you close the Knowsis App; nothing from it is analysed. Knowsis App 0.1.2 and later can stop one: download the newest for Windows.';
+
+test('with a Knowsis App that cannot stop, Stop says so at once, frees Start and analyses nothing', async ({ page }) => {
+  await connect(page);
+  const polled: string[] = [];
+  await fakeCompanion(page, () => ({ id: 'job1' }), async (_, job) => {
+    polled.push(job);
+    return RUNNING;
+  });
+  // Knowsis App 0.1.1 has no stop route: FastAPI answers 404 in its own words, and the App transcribes on to the end.
+  const stops: string[] = [];
+  await page.route('http://127.0.0.1:8780/transcribe/*/stop', (route) => {
+    stops.push(new URL(route.request().url()).pathname.split('/')[2]!);
+    return route.fulfill({ status: 404, json: { detail: 'Not Found' }, headers: CORS });
+  });
+  const asked: string[] = [];
+  await page.route('https://api.anthropic.com/**', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ json: claudeJson(ANALYSIS), headers: CORS });
+  });
+
+  await page.goto('#/lecture');
+  await page.getByLabel('YouTube link').fill(DRIVE);
+  await page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' }).click();
+  await expect(page.getByRole('heading', { name: 'Downloading from Google Drive: 50%' })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Stop the transcription on this computer' }).click();
+
+  // At once, while the App still says it is running: not "Stopping…" until the App's transcription ends minutes later.
+  const told = page.getByRole('status').filter({ hasText: 'cannot stop a transcription' });
+  await expect(told).toHaveText(CANNOT_STOP, { timeout: 3_000 });
+  await expect(told.getByRole('link', { name: 'download the newest for Windows' })).toHaveAttribute('href', 'https://github.com/kaopunnawit/knowsis/releases/latest/download/KnowsisApp.exe');
+  expect(stops).toEqual(['job1']);
+  await expect(page.getByText(STOPPED_HERE)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /^(Downloading|Stopping)/ })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start: fetch and transcribe on this computer' })).toBeEnabled();
+  const polls = polled.length;
+  await page.waitForTimeout(3_000);
+  expect(polled).toHaveLength(polls);
+  expect(asked).toEqual([]);
+  await expect(page.locator('.tx-line')).toHaveCount(0);
+});
+
 test('a lecture file is transcribed once however often Start is pressed, and after Stop nothing is polled or analysed', async ({ page }) => {
   await connect(page);
   const polled: string[] = [];
