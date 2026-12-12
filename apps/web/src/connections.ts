@@ -17,7 +17,9 @@ export const KEY_ROWS: Array<{ provider: KeyProvider; blurb: string; keysAt: str
   { provider: 'openrouter', blurb: 'One key for many models, some free', keysAt: 'https://openrouter.ai/settings/keys' },
 ];
 
-export const drafts = reactive<Record<string, string>>({ local: ai.connections.local?.baseURL ?? 'http://localhost:11434/v1' });
+/** Ollama's own address on this computer, which the local field starts with. */
+export const OLLAMA_ADDRESS = 'http://localhost:11434/v1';
+export const drafts = reactive<Record<string, string>>({ local: ai.connections.local?.baseURL ?? OLLAMA_ADDRESS });
 export const editing = ref<string | null>(null);
 export const tests = reactive<Partial<Record<TestableProvider, ConnectionTest | 'testing'>>>({});
 
@@ -46,7 +48,7 @@ export async function saveLocal() {
   try {
     new URL(address);
   } catch {
-    tests.local = { ok: false, problem: 'unknown', message: 'That address is not a web address. Try http://localhost:11434/v1' };
+    tests.local = { ok: false, problem: 'unknown', message: `That address is not a web address. Try ${OLLAMA_ADDRESS}` };
     return;
   }
   ai.connections.local = { baseURL: address };

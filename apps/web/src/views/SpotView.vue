@@ -8,10 +8,10 @@ import RunProgress from '../components/RunProgress.vue';
 import { errorText } from '../errors.ts';
 import { printSpotTest } from '../files.ts';
 import { SAYS } from '../halt-words.ts';
-import { fileBytes, listSpots, opened, putFile, saveSpot, showing, updateJob } from '../jobs.ts';
+import { discardFiles, fileBytes, listSpots, opened, putFile, saveSpot, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { renderPdf } from '../pdf.ts';
-import { followRun, haltRun, halting, runOnce } from '../runs.ts';
+import { followRun, haltRun, halting, newRun, readDone, runOnce } from '../runs.ts';
 import { readSpotPdf, spotHtml, spotPrintLock, spotTitle } from '../spots.ts';
 import { stoppedByYou } from '../status.ts';
 
@@ -32,6 +32,8 @@ const title = ref('');
 const course = ref('');
 const chapters = ref('');
 const key = ref<File>();
+/** The new spot test this screen is reading, or last read; Stop ends the read. */
+const reading = ref<string>();
 const handouts = ref<File[]>([]);
 const busy = ref<string>();
 const progress = ref(0);
@@ -82,9 +84,11 @@ async function start() {
   acted = true;
   error.value = readNote.value = undefined;
   const id = `s-${Date.now().toString(36)}`;
+  const read = newRun(id, 'spot', 'Reading the key…');
+  reading.value = id;
   try {
     busy.value = `Reading ${key.value.name}`;
-    const { stations, unread } = await readSpotPdf(new Uint8Array(await key.value.arrayBuffer()));
+    const { stations, unread } = await readSpotPdf(new Uint8Array(await key.value.arrayBuffer()), read.halt?.signal);
     readNote.value = `Read ${stations.length} station${stations.length === 1 ? '' : 's'} of the key.${unread.length ? ` Could not read page${unread.length === 1 ? '' : 's'} ${unread.join(', ')}; ${unread.length === 1 ? 'it is' : 'they are'} left out and listed for you to decide.` : ''}`;
     const input = { title: title.value.trim(), course: course.value.trim(), chapters: names, stations: stations.map(({ page, items }) => ({ page, items })), unread };
     // Refuses a key with nothing to print before any handout is rendered.
@@ -95,7 +99,7 @@ async function start() {
       const pages = await renderPdf(new Uint8Array(await file.arrayBuffer()), (done, total) => {
         busy.value = `Rendering ${file.name}: page ${done} of ${total}`;
         progress.value = done / total;
-      });
+      }, read.halt?.signal);
       for (const p of pages) {
         await putFile(`full:${id}:${sourceId}:${p.info.page}`, p.full);
         await putFile(`view:${id}:${sourceId}:${p.info.page}`, p.view);
@@ -103,6 +107,7 @@ async function start() {
       sources.push({ id: sourceId, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) });
     }
     for (const s of stations) await putFile(`photo:${id}:${s.page}`, s.photo);
+    readDone(read);
     job.value = newSpotJob(id, { ...input, sources });
     starting.value = false;
     key.value = undefined;
@@ -110,8 +115,13 @@ async function start() {
     await saveSpot(job.value);
     await run();
   } catch (e) {
-    error.value = errorText(e, 'Reading the key');
+    // A read the person stopped made no Job, and its files go.
+    if (read.halt?.signal.aborted) {
+      await discardFiles(id);
+      readNote.value = undefined;
+    } else error.value = errorText(e, 'Reading the key');
     busy.value = undefined;
+    read.step = undefined;
   }
 }
 
@@ -185,6 +195,7 @@ async function print() {
     <div class="actions">
       <button class="btn btn-primary" type="button" :disabled="!key || !handouts.length || !title.trim() || !course.trim() || !chapters.trim() || running" @click="start">Build the test</button>
       <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
+      <RunControls v-if="reading && reading !== job?.id" name="reading the files" :turn="halting(reading)" stop-only :says="SAYS.read" @stop="haltRun(reading!, 'stop')" />
     </div>
   </section>
 

@@ -2,11 +2,11 @@
 import { PROVIDERS } from '@knowsis/ai';
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import LocalReport from './LocalReport.vue';
-import { canWrite, missing, roles, stuck } from '../ai.ts';
+import { canWrite, missing, roles, stuck, unlisted } from '../ai.ts';
 import { APP_DOWNLOAD } from '../app-download.ts';
 import { plan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
 import { detectCompanion, local } from '../companion.ts';
-import { KEY_ROWS, type KeyProvider, drafts, report, save, saveLocal, setup, tests } from '../connections.ts';
+import { KEY_ROWS, type KeyProvider, OLLAMA_ADDRESS, drafts, report, save, saveLocal, setup, tests } from '../connections.ts';
 
 // `warn`: closing the question with nothing connected warns first, as it does until the tab chooses to look around.
 const props = defineProps<{ warn: boolean }>();
@@ -83,9 +83,11 @@ const planLine = computed(() => plan.note ?? (unplacedNote(roles.value) && 'Know
 const doneLine = computed(() =>
   missing.value.length
     ? `Connected, but your Roles also run on ${and(missing.value)}, which ${missing.value.length > 1 ? 'are' : 'is'} not connected. Close this and connect ${missing.value.length > 1 ? 'them' : 'it'}, or pick another Preset.`
-    : stuck.value.length
-      ? `Connected, but nothing you connected can fill the ${and(stuck.value)} yet. Close this and pick a model in the Roles table, or connect another AI.`
-      : 'Connected. Knowsis can make a handout now.',
+    : unlisted.value.length
+      ? `Connected, but your Roles use ${and(unlisted.value)}, which your local model server did not list. Download ${unlisted.value.length > 1 ? 'them' : 'it'}, or close this and pick another Preset.`
+      : stuck.value.length
+        ? `Connected, but nothing you connected can fill the ${and(stuck.value)} yet. Close this and pick a model in the Roles table, or connect another AI.`
+        : 'Connected. Knowsis can make a handout now.',
 );
 </script>
 
@@ -113,7 +115,7 @@ const doneLine = computed(() =>
           </div>
         </template>
         <form v-else-if="way.id === 'local'" @submit.prevent="saveLocal">
-          <p>Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow. The address filled in is Ollama’s. LM Studio uses a different one, so paste LM Studio’s own address instead.</p>
+          <p>Press Save and test to look for a model server on this computer, such as Ollama or LM Studio. If something is missing, the steps to set it up follow. Ollama’s address is {{ OLLAMA_ADDRESS }}. For LM Studio, paste LM Studio’s own address.</p>
           <label class="field">Model server address<input v-model="drafts.local" class="select mono" type="url" spellcheck="false" /></label>
           <div class="actions"><button class="btn" type="submit" :disabled="busy">Save and test</button></div>
           <LocalReport :report="report('local')" :setup="setup" />

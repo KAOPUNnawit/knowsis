@@ -28,13 +28,14 @@ export async function openPdf(bytes: Uint8Array) {
   return { task: pdfjs.getDocument({ data: bytes.slice(), cMapUrl: `${assets}cmaps/`, cMapPacked: true, standardFontDataUrl: `${assets}standard_fonts/` }) };
 }
 
-/** Renders every page of a lecture PDF to images and reads its text layer, one page at a time. */
-export async function renderPdf(bytes: Uint8Array, onPage: (done: number, total: number) => void): Promise<RenderedPage[]> {
+/** Renders every page of a lecture PDF to images and reads its text layer, one page at a time. When `signal` aborts, no further page is read. */
+export async function renderPdf(bytes: Uint8Array, onPage: (done: number, total: number) => void, signal?: AbortSignal): Promise<RenderedPage[]> {
   const { task } = await openPdf(bytes);
   const doc = await task.promise;
   const pages: RenderedPage[] = [];
   try {
     for (let n = 1; n <= doc.numPages; n++) {
+      signal?.throwIfAborted();
       const page = await doc.getPage(n);
       const base = page.getViewport({ scale: 1 });
       const viewport = page.getViewport({ scale: 1600 / base.width });

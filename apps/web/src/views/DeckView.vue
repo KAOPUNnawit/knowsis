@@ -15,12 +15,12 @@ import { checkDeckPdfName, deckPdfHtml, deckRepoName, deckSiteFiles, deckUrl } f
 import { errorText } from '../errors.ts';
 import { download, printDeckPdf } from '../files.ts';
 import { SAYS } from '../halt-words.ts';
-import { fileBytes, listDecks, opened, putFile, saveDeck, showing, updateJob } from '../jobs.ts';
+import { discardFiles, fileBytes, listDecks, opened, putFile, saveDeck, showing, updateJob } from '../jobs.ts';
 import { numbersLine } from '../numbers.ts';
 import { pickedPapers, readPaperFiles } from '../papers.ts';
 import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
-import { followRun, haltRun, halting, inHand, newRun, runOnce } from '../runs.ts';
+import { followRun, haltRun, halting, inHand, newRun, readDone, runOnce } from '../runs.ts';
 import { type Sample, loadSample } from '../samples.ts';
 import { stoppedByYou } from '../status.ts';
 
@@ -143,7 +143,7 @@ async function start(sample?: Sample) {
       const sourceId = `f${n + 1}`;
       read.step = `Reading ${file.name}`;
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const pages = await renderPdf(bytes, (done, total) => Object.assign(read, { step: `Rendering ${file.name}: page ${done} of ${total}`, fraction: done / total }));
+      const pages = await renderPdf(bytes, (done, total) => Object.assign(read, { step: `Rendering ${file.name}: page ${done} of ${total}`, fraction: done / total }), read.halt?.signal);
       await putFile(`pdf:${id}:${sourceId}`, bytes);
       for (const p of pages) {
         await putFile(`full:${id}:${sourceId}:${p.info.page}`, p.full);
@@ -151,7 +151,8 @@ async function start(sample?: Sample) {
       }
       sources.push({ id: sourceId, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) });
     }
-    const papers = await readPaperFiles(id, paperFiles.value, (text) => (read.step = text));
+    const papers = await readPaperFiles(id, paperFiles.value, (text) => (read.step = text), undefined, read.halt?.signal);
+    readDone(read);
     job.value = newDeckJob(id, sources, { course: name, brand: brand.value.trim() || 'Peer support', papers });
     starting.value = false;
     files.value = [];
@@ -162,7 +163,9 @@ async function start(sample?: Sample) {
     await saveDeck(job.value);
     await run();
   } catch (e) {
-    failed = read.error = errorText(e, 'Building the deck');
+    // A read the person stopped made no Job, and its files go.
+    if (read.halt?.signal.aborted) await discardFiles(id);
+    else failed = read.error = errorText(e, 'Building the deck');
   } finally {
     // The first turn has taken the run over by now, or never started: either way the read is over.
     read.step = undefined;
@@ -353,6 +356,7 @@ async function downloadZip() {
     <div class="actions">
       <button class="btn btn-primary" type="button" :disabled="!files.length || !course.trim() || running" @click="start()">Build the deck</button>
       <button v-if="job" class="btn btn-quiet" type="button" @click="starting = false">Cancel</button>
+      <RunControls v-if="reading && reading !== job?.id" name="reading the files" :turn="halting(reading)" stop-only :says="SAYS.read" @stop="haltRun(reading!, 'stop')" />
     </div>
   </section>
 

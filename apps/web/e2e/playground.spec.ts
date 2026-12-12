@@ -438,6 +438,45 @@ test('a site cannot be published while the coder is still changing it', async ({
   await expect(publish).toBeEnabled();
 });
 
+test('Stop on a coder turn gives the call up, says so, and leaves the site and the chat as they were, whatever the coder answers later', async ({ page }) => {
+  await connect(page);
+  const bodies = await fakeCoder(page, [{ write: counter('One'), summary: 'Made it.' }]);
+  await page.goto('#/playground');
+  await ask(page, 'Site one');
+  await expect(frameOf(page).getByRole('heading', { name: 'One' })).toBeVisible();
+
+  // The coder's next answer is held, and is a good one: Stop must keep it out.
+  let answer!: () => void;
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    bodies.push(route.request().postData() ?? '');
+    await held;
+    await route.fulfill({ json: claudeJson({ write: counter('Two'), remove: [], libraries: [], summary: 'Changed it.' }), headers: CORS }).catch(() => undefined);
+  });
+  await ask(page, 'Change it');
+  await expect(page.getByRole('button', { name: 'Writing the site…' })).toBeVisible();
+  // A turn has nothing to take up again where it stopped, so Stop is the only button.
+  await expect(page.getByRole('button', { name: 'Pause the coder' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Stop the coder' }).click();
+
+  const said = page.getByRole('status').filter({ hasText: /^Stopped/ });
+  await expect(said).toHaveText('Stopped. The coder’s reply is dropped, and the site and the chat are as they were.');
+  await expect(said).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  answer();
+  await expect(frameOf(page).getByRole('heading', { name: 'One' })).toBeVisible();
+  await expect(page.locator('.turns')).not.toContainText('Changed it.');
+  await expect(page.locator('.turns li')).toHaveCount(2);
+  await expect(page.getByLabel('Describe the site or the change')).toHaveValue('Change it');
+
+  // The person's words are still in the box, and the next turn runs as any other.
+  await page.reload();
+  await page.getByRole('button', { name: 'Run the site' }).click();
+  await expect(frameOf(page).getByRole('heading', { name: 'One' })).toBeVisible();
+  await expect(page.locator('.turns li')).toHaveCount(2);
+});
+
 for (const ends of ['built', 'failed'] as const) {
   test(`a publish left running while the person opens another site shows that it ${ends} on its own site only`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('synapse.github', 'github_pat_e2e_0123456789'));

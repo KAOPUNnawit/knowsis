@@ -7,12 +7,12 @@ import { DRAMAS } from './dramas.ts';
 import { errorText } from './errors.ts';
 import { current, live } from './handout-live.ts';
 import { pictures } from './job-zip.ts';
-import { fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob, updateJob } from './jobs.ts';
+import { discardFiles, fileBytes, fileUrl, listJobs, loadJob, putFile, saveJob, updateJob } from './jobs.ts';
 import { measureHandout } from './measure.ts';
 import { notifyBlockEnded, notifyRunEnded } from './notify.ts';
 import { readPaperFiles } from './papers.ts';
 import { renderPdf } from './pdf.ts';
-import { type Halt, haltRun, tryLock, unstopped } from './runs.ts';
+import { type Halt, haltRun, readDone, tryLock, unstopped } from './runs.ts';
 import { type Sample, loadSample } from './samples.ts';
 import { stoppedByYou } from './status.ts';
 
@@ -38,42 +38,49 @@ export type Progress = (text: string, fraction?: number) => void;
 
 type HandoutOptions = { subject?: string; profile: SpecialtyProfile; papers: File[] };
 
-/** Stores the lecture's and the papers' page images in this browser and saves the new Job. */
+/** Stores the lecture's and the papers' page images in this browser and saves the new Job, unless `run` is halted first: then no Job is saved. */
 async function startHandout(
   id: string,
   file: File,
   options: HandoutOptions & { batch?: string },
   progress: Progress,
+  run: Run,
 ): Promise<HandoutJob> {
   progress(`Reading ${file.name}`);
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const pages = await renderPdf(bytes, (done, total) => progress(`Rendering page ${done} of ${total}`, done / total));
+  const pages = await renderPdf(bytes, (done, total) => progress(`Rendering page ${done} of ${total}`, done / total), run.halt?.signal);
   await putFile(`pdf:${id}`, bytes);
   for (const p of pages) {
     await putFile(`full:${id}:${p.info.page}`, p.full);
     await putFile(`view:${id}:${p.info.page}`, p.view);
   }
-  const papers = await readPaperFiles(id, options.papers, progress, options.profile.exam);
+  const papers = await readPaperFiles(id, options.papers, progress, options.profile.exam, run.halt?.signal);
   const source: LectureSource = { id, name: file.name, pageCount: pages.length, pages: pages.map((p) => p.info) };
   const job = newHandoutJob(id, source, { ...(options.subject ? { subject: options.subject } : {}), profile: options.profile, papers, ...(options.batch ? { batch: options.batch } : {}) });
+  readDone(run);
   await saveJob(job);
   return job;
 }
 
 /**
  * Reads a lecture or a sample into a new Job and runs the Job's first turn, as one run in `live` from the first step on.
- * `show` gets the Job once it is saved and each state of it the turn saves.
+ * `show` gets the Job once it is saved and each state of it the turn saves. A Stop during the read makes no Job.
  */
 export async function makeHandout(lecture: File | Sample, options: HandoutOptions, show: (job: HandoutJob) => void): Promise<JobRunResult> {
   const [id, run] = newRun(lecture instanceof File ? `Reading ${lecture.name}` : `Loading the ${lecture.label} sample…`);
   try {
     const file = lecture instanceof File ? lecture : await loadSample(lecture);
-    run.job = await startHandout(id, file, options, (text, fraction) => Object.assign(run, { step: text, fraction }));
+    run.job = await startHandout(id, file, options, (text, fraction) => Object.assign(run, { step: text, fraction }), run);
     // The pages read are not the Job's first Stage.
     run.fraction = undefined;
     show(run.job);
     return await runJob(id, { show });
   } catch (e) {
+    // A read the person stopped is no failure: it made no Job, and its files go.
+    if (run.halt?.signal.aborted) {
+      await discardFiles(id);
+      return { status: 'unread', job: undefined };
+    }
     // The turn keeps why on the run it took over; a read that fails, or a turn that never starts, ends this one with why.
     if (live[id] === run) run.error = errorText(e, 'Starting the handout');
     throw e;
@@ -124,7 +131,7 @@ export const inHand = (): [string, Run] | undefined => Object.entries(live).find
 /** A new Job's run, from its first step: a lecture still being read is the handout in hand. */
 function newRun(step: string): [string, Run] {
   const id = `h-${Date.now().toString(36)}`;
-  live[id] = { step };
+  live[id] = { step, halt: new AbortController() };
   return [id, live[id]!];
 }
 /** Counts the Jobs this tab's runner has finished its turn on, so a screen knows to read the saved Jobs again. */
@@ -136,22 +143,31 @@ const held = reactive(new Map<string, Halt>());
 /** PDFs of the last queue that could not be read, with why; the rest were queued. */
 export const unread = ref<string[]>([]);
 
-/** One Job per PDF, all with one batch id, each saved as it is read. A PDF that cannot be read is listed in `unread`, and the others go on. */
-export async function queueHandouts(files: File[], options: HandoutOptions): Promise<string> {
+/**
+ * One Job per PDF, all with one batch id, each saved as it is read. A PDF that cannot be read is listed in `unread`, and the others go
+ * on. A Stop ends the PDF in hand and reads no other: the Jobs already saved stay, whole, and `stopped` says so.
+ */
+export async function queueHandouts(files: File[], options: HandoutOptions): Promise<{ batch: string; stopped: boolean }> {
   const batch = `b-${Date.now().toString(36)}`;
   unread.value = [];
+  let stopped = false;
   for (const [i, file] of files.entries()) {
     const [id, run] = newRun(`${i + 1} of ${files.length}`);
     try {
-      await startHandout(id, file, { ...options, batch }, (text, fraction) => Object.assign(run, { step: `${i + 1} of ${files.length}: ${text}`, fraction }));
+      await startHandout(id, file, { ...options, batch }, (text, fraction) => Object.assign(run, { step: `${i + 1} of ${files.length}: ${text}`, fraction }), run);
     } catch (e) {
+      if (run.halt?.signal.aborted) {
+        await discardFiles(id);
+        stopped = true;
+        break;
+      }
       unread.value = [...unread.value, `${file.name} (${e instanceof Error ? e.message : String(e)})`];
     } finally {
       // Queued, not running: the batch's runner starts its turn.
       delete live[id];
     }
   }
-  return batch;
+  return { batch, stopped };
 }
 
 const rerun = new Set<string>();
@@ -159,7 +175,8 @@ const rerun = new Set<string>();
 export const lockedNotice = (id: string): string =>
   live[id]?.step !== undefined ? 'This handout is already running in this tab.' : 'This handout is already running in another tab of Knowsis.';
 
-export type JobRunResult = { status: 'done' | Halt; job: HandoutJob } | { status: 'locked' | 'skipped'; job: HandoutJob | undefined };
+/** `unread` is a lecture whose read the person stopped, so no Job was made. */
+export type JobRunResult = { status: 'done' | Halt; job: HandoutJob } | { status: 'locked' | 'skipped' | 'unread'; job: HandoutJob | undefined };
 
 /** Runs a Job under its per-Job Web Lock, reading the fresh Job from IndexedDB inside the lock so no Stage runs twice. */
 export async function runJob(
