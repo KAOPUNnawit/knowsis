@@ -16,10 +16,16 @@ export interface CompanionJob {
 /** Why the Companion refused: its own words, or the status when the body is not its JSON. */
 const refusal = async (response: Response): Promise<unknown> => (await response.json().catch(() => undefined))?.detail ?? response.status;
 
+/** A Stop that the Knowsis App could not take: it has no stop route (0.1.1), so it transcribes on to the end. */
+export class CompanionCannotStop extends Error {
+  override name = 'CompanionCannotStop';
+}
+
 /**
  * Starts a transcription job and polls it to the end. `said` prefixes the Companion's own words when it fails to start or
  * fails mid-job. When `signal` aborts, the Companion is asked to stop the job too, and the job ends with the abort once
- * the Companion says it has ended, which is at the end of its current step, or once it no longer answers.
+ * the Companion says it has ended, which is at the end of its current step, or once it no longer answers. A Companion
+ * with no stop route ends it at once with CompanionCannotStop, and is asked nothing more.
  */
 export async function runCompanionJob(
   form: FormData,
@@ -30,7 +36,9 @@ export async function runCompanionJob(
   // The Studio names the job, so a Stop reaches it even while the file is still being sent and no id has come back.
   let id: string = crypto.randomUUID();
   form.set('id', id);
-  const stop = () => void fetch(`${COMPANION}/transcribe/${id}/stop`, { method: 'POST' }).catch(() => undefined);
+  let cannot!: (yes: true) => void;
+  const cannotStop = new Promise<true>((done) => (cannot = done));
+  const stop = () => void fetch(`${COMPANION}/transcribe/${id}/stop`, { method: 'POST' }).then((r) => r.status === 404 && cannot(true), () => undefined);
   signal?.addEventListener('abort', stop, { once: true });
   try {
     try {
@@ -41,7 +49,7 @@ export async function runCompanionJob(
       if (!signal?.aborted) throw error;
     }
     for (;;) {
-      await new Promise((done) => setTimeout(done, 1000));
+      if (await Promise.race([new Promise<false>((done) => setTimeout(done, 1000, false)), cannotStop])) throw new CompanionCannotStop();
       const polled = await fetch(`${COMPANION}/transcribe/${id}`).catch((error: unknown) => {
         if (signal?.aborted) return Response.error();
         throw error;
