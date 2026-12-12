@@ -93,6 +93,8 @@ jobs:
           cat opened.txt
           test "$(cat opened.txt)" = "-b com.google.Chrome https://knowsis.vercel.app"
           for i in $(seq 30); do osascript -e 'tell application "System Events" to get name of every window of process "Google Chrome"' | tee titles.txt | grep -q 'Knowsis Studio' && break; sleep 2; done
+          screencapture -x ../chrome.png || true
+          ps -axo pid,ppid,etime,command | grep -E '[/]usr/bin/open|[G]oogle Chrome.app/Contents/MacOS/Google Chrome( |$)' || true
           cat titles.txt
           grep -q 'Knowsis Studio' titles.txt
           test -z "$(pgrep -x Safari)"
@@ -151,10 +153,12 @@ jobs:
         with:
           name: KnowsisApp-mac
           path: companion/KnowsisApp-mac.dmg
-      - uses: actions/upload-artifact@v4
+      - if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: window-screenshot
           path: |
+            chrome.png
             window.png
             no-browser.png
             about.png
