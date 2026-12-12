@@ -505,3 +505,19 @@ def test_a_companion_that_ends_mid_transcription_leaves_none_of_its_folders(tmp_
     )
     assert ran.stdout.split() == ["knowsis-companion", "knowsis-link", "knowsis-upload"], ran.stderr
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith("knowsis-")] == []
+
+
+def test_ending_the_companion_does_not_wait_long_for_a_folder_it_cannot_remove(monkeypatch, tmp_path, caplog):
+    # A person who quits is waiting, and Windows ends the process about 5 seconds after its console closes: two folders
+    # that stay held must both be tried and given up inside that.
+    def held(path):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(server.shutil, "rmtree", held)
+    monkeypatch.setitem(server.in_use, tmp_path / "knowsis-upload-x", threading.Event())
+    monkeypatch.setitem(server.in_use, tmp_path / "knowsis-companion-x", threading.Event())
+    began = time.monotonic()
+    with caplog.at_level(logging.WARNING):
+        server.end_transcriptions()
+    assert time.monotonic() - began < 4
+    assert caplog.text.count("knowsis-upload-x") == 1 and caplog.text.count("knowsis-companion-x") == 1
