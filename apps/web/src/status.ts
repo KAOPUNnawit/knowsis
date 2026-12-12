@@ -1,5 +1,5 @@
 import { factcheckReport } from '@knowsis/factcheck';
-import { CASE_STAGES, DECK_STAGES, LECTURE_STAGES, PLAN_WAIT, SPOT_STAGES, STAGES, nextStage, waitingFor } from '@knowsis/pipelines/jobs';
+import { CASE_STAGES, DECK_STAGES, LECTURE_STAGES, PLAN_WAIT, RUN_STAGES, SPOT_STAGES, STAGES, nextStage, waitingFor } from '@knowsis/pipelines/jobs';
 import type { AnyJob } from './job-zip.ts';
 
 /** What a Job is doing now: the first of these that holds, in this order. */
@@ -34,9 +34,26 @@ const KINDS: { [K in AnyJob['kind']]: { remains: (job: Of<K>) => boolean; open: 
   spot: { remains: stagesLeft, open: flagsOpen },
 };
 
+/** The Stages a runner runs, by kind: a handout's Review and Export are the person's. */
+const RUNS: { [K in AnyJob['kind']]: readonly string[] } = { handout: RUN_STAGES, deck: DECK_STAGES, lecture: LECTURE_STAGES, case: CASE_STAGES, spot: SPOT_STAGES };
+
+/**
+ * How far a run is through its whole Job, from 0 to 1: each Stage it runs is an equal share, and of the Stage in flight
+ * the run counts what its last step reported, or for a handout's pages the share written. A run on a Job with every
+ * Stage done, such as a lecture's tutor check, is counted by its own steps.
+ */
+export function runShare(job: AnyJob, fraction?: number): number {
+  const stages = RUNS[job.kind];
+  const done = stages.filter((stage) => (job.done as readonly string[]).includes(stage)).length;
+  // Its own steps, or else the whole Job, which its last Stage has just finished.
+  if (done === stages.length) return fraction ?? 1;
+  const writing = job.kind === 'handout' && job.plan && nextStage(job) === 'pages' ? job.pages.filter(Boolean).length / job.plan.topics.length : 0;
+  return (done + Math.min(1, Math.max(0, fraction ?? writing))) / stages.length;
+}
+
 /** The one status of a Job, from the Job as saved (or as its runner has it) and this tab's run of it. */
 export function jobStatus(job: AnyJob, run: Run = {}): JobStatus {
-  if (run.step !== undefined) return { state: 'running', step: run.step, ...(run.fraction === undefined ? {} : { fraction: run.fraction }) };
+  if (run.step !== undefined) return { state: 'running', step: run.step, fraction: runShare(job, run.fraction) };
   if (run.error) return { state: 'stopped', reason: run.error };
   const kind = KINDS[job.kind] as { remains: (job: AnyJob) => boolean; open: (job: AnyJob) => number };
   if (job.kind === 'handout' && waitingFor(job) === PLAN_WAIT) return { state: 'waiting', for: PLAN_WAIT };

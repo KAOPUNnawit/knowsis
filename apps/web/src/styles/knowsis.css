@@ -99,9 +99,11 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .recent .note { flex: none; font: 500 12px var(--f-mono); color: var(--ink-2); }
 .recent .note.warn { color: var(--warn); }
 .recent .note.bad { color: var(--bad); }
-.recent .live { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--live); animation: live 1.6s ease-in-out infinite; }
+/* A run in flight: its Recent row's dot, and the light beside the step on its own screen. */
+.recent .live, .pulse { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--live); animation: live 1.6s ease-in-out infinite; }
+.pulse { display: inline-block; margin-right: 10px; vertical-align: 0.15em; }
 @keyframes live { 50% { opacity: 0.2; } }
-@media (prefers-reduced-motion: reduce) { .recent .live { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .recent .live, .pulse { animation: none; } }
 .nav .course { display: flex; align-items: center; gap: 10px; }
 .sw { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); flex: none; }
 .nav-label { padding: 0 10px; font: 500 11.5px var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }

@@ -3,7 +3,7 @@
 // this, never the package's index.
 export { CASE_STAGES, CaseJob } from './case/schema.ts';
 export { DECK_STAGES, DeckJob } from './deck/schema.ts';
-export { HandoutJob, PLAN_WAIT, STAGES, nextStage, waitingFor } from './handout/schema.ts';
+export { HandoutJob, PLAN_WAIT, RUN_STAGES, STAGES, nextStage, waitingFor } from './handout/schema.ts';
 export { stationId } from './handout/spots.ts';
 export { LECTURE_STAGES, LectureJob } from './lecture/schema.ts';
 export { Workspace } from './playground/workspace.ts';

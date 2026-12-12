@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import MadeWith from '../components/MadeWith.vue';
 import PublishDialog from '../components/PublishDialog.vue';
+import RunProgress from '../components/RunProgress.vue';
 import { gateway } from '../ai.ts';
 import { casePdfHtml, caseRepoName, caseSiteFiles, caseUrl, checkCasePdfSize } from '../cases.ts';
 import { errorText } from '../errors.ts';
@@ -15,6 +16,10 @@ import { renderPdf } from '../pdf.ts';
 import { githubLogin, pagesUrl, publishToPages, publishing, siteZip } from '../publish.ts';
 import { followRun, runOnce } from '../runs.ts';
 
+const stageName = (j: CaseJob) => {
+  const stage = nextCaseStage(j);
+  return stage && `${STAGE_TEXT[stage][0]}…`;
+};
 const STAGE_TEXT: Record<CaseStage, [string, string]> = {
   web: ['Web sources', 'Open credible guidelines and review pages'],
   plan: ['Slide plan', 'Structure the talk, sections and timing'],
@@ -135,6 +140,7 @@ async function run() {
         image: (s, p, size = 'view') => fileBytes(`${size}:${id}:${s}:${p}`),
         ...report,
       }),
+      stageName,
     );
   } catch (e) {
     error.value = errorText(e, 'Running the case');
@@ -287,10 +293,7 @@ function downloadZip() {
     </section>
 
     <div class="col-wide">
-      <section v-if="busy" class="sheet pad now" aria-live="polite">
-        <h2>{{ busy }}</h2>
-        <div class="bar" role="progressbar" :aria-valuenow="Math.round(progress * 100)" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: `${Math.round(progress * 100)}%` }"></i></div>
-      </section>
+      <RunProgress v-if="busy" :step="busy" :fraction="progress" />
 
       <section class="section" aria-labelledby="case-files-h">
         <div class="section-h"><h2 id="case-files-h">Sources</h2><span class="muted">{{ job.course }}</span></div>
