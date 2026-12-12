@@ -154,6 +154,64 @@ for (const kind of Object.keys(JOBS) as Kind[]) {
   });
 }
 
+// Home's Continue rows and Recent's rows have no Pause or Stop of their own (#421). A running Job's row is a link to the
+// Job's screen, which has them, so each kind of Job is checked from both rows.
+for (const kind of Object.keys(JOBS) as Kind[]) {
+  const { screen, title } = JOBS[kind];
+  test(`from Home's Continue row and from Recent, a running ${kind} opens its screen with Pause and Stop`, async ({ page }) => {
+    const models = await holdModels(page);
+    await connect(page);
+    await seed(page, [stored(kind, 'x-1')]);
+    await go(page, `#/${screen}?job=x-1`);
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect.poll(() => models.asked).toBe(1);
+
+    // Home lists the running Job with Open, which leads to the buttons.
+    await go(page, '#/');
+    await page.getByRole('link', { name: `Open ${title}` }).click();
+    await expect(page).toHaveURL(new RegExp(`#/${screen}\\?job=x-1$`));
+    await expect(page.getByRole('button', { name: `Pause ${title}` })).toBeVisible();
+    await expect(page.getByRole('button', { name: `Stop ${title}` })).toBeVisible();
+
+    // So does its row in Recent, from another screen.
+    await go(page, '#/guide');
+    await openMenu(page);
+    await page.getByRole('navigation', { name: 'Recent' }).getByRole('link', { name: new RegExp(`^${title}, [^,]+, running`) }).click();
+    await expect(page).toHaveURL(new RegExp(`#/${screen}\\?job=x-1$`));
+    await page.getByRole('button', { name: `Stop ${title}` }).click();
+    await expect(page.getByRole('status').filter({ hasText: /^Stopped/ })).toBeVisible();
+    models.release();
+  });
+}
+
+test("from Home and Recent, a running Job of a batch opens its own screen with Pause and Stop, and the batch's own buttons stay in the Library", async ({ page }) => {
+  const models = await holdModels(page);
+  await connect(page);
+  const queued = (id: string, title: string, minute: number) => stored('handout', id, { title, batch: 'b-1', createdAt: `2026-12-11T10:0${minute}:00.000Z` });
+  await seed(page, [queued('h-1', 'lecture-01', 1), queued('h-2', 'lecture-02', 2)]);
+  await go(page, '#/library');
+  await page.locator('.row').filter({ hasText: 'Batch of 2 handouts' }).getByRole('button', { name: 'Resume the batch' }).click();
+  await expect.poll(() => models.asked).toBe(1);
+
+  await go(page, '#/');
+  await page.getByRole('link', { name: 'Open lecture-01' }).click();
+  await expect(page.getByRole('button', { name: 'Pause lecture-01' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop lecture-01' })).toBeVisible();
+  // A batch is no row of Home or Recent, so there is no batch button on the Job's screen.
+  await expect(page.getByRole('button', { name: /the batch$/ })).toHaveCount(0);
+
+  await go(page, '#/guide');
+  await openMenu(page);
+  await page.getByRole('navigation', { name: 'Recent' }).getByRole('link', { name: /^lecture-01, [^,]+, running/ }).click();
+  await expect(page.getByRole('button', { name: 'Stop lecture-01' })).toBeVisible();
+
+  // The batch's Stop stays on its Library row, and halts the Job that runs.
+  await go(page, '#/library');
+  await page.locator('.row').filter({ hasText: 'Batch of 2 handouts' }).getByRole('button', { name: 'Stop the batch' }).click();
+  models.release();
+  await expect(page.locator('.row').filter({ hasText: 'Batch of 2 handouts' }).getByRole('status')).toHaveText('Stopped. The batch starts no other Job until you resume it, and not the one you stopped.');
+});
+
 test('the Library pauses and stops a running Job and a running batch', async ({ page }) => {
   const models = await holdModels(page);
   await connect(page);
