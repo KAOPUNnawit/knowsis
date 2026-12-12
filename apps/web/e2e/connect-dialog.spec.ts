@@ -1,5 +1,6 @@
+import { writeFileSync } from 'node:fs';
 import { type Page, expect } from '@playwright/test';
-import { CORS, connect, openMenu, test } from './fixtures.ts';
+import { CORS, SIGNED_OUT, connect, openMenu, test } from './fixtures.ts';
 
 // The dialog that asks which of three ways to connect an AI (#399). It uses the screen's own sign-in, key and local
 // model parts, so every request here is answered by a fake, as in chatgpt.spec.ts and connections.spec.ts.
@@ -7,13 +8,15 @@ import { CORS, connect, openMenu, test } from './fixtures.ts';
 const QUESTION = 'How do you want to connect an AI?';
 const dialog = (page: Page) => page.getByRole('dialog', { name: QUESTION });
 
+const HEALTH = { ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis App' };
+const CAPABILITIES = { gpus: [], auto: null, whisperCpp: [] };
 /** A Companion whose ChatGPT sign-in the test steers by changing `plan`, as chatgpt.spec.ts does. */
 async function companion(page: Page, plan: { signedIn: boolean; email: string | null; planUsage: boolean }, models: unknown[] = [{ slug: 'gpt-6-luna' }]) {
   await page.route('http://127.0.0.1:8780/**', (route) => {
     const call = `${route.request().method()} ${new URL(route.request().url()).pathname}`;
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body, headers: CORS });
-    if (call === 'GET /health') return json({ ok: true, name: 'knowsis-companion', version: '0.1.0', runMode: 'Knowsis App' });
-    if (call === 'GET /capabilities') return json({ gpus: [], auto: null, whisperCpp: [] });
+    if (call === 'GET /health') return json(HEALTH);
+    if (call === 'GET /capabilities') return json(CAPABILITIES);
     if (call === 'GET /chatgpt') return json(plan);
     if (call === 'POST /chatgpt/sign-in') return json({ started: true });
     if (call === 'GET /chatgpt/v1/models') return json({ models });
@@ -285,6 +288,24 @@ const settled = (page: Page) =>
     return judge.state !== 'checking' && local.checked;
   })).toBe(true);
 
+/** Whether App.vue has the question asked. It decides as the screen changes, before the new screen is drawn. */
+const askingNow = (page: Page) => page.evaluate(async () => (await import(/* @vite-ignore */ '/knowsis/src/ai.ts')).asking.value as boolean);
+
+/** When, in ms since 1970, the screen's heading first said `text` and the question first opened in this page. */
+async function timeQuestion(page: Page, text: string): Promise<() => Promise<{ heading: number; question: number }>> {
+  await page.addInitScript(({ question, text }) => {
+    if (window !== window.top) return;
+    const at: Record<string, number> = {};
+    Object.assign(window, { 'question times': at });
+    const now = () => performance.timeOrigin + performance.now();
+    new MutationObserver(() => {
+      if (!at.heading && document.querySelector('main h1')?.textContent?.includes(text)) at.heading = now();
+      if (!at.question && [...document.querySelectorAll('dialog[open]')].some((d) => d.textContent?.includes(question))) at.question = now();
+    }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['open'] });
+  }, { question: QUESTION, text });
+  return () => page.evaluate(() => (window as unknown as Record<string, { heading: number; question: number }>)['question times']!);
+}
+
 test('after looking around, ?connect on any screen asks, the screen’s button opens the same one question, and closing asks nothing more', async ({ page }) => {
   await noCompanion(page);
   await page.goto('#/library?connect');
@@ -376,7 +397,7 @@ test.describe('a tab that has not chosen to look around', () => {
     await expect(warning(page)).toBeVisible();
     await expect(warning(page).locator('p')).toHaveText([
       'A handout, a deck, a case, a spot test, a Playground app, and a lecture’s chapters, summary and quiz each need an AI connection.',
-      'You can still read the Guide, open the examples on Examples, and open the finished material on For MDCU. To connect one later, choose AI connections in the sidebar.',
+      'You can still read the Guide, open the examples on Examples, and open the finished material on For MDCU. To connect one later, choose AI connections in the sidebar, or under the Menu button on a phone.',
     ]);
     await expect(warning(page).getByRole('button')).toHaveText(['Connect an AI', 'Look around without an AI']);
     await expect(warning(page).getByRole('button', { name: 'Connect an AI' })).toBeFocused();
@@ -478,5 +499,159 @@ test.describe('a tab that has not chosen to look around', () => {
     await page.goto('#/library');
     await expect(heading(page)).toHaveText('Library');
     expect(await asked()).toEqual([]);
+  });
+
+  // #431: the question asks while nothing connected can write, waits only for what it needs, knows Home and For MDCU by
+  // name, and its warning says where AI connections is on a phone.
+  test('a model server that did not answer is no AI: closing warns, and the next screen and a new tab ask again', async ({ page, context }) => {
+    await noCompanion(page);
+    await page.route('http://localhost:11434/**', (route) => route.abort('connectionrefused'));
+    await page.goto('#/handout');
+    await dialog(page).getByRole('button', { name: /^Models on your computer/ }).click();
+    await dialog(page).getByRole('button', { name: 'Save and test' }).click();
+    await expect(dialog(page).getByRole('status')).toContainText('No model server answered at that address');
+    await dialog(page).getByRole('button', { name: 'Close' }).click();
+    await expect(warning(page)).toBeVisible();
+    await expect(side(page).getByText('Nothing connected can write yet')).toBeAttached();
+    await warning(page).getByRole('button', { name: 'Connect an AI' }).click();
+    await expect(dialog(page)).toBeVisible();
+
+    // Leaving for Home closes the question, and is not looking around, so the next screen asks.
+    await page.goto('#/');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await page.goto('#/library');
+    await expect(heading(page)).toHaveText('Library');
+    await expect(dialog(page)).toBeVisible();
+    // The address is kept as a Connection, and a new tab asks too.
+    const tab = await context.newPage();
+    await noCompanion(tab);
+    await tab.goto('#/lecture');
+    await expect(dialog(tab)).toBeVisible();
+    await expect(side(tab).getByText('Nothing connected can write yet')).toBeAttached();
+  });
+
+  test('a ChatGPT plan whose models Knowsis does not know fills no writer, so the question asks', async ({ page }) => {
+    await companion(page, { signedIn: true, email: 'student@example.com', planUsage: true }, [{ slug: 'a-model-of-tomorrow' }]);
+    await page.goto('#/library');
+    await expect(dialog(page)).toBeVisible();
+    await expect(side(page).getByText('Nothing connected can write yet')).toBeAttached();
+    // The question's done line says so too, and its button closes rather than says Done, since closing warns.
+    await dialog(page).getByRole('button', { name: /^Sign in with ChatGPT/ }).click();
+    await expect(dialog(page).locator('.done')).toHaveText(/^Connected, but nothing you connected can fill the planner, writer, .*vision yet\./);
+    await expect(dialog(page).getByRole('button', { name: 'Done' })).toHaveCount(0);
+    await dialog(page).getByRole('button', { name: 'Close' }).click();
+    await expect(warning(page)).toBeVisible();
+    await warning(page).getByRole('button', { name: 'Look around without an AI' }).click();
+    // Home is not Ready either.
+    await page.goto('#/');
+    await expect(page.locator('.hero .status')).toContainText('One more step');
+  });
+
+  test('a ChatGPT plan whose models fill the writer is never asked', async ({ page }) => {
+    await companion(page, { signedIn: true, email: 'student@example.com', planUsage: true });
+    const asked = await recordQuestions(page);
+    await page.goto('#/library');
+    await expect(side(page).getByText(/ writes$/)).toBeAttached();
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'Peer Tutoring Studio' }).click();
+    await expect(heading(page)).toHaveText('Deck builder');
+    expect(await askingNow(page)).toBe(false);
+    expect(await asked()).toEqual([]);
+  });
+
+  test('a stored key is never asked', async ({ page }) => {
+    await connect(page);
+    await noCompanion(page);
+    const asked = await recordQuestions(page);
+    await page.goto('#/library');
+    await expect(heading(page)).toHaveText('Library');
+    await settled(page);
+    await openMenu(page);
+    await side(page).getByRole('link', { name: 'Peer Tutoring Studio' }).click();
+    await expect(heading(page)).toHaveText('Deck builder');
+    expect(await askingNow(page)).toBe(false);
+    expect(await asked()).toEqual([]);
+  });
+
+  test('the question waits for the Knowsis App’s health and plan, not for what this computer can transcribe with', async ({ page }) => {
+    const times = await timeQuestion(page, 'Deck builder');
+    const answered: Record<string, number> = {};
+    await page.route('http://127.0.0.1:8780/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      // The Knowsis App has just started: its first answer about this computer's video card took 4.3 s.
+      if (path === '/capabilities') await new Promise((done) => setTimeout(done, 4300));
+      await route.fulfill({ json: path === '/health' ? HEALTH : path === '/chatgpt' ? SIGNED_OUT : CAPABILITIES, headers: CORS });
+      answered[path] ??= Date.now();
+    });
+    await page.goto('#/tutoring');
+    await expect(dialog(page)).toBeVisible();
+    await expect.poll(() => answered['/capabilities'], { timeout: 20_000 }).toBeDefined();
+    const at = await times();
+    // In ms from the screen's heading, the health check's answer and the capabilities' answer to the question opening.
+    const waits = { afterHeading: at.question - at.heading, afterHealth: at.question - answered['/health']!, afterCapabilities: at.question - answered['/capabilities']! };
+    // Kept in the test's output folder, which CI uploads as the screen-test-traces artifact.
+    writeFileSync(test.info().outputPath('waits.json'), JSON.stringify(waits));
+    expect(waits.afterCapabilities, JSON.stringify(waits)).toBeLessThan(0);
+  });
+
+  test('keys still being typed into the screen when the question opens choose no way', async ({ page }) => {
+    // The plan is the last thing the question waits for here, and it is read once the person has begun typing.
+    let answer = () => {};
+    const held = new Promise<void>((go) => (answer = go));
+    await page.route('http://127.0.0.1:8780/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/chatgpt') await held;
+      return route.fulfill({ json: path === '/health' ? HEALTH : path === '/chatgpt' ? SIGNED_OUT : CAPABILITIES, headers: CORS });
+    });
+    await page.goto('#/tutoring');
+    const field = page.getByLabel('Course or block');
+    await field.click();
+    await page.keyboard.type('Heme', { delay: 300 });
+    answer();
+    await expect(dialog(page)).toBeVisible();
+    // At 300 ms a key, the rest is typed before the person has seen the question.
+    await page.keyboard.type(' metabolism I', { delay: 300 });
+    await page.keyboard.press('Enter');
+    await expect(dialog(page).locator('.way')).toHaveCount(3);
+    await expect(warning(page)).toBeHidden();
+    await expect(field).toHaveValue('Heme');
+    // The keyboard is on the question's heading, and Tab takes it to the first way.
+    await expect(dialog(page).getByRole('heading', { name: QUESTION })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog(page).getByRole('button', { name: /^Sign in with ChatGPT/ })).toBeFocused();
+  });
+
+  test('Home and For MDCU never ask, by any address that shows them', async ({ page }) => {
+    await noCompanion(page);
+    const asked = await recordQuestions(page);
+    await page.goto('#/');
+    await settled(page);
+    // From Home each time, so the heading changes only once the router has the new address.
+    for (const address of ['#/mdcu/', '#/MDCU', '#/Gallery/']) {
+      await page.goto(address);
+      await expect(heading(page)).toHaveText('For MDCU');
+      expect(await askingNow(page), address).toBe(false);
+      await page.goto('#/');
+      await expect(heading(page)).toHaveText('What do you want to make today?');
+    }
+    expect(await asked()).toEqual([]);
+    await page.goto('#/library');
+    await expect(dialog(page)).toBeVisible();
+  });
+
+  test('the warning says where AI connections is, under the Menu button on a phone, and it is there', async ({ page }) => {
+    await noCompanion(page);
+    await page.goto('#/handout');
+    await dialog(page).getByRole('button', { name: 'Not now' }).click();
+    await expect(warning(page)).toContainText('To connect one later, choose AI connections in the sidebar, or under the Menu button on a phone.');
+    await warning(page).getByRole('button', { name: 'Look around without an AI' }).click();
+    const link = side(page).getByRole('link', { name: 'AI connections' });
+    const menu = page.getByRole('button', { name: 'Menu' });
+    if (page.viewportSize()!.width < 820) {
+      await expect(link).toBeHidden();
+      await menu.click();
+    } else await expect(menu).toBeHidden();
+    await link.click();
+    await expect(dialog(page)).toBeVisible();
   });
 });

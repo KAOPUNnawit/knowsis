@@ -2,7 +2,7 @@
 import { PROVIDERS } from '@knowsis/ai';
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import LocalReport from './LocalReport.vue';
-import { anyConnection, missing, roles, stuck } from '../ai.ts';
+import { canWrite, missing, roles, stuck } from '../ai.ts';
 import { APP_DOWNLOAD } from '../brand.ts';
 import { plan, signInPlan, signOutPlan, unplacedNote } from '../chatgpt.ts';
 import { detectCompanion, local } from '../companion.ts';
@@ -30,15 +30,19 @@ const busy = computed(() => tests[tested.value] === 'testing');
 // The keyboard goes back where it was before the question or, when that is gone (as a link that asked from another
 // screen is), to the screen's heading.
 const before = document.activeElement;
-async function open() {
+// Keys still being typed into a field as the question opens are not meant for it. So the keyboard then starts on its
+// heading, where a Space or an Enter chooses nothing, and not on its first way (#431).
+const typing = before instanceof HTMLElement && before.matches('input, textarea, select, [contenteditable]');
+async function open(first = false) {
   way.value = undefined;
   await nextTick();
   connectEl.value?.showModal();
+  if (first && typing) connectEl.value?.querySelector('h2')?.focus();
 }
-onMounted(open);
-// Closing the question with nothing connected ("Not now", "Close" or Escape) warns first (#411).
+onMounted(() => open(true));
+// Closing the question while nothing connected can write ("Not now", "Close" or Escape) warns first (#411, #431).
 function closed() {
-  if (!props.warn || anyConnection.value) return finish();
+  if (!props.warn || canWrite.value) return finish();
   warnEl.value!.returnValue = '';
   warnEl.value!.showModal();
 }
@@ -88,7 +92,7 @@ const doneLine = computed(() =>
 <template>
   <dialog ref="connectEl" class="sheet pad ask connect" aria-labelledby="connect-h" @close="closed">
     <div class="stack">
-      <h2 id="connect-h">How do you want to connect an AI?</h2>
+      <h2 id="connect-h" tabindex="-1">How do you want to connect an AI?</h2>
       <template v-if="!way">
         <button v-for="(w, i) in WAYS" :key="w.id" class="way" type="button" :data-way="w.id" :autofocus="i === 0" @click="step(w)">
           <b>{{ w.name }}</b><span class="meta">{{ w.who }}</span>
@@ -134,7 +138,7 @@ const doneLine = computed(() =>
         <p v-if="done" class="done inset" role="status">{{ doneLine }}</p>
         <div class="actions">
           <button class="btn btn-quiet" type="button" @click="step(undefined)">Back</button>
-          <button class="btn" :class="{ 'btn-primary': done }" type="button" @click="connectEl?.close()">{{ done ? 'Done' : 'Close' }}</button>
+          <button class="btn" :class="{ 'btn-primary': done && canWrite }" type="button" @click="connectEl?.close()">{{ done && canWrite ? 'Done' : 'Close' }}</button>
         </div>
       </template>
     </div>
@@ -146,7 +150,7 @@ const doneLine = computed(() =>
       <p>A handout, a deck, a case, a spot test, a Playground app, and a lecture’s chapters, summary and quiz each need an AI connection.</p>
       <p>
         You can still read the Guide, open the examples on Examples, and open the finished material on For MDCU. To
-        connect one later, choose AI connections in the sidebar.
+        connect one later, choose AI connections in the sidebar, or under the Menu button on a phone.
       </p>
       <div class="actions">
         <button class="btn btn-primary" value="connect" autofocus>Connect an AI</button>

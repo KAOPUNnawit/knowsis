@@ -92,6 +92,11 @@ export function doing(role: keyof typeof DOING): string {
 }
 
 export const anyConnection = computed(() => judging.value || Object.values(ai.connections).some(Boolean));
+/**
+ * Whether a model fills the writer Role, so Knowsis can make new material. A model server saved before its test found
+ * nothing is a Connection that fills no Role, and the sidebar then says "Nothing connected can write yet" (#431).
+ */
+export const canWrite = computed(() => anyConnection.value && !!roles.value.writer);
 
 /** A Verdict's "provider:model" as the catalog names it. */
 export function modelLabel(model: string | undefined): string | undefined {
