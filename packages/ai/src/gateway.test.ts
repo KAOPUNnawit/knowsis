@@ -865,6 +865,15 @@ describe('what a computer still needs for local models', () => {
     expect(steps[3]!.text).toBe('Give Ollama room for a whole lecture: in Ollama, open Settings and set Context length to 32k.');
   });
 
+  it('speaks of Ollama\'s window only where its desktop app opens one, on Windows and Mac', () => {
+    const first = (system: 'windows' | 'mac' | 'linux' | 'other') => localSetup(failed('not-running'), { ...web, system })[0]!;
+    expect(first('mac').text).toContain('need neither, so close the window');
+    for (const system of ['linux', 'other'] as const) {
+      expect(first(system).text).toBe('Install Ollama and start it.');
+      expect(first(system).link?.href).toBe('https://ollama.com/download');
+    }
+  });
+
   it('does not ask a page on this computer to be allowed: Ollama answers it already', () => {
     const last = localSetup(failed('not-running'), { ...web, origin: 'http://localhost:5173' }).at(-1)!;
     expect(last.commands).toEqual([]);
@@ -956,6 +965,9 @@ describe('downloading from a server that is not Ollama', () => {
     ['an HTML error page', '<html><body>Bad gateway</body></html>', 502],
     ['llama.cpp', JSON.stringify({ error: { code: 404, message: 'File Not Found' } }), 404],
     ['a server of its own shape', JSON.stringify({ detail: 'Not Found' }), 404],
+    ['a server of its own shape that answers 200', JSON.stringify({ detail: 'x' }), 200],
+    ['a line of JSON that is null', 'null', 200],
+    ['a line of JSON that is a number', '42', 200],
   ])('says the server did not answer as Ollama does: %s', async (_, body, status) => {
     await expect(pullModel('http://localhost:1234/v1', 'gpt-oss:20b', () => undefined, answer(body, status))).rejects.toThrow(`did not answer as Ollama does (HTTP ${status})`);
   });

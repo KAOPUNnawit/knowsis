@@ -1,8 +1,12 @@
 import type { ConnectionTest } from '@knowsis/ai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { testConnection } = vi.hoisted(() => ({ testConnection: vi.fn<(...args: unknown[]) => Promise<ConnectionTest>>() }));
+const { testConnection, pullModel } = vi.hoisted(() => ({
+  testConnection: vi.fn<(...args: unknown[]) => Promise<ConnectionTest>>(),
+  pullModel: vi.fn<(...args: unknown[]) => Promise<void>>(),
+}));
 vi.mock('@knowsis/ai', async (actual) => ({ ...(await actual<typeof import('@knowsis/ai')>()), testConnection }));
+vi.mock('@knowsis/ai/pull', () => ({ pullModel }));
 // ai.ts reads localStorage, which Node does not have.
 vi.mock('./ai.ts', async () => {
   const { reactive, ref } = await import('vue');
@@ -15,6 +19,7 @@ const { ai, roles } = (await import('./ai.ts')) as unknown as {
   roles: { value: Record<string, { provider: string; model: string }> };
 };
 const { drafts, editing, remove, report, save, saveLocal, setup, status, tests } = await import('./connections.ts');
+const { pullAll, pulls } = await import('./pulls.ts');
 
 beforeEach(() => {
   testConnection.mockReset();
@@ -90,5 +95,30 @@ describe('a local model server', () => {
     await saveLocal();
     expect(setup.value?.title).toBe('What this computer still needs, with Ollama:');
     expect(setup.value?.steps[0]?.link?.href).toBe('https://ollama.com/download');
+  });
+
+  it('keeps why a download failed through the test that follows it, until the person saves or forgets the server', async () => {
+    const why = 'Ollama did not download nope:1b: pull model manifest: file does not exist';
+    // A download that fails, and the test of the Connection that runs by itself once it ends.
+    const failed = async () => {
+      pullModel.mockRejectedValueOnce(new Error(why));
+      const calls = testConnection.mock.calls.length;
+      await pullAll(['nope:1b']);
+      await vi.waitFor(() => {
+        expect(testConnection).toHaveBeenCalledTimes(calls + 1);
+        expect(tests.local).toMatchObject({ ok: true });
+      });
+    };
+    ai.connections.local = { baseURL: 'http://localhost:11434/v1' };
+    testConnection.mockResolvedValue({ ok: true, model: 'gpt-oss:20b', ms: 1, models: ['gpt-oss:20b'] });
+    await failed();
+    expect(pulls.error).toBe(why);
+    drafts.local = 'http://localhost:11434/v1';
+    await saveLocal();
+    expect(pulls.error).toBeUndefined();
+    await failed();
+    expect(pulls.error).toBe(why);
+    remove('local');
+    expect(pulls.error).toBeUndefined();
   });
 });

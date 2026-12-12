@@ -17,6 +17,8 @@ export async function pullModel(
   if (!response.body) throw notOllama;
   const layers = new Map<string, { done: number; total: number }>();
   let ready = false;
+  // Whether any line carried Ollama's `status`: a stream without one was never Ollama's.
+  let ollama = false;
   const read = (line: string) => {
     if (!line.trim()) return;
     let event: { status?: string; error?: unknown; digest?: string; total?: number; completed?: number };
@@ -25,6 +27,9 @@ export async function pullModel(
     } catch {
       throw notOllama;
     }
+    // `null` or a number is JSON too, but never a line of Ollama's.
+    if (!event || typeof event !== 'object') throw notOllama;
+    if (typeof event.status === 'string') ollama = true;
     if (typeof event.error === 'string') throw new Error(`Ollama did not download ${model}: ${event.error}`);
     if (event.error !== undefined || (!response.ok && !event.status)) throw notOllama;
     if (event.digest && event.total) {
@@ -42,5 +47,6 @@ export async function pullModel(
     lines.forEach(read);
   }
   read(rest);
+  if (!ollama) throw notOllama;
   if (!ready) throw new Error(`The download of ${model} stopped before Ollama said it was ready. Press Download to try again.`);
 }

@@ -127,8 +127,12 @@ export function localSetup(test: ConnectionTest, page: { origin: string; system:
   if (!test.ok && !refused && !small && test.problem !== 'not-running' && test.problem !== 'no-model') return [];
   const steps: SetupStep[] = [];
   if (nothing) {
+    // Only Ollama's desktop app, on Windows and Mac, opens a window.
     steps.push({
-      text: 'Install Ollama and open it. Its window offers to sign in and lists other apps: models on your computer need neither, so close the window. Ollama keeps running.',
+      text:
+        page.system === 'windows' || page.system === 'mac'
+          ? 'Install Ollama and open it. Its window offers to sign in and lists other apps: models on your computer need neither, so close the window. Ollama keeps running.'
+          : 'Install Ollama and start it.',
       link: { href: 'https://ollama.com/download', text: 'Download Ollama' },
       commands: [],
     });

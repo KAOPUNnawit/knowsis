@@ -35,9 +35,12 @@ export async function save(provider: KeyProvider) {
 export function remove(provider: KeyProvider | 'local') {
   delete ai.connections[provider];
   delete tests[provider];
+  if (provider === 'local') delete pulls.error;
 }
 
+// Why a download failed stays on the card through the test that follows it, until the person acts again.
 export async function saveLocal() {
+  delete pulls.error;
   const address = (drafts.local ?? '').trim().replace(/\/+$/, '');
   try {
     new URL(address);
@@ -51,7 +54,6 @@ export async function saveLocal() {
 
 export async function test(provider: TestableProvider) {
   tests[provider] = 'testing';
-  if (provider === 'local') delete pulls.error;
   const prefer = Object.values(roles.value).find((c) => c?.provider === 'local')?.model;
   const plain = JSON.parse(JSON.stringify(ai.connections));
   const result = await testConnection(provider, plain, prefer ? { prefer } : {});
