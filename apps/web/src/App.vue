@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, START_LOCATION, useRoute, useRouter } from 'vue-router';
-import { CONNECT, anyConnection, asking, doing, preset } from './ai.ts';
+import { CONNECT, anyConnection, asking, canWrite, doing, preset } from './ai.ts';
 import { APP, DIGESTED, KNOWSIS, PROMAX } from './brand.ts';
 import { detectCompanion, local } from './companion.ts';
 import { checkJudge, judge, judging } from './judge.ts';
@@ -14,7 +14,8 @@ const drawn = ref(false);
 void first.then(() => (drawn.value = true));
 const RecentJobs = defineAsyncComponent(() => import('./components/RecentJobs.vue'));
 
-// A person signed in with ChatGPT has a Connection once the Companion has answered, so the question waits for it.
+// A person signed in with ChatGPT has a Connection once the Companion has answered, so the question waits for its
+// health and plan, and not for what it can transcribe with (#431).
 const heard = ref(false);
 void detectCompanion().then(() => (heard.value = true));
 void checkJudge();
@@ -35,21 +36,23 @@ function lookAround() {
     sessionStorage.setItem(LOOKING, 'true');
   } catch {}
 }
-// The question belongs to the screen it is over, so leaving that screen closes it with no warning. With no AI
-// connected, every screen but Home and For MDCU asks on arrival, whatever brought the person there: a link, the menu,
-// Back, an address typed in or a reload. Not before the site has said whether this is a judge's session, whose AI is
-// Knowsis's, nor before the Companion has answered.
+// The question belongs to the screen it is over, so leaving that screen closes it with no warning. While nothing
+// connected can write, every screen but Home and For MDCU asks on arrival, whatever brought the person there: a link,
+// the menu, Back, an address typed in or a reload. Not before the site has said whether this is a judge's session,
+// whose AI is Knowsis's, nor before the Companion has answered. Home and For MDCU are known by name, so no address that
+// shows them asks, such as #/mdcu/ or #/MDCU; nor does the start, before the first screen has opened.
+const QUIET = ['home', 'mdcu'];
 watch([() => route.path, () => judge.state !== 'checking' && heard.value], ([path, ready], [left]) => {
   if (path !== left) asking.value = false;
-  if (ready && !anyConnection.value && !looking.value && path !== '/' && path !== '/mdcu') asking.value = true;
+  if (ready && !canWrite.value && !looking.value && route.matched.length && !QUIET.includes(String(route.name))) asking.value = true;
 });
-// A link asks with ?connect on any screen. The address loses it, so a reload asks nothing more, and a person with a
-// Connection is not asked.
+// A link asks with ?connect on any screen. The address loses it, so a reload asks nothing more, and a person whose AI
+// can write is not asked.
 watch([() => route.query.connect, () => judge.state], async ([asked, state]) => {
   if (asked === undefined || state === 'checking') return;
   const { connect: _, ...query } = route.query;
   await router.replace({ query });
-  if (!anyConnection.value) asking.value = true;
+  if (!canWrite.value) asking.value = true;
 });
 // On a phone the sidebar is a bar with a Menu button. The menu closes when a link is chosen, on Escape, on a tap on the
 // screen below, when focus moves on to that screen, and when the browser goes back or forward. The first screen

@@ -330,6 +330,14 @@ def create_app(transcriber: Transcriber = default_transcriber, fetcher: Fetcher 
     return app
 
 
+def server(port: int = PORT):
+    """What `serve` runs, as a uvicorn Server: the Knowsis App on macOS runs it on a thread beside its window, and
+    setting its `should_exit` stops it. uvicorn listens for signals only on the main thread, so it leaves them alone."""
+    import uvicorn
+
+    return uvicorn.Server(uvicorn.Config(create_app(port=port), host="127.0.0.1", port=port, log_level="info"))
+
+
 def serve(host: str = "127.0.0.1", port: int = PORT) -> None:
     import uvicorn
 

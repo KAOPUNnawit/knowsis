@@ -2,12 +2,14 @@
 
 import gc
 import logging
+import socket
 import tempfile
 import threading
 import time
 import weakref
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -34,6 +36,27 @@ def test_health_and_capabilities_answer():
     caps = c.get("/capabilities").json()
     assert {"gpus", "backends", "auto", "whisperCpp", "models"} <= caps.keys()
     assert caps["cookieBrowsers"] == list(BROWSERS)
+
+
+def test_runs_on_another_thread_and_stops_when_asked_which_frees_its_port(monkeypatch, tmp_path):
+    # The Knowsis App on macOS keeps its window on the main thread and the server on another one.
+    monkeypatch.setenv("KNOWSIS_HOME", str(tmp_path))
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    companion = server.server(port=port)
+    serving = threading.Thread(target=companion.run, daemon=True)
+    serving.start()
+    for _ in range(200):
+        if companion.started:
+            break
+        time.sleep(0.05)
+    assert httpx.get(f"http://127.0.0.1:{port}/health", trust_env=False).json()["runMode"] == "Knowsis App"
+    companion.should_exit = True
+    serving.join(timeout=10)
+    assert not serving.is_alive()
+    with pytest.raises(httpx.ConnectError):
+        httpx.get(f"http://127.0.0.1:{port}/health", trust_env=False, timeout=5)
 
 
 def test_answers_knowsis_origins_and_refuses_others():

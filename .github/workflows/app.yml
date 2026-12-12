@@ -1,19 +1,21 @@
 name: Knowsis App
 
-# The Knowsis App's download: the Companion as one program for Windows. A pull request that touches the Companion
-# builds it and checks that it runs; a tag app-v<version> also publishes it as a GitHub release (companion/README.md).
+# The Knowsis App's downloads: the Companion as one program, KnowsisApp.exe for Windows and KnowsisApp-mac.dmg for
+# macOS on Apple silicon. A pull request that touches the Companion builds both and checks that they run; a tag
+# app-v<version> also publishes both as one GitHub release (companion/README.md).
 on:
   pull_request:
     paths: ['companion/**', '.github/workflows/app.yml', 'apps/web/public/apple-touch-icon.png']
   push:
     tags: ['app-v*']
 
+permissions:
+  contents: read
+
 jobs:
   windows:
-    name: Windows download (build, run, release)
+    name: Windows download (build, run)
     runs-on: windows-latest
-    permissions:
-      contents: write # a tag makes the release
     defaults:
       run:
         shell: bash
@@ -26,7 +28,8 @@ jobs:
         run: test "$GITHUB_REF_NAME" = "app-v$(uv run --locked python -c 'import knowsis_companion; print(knowsis_companion.__version__)')"
       # faster-whisper loads its voice detector from a data file that PyInstaller does not find on its own.
       # The icon is the Knowsis mark as the Studio's home-screen picture draws it (pnpm build:brand).
-      - run: uv run --locked --extra asr --extra app pyinstaller --onefile --console --name KnowsisApp --paths src --collect-data faster_whisper --icon ../apps/web/public/apple-touch-icon.png scripts/knowsis_app.py
+      # Tk draws only the Mac App's window; the console says it all on Windows.
+      - run: uv run --locked --extra asr --extra app pyinstaller --onefile --console --name KnowsisApp --paths src --collect-data faster_whisper --exclude-module tkinter --icon ../apps/web/public/apple-touch-icon.png scripts/knowsis_app.py
       - name: Opened with no arguments, it serves as the Knowsis App
         run: |
           ./dist/KnowsisApp.exe &
@@ -37,6 +40,146 @@ jobs:
           ./dist/KnowsisApp.exe transcribe quiet.wav --model tiny --backend faster-whisper-cpu --out out
           test -f out/quiet/transcript.json
       - if: github.ref_type == 'tag'
-        env:
+        uses: actions/upload-artifact@v4
+        with:
+          name: KnowsisApp-windows
+          path: companion/dist/KnowsisApp.exe
+
+  macos:
+    # Apple silicon only: there is no Intel Mac download (companion/README.md says why).
+    name: macOS download (build, run, pack)
+    runs-on: macos-latest
+    env:
+      UV_PYTHON_PREFERENCE: only-managed # uv's own Python, which has Tk (tkinter) for the App's window
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: The Python that uv installs has Tk
+        run: uv run --locked python -c "import tkinter; print('Tk', tkinter.Tcl().eval('info patchlevel'))"
+      # As on Windows, but a Mac app (--windowed) with no console; PyInstaller signs it ad hoc, as Apple silicon needs.
+      - run: uv run --locked --extra asr --extra app pyinstaller --windowed --name "Knowsis App" --osx-bundle-identifier io.github.kaopunnawit.knowsis --paths src --collect-data faster_whisper --icon ../apps/web/public/apple-touch-icon.png scripts/knowsis_app.py
+      # About Knowsis App shows the Companion's version, not PyInstaller's 0.0.0; the App is then signed again.
+      - run: |
+          v=$(uv run --locked python -c 'import knowsis_companion; print(knowsis_companion.__version__)')
+          plutil -replace CFBundleShortVersionString -string "$v" "dist/Knowsis App.app/Contents/Info.plist"
+          plutil -replace CFBundleVersion -string "$v" "dist/Knowsis App.app/Contents/Info.plist"
+          codesign --force --sign - "dist/Knowsis App.app"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - run: codesign --verify --deep --strict --verbose=2 "dist/Knowsis App.app"
+      # Safari blocks the Studio's https page from reaching the App on http://127.0.0.1 (#435), so the App passes it by.
+      - name: The runner has Safari, Chrome, Edge and Firefox, and the App can tell which one opens web links
+        run: |
+          ls -d /Applications/Safari.app "/Applications/Google Chrome.app" "/Applications/Microsoft Edge.app" /Applications/Firefox.app
+          default=$(uv run --locked python -c "import subprocess, sys; sys.path.insert(0, 'scripts'); import knowsis_app as a; print(subprocess.run(['osascript', '-l', 'JavaScript', '-e', a.DEFAULT_BROWSER], capture_output=True, text=True).stdout.strip())")
+          echo "Web links open in: $default" && test -n "$default"
+          # A stand-in for open, first on the App's PATH, writes down what the App asks for, then asks the real open.
+          # With MISSING set, it asks for a browser that is not on this Mac instead, as on a Mac without that browser.
+          mkdir bin && printf '#!/bin/sh\necho "$*" >> "%s/opened.txt"\n[ "$1" = -b ] && set -- -b "$MISSING$2" "$3"\nexec /usr/bin/open "$@"\n' "$PWD" > bin/open && chmod +x bin/open
+          # Chrome as on a Mac where it has been opened before: Homebrew's download flag makes macOS ask "Are you sure
+          # you want to open it?" on a first open, and open waits for the answer; and no first-run screens.
+          sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"
+          mkdir -p "$HOME/Library/Application Support/Google/Chrome" && touch "$HOME/Library/Application Support/Google/Chrome/First Run"
+      # Started from / as the Finder starts it. Each check ends when the App has ended and nothing listens on its port.
+      - name: Opened with no arguments, it serves beside its window, opens the Studio in Chrome and not in Safari, and its close button stops it
+        timeout-minutes: 5
+        run: |
+          trap 'cat app.log' EXIT
+          app="$PWD/dist/Knowsis App.app/Contents/MacOS/Knowsis App" bin="$PWD/bin"
+          (cd / && export PATH="$bin:$PATH" && exec "$app") > app.log 2>&1 &
+          pid=$!
+          curl --silent --fail --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:8780/health | grep '"runMode":"Knowsis App"'
+          for i in $(seq 10); do test -s opened.txt && break; sleep 1; done
+          cat opened.txt
+          test "$(cat opened.txt)" = "-b com.google.Chrome https://knowsis.vercel.app"
+          # The Studio is Chrome's last tab (Command-9), whatever page Chrome shows first.
+          for i in $(seq 30); do osascript -e 'tell application "System Events" to set frontmost of process "Google Chrome" to true' -e 'tell application "System Events" to keystroke "9" using command down' -e 'tell application "System Events" to get name of every window of process "Google Chrome"' | tee titles.txt | grep -q 'Knowsis Studio' && break; sleep 2; done
+          screencapture -x ../chrome.png || true
+          ps -axo pid,ppid,etime,command | grep -E '[/]usr/bin/open|[G]oogle Chrome.app/Contents/MacOS/Google Chrome( |$)' || true
+          cat titles.txt
+          grep -q 'Knowsis Studio' titles.txt
+          test -z "$(pgrep -x Safari)"
+          osascript -e 'tell application "System Events" to set frontmost of process "Knowsis App" to true'
+          osascript -e 'tell application "System Events" to get name of window 1 of process "Knowsis App"' | grep -x 'Knowsis App'
+          test "$(osascript -e 'tell application "System Events" to get name of every menu bar item of menu bar 1 of process "Knowsis App"')" = "Apple, Knowsis App"
+          screencapture -x ../window.png || true
+          osascript -e 'tell application "System Events" to click (first button of window 1 of process "Knowsis App" whose subrole is "AXCloseButton")'
+          wait "$pid"
+          test -z "$(lsof -nP -iTCP:8780 -sTCP:LISTEN)"
+          pkill -x "Google Chrome" && for i in $(seq 10); do pgrep -x "Google Chrome" || break; sleep 1; done
+      # multiprocessing's helpers (a resource tracker) run as helpers, not as commands the App refuses.
+      - name: It transcribes a file with what is inside it
+        run: |
+          uv run --locked python -c "import wave; w = wave.open('quiet.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(64000)); w.close()"
+          "dist/Knowsis App.app/Contents/MacOS/Knowsis App" transcribe quiet.wav --model tiny --backend faster-whisper-cpu --out out 2>&1 | tee transcribe.log
+          test -f out/quiet/transcript.json
+          test -z "$(grep -E 'invalid choice|resource_tracker' transcribe.log)"
+      - name: With no browser that reaches it, it opens none and its window says why; it transcribes the way the Studio asks; About shows its version; Quit (Command-Q) stops it
+        timeout-minutes: 5
+        run: |
+          trap 'cat app.log' EXIT
+          app="$PWD/dist/Knowsis App.app/Contents/MacOS/Knowsis App" bin="$PWD/bin"
+          rm opened.txt
+          (cd / && export PATH="$bin:$PATH" MISSING=io.example.missing. && exec "$app") > app.log 2>&1 &
+          pid=$!
+          curl --silent --fail --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:8780/health | grep '"runMode":"Knowsis App"'
+          for i in $(seq 10); do grep -q 'none of them is on this Mac' app.log && break; sleep 1; done
+          cat opened.txt
+          test "$(cat opened.txt)" = "$(printf -- '-b %s https://knowsis.vercel.app\n' com.google.Chrome com.microsoft.edgemac org.mozilla.firefox)"
+          grep -Fx 'Knowsis Studio reaches the Knowsis App from Chrome, Edge or Firefox, not from Safari yet, and none of them is on this Mac. Install one, then click Open Knowsis Studio.' app.log
+          sleep 3 && test -z "$(pgrep -x 'Safari|Google Chrome|Microsoft Edge|firefox')"
+          screencapture -x ../no-browser.png || true
+          job=$(curl --silent --fail -F path="$PWD/quiet.wav" -F model=tiny -F backend=faster-whisper-cpu http://127.0.0.1:8780/transcribe | jq -r .id)
+          for i in $(seq 60); do status=$(curl --silent http://127.0.0.1:8780/transcribe/$job | jq -r .status); test "$status" = running || break; sleep 2; done
+          test "$status" = done
+          osascript -e 'tell application "System Events" to tell process "Knowsis App" to click (first menu item of menu 1 of menu bar item 2 of menu bar 1 whose name starts with "About")'
+          sleep 2 && osascript -e 'tell application "System Events" to get value of every static text of every window of process "Knowsis App"' | tee about.txt
+          screencapture -x ../about.png || true
+          grep -F "Version $VERSION" about.txt
+          osascript -e 'tell application "System Events" to tell process "Knowsis App" to click (first menu item of menu 1 of menu bar item 2 of menu bar 1 whose name starts with "Quit")'
+          wait "$pid"
+          test -z "$(lsof -nP -iTCP:8780 -sTCP:LISTEN)"
+          test -z "$(grep -E 'invalid choice|resource_tracker' app.log)"
+      - name: The .dmg holds the App and a link to Applications to drag it to
+        run: |
+          mkdir dmg && ditto "dist/Knowsis App.app" "dmg/Knowsis App.app" && ln -s /Applications dmg/Applications
+          hdiutil create -volname "Knowsis App" -srcfolder dmg -ov -format UDZO KnowsisApp-mac.dmg
+          mkdir "$RUNNER_TEMP/mounted" && hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mounted" KnowsisApp-mac.dmg
+          test "$(readlink "$RUNNER_TEMP/mounted/Applications")" = /Applications
+          codesign --verify --deep --strict "$RUNNER_TEMP/mounted/Knowsis App.app"
+          hdiutil detach "$RUNNER_TEMP/mounted"
+          ls -lh KnowsisApp-mac.dmg
+      # On a pull request, a person with a Mac can try the .dmg from the run's page.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KnowsisApp-mac
+          path: companion/KnowsisApp-mac.dmg
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: window-screenshot
+          path: |
+            chrome.png
+            window.png
+            no-browser.png
+            about.png
+          if-no-files-found: ignore
+
+  release:
+    name: Release (a tag)
+    if: github.ref_type == 'tag'
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/KnowsisApp.exe --title "Knowsis App ${GITHUB_REF_NAME#app-v}" --notes-file release-notes.md
+        run: gh release create "$GITHUB_REF_NAME" downloads/KnowsisApp.exe downloads/KnowsisApp-mac.dmg --title "Knowsis App ${GITHUB_REF_NAME#app-v}" --notes-file companion/release-notes.md

@@ -1,6 +1,7 @@
 import { type ConnectionTest, type TestableProvider, localSetup, testConnection } from '@knowsis/ai';
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { ai, roles } from './ai.ts';
+import { pulls } from './pulls.ts';
 
 // What the AI connections screen and the question of how to connect an AI (#399) both work on: the keys and address
 // being typed, and what each Connection's last test said. One copy for the tab, so the screen's cards and the dialog
@@ -34,9 +35,12 @@ export async function save(provider: KeyProvider) {
 export function remove(provider: KeyProvider | 'local') {
   delete ai.connections[provider];
   delete tests[provider];
+  if (provider === 'local') delete pulls.error;
 }
 
+// Why a download failed stays on the card through the test that follows it, until the person acts again.
 export async function saveLocal() {
+  delete pulls.error;
   const address = (drafts.local ?? '').trim().replace(/\/+$/, '');
   try {
     new URL(address);
@@ -66,6 +70,9 @@ export function report(provider: TestableProvider): string | undefined {
   const found = t.models ? `; ${t.models.length} models found` : '';
   return `${t.model} answered in ${(t.ms / 1000).toFixed(1)} s${found}`;
 }
+
+// A download from the card or the dialog ends: the Connection is tested again, while it is still there.
+watch(() => pulls.ended, () => void (ai.connections.local && test('local')));
 
 // What this computer still needs for local models, with the commands for its own system and this page's own address.
 const UA = navigator.userAgent;
