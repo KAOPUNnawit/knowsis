@@ -22,6 +22,7 @@ import {
   toVtt,
   youtubeId,
 } from '@knowsis/pipelines';
+import { CompanionCannotStop } from '@knowsis/pipelines/companion';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import BuildIntoPlayer from '../components/BuildIntoPlayer.vue';
@@ -59,9 +60,10 @@ const localFile = ref<File>();
 const fetching = ref<AbortController>();
 /** From a Stop until the Knowsis App says the transcription has ended, which is at the end of its current step. */
 const stopping = ref(false);
-const halted = ref(false);
-// The Stopped line belongs to the transcription it tells of: whatever the screen moves on to takes it away.
-watch([job, checked, localFile, link, busy, error], () => (halted.value = false), { flush: 'sync' });
+/** How a transcription here ended after a Stop: stopped at the Knowsis App, or going on there, as one that cannot stop it. */
+const halted = ref<'stopped' | 'goes on'>();
+// The line belongs to the transcription it tells of: whatever the screen moves on to takes it away.
+watch([job, checked, localFile, link, busy, error], () => (halted.value = undefined), { flush: 'sync' });
 // The first list's choice: none, one of the common browsers, or OTHER, which opens the second list.
 const browser = ref('');
 const otherBrowser = ref('');
@@ -130,7 +132,7 @@ async function startFile() {
   if (!file || fetching.value) return; // one transcription at a time from this screen
   error.value = undefined;
   const halt = (fetching.value = new AbortController());
-  halted.value = false;
+  halted.value = undefined;
   try {
     busy.value = 'Sending the file to the Companion…';
     // The Companion's transcription is the lecture's first Stage, done before its Job is saved.
@@ -154,7 +156,7 @@ async function startLink() {
   error.value = undefined;
   checked.value = undefined;
   const halt = (fetching.value = new AbortController());
-  halted.value = false;
+  halted.value = undefined;
   try {
     busy.value = 'Asking the Companion to fetch the link…';
     const got = await transcribeLink(link.value.trim(), signIn.value || undefined, (fraction, message) => {
@@ -179,7 +181,8 @@ function stopFetching() {
 function ended(halt: AbortController, e: unknown) {
   busy.value = fetching.value = undefined;
   stopping.value = false;
-  if (halt.signal.aborted) halted.value = true;
+  if (e instanceof CompanionCannotStop) halted.value = 'goes on';
+  else if (halt.signal.aborted) halted.value = 'stopped';
   else error.value = e instanceof Error ? e.message : String(e);
 }
 
@@ -427,7 +430,11 @@ const turn = computed(() => (job.value ? halting(job.value.id) : { running: fals
   </p>
 
   <p v-if="error" class="inset err" role="alert">{{ error }}</p>
-  <p v-if="halted" class="inset" role="status">Stopped. The Knowsis App ended the transcription on this computer.</p>
+  <p v-if="halted === 'stopped'" class="inset" role="status">Stopped. The Knowsis App ended the transcription on this computer.</p>
+  <p v-else-if="halted" class="inset" role="status">
+    Stopped on this screen only: this Knowsis App cannot stop a transcription it has started. It goes on transcribing on this computer to the end,
+    unless you close the Knowsis App; nothing from it is analysed. Knowsis App 0.1.2 and later can stop one: <a :href="APP_DOWNLOAD">download the newest for Windows</a>.
+  </p>
   <RunProgress v-if="busy" :step="busy" :fraction="progress" />
   <p v-if="busy && stopping" class="muted small">The Knowsis App ends the transcription at the end of its current step, which can take a few minutes on this computer.</p>
   <!-- The screen's own lines say how a transcription here ended, so this Stop says nothing itself. -->
