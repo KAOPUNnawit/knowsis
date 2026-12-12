@@ -132,7 +132,7 @@ def end_transcriptions() -> None:
             stop.set()  # so it lets go of its files, which Windows deletes only once closed
             taken.append(folder)
     for folder in taken:
-        remove(folder)
+        remove(folder, waits=(0.2, 1))  # a person who quits is waiting, and Windows ends a closed console's process in about 5 seconds
 
 
 atexit.register(end_transcriptions)  # Quit, the Mac App's close button, Ctrl+C
